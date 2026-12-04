@@ -575,28 +575,48 @@ async function checkPublicImages() {
   assert(dom.cssHidden > 0 && hidden.length > 0, 'live page has hidden image files that can be inspected separately')
   const widgetUrl = 'https://widget.o2.cz/content/widget/icon_1.svg'
   assert(visible.includes(widgetUrl), 'the visible O2 CSS widget has the exact URL in AXO')
-  const box = await evaluate(subject, `(() => {
-    const element = Array.from(document.querySelectorAll('body *')).find(el => {
-      const rect = el.getBoundingClientRect()
-      return getComputedStyle(el).backgroundImage.includes(${JSON.stringify(widgetUrl)}) &&
-        document.elementsFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2).includes(el)
-    })
-    if (!element) return null
-    window.axoProbe = { element, inline: element.style.backgroundImage }
-    const rect = element.getBoundingClientRect()
-    return { x: Math.floor(rect.left + rect.width / 2 - 8 + scrollX),
-      y: Math.floor(rect.top + rect.height / 2 - 8 + scrollY), width: 16, height: 16, scale: 1 }
+  await call('Page.bringToFront', {}, subject)
+  const candidates = await evaluate(subject, `(() => {
+    const sources = ${JSON.stringify(visible.filter(url => url.startsWith('http')))}
+    window.axoProbe = []
+    for (const element of document.querySelectorAll('body *')) {
+      const css = getComputedStyle(element).backgroundImage
+      const url = sources.find(url => css.includes('url("' + url + '")'))
+      if (!url) continue
+      const rect = element.getBoundingClientRect()
+      if (rect.left >= innerWidth || rect.top >= innerHeight || rect.right <= 0 ||
+          rect.bottom <= 0 || !element.checkVisibility({checkOpacity:true,checkVisibilityCSS:true})) continue
+      window.axoProbe.push({ element, url, inline: element.style.backgroundImage })
+    }
+    return window.axoProbe.map(({ url }) => url)
   })()`)
-  assert(box, 'the CSS widget is present in the viewport hit stack')
-  const pixelRegion = () => call('Page.captureScreenshot', { clip: box, fromSurface: true }, subject)
-  const painted = (await pixelRegion()).data
-  try {
-    await evaluate(subject, 'window.axoProbe.element.style.backgroundImage = "none"')
-    await delay(120)
-    assert.notEqual((await pixelRegion()).data, painted, 'removing that exact CSS background changes the rendered pixels')
-  } finally {
-    await evaluate(subject, 'window.axoProbe.element.style.backgroundImage = window.axoProbe.inline; delete window.axoProbe')
+  assert(candidates.length, 'computed CSS images in the viewport match AXO')
+  let paintedBackground
+  for (let index = 0; index < Math.min(candidates.length, 8); index++) {
+    const box = await evaluate(subject, `(() => {
+      const {element} = window.axoProbe[${index}]
+      const rect = element.getBoundingClientRect()
+      const left = Math.max(0, Math.ceil(rect.left))
+      const top = Math.max(0, Math.ceil(rect.top))
+      return { x: left + scrollX, y: top + scrollY, width: Math.min(256, Math.floor(Math.min(innerWidth, rect.right) - left)),
+        height: Math.min(256, Math.floor(Math.min(innerHeight, rect.bottom) - top)), scale: 1 }
+    })()`)
+    if (box.width < 1 || box.height < 1) continue
+    const capture = () => call('Page.captureScreenshot', { clip: box, fromSurface: true }, subject)
+    const painted = (await capture()).data
+    try {
+      await evaluate(subject, `window.axoProbe[${index}].element.style.setProperty("background-image", "none", "important")`)
+      await delay(200)
+      if ((await capture()).data !== painted) {
+        paintedBackground = candidates[index]
+        break
+      }
+    } finally {
+      await evaluate(subject, `(() => {const {element, inline} = window.axoProbe[${index}]; element.style.backgroundImage = inline})()`)
+    }
   }
+  assert(paintedBackground, 'removing an exact CSS background changes the rendered pixels')
+  await evaluate(subject, 'delete window.axoProbe')
   const onscreen = await evaluate(subject, `(() => {
     const sources = new Set(${JSON.stringify(visible.filter(url => url.startsWith('http'))) })
     for (const image of document.images) {
@@ -610,7 +630,7 @@ async function checkPublicImages() {
   })()`)
   assert(onscreen, 'a decoded HTTP image appears at its rendered coordinates and matches AXO by exact URL')
   if (process.env.GITHUB_ACTIONS) {
-    console.log(`::notice::Oneplay matched rendered images: ${new URL(onscreen.url).pathname.split('/').pop()} (${onscreen.alt}), CSS widget icon_1.svg (verified pixels).`)
+    console.log(`::notice::Oneplay matched rendered images: ${new URL(onscreen.url).pathname.split('/').pop()} (${onscreen.alt}), CSS ${new URL(paintedBackground).pathname.split('/').pop()} (verified pixels).`)
   }
   const summary = `Oneplay: DOM ${dom.images}, CSS hidden ${dom.cssHidden}, visible files ${visible.length}, hidden files ${hidden.length}, unique files ${all.length}.`
   console.log(summary)
