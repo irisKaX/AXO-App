@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import type { Screen } from '../App'
-import { seoScreens } from '../screens/SeoScreenView'
+import { seoScreens } from '../screens/PageDataView'
 
 interface SeoGeoNavigationProps {
   screen: Screen

@@ -2,18 +2,20 @@ import type { BridgeStatus, Capture } from '../lib/bridge'
 import { Metadata } from './Metadata'
 import { Headings } from './Headings'
 import { Links } from './Links'
+import { Images } from './Images'
+
+export const seoScreens = ['Metadata', 'Nadpisy', 'Odkazy'] as const
+export type PageDataScreen = (typeof seoScreens)[number] | 'Obrázky'
 
 const screens = {
   Metadata,
   Nadpisy: Headings,
   Odkazy: Links,
+  Obrázky: Images,
 }
 
-export type SeoScreen = keyof typeof screens
-export const seoScreens = Object.keys(screens) as SeoScreen[]
-
-export function SeoScreenView({ screen, connection, selected, reading, capture }: {
-  screen: SeoScreen
+export function PageDataView({ screen, connection, selected, reading, capture }: {
+  screen: PageDataScreen
   connection: BridgeStatus
   selected: boolean
   reading: boolean

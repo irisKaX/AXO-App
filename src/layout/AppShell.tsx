@@ -27,6 +27,10 @@ export function AppShell({ screen, onNavigate, url, indexStatus, tabs, onSelectP
             Dashboard
           </button>
           <SeoGeoNavigation screen={screen} onNavigate={onNavigate} />
+          <button type="button" className="nav-item" aria-current={screen === 'Obrázky' ? 'page' : undefined}
+            onClick={() => onNavigate('Obrázky')}>
+            Obrázky
+          </button>
         </nav>
         <UrlNavigation url={url} indexStatus={indexStatus} tabs={tabs} onSelectPage={onSelectPage} />
         <button type="button" className="nav-item settings-button" aria-label="Settings"

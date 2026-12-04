@@ -25,7 +25,8 @@ const server = createServer((request, response) => {
   response.end(`<!doctype html><title>Fixture ${page}</title>
     <meta name="description" content="Metadata ${page}">${robots}${canonical}<body>
     <script>document.body.innerHTML = '<h1>Rendered heading ${page}</h1>' +
-      '<a href="/internal${page}">Internal fixture</a><a href="https://example.test/external${page}">External fixture</a>'</script>`)
+      '<a href="/internal${page}">Internal fixture</a><a href="https://example.test/external${page}">External fixture</a>' +
+      '<img src="/image${page}" alt="Fixture ${page}"><img src="/empty" alt=""><img src="/missing">'</script>`)
 })
 await new Promise((done) => server.listen(0, '127.0.0.1', done))
 const fixture = `http://127.0.0.1:${server.address().port}`
@@ -131,6 +132,12 @@ async function run() {
     assert.equal(await evaluate(app, 'document.querySelector(".seo-geo-dropdown [aria-current=page]").textContent.trim()'), label)
     assert.equal(await evaluate(app, 'document.querySelector(".seo-geo-trigger").dataset.active'), 'true')
   }
+  const navigateToImages = async () => {
+    await click('b.textContent.trim() === "Obrázky"')
+    assert.equal(await evaluate(app, 'document.querySelector("main h1").textContent'), 'Obrázky')
+    assert.equal(await evaluate(app, 'document.querySelector("nav [aria-current=page]").textContent.trim()'), 'Obrázky')
+    assert.equal(await evaluate(app, 'document.querySelector(".seo-geo-trigger").dataset.active'), 'false')
+  }
   const captured = () => evaluate(app, 'Array.from(document.querySelectorAll("main p")).find(p => p.textContent.startsWith("Captured "))?.textContent')
   const indicator = () => evaluate(app, 'document.querySelector(".index-dot")?.title')
   const indicatorColor = () => evaluate(app, 'getComputedStyle(document.querySelector(".index-dot")).backgroundColor')
@@ -150,6 +157,7 @@ async function run() {
   assert(!(await hasText('Headings (')))
   assert(!(await hasText('Internal links (')))
   assert(!(await hasText('External links (')))
+  assert(await evaluate(app, `document.querySelector('.seo-geo-trigger').parentElement.nextElementSibling.textContent.trim() === 'Obrázky'`))
   assert.deepEqual(await evaluate(app, `Array.from(document.querySelectorAll('.seo-geo-dropdown button'),
     button => button.textContent.trim())`), ['Metadata', 'Nadpisy', 'Odkazy'])
   const initialCapture = await captured()
@@ -162,10 +170,16 @@ async function run() {
   assert(await hasText('External links (1)'))
   assert(await hasText(fixture + '/internal/open'))
   assert(await hasText('https://example.test/external/open'))
+  await navigateToImages()
+  assert(await hasText('Images (3)'))
+  assert(await hasText(fixture + '/image/open · ALT: Fixture /open'))
+  assert(await hasText(fixture + '/empty · ALT: Empty'))
+  assert(await hasText(fixture + '/missing · ALT: Missing'))
   await navigate('Metadata')
   assert.equal(await captured(), initialCapture)
   assert.equal(await evaluate(app, 'document.querySelector(".url-trigger").title'), initialUrl)
   assert(await hasText('Metadata /open'))
+  assert(!(await hasText('Images (')))
   assert.equal(await indicator(), 'Noindex')
   assert.equal(await indicatorColor(), 'rgb(185, 28, 28)')
   assert(!(await hasText('private=omit')))
@@ -181,14 +195,16 @@ async function run() {
   assert.equal(await indicator(), 'Neznámý stav')
   assert.equal(await indicatorColor(), 'rgb(115, 115, 115)')
 
-  await navigate('Odkazy')
+  await navigateToImages()
   await click('b.classList.contains("url-trigger")')
   await evaluate(app, `const input = document.querySelector('#manual-url')
     input.value = ${JSON.stringify(fixture + '/redirect')}; input.form.requestSubmit()`)
   await until(async () => await indicator() === 'Ověřování…', 'index indicator reset while loading')
   assert.equal(await indicatorColor(), 'rgb(115, 115, 115)')
-  await until(() => hasText(fixture + '/internal/manual'), 'updated links after changing the selected URL')
-  assert.equal(await evaluate(app, 'document.querySelector("main h1").textContent'), 'Odkazy')
+  await until(() => hasText(fixture + '/image/manual · ALT: Fixture /manual'), 'updated images after changing the selected URL')
+  assert.equal(await evaluate(app, 'document.querySelector("main h1").textContent'), 'Obrázky')
+  await navigate('Odkazy')
+  assert(await hasText(fixture + '/internal/manual'))
   await navigate('Nadpisy')
   assert(await hasText('H1: Rendered heading /manual'))
   await navigate('Metadata')

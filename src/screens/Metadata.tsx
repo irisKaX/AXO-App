@@ -13,8 +13,6 @@ export function Metadata({ data }: { data: PageMetadata }) {
         ))}
       </dl>
       <MetadataList label="Robots" values={data.robots.map(({ name, content }) => `${name}: ${content}`)} />
-      <MetadataList label="Images" values={data.images.map(({ url, alt }) =>
-        `${url || 'Image URL unavailable'} · ALT: ${alt === null ? 'Missing' : alt || 'Empty'}`)} />
       <MetadataList label="Open Graph" values={data.openGraph.map(({ name, content }) => `${name}: ${content}`)} />
       <MetadataList label="JSON-LD" values={data.structured} />
       <MetadataList label="Microdata and RDFa" values={data.structuredMarkup.map(({ type, property, value }) =>
