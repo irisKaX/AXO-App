@@ -16,7 +16,7 @@ export function AppShell({ screen, onNavigate, children }: AppShellProps) {
           AXO
         </button>
         <nav className="flex items-center gap-1" aria-label="Main navigation">
-          {(['Dashboard', 'Tools'] as const).map((item) => (
+          {(['Dashboard', 'SEO/GEO'] as const).map((item) => (
             <button key={item} type="button" className="nav-item"
               aria-current={screen === item ? 'page' : undefined} onClick={() => onNavigate(item)}>
               {item}

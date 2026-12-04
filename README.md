@@ -1,6 +1,6 @@
 # AXO-App
 
-AXO je samostatná webová aplikace s Dashboardem, pěti widgety a navigací do Tools a Settings. Produkční adresa je [axo-app-ashy.vercel.app](https://axo-app-ashy.vercel.app/) a funguje v běžné kartě i bez rozšíření. Web vyžaduje připojení k internetu.
+AXO je samostatná webová aplikace s Dashboardem, pěti widgety a navigací do SEO/GEO a Settings. Produkční adresa je [axo-app-ashy.vercel.app](https://axo-app-ashy.vercel.app/) a funguje v běžné kartě i bez rozšíření. Web vyžaduje připojení k internetu.
 
 ## Lokální vývoj a změny
 
