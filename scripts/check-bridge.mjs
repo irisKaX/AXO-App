@@ -20,9 +20,10 @@ const server = createServer((request, response) => {
   const robots = page === '/open' ? '<meta name="Googlebot" content="follow, NOINDEX">' :
     page === '/changed' ? '<meta name="robots" content="none">' :
     '<meta name="bingbot" content="noindex"><meta name="robots" content="index, follow">'
+  const canonical = page === '/canonical' ? '<link rel="canonical" href="/other">' : ''
   response.writeHead(200, { 'Content-Type': 'text/html' })
   response.end(`<!doctype html><title>Fixture ${page}</title>
-    <meta name="description" content="Metadata ${page}">${robots}<body>
+    <meta name="description" content="Metadata ${page}">${robots}${canonical}<body>
     <script>document.body.innerHTML = '<h1>Rendered heading</h1>'</script>`)
 })
 await new Promise((done) => server.listen(0, '127.0.0.1', done))
@@ -123,8 +124,10 @@ async function run() {
     `Array.from(document.querySelectorAll('button')).find(b => ${predicate}).click()`)
   const hasText = (text) => evaluate(app, `document.body?.textContent.includes(${JSON.stringify(text)})`)
   const indicator = () => evaluate(app, 'document.querySelector(".index-dot")?.title')
+  const indicatorColor = () => evaluate(app, 'getComputedStyle(document.querySelector(".index-dot")).backgroundColor')
   await until(() => hasText('Dashboard'), 'dashboard')
   assert.equal(await indicator(), 'Neznámý stav')
+  assert.equal(await indicatorColor(), 'rgb(115, 115, 115)')
   assert(await evaluate(app, `(() => {
     const dot = document.querySelector('.index-dot').getBoundingClientRect()
     const url = document.querySelector('.url-trigger').getBoundingClientRect()
@@ -137,6 +140,7 @@ async function run() {
   assert(await hasText(`Connected · v${manifest.version}`))
   assert(await hasText('Rendered heading'))
   assert.equal(await indicator(), 'Noindex')
+  assert.equal(await indicatorColor(), 'rgb(185, 28, 28)')
   assert(!(await hasText('private=omit')))
   console.log('Tab selection used the rendered DOM through native extension messaging.')
 
@@ -145,13 +149,20 @@ async function run() {
   assert(!(await hasText('Metadata /open')))
   assert.equal(await indicator(), 'Noindex')
 
+  await call('Page.navigate', { url: fixture + '/canonical' }, existing)
+  await until(() => hasText('Metadata /canonical'), 'canonical metadata')
+  assert.equal(await indicator(), 'Neznámý stav')
+  assert.equal(await indicatorColor(), 'rgb(115, 115, 115)')
+
   await click('b.classList.contains("url-trigger")')
   await evaluate(app, `const input = document.querySelector('#manual-url')
     input.value = ${JSON.stringify(fixture + '/redirect')}; input.form.requestSubmit()`)
   await until(async () => await indicator() === 'Ověřování…', 'index indicator reset while loading')
+  assert.equal(await indicatorColor(), 'rgb(115, 115, 115)')
   await until(() => hasText('Metadata /manual'), 'automatic manual URL analysis after redirect')
-  assert(!(await hasText('Metadata /changed')))
-  assert.equal(await indicator(), 'Neznámý stav')
+  assert(!(await hasText('Metadata /canonical')))
+  assert.equal(await indicator(), 'Indexovatelné')
+  assert.equal(await indicatorColor(), 'rgb(21, 128, 61)')
   assert(!(await hasText('private=omit')))
   const { targetInfos } = await call('Target.getTargets')
   assert(!targetInfos.some((target) => target.url.startsWith(fixture + '/manual')))

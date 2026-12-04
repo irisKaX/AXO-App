@@ -135,8 +135,12 @@ button:focus-visible {
   background: #737373;
 }
 
-.index-dot[data-noindex="true"] {
+.index-dot[data-index-status="Noindex"] {
   background: #b91c1c;
+}
+
+.index-dot[data-index-status="Indexovatelné"] {
+  background: #15803d;
 }
 
 .url-trigger:hover {

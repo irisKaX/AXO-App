@@ -16,9 +16,11 @@ export function App() {
   const selectedTab = selection?.kind === 'tab' ? tabs.find((tab) => tab.id === selection.tabId) : undefined
   const url = selection?.kind === 'url' ? selection.url : selectedTab?.url ?? ''
 
-  const noindex = status.label === 'Connected' && capture && 'data' in capture &&
-    capture.data.robots.some(({ name, content }) =>
+  const data = status.label === 'Connected' && capture && 'data' in capture ? capture.data : undefined
+  const noindex = data?.robots.some(({ name, content }) =>
       /^(robots|googlebot)$/i.test(name.trim()) && /(?:^|[\s,])(?:noindex|none)(?=$|[\s,])/i.test(content))
+
+  const indexable = data && !data.truncated && (!data.canonical || data.canonical === data.url)
 
   function selectPage(source: PageSelection) {
     setSelection(source)
@@ -27,7 +29,7 @@ export function App() {
 
   return (
     <AppShell screen={screen} onNavigate={setScreen} url={url} tabs={tabs} onSelectPage={selectPage}
-      indexStatus={reading ? 'Ověřování…' : noindex ? 'Noindex' : 'Neznámý stav'}>
+      indexStatus={reading ? 'Ověřování…' : noindex ? 'Noindex' : indexable ? 'Indexovatelné' : 'Neznámý stav'}>
       {screen === 'Settings' && <Settings />}
       {screen === 'Dashboard' && <Dashboard />}
       {screen === 'Metadata' && <Metadata connection={status} selected={Boolean(selection)} reading={reading} capture={capture} />}

@@ -23,6 +23,12 @@ Vite spouští aplikaci na portu 3000 pod cestou `/AXO-App/`. Build do `dist/` o
 
 Data Bridge potřebuje přístup ke kartám a k HTTP(S) stránkám. Seznam vynechává interní a anonymní karty. DOM se čte jen z hlavního rámce stránky vybrané v AXO. U zobrazených URL odstraňujeme uživatelské údaje, query a fragment. Při navigaci na ručně zadanou adresu zachováváme query a fragment, aby se otevřela správná stránka. Výsledky existují v paměti rozšíření během zpracování a v paměti otevřeného AXO Web. Žádné výsledky se neukládají ani neposílají na server.
 
+## Indikátor indexovatelnosti
+
+Tečka vyhodnocuje dostupná data z vykreslené stránky. Direktiva `noindex` nebo `none` platná pro Googlebot má přednost. Úplná analýza bez takové direktivy a bez odkazu canonical na jinou adresu dostane stav **Indexovatelné**. Chybějící či zkrácená data a odlišná canonical vedou ke stavu **Neznámý stav**. Canonical se porovnává v podobě dodané rozšířením, tedy bez query a fragmentu.
+
+Data Bridge 0.4.1 vrací DOM, takže kontrola nezahrnuje HTTP stav, hlavičku `X-Robots-Tag` ani pravidla `robots.txt`. Zelená tečka vyjadřuje výsledek této technické kontroly. Skutečná indexace v Googlu vyžaduje samostatné ověření.
+
 ## Protokol a vydávání
 
 Data Bridge přijímá zprávy pouze z hlavního rámce produkčního AXO Web. `AXO_HELLO` vrací verzi protokolu a rozšíření. Web následně otevírá port `AXO_DATA_V2`, který poskytuje seznam karet a oznámení o jejich navigaci. `AXO_METADATA` požaduje jeden snímek vykreslené stránky podle ID karty nebo URL, `AXO_RESULT` vrací odpovídající výsledek nebo chybu. Každý požadavek má korelační ID. Nový požadavek, `AXO_CANCEL` nebo odpojení portu ruší rozpracovanou analýzu. Vyhodnocení a prezentace probíhají ve webu.
