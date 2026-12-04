@@ -193,50 +193,6 @@ button:focus-visible {
   }
 }
 
-.index-status {
-  margin-inline-start: 4px;
-}
-
-.index-status-button {
-  display: grid;
-  place-items: center;
-  width: 28px;
-  height: 36px;
-  border-radius: var(--radius);
-  cursor: pointer;
-}
-
-.index-status-dot {
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  background: #737373;
-}
-
-.index-status[data-state="indexed"] .index-status-dot { background: #15803d; }
-.index-status[data-state="excluded"] .index-status-dot { background: #b91c1c; }
-
-.index-status-tooltip {
-  position: absolute;
-  z-index: 1;
-  top: 100%;
-  left: 0;
-  display: grid;
-  gap: 4px;
-  visibility: hidden;
-  width: min(250px, 74vw);
-  padding: 8px 10px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: #fff;
-  font-size: 13px;
-}
-
-.index-status:hover .index-status-tooltip,
-.index-status:focus-within .index-status-tooltip {
-  visibility: visible;
-}
-
 .seo-geo-trigger {
   display: flex;
   align-items: center;
@@ -261,6 +217,3 @@ button:focus-visible {
   border-radius: var(--radius);
   background: #fff;
 }
-
-.index-status[data-state="found"] .index-status-dot { background: #2563eb; }
-.index-status[data-state="not-found"] .index-status-dot { background: #a16207; }

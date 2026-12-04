@@ -4,13 +4,13 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
-const extension = join(root, 'extension')
+const extension = join(root, 'dist')
 const { version } = JSON.parse(
   readFileSync(join(extension, 'manifest.json'), 'utf8'),
 )
 
 if (!/^\d+\.\d+\.\d+$/.test(version)) {
-  throw new Error('Invalid launcher version in manifest.')
+  throw new Error('Invalid extension version in manifest.')
 }
 
 const filename = `AXO-Extension-v${version}.zip`

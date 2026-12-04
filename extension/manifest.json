@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "AXO Extension",
-  "version": "0.2.0",
-  "description": "Opens the AXO web app in its own browser tab.",
+  "version": "0.3.0",
+  "description": "A personal workspace in its own browser tab.",
   "minimum_chrome_version": "116",
   "action": {
     "default_title": "Open AXO",
@@ -19,8 +19,5 @@
   },
   "background": {
     "service_worker": "background.js"
-  },
-  "host_permissions": [
-    "https://axo-app-ashy.vercel.app/*"
-  ]
+  }
 }
