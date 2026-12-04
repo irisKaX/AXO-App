@@ -376,12 +376,15 @@ async function checkScreenshots() {
     const image = document.querySelector('${activePanel} article img')
     return image && [image.naturalWidth, image.naturalHeight]
   })()`)
-  async function waitResult(count) {
+  async function waitResult(count, expectedWidth, expectedHeight) {
     await until(async () => {
       const error = await evaluate(app, `document.querySelector('${activePanel} [role=alert]')?.textContent`)
       if (error) throw new Error(error)
-      return await articles() === count && (await dimensions())?.[0] > 0
-    }, `screenshot ${count}`)
+      const [width, height] = await dimensions() ?? []
+      return await articles() === count && width > 0 && height > 0 &&
+        (expectedWidth === undefined || width === expectedWidth) &&
+        (expectedHeight === undefined || height === expectedHeight)
+    }, `decoded screenshot ${count} (${expectedWidth ?? '?'} × ${expectedHeight ?? '?'})`)
   }
   async function mouse(type, x, y, button = 'none') {
     await call('Input.dispatchMouseEvent', { type, x, y, button, clickCount: button === 'left' ? 1 : 0 }, subject)
@@ -414,16 +417,14 @@ async function checkScreenshots() {
   }, 'request for activeTab grant')
   execFileSync('xdotool', ['search', '--onlyvisible', '--name', 'Screenshot fixture', 'windowfocus'])
   execFileSync('xdotool', ['key', 'alt+shift+s'])
-  await waitResult(1)
   const [viewportWidth, viewportHeight] = await evaluate(subject, '[innerWidth, innerHeight]')
-  assert.deepEqual(await dimensions(), [viewportWidth, viewportHeight])
+  await waitResult(1, viewportWidth, viewportHeight)
   assert.deepEqual(await colorAt(60, 100), [34, 170, 68, 255])
 
   await evaluate(subject, 'scrollTo(0, 120)')
   await setMode('full')
   await click('Pořídit snímek')
-  await waitResult(2)
-  assert.equal((await dimensions())[1], 1600)
+  await waitResult(2, undefined, 1600)
   assert.deepEqual(await colorAt(300, 30), [34, 68, 136, 255])
   assert.deepEqual(await colorAt(300, 1500), [136, 34, 68, 255])
   assert.equal(await evaluate(subject, 'scrollY'), 120)
@@ -432,8 +433,7 @@ async function checkScreenshots() {
   await setMode('element')
   await setField(`${activePanel} input[placeholder]`, '#target')
   await click('Pořídit snímek')
-  await waitResult(3)
-  assert.deepEqual(await dimensions(), [180, 120])
+  await waitResult(3, 180, 120)
   assert.deepEqual(await colorAt(10, 10), [34, 170, 68, 255])
 
   await setField(`${activePanel} input[placeholder]`, '')
@@ -442,8 +442,7 @@ async function checkScreenshots() {
   await mouse('mouseMoved', 60, 100)
   await mouse('mousePressed', 60, 100, 'left')
   await mouse('mouseReleased', 60, 100, 'left')
-  await waitResult(4)
-  assert.deepEqual(await dimensions(), [180, 120])
+  await waitResult(4, 180, 120)
 
   await setMode('area')
   await click('Pořídit snímek')
@@ -451,8 +450,7 @@ async function checkScreenshots() {
   await mouse('mousePressed', 50, 90, 'left')
   await call('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 150, y: 170, buttons: 1 }, subject)
   await mouse('mouseReleased', 150, 170, 'left')
-  await waitResult(5)
-  assert.deepEqual(await dimensions(), [100, 80])
+  await waitResult(5, 100, 80)
   assert.deepEqual(await colorAt(10, 10), [34, 170, 68, 255])
 
   await setField(`${activePanel} article input`, 'vyrez')
