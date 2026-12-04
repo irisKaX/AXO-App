@@ -21,6 +21,9 @@ jobs:
       - run: npm run build
       - name: Test the Data Bridge in Chrome
         run: node scripts/check-bridge.mjs
+      - name: Verify the public O2 Oneplay page
+        if: always() && github.ref_name == 'verify/oneplay-image-visibility'
+        run: AXO_PUBLIC_IMAGES=https://www.o2.cz/osobni/oneplay node scripts/check-bridge.mjs
       - name: Test native screenshots in Chrome
         run: |
           sudo apt-get update -qq
