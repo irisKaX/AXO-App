@@ -19,6 +19,7 @@ export type PageMetadata = {
   images: {
     url: string
     alt: string | null
+    visible?: boolean
     width?: number
     height?: number
     renderedWidth?: number

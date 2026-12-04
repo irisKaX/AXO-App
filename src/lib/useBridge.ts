@@ -58,6 +58,8 @@ export function useBridge(selection: PageSelection | null) {
           void globalThis.chrome?.runtime?.lastError
           if (disposed) return
           channel = undefined
+          pending.current = null
+          setResult(undefined)
           setPort(undefined)
           setTabs([])
           setStatus({ label: 'Not connected' })

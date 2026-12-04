@@ -23,22 +23,49 @@ export type WorkspaceImage = {
   status: 'ready' | 'processing' | 'complete' | 'error'
 }
 
-export function webWorkspaceImages(data: PageMetadata): WorkspaceImage[] {
-  return data.images.map(({ url, ...metadata }, index) => {
+type ImageOccurrence = ImageMetadata & { visible?: boolean }
+
+export type WebWorkspaceImage = WorkspaceImage & {
+  captureIndex: number
+  occurrences: ImageOccurrence[]
+}
+
+export function webWorkspaceImages(data: PageMetadata): WebWorkspaceImage[] {
+  const groups = new Map<string, WebWorkspaceImage>()
+  data.images.forEach(({ url, visible, ...metadata }, index) => {
     const sourceUrl = url || undefined
-    const segment = sourceUrl ? new URL(sourceUrl).pathname.split('/').pop() : undefined
+    const address = sourceUrl ? new URL(sourceUrl) : undefined
+    if (address) address.hash = ''
+    const id = address?.href ?? JSON.stringify([data.url, index])
+    const occurrence = { ...metadata, visible }
+    const group = groups.get(id)
+    if (group) {
+      if (visible && !group.occurrences.some((entry) => entry.visible)) {
+        group.captureIndex = index
+        group.sourceUrl = sourceUrl
+        group.original.metadata = metadata
+        group.currentMetadata = metadata
+      }
+      group.occurrences.push(occurrence)
+      return
+    }
+
+    const segment = address?.pathname.split('/').pop() || undefined
     let name = segment
     if (segment) {
       try { name = decodeURIComponent(segment) } catch { /* Keep the original URL segment. */ }
     }
-    return {
-      id: JSON.stringify([data.url, index, url]),
+    groups.set(id, {
+      id,
       source: 'web',
       sourceUrl,
+      captureIndex: index,
+      occurrences: [occurrence],
       original: { name, metadata },
       outputName: name,
       currentMetadata: metadata,
       status: 'ready',
-    }
+    })
   })
+  return Array.from(groups.values())
 }

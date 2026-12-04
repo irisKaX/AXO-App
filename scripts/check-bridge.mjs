@@ -14,7 +14,7 @@ const fixturePng = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAwAAAAICAIAAABChommAAAA
 const server = createServer((request, response) => {
   const address = new URL(request.url, 'http://localhost')
   const page = address.pathname
-  if (page.startsWith('/image/') || page === '/empty' || page === '/missing') {
+  if (page.startsWith('/image/') || page === '/empty' || page === '/missing' || page === '/hidden') {
     const ok = !page.startsWith('/image/') || address.searchParams.get('variant') === 'original'
     response.writeHead(ok ? 200 : 404, { 'Content-Type': 'image/png' })
     response.end(ok ? fixturePng : undefined)
@@ -45,7 +45,9 @@ const server = createServer((request, response) => {
     <meta name="description" content="Metadata ${page}">${robots}${canonical}<body>
     <script>document.body.innerHTML = '<h1>Rendered heading ${page}</h1>' +
       '<a href="/internal${page}">Internal fixture</a><a href="https://example.test/external${page}">External fixture</a>' +
-      '<img src="/image${page}?variant=original" width="6" height="4" alt="Fixture ${page}"><img src="/empty" loading="lazy" alt=""><img src="/missing">'</script>`)
+      '<picture><source media="(max-width:0px)" srcset="/image${page}?variant=alternative"><source srcset="/image${page}?variant=original"><img src="/image${page}?variant=fallback" width="6" height="4" alt="Fixture ${page}"></picture>' +
+      '<div style="display:none"><img src="/image${page}?variant=original" alt="Hidden duplicate"><img src="/hidden" alt="Hidden file"></div>' +
+      '<img src="/missing"><div style="height:6000px"></div><img src="/empty" loading="lazy" width="12" height="8" alt="">'</script>`)
 })
 await new Promise((done) => server.listen(0, '127.0.0.1', done))
 const fixture = `http://127.0.0.1:${server.address().port}`
@@ -502,6 +504,74 @@ async function checkScreenshots() {
   console.log('Verified actual Viewport, Full Page, CSS and pointer Element, and Area PNG captures, clipboard, converter, cancellation, and manual URL cleanup.')
 }
 
+async function checkPublicImages() {
+  const pageUrl = process.env.AXO_PUBLIC_IMAGES
+  const { id } = await call('Extensions.loadUnpacked', { path: resolve('extension') })
+  const subject = await newPage(pageUrl)
+  await until(() => evaluate(subject, `location.hostname === new URL(${JSON.stringify(pageUrl)}).hostname &&
+    document.readyState === 'complete' && document.images.length > 10`), 'O2 Oneplay live DOM')
+
+  const app = await newPage(appUrl, true)
+  const click = (predicate) => evaluate(app, `Array.from(document.querySelectorAll('button')).find(b => ${predicate}).click()`)
+  await until(() => evaluate(app, 'document.querySelector(".url-trigger")?.textContent.trim() === "Choose URL"'), 'live AXO UI')
+  await click('b.textContent.trim() === "Choose URL"')
+  await until(() => evaluate(app, 'document.querySelector(".url-dialog")?.textContent.includes("www.o2.cz/osobni/oneplay")'), 'Oneplay tab discovered')
+  await click('b.textContent.includes("www.o2.cz/osobni/oneplay")')
+  const url = await evaluate(subject, 'location.href')
+  const result = await call('Runtime.evaluate', {
+    expression: `new Promise(resolve => {
+      const port = chrome.runtime.connect(${JSON.stringify(id)}, { name: 'AXO_DATA_V2' })
+      let requested = false
+      port.onMessage.addListener(message => {
+        if (message.type === 'AXO_TABS' && !requested) {
+          const tab = message.tabs.find(tab => tab.url === ${JSON.stringify(url.split(/[?#]/)[0])})
+          if (!tab) return
+          requested = true
+          port.postMessage({ type: 'AXO_METADATA', id: 1, source: { kind: 'tab', tabId: tab.id } })
+        }
+        if (message.type === 'AXO_RESULT') { resolve(message.result); port.disconnect() }
+      })
+    })`,
+    awaitPromise: true, returnByValue: true,
+  }, app)
+  const images = result.result.value?.data?.images ?? []
+  assert(images.length > 10, 'Bridge captured images on the live page')
+
+  await click('b.textContent.trim() === "Obrázky"')
+  const panel = '[role=tabpanel]:not([hidden])'
+  const list = () => evaluate(app, `Array.from(document.querySelectorAll('${panel} article'),
+    row => Array.from(row.querySelectorAll('dd')).at(-1).textContent)`)
+  const setFilter = (filter) => evaluate(app, `(() => {
+    const select = document.querySelector('${panel} select')
+    select.value = ${JSON.stringify(filter)}
+    select.dispatchEvent(new Event('change', { bubbles: true }))
+  })()`)
+  await until(async () => (await list()).length > 5, 'Oneplay visible image cards')
+  const visible = (await list()).filter(url => url !== 'Nedostupná')
+  await setFilter('hidden')
+  const hidden = (await list()).filter(url => url !== 'Nedostupná')
+  await setFilter('all')
+  const all = (await list()).filter(url => url !== 'Nedostupná')
+  const fileKey = (url) => new URL(url).href.split('#')[0]
+  assert.equal(new Set(all.map(fileKey)).size, all.length, 'live image files are deduplicated')
+  assert(visible.every(url => all.some(entry => fileKey(entry) === fileKey(url))))
+  assert(hidden.every(url => all.some(entry => fileKey(entry) === fileKey(url))))
+  const dom = await evaluate(subject, `({
+    title: document.title,
+    images: document.images.length,
+    cssHidden: Array.from(document.images).filter(image =>
+      !image.checkVisibility({checkOpacity:true,checkVisibilityCSS:true})).length,
+    belowFold: Array.from(document.images).filter(image => image.currentSrc &&
+      image.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}) && image.getBoundingClientRect().top > innerHeight)
+      .map(image => image.currentSrc)
+  })`)
+  assert(dom.belowFold.some(url => visible.some(entry => fileKey(entry) === fileKey(url))), 'live list includes images below the fold')
+  assert(dom.cssHidden > 0 && hidden.length > 0, 'live page has hidden image files that can be inspected separately')
+  const summary = `Oneplay: DOM ${dom.images}, CSS hidden ${dom.cssHidden}, visible files ${visible.length}, hidden files ${hidden.length}, unique files ${all.length}.`
+  console.log(summary)
+  if (process.env.GITHUB_ACTIONS) console.log(`::notice::${summary}`)
+}
+
 async function run() {
   await call('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: join(profile, 'downloads') })
   const { id } = await call('Extensions.loadUnpacked', { path: resolve('extension') })
@@ -573,6 +643,27 @@ async function run() {
     input.dispatchEvent(new InputEvent('input', { bubbles: true }))
   })()`)
   await until(() => hasText('image/png'), 'file metadata via Data Bridge')
+  const setFilter = (value) => evaluate(app, `(() => {
+    const select = document.querySelector('${webPanel} select')
+    select.value = ${JSON.stringify(value)}
+    select.dispatchEvent(new Event('change', { bubbles: true }))
+  })()`)
+  assert.equal(await evaluate(app, `document.querySelector('${webPanel} select').value`), 'visible')
+  assert(await hasText('Obrázky (3)'))
+  assert(await hasText('Výskyty (2)'))
+  assert(await hasText('Hidden duplicate'))
+  assert(!(await hasText('Hidden file')))
+  assert(!(await hasText('variant=alternative')))
+  assert(!(await hasText('variant=fallback')))
+  assert(await hasText(fixture + '/empty'))
+  assert(await evaluate(existing, 'document.querySelector("img[loading=lazy]").getBoundingClientRect().top > innerHeight && scrollY === 0'))
+  await setFilter('hidden')
+  assert(await hasText('Obrázky (2)'))
+  assert(await hasText('Hidden file'))
+  assert(!(await hasText(fixture + '/empty')))
+  await setFilter('all')
+  assert(await hasText('Obrázky (4)'))
+  await setFilter('visible')
   assert(await hasText('12 × 8 px'))
   assert(await hasText('6 × 4 px'))
   assert(await hasText('Lazy'))
@@ -652,6 +743,7 @@ async function run() {
   await evaluate(app, `const input = document.querySelector('#manual-url')
     input.value = ${JSON.stringify(fixture + '/redirect')}; input.form.requestSubmit()`)
   await until(async () => await indicator() === 'Ověřování…', 'index indicator reset while loading')
+  assert(!(await hasText(fixture + '/image/canonical?variant=original')))
   assert.equal(await indicatorColor(), 'rgb(115, 115, 115)')
   await until(() => hasText(fixture + '/image/manual?variant=original'), 'updated images after changing the selected URL')
   assert.equal(await evaluate(app, 'document.querySelector("main h1").textContent'), 'Obrázky')
@@ -673,6 +765,7 @@ async function run() {
 const cutoff = setTimeout(() => browser.kill('SIGTERM'), 120000)
 try {
   const checks = async () => {
+    if (process.env.AXO_PUBLIC_IMAGES) return checkPublicImages()
     if (process.env.AXO_SCREENSHOT_ONLY) return checkScreenshots()
     if (process.env.AXO_EDITOR_ONLY) return checkEditor()
     await checkConverter()

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import type { ImageMetadata, WorkspaceImage } from '../lib/imageWorkspace'
+import type { ImageMetadata, WebWorkspaceImage, WorkspaceImage } from '../lib/imageWorkspace'
 import { requestWebImage } from '../lib/webImageTransfer'
 import { downloadImage, downloadZip, safeFilename, webpName } from '../lib/webp'
 
@@ -27,9 +27,20 @@ function exportName(image: WorkspaceImage, name: string | undefined, format: str
 type Request = (index: number, mode: 'metadata' | 'file', signal: AbortSignal) =>
   ReturnType<typeof requestWebImage>
 
-function WebImageRow({ image, index, checked, onCheck, name, onRename, request, onDownload, onEdit, onCopy, busy }: {
-  image: WorkspaceImage
-  index: number
+type Filter = 'visible' | 'hidden' | 'all'
+const filters = { visible: 'Viditelné obrázky', hidden: 'Skryté obrázky', all: 'Všechny obrázky' }
+
+function altLabel(alt?: string | null) {
+  return alt === null ? 'Chybí' : alt || 'Prázdný'
+}
+
+function visibility(visible?: boolean) {
+  return visible === undefined ? 'Neznámá' : visible ? 'Viditelný' : 'Skrytý'
+}
+
+function WebImageRow({ image, filter, checked, onCheck, name, onRename, request, onDownload, onEdit, onCopy, busy }: {
+  image: WebWorkspaceImage
+  filter: Filter
   checked: boolean
   onCheck: (value: boolean) => void
   name: string
@@ -52,7 +63,7 @@ function WebImageRow({ image, index, checked, onCheck, name, onRename, request, 
     const observer = new IntersectionObserver(([entry]) => {
       if (!entry.isIntersecting) return
       observer.disconnect()
-      void request(index, 'metadata', controller.signal).then(
+      void request(image.captureIndex, 'metadata', controller.signal).then(
         ({ format, bytes }) => setFileInfo({ format, bytes }),
         () => {},
       )
@@ -62,9 +73,11 @@ function WebImageRow({ image, index, checked, onCheck, name, onRename, request, 
       observer.disconnect()
       controller.abort()
     }
-  }, [index, image.sourceUrl, request])
+  }, [image.captureIndex, image.sourceUrl, request])
 
-  const { alt, width, height, renderedWidth, renderedHeight, loading } = image.original.metadata
+  const occurrence = (filter === 'all' ? undefined : image.occurrences.find(({ visible }) => visible === (filter === 'visible')))
+    ?? image.occurrences.find(({ visible }) => visible) ?? image.occurrences[0]
+  const { alt, width, height, renderedWidth, renderedHeight, loading, visible } = occurrence
   return (
     <article ref={row} className="grid gap-3 rounded border border-neutral-200 p-3 sm:grid-cols-[10rem_minmax(0,1fr)]">
       {image.sourceUrl && !previewFailed
@@ -80,7 +93,8 @@ function WebImageRow({ image, index, checked, onCheck, name, onRename, request, 
           {image.original.name ?? 'Neznámý původní název'}
         </label>
         <dl className="grid gap-x-4 gap-y-1 break-all text-sm sm:grid-cols-[auto_minmax(0,1fr)]">
-          <dt>ALT</dt><dd>{alt === null ? 'Chybí' : alt || 'Prázdný'}</dd>
+          <dt>ALT</dt><dd>{altLabel(alt)}</dd>
+          <dt>Viditelnost</dt><dd>{visibility(visible)}</dd>
           <dt>Formát</dt><dd>{fileInfo.format ?? 'Neznámý'}</dd>
           <dt>Velikost souboru</dt><dd>{fileInfo.bytes === undefined ? 'Neznámá' : `${fileInfo.bytes.toLocaleString('cs-CZ')} B`}</dd>
           <dt>Originální rozměry</dt><dd>{dimensions(width ?? previewDimensions?.width, height ?? previewDimensions?.height)}</dd>
@@ -88,6 +102,16 @@ function WebImageRow({ image, index, checked, onCheck, name, onRename, request, 
           <dt>Načítání</dt><dd>{loading === 'lazy' ? 'Lazy' : loading === 'eager' ? 'Eager' : 'Neznámé'}</dd>
           <dt>Zdrojová URL</dt><dd>{image.sourceUrl ?? 'Nedostupná'}</dd>
         </dl>
+        {image.occurrences.length > 1 && (
+          <details className="text-sm">
+            <summary className="cursor-pointer">Výskyty ({image.occurrences.length})</summary>
+            <ul className="mt-1 space-y-1">
+              {image.occurrences.map((entry, order) => (
+                <li key={order}>{order + 1}. {visibility(entry.visible)} · ALT: {altLabel(entry.alt)} · {dimensions(entry.renderedWidth, entry.renderedHeight)}</li>
+              ))}
+            </ul>
+          </details>
+        )}
         <label className="flex flex-wrap items-center gap-2 text-sm">
           Výstupní název
           <input className={field} value={name} disabled={busy} onChange={(event) => onRename(event.target.value)} />
@@ -106,11 +130,12 @@ function WebImageRow({ image, index, checked, onCheck, name, onRename, request, 
 }
 
 export function Images({ images, request, onImport, onEdit }: {
-  images: WorkspaceImage[]
+  images: WebWorkspaceImage[]
   request?: Request
   onImport: (images: WorkspaceImage[], activate: boolean) => void
   onEdit: (image: WorkspaceImage) => void
 }) {
+  const [filter, setFilter] = useState<Filter>('visible')
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [names, setNames] = useState<Record<string, string>>({})
   const [prefix, setPrefix] = useState('')
@@ -119,17 +144,20 @@ export function Images({ images, request, onImport, onEdit }: {
   const currentOperation = useRef<AbortController | null>(null)
   useEffect(() => () => currentOperation.current?.abort(), [])
 
-  const selection = images.flatMap((image, index) => selected.has(image.id) ? [index] : [])
+  const listed = filter === 'all' ? images : images.filter(({ occurrences }) =>
+    occurrences.some(({ visible }) => visible === (filter === 'visible')))
+  const selection = listed.filter(({ id }) => selected.has(id))
+  const hasVisibility = images.some(({ occurrences }) => occurrences.some(({ visible }) => visible !== undefined))
 
   function renameSelected() {
     if (!prefix.trim()) return
     setNames((previous) => ({
       ...previous,
-      ...Object.fromEntries(selection.map((index, order) => [images[index].id, `${prefix.trim()}-${order + 1}`])),
+      ...Object.fromEntries(selection.map(({ id }, order) => [id, `${prefix.trim()}-${order + 1}`])),
     }))
   }
 
-  async function process(indices: number[], operation: 'download' | 'zip' | 'import' | 'edit') {
+  async function process(items: WebWorkspaceImage[], operation: 'download' | 'zip' | 'import' | 'edit') {
     if (!request || currentOperation.current) return
     const controller = new AbortController()
     currentOperation.current = controller
@@ -139,11 +167,10 @@ export function Images({ images, request, onImport, onEdit }: {
     let bytes = 0
 
     try {
-      for (const index of indices) {
+      for (const image of items) {
         if (controller.signal.aborted) return
         try {
-          const image = images[index]
-          const result = await request(index, 'file', controller.signal)
+          const result = await request(image.captureIndex, 'file', controller.signal)
           if (!result.base64 || bytes + result.bytes > 128 * 1024 * 1024) continue
           const content = Uint8Array.from(atob(result.base64), (character) => character.charCodeAt(0))
           const name = exportName(image, names[image.id], result.format)
@@ -159,7 +186,7 @@ export function Images({ images, request, onImport, onEdit }: {
         setMessage('Žádný z vybraných obrázků se nepodařilo načíst.')
         return
       }
-      const skipped = indices.length - files.length
+      const skipped = items.length - files.length
       if (operation === 'zip') await downloadZip(files, 'axo-obrazky.zip')
       if (operation === 'download') downloadImage(files[0].blob, files[0].name)
       if (operation === 'import' || operation === 'edit') {
@@ -196,13 +223,25 @@ export function Images({ images, request, onImport, onEdit }: {
 
   return (
     <section className="space-y-3">
-      <h2 className="font-semibold">Obrázky ({images.length})</h2>
+      <h2 className="font-semibold">Obrázky ({listed.length})</h2>
+      <label className="flex items-center gap-2 text-sm">
+        Zobrazit
+        <select className={field} disabled={busy} value={filter} onChange={(event) => {
+          setFilter(event.target.value as Filter)
+          setSelected(new Set())
+        }}>
+          {Object.entries(filters).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+        </select>
+      </label>
+      {images.length > 0 && !hasVisibility && (
+        <p className="text-sm">Pro rozlišení viditelnosti aktualizujte Data Bridge na 0.4.4. Starší výsledky najdete ve filtru Všechny obrázky.</p>
+      )}
       {!request && images.length > 0 && <p className="text-sm">Pro úplná metadata a práci se soubory použijte Data Bridge 0.4.2 nebo novější.</p>}
-      {images.length > 0 && (
+      {listed.length > 0 && (
         <div className="flex flex-wrap items-center gap-2">
           <button type="button" className={action} disabled={busy}
-            onClick={() => setSelected(selection.length === images.length ? new Set() : new Set(images.map(({ id }) => id)))}>
-            {selection.length === images.length ? 'Zrušit výběr' : 'Vybrat vše'}
+            onClick={() => setSelected(selection.length === listed.length ? new Set() : new Set(listed.map(({ id }) => id)))}>
+            {selection.length === listed.length ? 'Zrušit výběr' : 'Vybrat vše'}
           </button>
           <button type="button" className={action} disabled={busy || !request || selection.length === 0}
             onClick={() => void process(selection, 'zip')}>Stáhnout ZIP</button>
@@ -217,8 +256,8 @@ export function Images({ images, request, onImport, onEdit }: {
         </div>
       )}
       {message && <p role="status" className="text-sm">{message}</p>}
-      {images.map((image, index) => (
-        <WebImageRow key={image.id} image={image} index={index} checked={selected.has(image.id)} busy={busy}
+      {listed.map((image) => (
+        <WebImageRow key={image.id} image={image} filter={filter} checked={selected.has(image.id)} busy={busy}
           request={request} name={names[image.id] ?? image.outputName ?? ''} onRename={(name) => setNames({ ...names, [image.id]: name })}
           onCheck={(checked) => setSelected((previous) => {
             const next = new Set(previous)
@@ -226,7 +265,7 @@ export function Images({ images, request, onImport, onEdit }: {
             else next.delete(image.id)
             return next
           })}
-          onDownload={() => void process([index], 'download')} onEdit={() => void process([index], 'edit')} onCopy={() => void copy(image.sourceUrl ?? '')} />
+          onDownload={() => void process([image], 'download')} onEdit={() => void process([image], 'edit')} onCopy={() => void copy(image.sourceUrl ?? '')} />
       ))}
     </section>
   )

@@ -27,6 +27,8 @@ Data Bridge potřebuje přístup ke kartám a k HTTP(S) stránkám. Seznam vynec
 
 Pro rozšířená metadata, stahování a předávání obrázků do konvertoru použijte Data Bridge 0.4.2 nebo novější. Rozšíření načítá pouze HTTP(S) adresy obrázků z aktuálního snímku. Adresy obrázků zachovávají query, aby například CDN vrátila správnou variantu. Načítání souborů probíhá bez přihlašovacích údajů. Soubor s odpovědí jiného typu než `image/*`, soubor nad 12 MiB nebo soubor nedostupný do 12 sekund se přeskočí. Dávka přenese nejvýš 128 MiB a při částečném úspěchu ukáže počet přeskočených obrázků.
 
+Od verze 0.4.4 se obrázky dají filtrovat podle viditelnosti v analyzovaném DOM. Výchozí filtr zahrnuje i vykreslené obrázky pod okrajem obrazovky. Varianty vybírá prohlížeč přes `currentSrc`. Opakované URL souboru se slučují bez ztráty ALT textů a údajů o výskytech. Nativně odložené obrázky AXO načte bez posouvání stránky. Obsah, který se do DOM přidá až po interakci uživatele, se objeví po nové analýze.
+
 ## Screenshot
 
 Vyberte URL v horní liště a v **Obrázky → Screenshot** zvolte režim. Snímání začne po kliknutí na **Pořídit snímek**. Vyžaduje Data Bridge 0.4.3. Pokud karta ještě nemá dočasné oprávnění Chrome `activeTab`, potvrďte ho kliknutím na ikonu rozšíření na cílové kartě. Stejnou akci lze vyvolat zkratkou Alt + Shift + S, pokud ji prohlížeč přiřadil. V režimu Element můžete zadat CSS selektor v hlavním rámci nebo kliknout na prvek přímo na stránce. V režimu Area přetáhněte rámeček přes viditelnou část karty. Výběr lze zrušit klávesou Esc.

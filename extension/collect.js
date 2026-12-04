@@ -1,6 +1,6 @@
 // Chrome serializes this function for execution in the top frame's isolated world.
 /** @param {string} expectedUrl */
-export function collectMetadata(expectedUrl) {
+export async function collectMetadata(expectedUrl) {
   if (location.href !== expectedUrl) return null
 
   const maxItems = 250
@@ -46,6 +46,117 @@ export function collectMetadata(expectedUrl) {
     return text(document.head?.querySelector(`meta[name="${name}" i]`)?.getAttribute('content'))
   }
 
+  /** @param {HTMLImageElement} image */
+  function isVisible(image) {
+    if (!image.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) return false
+    const box = image.getBoundingClientRect()
+    let { left, top, right, bottom } = box
+    if (bottom <= top || right <= left) return false
+    let fixed = false
+
+    for (let element = /** @type {HTMLElement | null} */ (image); element; element = element.parentElement) {
+      const style = getComputedStyle(element)
+      if (style.position === 'fixed') fixed = true
+      if (style.clip === 'rect(0px, 0px, 0px, 0px)' || style.clipPath === 'inset(50%)') return false
+      if (element === image || element === document.scrollingElement) continue
+      const horizontal = ['hidden', 'clip'].includes(style.overflowX)
+      const vertical = ['hidden', 'clip'].includes(style.overflowY)
+      if (!horizontal && !vertical) continue
+
+      const ancestor = element.getBoundingClientRect()
+      if (horizontal) {
+        left = Math.max(left, ancestor.left)
+        right = Math.min(right, ancestor.right)
+      }
+      if (vertical) {
+        top = Math.max(top, ancestor.top)
+        bottom = Math.min(bottom, ancestor.bottom)
+      }
+      if (bottom <= top || right <= left) return false
+    }
+
+    if (fixed) return right > 0 && bottom > 0 && left < innerWidth && top < innerHeight
+    const root = document.scrollingElement ?? document.documentElement
+    return right + scrollX > 0 && bottom + scrollY > 0 &&
+      left + scrollX < root.scrollWidth && top + scrollY < root.scrollHeight
+  }
+
+  const imageElements = Array.from(document.images)
+  if (imageElements.length > maxItems) truncated = true
+  const candidates = imageElements.slice(0, maxItems).map((image) => ({
+    image, visible: isVisible(image), loading: image.loading === 'lazy' ? 'lazy' : 'eager',
+  }))
+
+  // Resolve native lazy candidates below the fold without scrolling the page.
+  // An auto-size candidate must keep its rendered slot width while eager loading.
+  /** @type {(() => void)[]} */
+  const restore = []
+  /** @param {Element} element @param {string} attribute @param {string} value */
+  function temporaryAttribute(element, attribute, value) {
+    const previous = element.getAttribute(attribute)
+    if (previous === value) return
+    element.setAttribute(attribute, value)
+    restore.push(() => {
+      if (element.getAttribute(attribute) !== value) return
+      if (previous === null) element.removeAttribute(attribute)
+      else element.setAttribute(attribute, previous)
+    })
+  }
+
+  for (const { image, visible, loading } of candidates) {
+    if (!visible || loading !== 'lazy' || image.currentSrc) continue
+    const sources = image.parentElement?.tagName === 'PICTURE'
+      ? Array.from(image.parentElement.querySelectorAll('source')) : []
+    for (const candidate of [image, ...sources]) {
+      const sizes = candidate.getAttribute('sizes')
+      if (sizes && /^auto(?:\s*,|\s*$)/i.test(sizes.trim())) {
+        temporaryAttribute(candidate, 'sizes', `${image.getBoundingClientRect().width}px`)
+      }
+    }
+    temporaryAttribute(image, 'loading', 'eager')
+  }
+
+  let images
+  try {
+    if (restore.length) {
+      const pending = candidates.filter(({ visible, image }) => visible && !image.currentSrc)
+      await Promise.race([
+        Promise.allSettled(pending.map(({ image }) => image.decode())),
+        new Promise((resolve) => setTimeout(resolve, 1200)),
+      ])
+    }
+    if (location.href !== expectedUrl) return null
+    images = candidates.filter(({ image }) => image.isConnected).map(({ image, loading }) => {
+      const visible = isVisible(image)
+      const { width, height } = image.getBoundingClientRect()
+      // A hidden plain img can have a declared source without an active candidate.
+      const source = image.currentSrc || (!visible && !image.srcset && image.parentElement?.tagName !== 'PICTURE'
+        ? image.getAttribute('src') : '')
+      let url = ''
+      if (source?.trim()) {
+        try {
+          const address = new URL(source, document.baseURI)
+          if (['http:', 'https:'].includes(address.protocol) && !address.username &&
+              !address.password && address.href.length <= 8192) url = address.href
+        } catch {
+          // Unavailable source.
+        }
+      }
+      return {
+        url,
+        visible,
+        alt: image.getAttribute('alt') === null ? null : text(image.getAttribute('alt')),
+        width: image.naturalWidth || undefined,
+        height: image.naturalHeight || undefined,
+        renderedWidth: width,
+        renderedHeight: height,
+        loading,
+      }
+    })
+  } finally {
+    for (const reset of restore.reverse()) reset()
+  }
+
   const structured = collect('script[type="application/ld+json" i]', (element) => {
     const source = element.textContent ?? ''
     if (source.length > 24000) {
@@ -77,30 +188,7 @@ export function collectMetadata(expectedUrl) {
         ? '' : text(/** @type {HTMLElement} */ (element).innerText),
     })),
     links: collect('a[href]', (element) => httpUrl(element.getAttribute('href'))).filter(Boolean),
-    images: collect('img', (element) => {
-      const image = /** @type {HTMLImageElement} */ (element)
-      const source = image.currentSrc || image.getAttribute('src')
-      let url = ''
-      if (source?.trim()) {
-        try {
-          const address = new URL(source, document.baseURI)
-          if (['http:', 'https:'].includes(address.protocol) && !address.username &&
-              !address.password && address.href.length <= 8192) url = address.href
-        } catch {
-          // Unavailable source.
-        }
-      }
-      const { width, height } = image.getBoundingClientRect()
-      return {
-        url,
-        alt: image.getAttribute('alt') === null ? null : text(image.getAttribute('alt')),
-        width: image.naturalWidth || undefined,
-        height: image.naturalHeight || undefined,
-        renderedWidth: width,
-        renderedHeight: height,
-        loading: image.loading === 'lazy' ? 'lazy' : 'eager',
-      }
-    }),
+    images,
     openGraph: collect('head meta[property^="og:" i], head meta[name^="og:" i]', (element) => {
       const name = text(element.getAttribute('property') || element.getAttribute('name'))
       const value = element.getAttribute('content') ?? ''
