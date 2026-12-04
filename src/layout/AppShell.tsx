@@ -1,0 +1,38 @@
+import type { ReactNode } from 'react'
+import type { Screen } from '../App'
+
+interface AppShellProps {
+  screen: Screen
+  onNavigate: (screen: Screen) => void
+  children: ReactNode
+}
+
+export function AppShell({ screen, onNavigate, children }: AppShellProps) {
+  return (
+    <div className="app-shell">
+      <header className="app-header flex items-center">
+        <button type="button" className="brand" onClick={() => onNavigate('Dashboard')} aria-label="AXO Dashboard">
+          AXO
+        </button>
+        <nav className="flex items-center gap-1" aria-label="Main navigation">
+          {(['Dashboard', 'Tools'] as const).map((item) => (
+            <button key={item} type="button" className="nav-item"
+              aria-current={screen === item ? 'page' : undefined} onClick={() => onNavigate(item)}>
+              {item}
+            </button>
+          ))}
+        </nav>
+        <button type="button" className="nav-item settings-button" aria-label="Settings"
+          title="Settings" aria-current={screen === 'Settings' ? 'page' : undefined}
+          onClick={() => onNavigate('Settings')}>
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+            strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M10 3h4l.6 2.6 1.5.9 2.6-.8 2 3.5-2 1.8v2l2 1.8-2 3.5-2.6-.8-1.5.9L14 21h-4l-.6-2.6-1.5-.9-2.6.8-2-3.5 2-1.8v-2l-2-1.8 2-3.5 2.6.8 1.5-.9L10 3Z" />
+            <circle cx="12" cy="12" r="3" />
+          </svg>
+        </button>
+      </header>
+      <main className="main-content">{children}</main>
+    </div>
+  )
+}

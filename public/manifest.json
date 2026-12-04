@@ -1,0 +1,23 @@
+{
+  "manifest_version": 3,
+  "name": "AXO Extension",
+  "version": "0.1.0",
+  "description": "A personal workspace in its own browser tab.",
+  "minimum_chrome_version": "116",
+  "action": {
+    "default_title": "Open AXO",
+    "default_icon": {
+      "16": "icons/axo-16.png",
+      "32": "icons/axo-32.png"
+    }
+  },
+  "icons": {
+    "16": "icons/axo-16.png",
+    "32": "icons/axo-32.png",
+    "48": "icons/axo-48.png",
+    "128": "icons/axo-128.png"
+  },
+  "background": {
+    "service_worker": "background.js"
+  }
+}
