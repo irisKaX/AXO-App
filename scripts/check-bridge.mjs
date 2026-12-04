@@ -345,7 +345,28 @@ async function checkScreenshots() {
   await until(() => evaluate(app, `document.querySelector('${activePanel} article').textContent.includes('Převedeno')`), 'actual screenshot converted to WebP')
   await click('Screenshot')
   assert.equal(await articles(), 5)
-  console.log('Verified actual Viewport, Full Page, CSS and pointer Element, and Area PNG captures, clipboard, and converter.')
+  await setMode('area')
+  await click('Pořídit snímek')
+  await until(() => evaluate(subject, 'document.body.parentElement.textContent.includes("Přetáhněte oblast")'), 'area picker ready to cancel')
+  await call('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 }, subject)
+  await until(() => evaluate(app, `Boolean(document.querySelector('${activePanel} [role=alert]'))`), 'picker cancellation')
+  assert.equal(await articles(), 5)
+  assert(!(await evaluate(subject, 'document.body.parentElement.textContent.includes("Přetáhněte oblast")')))
+
+  await evaluate(app, 'document.querySelector(".url-trigger").click()')
+  const manual = fixture + '/screenshot-fixture?manual=1'
+  await evaluate(app, `const input = document.querySelector('#manual-url')
+    input.value = ${JSON.stringify(manual)}; input.form.requestSubmit()`)
+  await setMode('viewport')
+  await click('Pořídit snímek')
+  await until(() => evaluate(app, 'document.body.textContent.includes("Klikněte na ikonu AXO")'), 'manual URL screenshot asks for a new grant')
+  execFileSync('xdotool', ['search', '--onlyvisible', '--name', 'Screenshot fixture', 'windowfocus'])
+  execFileSync('xdotool', ['key', 'alt+shift+s'])
+  await waitResult(6)
+  assert.deepEqual(await colorAt(60, 100), [34, 170, 68, 255])
+  const { targetInfos } = await call('Target.getTargets')
+  assert(!targetInfos.some((target) => target.url === manual))
+  console.log('Verified actual Viewport, Full Page, CSS and pointer Element, and Area PNG captures, clipboard, converter, cancellation, and manual URL cleanup.')
 }
 
 async function run() {
