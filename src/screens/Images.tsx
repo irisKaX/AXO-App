@@ -77,7 +77,8 @@ function WebImageRow({ image, filter, checked, onCheck, name, onRename, request,
 
   const occurrence = (filter === 'all' ? undefined : image.occurrences.find(({ visible }) => visible === (filter === 'visible')))
     ?? image.occurrences.find(({ visible }) => visible) ?? image.occurrences[0]
-  const { alt, width, height, renderedWidth, renderedHeight, loading, visible } = occurrence
+  const { alt, width, height, renderedWidth, renderedHeight, loading, visible, kind } = occurrence
+  const inline = image.sourceUrl?.startsWith('data:')
   return (
     <article ref={row} className="grid gap-3 rounded border border-neutral-200 p-3 sm:grid-cols-[10rem_minmax(0,1fr)]">
       {image.sourceUrl && !previewFailed
@@ -93,21 +94,22 @@ function WebImageRow({ image, filter, checked, onCheck, name, onRename, request,
           {image.original.name ?? 'Neznámý původní název'}
         </label>
         <dl className="grid gap-x-4 gap-y-1 break-all text-sm sm:grid-cols-[auto_minmax(0,1fr)]">
-          <dt>ALT</dt><dd>{altLabel(alt)}</dd>
+          {kind === 'background' && <><dt>Typ</dt><dd>Pozadí CSS</dd></>}
+          <dt>ALT</dt><dd>{kind === 'background' ? 'Nepoužívá se' : altLabel(alt)}</dd>
           <dt>Viditelnost</dt><dd>{visibility(visible)}</dd>
           <dt>Formát</dt><dd>{fileInfo.format ?? 'Neznámý'}</dd>
           <dt>Velikost souboru</dt><dd>{fileInfo.bytes === undefined ? 'Neznámá' : `${fileInfo.bytes.toLocaleString('cs-CZ')} B`}</dd>
           <dt>Originální rozměry</dt><dd>{dimensions(width ?? previewDimensions?.width, height ?? previewDimensions?.height)}</dd>
           <dt>Vykreslené rozměry</dt><dd>{dimensions(renderedWidth, renderedHeight)}</dd>
           <dt>Načítání</dt><dd>{loading === 'lazy' ? 'Lazy' : loading === 'eager' ? 'Eager' : 'Neznámé'}</dd>
-          <dt>Zdrojová URL</dt><dd>{image.sourceUrl ?? 'Nedostupná'}</dd>
+          <dt>Zdrojová URL</dt><dd>{inline ? 'Vložený obrázek (data:)' : image.sourceUrl ?? 'Nedostupná'}</dd>
         </dl>
         {image.occurrences.length > 1 && (
           <details className="text-sm">
             <summary className="cursor-pointer">Výskyty ({image.occurrences.length})</summary>
             <ul className="mt-1 space-y-1">
               {image.occurrences.map((entry, order) => (
-                <li key={order}>{order + 1}. {visibility(entry.visible)} · ALT: {altLabel(entry.alt)} · {dimensions(entry.renderedWidth, entry.renderedHeight)}</li>
+                <li key={order}>{order + 1}. {visibility(entry.visible)} · {entry.kind === 'background' ? 'Pozadí CSS' : `ALT: ${altLabel(entry.alt)}`} · {dimensions(entry.renderedWidth, entry.renderedHeight)}</li>
               ))}
             </ul>
           </details>
@@ -121,7 +123,7 @@ function WebImageRow({ image, filter, checked, onCheck, name, onRename, request,
           <button type="button" className={action} disabled={busy || !request || !image.sourceUrl} onClick={onEdit}>Upravit obrázek</button>
           {image.sourceUrl && <>
             <button type="button" className={action} onClick={onCopy}>Kopírovat URL</button>
-            <a className={action} href={image.sourceUrl} target="_blank" rel="noopener noreferrer">Otevřít originál</a>
+            {!inline && <a className={action} href={image.sourceUrl} target="_blank" rel="noopener noreferrer">Otevřít originál</a>}
           </>}
         </div>
       </div>
@@ -129,8 +131,9 @@ function WebImageRow({ image, filter, checked, onCheck, name, onRename, request,
   )
 }
 
-export function Images({ images, request, onImport, onEdit }: {
+export function Images({ images, visibilityAvailable, request, onImport, onEdit }: {
   images: WebWorkspaceImage[]
+  visibilityAvailable: boolean
   request?: Request
   onImport: (images: WorkspaceImage[], activate: boolean) => void
   onEdit: (image: WorkspaceImage) => void
@@ -144,10 +147,9 @@ export function Images({ images, request, onImport, onEdit }: {
   const currentOperation = useRef<AbortController | null>(null)
   useEffect(() => () => currentOperation.current?.abort(), [])
 
-  const listed = filter === 'all' ? images : images.filter(({ occurrences }) =>
+  const listed = filter === 'all' ? images : !visibilityAvailable ? [] : images.filter(({ occurrences }) =>
     occurrences.some(({ visible }) => visible === (filter === 'visible')))
   const selection = listed.filter(({ id }) => selected.has(id))
-  const hasVisibility = images.some(({ occurrences }) => occurrences.some(({ visible }) => visible !== undefined))
 
   function renameSelected() {
     if (!prefix.trim()) return
@@ -223,18 +225,20 @@ export function Images({ images, request, onImport, onEdit }: {
 
   return (
     <section className="space-y-3">
-      <h2 className="font-semibold">Obrázky ({listed.length})</h2>
+      <h2 className="font-semibold">Obrázky{(visibilityAvailable || filter === 'all') && ` (${listed.length})`}</h2>
       <label className="flex items-center gap-2 text-sm">
         Zobrazit
         <select className={field} disabled={busy} value={filter} onChange={(event) => {
           setFilter(event.target.value as Filter)
           setSelected(new Set())
         }}>
-          {Object.entries(filters).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+          {Object.entries(filters).map(([value, label]) => <option key={value} value={value} disabled={!visibilityAvailable && value !== 'all'}>{label}</option>)}
         </select>
       </label>
-      {images.length > 0 && !hasVisibility && (
-        <p className="text-sm">Pro rozlišení viditelnosti aktualizujte Data Bridge na 0.4.4. Starší výsledky najdete ve filtru Všechny obrázky.</p>
+      {!visibilityAvailable && (
+        <p role="status" className="text-sm">Viditelnost nelze určit. Připojený Data Bridge neposlal údaje
+          o viditelnosti. Aktualizujte rozšíření na 0.4.5 nebo novější. Ve filtru Všechny obrázky
+          zůstávají dostupné záznamy bez ověřené viditelnosti.</p>
       )}
       {!request && images.length > 0 && <p className="text-sm">Pro úplná metadata a práci se soubory použijte Data Bridge 0.4.2 nebo novější.</p>}
       {listed.length > 0 && (

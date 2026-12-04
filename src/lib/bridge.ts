@@ -16,10 +16,12 @@ export type PageMetadata = {
   robots: Pair[]
   headings: { level: number; text: string }[]
   links: string[]
+  imageVisibility?: true
   images: {
     url: string
     alt: string | null
     visible?: boolean
+    kind?: 'image' | 'background'
     width?: number
     height?: number
     renderedWidth?: number

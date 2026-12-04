@@ -14,7 +14,7 @@ const fixturePng = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAwAAAAICAIAAABChommAAAA
 const server = createServer((request, response) => {
   const address = new URL(request.url, 'http://localhost')
   const page = address.pathname
-  if (page.startsWith('/image/') || page === '/empty' || page === '/missing' || page === '/hidden') {
+  if (page.startsWith('/image/') || page === '/empty' || page === '/missing' || page === '/hidden' || page === '/css-photo') {
     const ok = !page.startsWith('/image/') || address.searchParams.get('variant') === 'original'
     response.writeHead(ok ? 200 : 404, { 'Content-Type': 'image/png' })
     response.end(ok ? fixturePng : undefined)
@@ -47,7 +47,13 @@ const server = createServer((request, response) => {
       '<a href="/internal${page}">Internal fixture</a><a href="https://example.test/external${page}">External fixture</a>' +
       '<picture><source media="(max-width:0px)" srcset="/image${page}?variant=alternative"><source srcset="/image${page}?variant=original"><img src="/image${page}?variant=fallback" width="6" height="4" alt="Fixture ${page}"></picture>' +
       '<div style="display:none"><img src="/image${page}?variant=original" alt="Hidden duplicate"><img src="/hidden" alt="Hidden file"></div>' +
-      '<img src="/missing"><div style="height:6000px"></div><img src="/empty" loading="lazy" width="12" height="8" alt="">'</script>`)
+      '<img src="/missing"><div style="height:6000px"></div><img src="/empty" loading="lazy" width="12" height="8" alt="">'</script>
+    <script>if (location.pathname === '/canonical') setTimeout(() => {
+      const background = document.createElement('div')
+      background.id = 'css-fixture'
+      background.style.cssText = 'position:fixed;left:8px;top:8px;width:50px;height:40px;background-image:linear-gradient(transparent, transparent),url("/css-photo");background-repeat:no-repeat'
+      document.body.append(background)
+    }, 240)</script>`)
 })
 await new Promise((done) => server.listen(0, '127.0.0.1', done))
 const fixture = `http://127.0.0.1:${server.address().port}`
@@ -540,18 +546,18 @@ async function checkPublicImages() {
   await click('b.textContent.trim() === "Obrázky"')
   const panel = '[role=tabpanel]:not([hidden])'
   const list = () => evaluate(app, `Array.from(document.querySelectorAll('${panel} article'),
-    row => Array.from(row.querySelectorAll('dd')).at(-1).textContent)`)
+    row => row.querySelector('img')?.getAttribute('src') ?? Array.from(row.querySelectorAll('dd')).at(-1).textContent)`)
   const setFilter = (filter) => evaluate(app, `(() => {
     const select = document.querySelector('${panel} select')
     select.value = ${JSON.stringify(filter)}
     select.dispatchEvent(new Event('change', { bubbles: true }))
   })()`)
   await until(async () => (await list()).length > 5, 'Oneplay visible image cards')
-  const visible = (await list()).filter(url => url !== 'Nedostupná')
+  const visible = (await list()).filter(url => /^(?:https?:|data:)/.test(url))
   await setFilter('hidden')
-  const hidden = (await list()).filter(url => url !== 'Nedostupná')
+  const hidden = (await list()).filter(url => /^(?:https?:|data:)/.test(url))
   await setFilter('all')
-  const all = (await list()).filter(url => url !== 'Nedostupná')
+  const all = (await list()).filter(url => /^(?:https?:|data:)/.test(url))
   const fileKey = (url) => new URL(url).href.split('#')[0]
   assert.equal(new Set(all.map(fileKey)).size, all.length, 'live image files are deduplicated')
   assert(visible.every(url => all.some(entry => fileKey(entry) === fileKey(url))))
@@ -567,9 +573,69 @@ async function checkPublicImages() {
   })`)
   assert(dom.belowFold.some(url => visible.some(entry => fileKey(entry) === fileKey(url))), 'live list includes images below the fold')
   assert(dom.cssHidden > 0 && hidden.length > 0, 'live page has hidden image files that can be inspected separately')
+  const widgetUrl = 'https://widget.o2.cz/content/widget/icon_1.svg'
+  assert(visible.includes(widgetUrl), 'the visible O2 CSS widget has the exact URL in AXO')
+  const box = await evaluate(subject, `(() => {
+    const element = Array.from(document.querySelectorAll('body *')).find(el => {
+      const rect = el.getBoundingClientRect()
+      return getComputedStyle(el).backgroundImage.includes(${JSON.stringify(widgetUrl)}) &&
+        document.elementsFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2).includes(el)
+    })
+    if (!element) return null
+    window.axoProbe = { element, inline: element.style.backgroundImage }
+    const rect = element.getBoundingClientRect()
+    return { x: Math.floor(rect.left + rect.width / 2 - 8 + scrollX),
+      y: Math.floor(rect.top + rect.height / 2 - 8 + scrollY), width: 16, height: 16, scale: 1 }
+  })()`)
+  assert(box, 'the CSS widget is present in the viewport hit stack')
+  const pixelRegion = () => call('Page.captureScreenshot', { clip: box, fromSurface: true }, subject)
+  const painted = (await pixelRegion()).data
+  try {
+    await evaluate(subject, 'window.axoProbe.element.style.backgroundImage = "none"')
+    await delay(120)
+    assert.notEqual((await pixelRegion()).data, painted, 'removing that exact CSS background changes the rendered pixels')
+  } finally {
+    await evaluate(subject, 'window.axoProbe.element.style.backgroundImage = window.axoProbe.inline; delete window.axoProbe')
+  }
+  const onscreen = await evaluate(subject, `(() => {
+    const sources = new Set(${JSON.stringify(visible.filter(url => url.startsWith('http'))) })
+    for (const image of document.images) {
+      if (!sources.has(image.currentSrc) || !image.naturalWidth || !image.checkVisibility({checkOpacity:true,checkVisibilityCSS:true})) continue
+      image.scrollIntoView({block:'center', inline:'nearest', behavior:'instant'})
+      const rect = image.getBoundingClientRect()
+      if (document.elementsFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2).includes(image))
+        return { url: image.currentSrc, alt: image.alt }
+    }
+    return null
+  })()`)
+  assert(onscreen, 'a decoded HTTP image appears at its rendered coordinates and matches AXO by exact URL')
+  if (process.env.GITHUB_ACTIONS) {
+    console.log(`::notice::Oneplay matched rendered images: ${new URL(onscreen.url).pathname.split('/').pop()} (${onscreen.alt}), CSS widget icon_1.svg (verified pixels).`)
+  }
   const summary = `Oneplay: DOM ${dom.images}, CSS hidden ${dom.cssHidden}, visible files ${visible.length}, hidden files ${hidden.length}, unique files ${all.length}.`
   console.log(summary)
   if (process.env.GITHUB_ACTIONS) console.log(`::notice::${summary}`)
+}
+
+async function checkLegacyVisibility() {
+  await call('Extensions.loadUnpacked', { path: resolve(process.env.AXO_LEGACY_BRIDGE) })
+  await newPage(fixture + '/open')
+  const app = await newPage(appUrl, true)
+  const click = (predicate) => evaluate(app, `Array.from(document.querySelectorAll('button')).find(b => ${predicate}).click()`)
+  await until(() => evaluate(app, 'document.querySelector(".url-trigger")?.textContent.trim() === "Choose URL"'), 'legacy AXO')
+  await click('b.textContent.trim() === "Choose URL"')
+  await until(() => evaluate(app, 'document.querySelector(".url-dialog")?.textContent.includes("Fixture /open")'), 'legacy bridge sees the tab')
+  await click('b.textContent.includes("Fixture /open")')
+  await click('b.textContent.trim() === "Obrázky"')
+  await until(() => evaluate(app, 'document.querySelector("[role=tabpanel]:not([hidden])").textContent.includes("Viditelnost nelze určit.")'), 'incompatible visibility data warning')
+  assert.equal(await evaluate(app, 'document.querySelector("[role=tabpanel]:not([hidden]) h2").textContent'), 'Obrázky')
+  await evaluate(app, `(() => {
+    const select = document.querySelector('[role=tabpanel]:not([hidden]) select')
+    select.value = 'all'
+    select.dispatchEvent(new Event('change', { bubbles: true }))
+  })()`)
+  assert(await evaluate(app, 'document.querySelector("[role=tabpanel]:not([hidden]) article img").src.includes("variant=original")'))
+  console.log('Legacy bridge reports an unavailable visibility filter and still exposes the collected image in All.')
 }
 
 async function run() {
@@ -735,6 +801,12 @@ async function run() {
 
   await call('Page.navigate', { url: fixture + '/canonical' }, existing)
   await until(() => hasText('Metadata /canonical'), 'canonical metadata')
+  await navigateToImages()
+  assert(await hasText(fixture + '/css-photo'))
+  assert(await hasText('Pozadí CSS'))
+  assert(await evaluate(existing, `document.elementsFromPoint(12, 12).some(el => el.id === 'css-fixture') &&
+    getComputedStyle(document.getElementById('css-fixture')).backgroundImage.includes('/css-photo')`))
+
   assert.equal(await indicator(), 'Neznámý stav')
   assert.equal(await indicatorColor(), 'rgb(115, 115, 115)')
 
@@ -765,6 +837,7 @@ async function run() {
 const cutoff = setTimeout(() => browser.kill('SIGTERM'), 120000)
 try {
   const checks = async () => {
+    if (process.env.AXO_LEGACY_BRIDGE) return checkLegacyVisibility()
     if (process.env.AXO_PUBLIC_IMAGES) return checkPublicImages()
     if (process.env.AXO_SCREENSHOT_ONLY) return checkScreenshots()
     if (process.env.AXO_EDITOR_ONLY) return checkEditor()

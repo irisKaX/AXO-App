@@ -23,7 +23,7 @@ export type WorkspaceImage = {
   status: 'ready' | 'processing' | 'complete' | 'error'
 }
 
-type ImageOccurrence = ImageMetadata & { visible?: boolean }
+type ImageOccurrence = ImageMetadata & { visible?: boolean; kind?: 'image' | 'background' }
 
 export type WebWorkspaceImage = WorkspaceImage & {
   captureIndex: number
@@ -32,12 +32,12 @@ export type WebWorkspaceImage = WorkspaceImage & {
 
 export function webWorkspaceImages(data: PageMetadata): WebWorkspaceImage[] {
   const groups = new Map<string, WebWorkspaceImage>()
-  data.images.forEach(({ url, visible, ...metadata }, index) => {
+  data.images.forEach(({ url, visible, kind, ...metadata }, index) => {
     const sourceUrl = url || undefined
     const address = sourceUrl ? new URL(sourceUrl) : undefined
     if (address) address.hash = ''
     const id = address?.href ?? JSON.stringify([data.url, index])
-    const occurrence = { ...metadata, visible }
+    const occurrence = { ...metadata, visible, kind }
     const group = groups.get(id)
     if (group) {
       if (visible && !group.occurrences.some((entry) => entry.visible)) {
@@ -50,7 +50,7 @@ export function webWorkspaceImages(data: PageMetadata): WebWorkspaceImage[] {
       return
     }
 
-    const segment = address?.pathname.split('/').pop() || undefined
+    const segment = address?.protocol === 'data:' ? undefined : address?.pathname.split('/').pop() || undefined
     let name = segment
     if (segment) {
       try { name = decodeURIComponent(segment) } catch { /* Keep the original URL segment. */ }

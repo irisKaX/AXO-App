@@ -46,7 +46,77 @@ export async function collectMetadata(expectedUrl) {
     return text(document.head?.querySelector(`meta[name="${name}" i]`)?.getAttribute('content'))
   }
 
-  /** @param {HTMLImageElement} image */
+  // tabs.status=complete does not mean that client-side rendering has settled.
+  await new Promise((resolve) => {
+    let quiet = 0
+    function finish() {
+      clearTimeout(quiet)
+      clearTimeout(limit)
+      observer.disconnect()
+      resolve(undefined)
+    }
+    function changed() {
+      clearTimeout(quiet)
+      quiet = setTimeout(finish, 400)
+    }
+    const observer = new MutationObserver(changed)
+    const limit = setTimeout(finish, 1400)
+    observer.observe(document.documentElement, {
+      subtree: true, childList: true, attributes: true,
+      attributeFilter: ['src', 'srcset', 'sizes', 'style', 'class', 'hidden'],
+    })
+    changed()
+  })
+  if (location.href !== expectedUrl) return null
+
+  let inlineBytes = 0
+  /** @param {string | null | undefined} source */
+  function imageUrl(source) {
+    if (!source?.trim()) return ''
+    if (/^data:image\/[a-z0-9.+-]+[;,]/i.test(source)) {
+      if (source.length > 96000 || inlineBytes + source.length > 1024 * 1024) {
+        truncated = true
+        return ''
+      }
+      inlineBytes += source.length
+      return source
+    }
+    try {
+      const address = new URL(source, document.baseURI)
+      if (['http:', 'https:'].includes(address.protocol) && !address.username &&
+          !address.password && address.href.length <= 8192) return address.href
+    } catch {
+      // Unavailable source.
+    }
+    return ''
+  }
+
+  /** @param {string} background */
+  function backgroundUrls(background) {
+    const urls = []
+    let depth = 0
+    let quoted = false
+    let start = 0
+    for (let index = 0; index <= background.length; index++) {
+      const character = background[index]
+      if (character === '\\') { index++; continue }
+      if (character === '"') quoted = !quoted
+      if (quoted) continue
+      if (character === '(') depth++
+      if (character === ')') depth--
+      if (index === background.length || character === ',' && depth === 0) {
+        // Only a computed url() layer identifies one resource; image-set()
+        // still serializes its alternatives.
+        const match = /^url\("((?:[^"\\]|\\.)*)"\)$/.exec(background.slice(start, index).trim())
+        const url = imageUrl(match?.[1].replace(/\\(["\\])/g, '$1'))
+        if (url) urls.push(url)
+        start = index + 1
+      }
+    }
+    return urls
+  }
+
+  /** @param {Element} image */
   function isVisible(image) {
     if (!image.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) return false
     const box = image.getBoundingClientRect()
@@ -132,18 +202,9 @@ export async function collectMetadata(expectedUrl) {
       // A hidden plain img can have a declared source without an active candidate.
       const source = image.currentSrc || (!visible && !image.srcset && image.parentElement?.tagName !== 'PICTURE'
         ? image.getAttribute('src') : '')
-      let url = ''
-      if (source?.trim()) {
-        try {
-          const address = new URL(source, document.baseURI)
-          if (['http:', 'https:'].includes(address.protocol) && !address.username &&
-              !address.password && address.href.length <= 8192) url = address.href
-        } catch {
-          // Unavailable source.
-        }
-      }
       return {
-        url,
+        url: imageUrl(source),
+        kind: /** @type {const} */ ('image'),
         visible,
         alt: image.getAttribute('alt') === null ? null : text(image.getAttribute('alt')),
         width: image.naturalWidth || undefined,
@@ -156,6 +217,26 @@ export async function collectMetadata(expectedUrl) {
   } finally {
     for (const reset of restore.reverse()) reset()
   }
+
+  const backgrounds = []
+  const elements = document.querySelectorAll('html, body, body *')
+  const limit = Math.min(elements.length, 12000)
+  if (limit < elements.length) truncated = true
+  for (let index = 0; index < limit; index++) {
+    const element = elements[index]
+    const urls = backgroundUrls(getComputedStyle(element).backgroundImage)
+    if (!urls.length) continue
+    const visible = isVisible(element)
+    const { width, height } = element.getBoundingClientRect()
+    for (const url of urls) {
+      backgrounds.push({
+        url, kind: /** @type {const} */ ('background'), visible, alt: null,
+        renderedWidth: width, renderedHeight: height,
+      })
+    }
+  }
+  if (backgrounds.length > maxItems) truncated = true
+  backgrounds.sort((left, right) => Number(right.visible) - Number(left.visible))
 
   const structured = collect('script[type="application/ld+json" i]', (element) => {
     const source = element.textContent ?? ''
@@ -188,7 +269,8 @@ export async function collectMetadata(expectedUrl) {
         ? '' : text(/** @type {HTMLElement} */ (element).innerText),
     })),
     links: collect('a[href]', (element) => httpUrl(element.getAttribute('href'))).filter(Boolean),
-    images,
+    images: [...images, ...backgrounds.slice(0, maxItems)],
+    imageVisibility: /** @type {const} */ (true),
     openGraph: collect('head meta[property^="og:" i], head meta[name^="og:" i]', (element) => {
       const name = text(element.getAttribute('property') || element.getAttribute('name'))
       const value = element.getAttribute('content') ?? ''

@@ -26,6 +26,10 @@ export function ImageWorkspace({ hidden, port, url, ...page }: PageCaptureProps 
   const screenshotPort = page.connection.label === 'Connected' &&
     page.connection.version.localeCompare('0.4.3', undefined, { numeric: true }) >= 0 ? port : undefined
   const [converterImages, setConverterImages] = useState<WorkspaceImage[]>([])
+  const imageVisibility = Boolean(data && (data.images.length > 0
+    ? data.images.some(({ visible }) => typeof visible === 'boolean')
+    : data.imageVisibility === true ||
+      page.connection.label === 'Connected' && page.connection.version === '0.4.4'))
   const imageCapture = page.capture && 'data' in page.capture ? page.capture.imageCapture : undefined
   const request = useMemo(() => port && imageCapture
     ? (index: number, mode: 'metadata' | 'file', signal: AbortSignal) => requestWebImage(port, imageCapture, index, mode, signal)
@@ -83,7 +87,7 @@ export function ImageWorkspace({ hidden, port, url, ...page }: PageCaptureProps 
           aria-labelledby={`${id}-tab-${index}`} hidden={active !== index} tabIndex={0}
           className="max-h-[70dvh] space-y-4 overflow-auto">
           {index === 0
-            ? <PageCapture {...page}>{() => <Images key={imageCapture ?? data?.url} images={images} request={request} onImport={importImages} onEdit={openEditor} />}</PageCapture>
+            ? <PageCapture {...page}>{() => <Images key={imageCapture ?? data?.url} images={images} visibilityAvailable={imageVisibility} request={request} onImport={importImages} onEdit={openEditor} />}</PageCapture>
             : index === 1 ? <Converter images={converterImages} setImages={setConverterImages} onEdit={openEditor} />
               : index === 2 ? <Screenshot port={screenshotPort} selected={page.selected} sourceUrl={url || undefined}
                 images={screenshots} setImages={setScreenshots} onImport={(image) => importImages([image], true)} onEdit={openEditor} />

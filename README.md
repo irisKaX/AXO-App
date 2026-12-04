@@ -27,7 +27,7 @@ Data Bridge potřebuje přístup ke kartám a k HTTP(S) stránkám. Seznam vynec
 
 Pro rozšířená metadata, stahování a předávání obrázků do konvertoru použijte Data Bridge 0.4.2 nebo novější. Rozšíření načítá pouze HTTP(S) adresy obrázků z aktuálního snímku. Adresy obrázků zachovávají query, aby například CDN vrátila správnou variantu. Načítání souborů probíhá bez přihlašovacích údajů. Soubor s odpovědí jiného typu než `image/*`, soubor nad 12 MiB nebo soubor nedostupný do 12 sekund se přeskočí. Dávka přenese nejvýš 128 MiB a při částečném úspěchu ukáže počet přeskočených obrázků.
 
-Od verze 0.4.4 se obrázky dají filtrovat podle viditelnosti v analyzovaném DOM. Výchozí filtr zahrnuje i vykreslené obrázky pod okrajem obrazovky. Varianty vybírá prohlížeč přes `currentSrc`. Opakované URL souboru se slučují bez ztráty ALT textů a údajů o výskytech. Nativně odložené obrázky AXO načte bez posouvání stránky. Obsah, který se do DOM přidá až po interakci uživatele, se objeví po nové analýze.
+Od verze 0.4.4 se obrázky dají filtrovat podle viditelnosti v analyzovaném DOM. Výchozí filtr zahrnuje i vykreslené obrázky pod okrajem obrazovky. Varianty vybírá prohlížeč přes `currentSrc`. Opakované URL souboru se slučují bez ztráty ALT textů a údajů o výskytech. Nativně odložené obrázky AXO načte bez posouvání stránky. Od verze 0.4.5 se sběr krátce ustaluje po dokončení načítání karty a zahrnuje i přímo určené URL z CSS pozadí a malé vložené obrázky. CSS `image-set()` může v prohlížeči stále obsahovat více alternativ, proto se jeho kandidáti nevypisují jako samostatné obrázky. Obsah přidaný až po interakci se objeví po nové analýze.
 
 ## Screenshot
 
