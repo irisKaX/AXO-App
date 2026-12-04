@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import type { Screen } from '../App'
+import { UrlNavigation } from '../components/UrlNavigation'
 
 interface AppShellProps {
   screen: Screen
@@ -22,6 +23,7 @@ export function AppShell({ screen, onNavigate, children }: AppShellProps) {
             </button>
           ))}
         </nav>
+        <UrlNavigation />
         <button type="button" className="nav-item settings-button" aria-label="Settings"
           title="Settings" aria-current={screen === 'Settings' ? 'page' : undefined}
           onClick={() => onNavigate('Settings')}>

@@ -104,3 +104,90 @@ button:focus-visible {
     grid-auto-rows: minmax(85px, 1fr);
   }
 }
+
+.url-navigation {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  max-width: 36rem;
+  flex: 1;
+}
+
+.url-trigger {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  min-height: 36px;
+  padding-inline: 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.url-trigger:hover {
+  background: #f7f7f7;
+}
+
+.url-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.url-dialog {
+  width: min(440px, calc(100% - 32px));
+  margin: auto;
+  padding: 20px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: #fff;
+}
+
+.url-dialog::backdrop {
+  background: rgb(0 0 0 / 25%);
+}
+
+.url-dialog h2 {
+  margin-bottom: 16px;
+  font-weight: 650;
+}
+
+.url-dialog label,
+.url-dialog input {
+  display: block;
+  width: 100%;
+  font-size: 14px;
+}
+
+.url-dialog input {
+  margin-block: 4px 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.url-dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.url-submit {
+  border: 1px solid var(--border);
+}
+
+@media (max-width: 540px) {
+  .app-header {
+    flex-wrap: wrap;
+    gap: 8px 12px;
+    padding-block: 8px;
+  }
+
+  .url-navigation {
+    order: 1;
+    flex-basis: 100%;
+  }
+}
