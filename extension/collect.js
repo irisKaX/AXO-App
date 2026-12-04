@@ -77,10 +77,30 @@ export function collectMetadata(expectedUrl) {
         ? '' : text(/** @type {HTMLElement} */ (element).innerText),
     })),
     links: collect('a[href]', (element) => httpUrl(element.getAttribute('href'))).filter(Boolean),
-    images: collect('img', (element) => ({
-      url: httpUrl(/** @type {HTMLImageElement} */ (element).currentSrc || element.getAttribute('src')), alt: element.getAttribute('alt') === null
-        ? null : text(element.getAttribute('alt')),
-    })),
+    images: collect('img', (element) => {
+      const image = /** @type {HTMLImageElement} */ (element)
+      const source = image.currentSrc || image.getAttribute('src')
+      let url = ''
+      if (source?.trim()) {
+        try {
+          const address = new URL(source, document.baseURI)
+          if (['http:', 'https:'].includes(address.protocol) && !address.username &&
+              !address.password && address.href.length <= 8192) url = address.href
+        } catch {
+          // Unavailable source.
+        }
+      }
+      const { width, height } = image.getBoundingClientRect()
+      return {
+        url,
+        alt: image.getAttribute('alt') === null ? null : text(image.getAttribute('alt')),
+        width: image.naturalWidth || undefined,
+        height: image.naturalHeight || undefined,
+        renderedWidth: width,
+        renderedHeight: height,
+        loading: image.loading === 'lazy' ? 'lazy' : 'eager',
+      }
+    }),
     openGraph: collect('head meta[property^="og:" i], head meta[name^="og:" i]', (element) => {
       const name = text(element.getAttribute('property') || element.getAttribute('name'))
       const value = element.getAttribute('content') ?? ''

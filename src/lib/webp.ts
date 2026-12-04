@@ -59,20 +59,31 @@ export function downloadImage(file: Blob, name: string) {
   window.setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 
-export async function downloadWebpZip(images: WorkspaceImage[]) {
+export function safeFilename(name: string) {
+  return name.trim().replace(/[<>:"/\\|?*\p{Cc}]/gu, '_').replace(/[. ]+$/, '') || 'obrazek'
+}
+
+export async function downloadZip(files: { blob: Blob; name: string }[], archiveName: string) {
   const entries: Record<string, Uint8Array> = Object.create(null)
   const names = new Set<string>()
-  for (const { output, outputName } of images) {
-    if (!output) continue
-    const base = webpName(outputName)
+  for (const { blob, name: requestedName } of files) {
+    const base = safeFilename(requestedName)
+    const dot = base.lastIndexOf('.')
+    const stem = dot > 0 ? base.slice(0, dot) : base
+    const extension = dot > 0 ? base.slice(dot) : ''
     let name = base
     for (let suffix = 2; names.has(name.toLowerCase()); suffix++) {
-      name = `${base.slice(0, -5)}-${suffix}.webp`
+      name = `${stem}-${suffix}${extension}`
     }
     names.add(name.toLowerCase())
-    entries[name] = new Uint8Array(await output.arrayBuffer())
+    entries[name] = new Uint8Array(await blob.arrayBuffer())
   }
-  // WebP is already compressed, so store its bytes directly.
+  // Image formats are already compressed, so store their bytes directly.
   const archive = zipSync(entries, { level: 0 })
-  downloadImage(new Blob([archive], { type: 'application/zip' }), 'axo-webp.zip')
+  downloadImage(new Blob([archive], { type: 'application/zip' }), archiveName)
+}
+
+export function downloadWebpZip(images: WorkspaceImage[]) {
+  return downloadZip(images.flatMap(({ output, outputName }) =>
+    output ? [{ blob: output, name: webpName(outputName) }] : []), 'axo-webp.zip')
 }

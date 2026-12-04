@@ -15,7 +15,7 @@ export function App() {
   const pageDataScreen = seoScreens.find((item) => item === screen)
 
   const [selection, setSelection] = useState<PageSelection | null>(null)
-  const { status, tabs, capture, reading } = useBridge(selection)
+  const { status, tabs, capture, port, reading } = useBridge(selection)
   const selectedTab = selection?.kind === 'tab' ? tabs.find((tab) => tab.id === selection.tabId) : undefined
   const url = selection?.kind === 'url' ? selection.url : selectedTab?.url ?? ''
 
@@ -39,7 +39,7 @@ export function App() {
         <PageDataView screen={pageDataScreen} connection={status} selected={Boolean(selection)}
           reading={reading} capture={capture} />
       )}
-      <ImageWorkspace hidden={screen !== 'Obrázky'} connection={status} selected={Boolean(selection)}
+      <ImageWorkspace port={port} hidden={screen !== 'Obrázky'} connection={status} selected={Boolean(selection)}
         reading={reading} capture={capture} />
     </AppShell>
   )

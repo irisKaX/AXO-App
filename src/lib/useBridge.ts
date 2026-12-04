@@ -97,5 +97,5 @@ export function useBridge(selection: PageSelection | null) {
   }, [port, selection])
 
   const capture = result?.selection === selection ? result.capture : undefined
-  return { status, tabs, capture, reading: Boolean(port && selection && !capture) }
+  return { status, tabs, capture, port, reading: Boolean(port && selection && !capture) }
 }

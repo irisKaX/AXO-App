@@ -10,8 +10,16 @@ import { unzipSync } from 'fflate'
 
 const appUrl = 'https://iriskax.github.io/AXO-App/'
 const manifest = JSON.parse(await readFile('extension/manifest.json', 'utf8'))
+const fixturePng = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAwAAAAICAIAAABChommAAAAEUlEQVR4nGNQcukgiBhGFQEAduVZQWv1vNAAAAAASUVORK5CYII=', 'base64')
 const server = createServer((request, response) => {
-  const page = new URL(request.url, 'http://localhost').pathname
+  const address = new URL(request.url, 'http://localhost')
+  const page = address.pathname
+  if (page.startsWith('/image/') || page === '/empty' || page === '/missing') {
+    const ok = !page.startsWith('/image/') || address.searchParams.get('variant') === 'original'
+    response.writeHead(ok ? 200 : 404, { 'Content-Type': 'image/png' })
+    response.end(ok ? fixturePng : undefined)
+    return
+  }
   if (page === '/redirect') {
     setTimeout(() => {
       response.writeHead(302, { location: '/manual?private=omit' })
@@ -28,7 +36,7 @@ const server = createServer((request, response) => {
     <meta name="description" content="Metadata ${page}">${robots}${canonical}<body>
     <script>document.body.innerHTML = '<h1>Rendered heading ${page}</h1>' +
       '<a href="/internal${page}">Internal fixture</a><a href="https://example.test/external${page}">External fixture</a>' +
-      '<img src="/image${page}" alt="Fixture ${page}"><img src="/empty" alt=""><img src="/missing">'</script>`)
+      '<img src="/image${page}?variant=original" width="6" height="4" alt="Fixture ${page}"><img src="/empty" loading="lazy" alt=""><img src="/missing">'</script>`)
 })
 await new Promise((done) => server.listen(0, '127.0.0.1', done))
 const fixture = `http://127.0.0.1:${server.address().port}`
@@ -266,24 +274,69 @@ async function run() {
   assert.deepEqual(await evaluate(app, `Array.from(document.querySelectorAll('[role=tab]'),
     tab => tab.textContent.trim())`), ['Obrázky z webu', 'Konvertor', 'Screenshot', 'Úpravy'])
   assert.equal(await evaluate(app, 'document.querySelector("[role=tab][aria-selected=true]").textContent.trim()'), 'Obrázky z webu')
-  await evaluate(app, 'document.querySelector("[role=tabpanel]:not([hidden]) summary").click()')
+  const webPanel = '[role=tabpanel]:not([hidden])'
+  const firstCard = `${webPanel} article`
+  const field = (selector, value) => evaluate(app, `(() => {
+    const input = document.querySelector(${JSON.stringify(selector)})
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, ${JSON.stringify(value)})
+    input.dispatchEvent(new InputEvent('input', { bubbles: true }))
+  })()`)
+  await until(() => hasText('image/png'), 'file metadata via Data Bridge')
+  assert(await hasText('12 × 8 px'))
+  assert(await hasText('6 × 4 px'))
+  assert(await hasText('Lazy'))
+  assert(await hasText('Eager'))
+  assert(await hasText(`${fixturePng.length} B`))
+  assert(await hasText('Prázdný'))
+  assert(await hasText('Chybí'))
+  assert.equal(await evaluate(app, 'document.querySelector("[role=tabpanel]:not([hidden]) article a").href'), fixture + '/image/open?variant=original')
+  await field(`${firstCard} input[type=text], ${firstCard} input:not([type])`, 'puvodni-export')
+  await click('b.closest("article") && b.textContent.trim() === "Stáhnout"')
+  const downloads = join(profile, 'downloads')
+  async function downloaded(name) {
+    await until(async () => {
+      try { return (await readFile(join(downloads, name))).length > 0 } catch { return false }
+    }, name)
+    return readFile(join(downloads, name))
+  }
+  assert.deepEqual(await downloaded('puvodni-export.png'), fixturePng)
+  await call('Browser.grantPermissions', { origin: new URL(appUrl).origin, permissions: ['clipboardReadWrite', 'clipboardSanitizedWrite'] })
+  await click('b.closest("article") && b.textContent.trim() === "Kopírovat URL"')
+  await until(() => hasText('URL zkopírována.'), 'source URL copied')
+  await evaluate(app, 'navigator.clipboard.readText().then(value => { window.copiedImage = value }); true')
+  await until(() => evaluate(app, `window.copiedImage === ${JSON.stringify(fixture + '/image/open?variant=original')}`), 'copied URL preserves query')
+  await click('b.textContent.trim() === "Vybrat vše"')
+  await field(`${webPanel} section > div input`, 'davka')
+  await click('b.textContent.trim() === "Přejmenovat vybrané"')
+  assert(await hasText('open'))
+  await click('b.textContent.trim() === "Stáhnout ZIP" && b.getBoundingClientRect().width > 0')
+  const webZip = unzipSync(await downloaded('axo-obrazky.zip'))
+  assert.deepEqual(Object.keys(webZip), ['davka-1.png', 'davka-2.png', 'davka-3.png'])
+  for (const blob of Object.values(webZip)) assert.deepEqual(Buffer.from(blob), fixturePng)
+  await click('b.textContent.trim() === "Odeslat do konvertoru"')
+  await until(() => evaluate(app, `document.querySelector('[role=tab][aria-selected=true]').textContent.trim() === 'Konvertor'`), 'web images entered converter')
+  assert.equal(await evaluate(app, 'document.querySelectorAll("[role=tabpanel]:not([hidden]) article").length'), 3)
+  await click('b.textContent.trim() === "Převést vše" && b.getBoundingClientRect().width > 0')
+  await until(() => evaluate(app, 'document.querySelectorAll("[role=tabpanel]:not([hidden]) article input").length === 3'), 'actual conversion of imported image bytes')
+  await evaluate(app, `document.querySelector('[role=tab][aria-selected=true]')
+    .dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true }))`)
   for (const label of ['Konvertor', 'Screenshot', 'Úpravy']) {
     await click(`b.getAttribute('role') === 'tab' && b.textContent.trim() === ${JSON.stringify(label)}`)
     assert.equal(await evaluate(app, 'document.querySelector("[role=tab][aria-selected=true]").textContent.trim()'), label)
-    assert(!(await hasText('Images (3)')))
+    assert(!(await hasText('Obrázky (3)')))
   }
   await evaluate(app, `document.querySelector('[role=tab][aria-selected=true]')
     .dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true }))`)
-  assert(await evaluate(app, 'document.querySelector("[role=tabpanel]:not([hidden]) details").open'))
-  assert(await hasText('Images (3)'))
-  assert(await hasText(fixture + '/image/open · ALT: Fixture /open'))
-  assert(await hasText(fixture + '/empty · ALT: Empty'))
-  assert(await hasText(fixture + '/missing · ALT: Missing'))
+  assert.equal(await evaluate(app, `document.querySelector('[role=tabpanel]:not([hidden]) article input:not([type])')?.value`), 'davka-1')
+  assert(await hasText('Obrázky (3)'))
+  assert(await hasText(fixture + '/image/open?variant=original'))
+  assert(await hasText(fixture + '/empty'))
+  assert(await hasText(fixture + '/missing'))
   await navigate('Metadata')
   assert.equal(await captured(), initialCapture)
   assert.equal(await evaluate(app, 'document.querySelector(".url-trigger").title'), initialUrl)
   assert(await hasText('Metadata /open'))
-  assert(!(await hasText('Images (')))
+  assert(!(await hasText('Obrázky (')))
   assert.equal(await indicator(), 'Noindex')
   assert.equal(await indicatorColor(), 'rgb(185, 28, 28)')
   assert(!(await hasText('private=omit')))
@@ -305,7 +358,7 @@ async function run() {
     input.value = ${JSON.stringify(fixture + '/redirect')}; input.form.requestSubmit()`)
   await until(async () => await indicator() === 'Ověřování…', 'index indicator reset while loading')
   assert.equal(await indicatorColor(), 'rgb(115, 115, 115)')
-  await until(() => hasText(fixture + '/image/manual · ALT: Fixture /manual'), 'updated images after changing the selected URL')
+  await until(() => hasText(fixture + '/image/manual?variant=original'), 'updated images after changing the selected URL')
   assert.equal(await evaluate(app, 'document.querySelector("main h1").textContent'), 'Obrázky')
   await navigate('Odkazy')
   assert(await hasText(fixture + '/internal/manual'))

@@ -1,7 +1,8 @@
 import { useId, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { PageCapture, type PageCaptureProps } from '../components/PageCapture'
-import { webWorkspaceImages } from '../lib/imageWorkspace'
+import { webWorkspaceImages, type WorkspaceImage } from '../lib/imageWorkspace'
 import { Converter } from './Converter'
+import { requestWebImage } from '../lib/webImageTransfer'
 import { Images } from './Images'
 
 const tabs = [
@@ -11,12 +12,26 @@ const tabs = [
   { label: 'Úpravy', description: 'Lokální editor obrázků bude dostupný v samostatné etapě.' },
 ]
 
-export function ImageWorkspace({ hidden, ...page }: PageCaptureProps & { hidden: boolean }) {
+export function ImageWorkspace({ hidden, port, ...page }: PageCaptureProps & {
+  hidden: boolean
+  port?: chrome.runtime.Port
+}) {
   const [active, setActive] = useState(0)
   const id = useId()
   const buttons = useRef<Array<HTMLButtonElement | null>>([])
   const data = page.capture && 'data' in page.capture ? page.capture.data : undefined
   const images = useMemo(() => data ? webWorkspaceImages(data) : [], [data])
+
+  const [converterImages, setConverterImages] = useState<WorkspaceImage[]>([])
+  const imageCapture = page.capture && 'data' in page.capture ? page.capture.imageCapture : undefined
+  const request = useMemo(() => port && imageCapture
+    ? (index: number, mode: 'metadata' | 'file', signal: AbortSignal) => requestWebImage(port, imageCapture, index, mode, signal)
+    : undefined, [port, imageCapture])
+
+  function importImages(imported: WorkspaceImage[], activate: boolean) {
+    setConverterImages((current) => [...current, ...imported])
+    if (activate) setActive(1)
+  }
 
   function navigate(event: KeyboardEvent<HTMLButtonElement>) {
     const count = tabs.length
@@ -52,8 +67,8 @@ export function ImageWorkspace({ hidden, ...page }: PageCaptureProps & { hidden:
           aria-labelledby={`${id}-tab-${index}`} hidden={active !== index} tabIndex={0}
           className="max-h-[70dvh] space-y-4 overflow-auto">
           {index === 0
-            ? <PageCapture {...page}>{() => <Images images={images} />}</PageCapture>
-            : index === 1 ? <Converter /> : <div className="widget text-sm text-neutral-600">{description}</div>}
+            ? <PageCapture {...page}>{() => <Images key={imageCapture ?? data?.url} images={images} request={request} onImport={importImages} />}</PageCapture>
+            : index === 1 ? <Converter images={converterImages} setImages={setConverterImages} /> : <div className="widget text-sm text-neutral-600">{description}</div>}
         </div>
       ))}
     </section>

@@ -21,7 +21,11 @@ Vite spouští aplikaci na portu 3000 pod cestou `/AXO-App/`. Build do `dist/` o
 3. Kliknutím na ikonu otevřete nebo aktivujte AXO Web. V nabídce **Choose URL** vyberte otevřenou kartu nebo zadejte adresu. AXO rovnou zobrazí **SEO/GEO → Metadata**, včetně stavu připojení a verze rozšíření.
 4. Výsledky se načítají automaticky pro vybranou kartu a aktualizují se při její navigaci. Ručně zadaná adresa se vykreslí v dočasné neaktivní kartě, která se po zpracování, zrušení nebo vypršení limitu zavře. AXO zobrazí výslednou URL i po přesměrování.
 
-Data Bridge potřebuje přístup ke kartám a k HTTP(S) stránkám. Seznam vynechává interní a anonymní karty. DOM se čte jen z hlavního rámce stránky vybrané v AXO. U zobrazených URL odstraňujeme uživatelské údaje, query a fragment. Při navigaci na ručně zadanou adresu zachováváme query a fragment, aby se otevřela správná stránka. Výsledky existují v paměti rozšíření během zpracování a v paměti otevřeného AXO Web. Žádné výsledky se neukládají ani neposílají na server.
+Data Bridge potřebuje přístup ke kartám a k HTTP(S) stránkám. Seznam vynechává interní a anonymní karty. DOM se čte jen z hlavního rámce stránky vybrané v AXO. U URL stránek a odkazů odstraňujeme uživatelské údaje, query a fragment. Při navigaci na ručně zadanou adresu zachováváme query a fragment, aby se otevřela správná stránka. Výsledky existují v paměti rozšíření během zpracování a v paměti otevřeného AXO Web. Žádné výsledky se neukládají ani neposílají na server.
+
+## Obrázky z webu
+
+Pro rozšířená metadata, stahování a předávání obrázků do konvertoru použijte Data Bridge 0.4.2 nebo novější. Rozšíření načítá pouze HTTP(S) adresy obrázků z aktuálního snímku. Adresy obrázků zachovávají query, aby například CDN vrátila správnou variantu. Načítání souborů probíhá bez přihlašovacích údajů. Soubor s odpovědí jiného typu než `image/*`, soubor nad 12 MiB nebo soubor nedostupný do 12 sekund se přeskočí. Dávka přenese nejvýš 128 MiB a při částečném úspěchu ukáže počet přeskočených obrázků.
 
 ## Indikátor indexovatelnosti
 

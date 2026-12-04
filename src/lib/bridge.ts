@@ -16,14 +16,22 @@ export type PageMetadata = {
   robots: Pair[]
   headings: { level: number; text: string }[]
   links: string[]
-  images: { url: string; alt: string | null }[]
+  images: {
+    url: string
+    alt: string | null
+    width?: number
+    height?: number
+    renderedWidth?: number
+    renderedHeight?: number
+    loading?: 'lazy' | 'eager'
+  }[]
   openGraph: Pair[]
   structured: string[]
   structuredMarkup: { type: string; property: string; value: string }[]
   truncated: boolean
 }
 
-export type Capture = { data: PageMetadata; capturedAt: number } | { error: string }
+export type Capture = { data: PageMetadata; capturedAt: number; imageCapture?: string } | { error: string }
 
 function send<T>(message: object): Promise<T | undefined> {
   const runtime = globalThis.chrome?.runtime

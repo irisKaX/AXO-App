@@ -1,9 +1,12 @@
 import type { PageMetadata } from './bridge'
 
-type ImageMetadata = {
+export type ImageMetadata = {
   alt?: string | null
   width?: number
   height?: number
+  renderedWidth?: number
+  renderedHeight?: number
+  loading?: 'lazy' | 'eager'
   bytes?: number
   format?: string
 }
@@ -20,10 +23,13 @@ export type WorkspaceImage = {
 }
 
 export function webWorkspaceImages(data: PageMetadata): WorkspaceImage[] {
-  return data.images.map(({ url, alt }, index) => {
+  return data.images.map(({ url, ...metadata }, index) => {
     const sourceUrl = url || undefined
-    const name = sourceUrl ? new URL(sourceUrl).pathname.split('/').pop() || undefined : undefined
-    const metadata = { alt }
+    const segment = sourceUrl ? new URL(sourceUrl).pathname.split('/').pop() : undefined
+    let name = segment
+    if (segment) {
+      try { name = decodeURIComponent(segment) } catch { /* Keep the original URL segment. */ }
+    }
     return {
       id: JSON.stringify([data.url, index, url]),
       source: 'web',

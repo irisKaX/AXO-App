@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react'
 import type { WorkspaceImage } from '../lib/imageWorkspace'
 import { convertWebp, downloadImage, downloadWebpZip, inspectImage, webpName } from '../lib/webp'
 
@@ -79,10 +79,12 @@ function ImageRow({ image, busy, canConvert, onConvert, onRemove, onRename }: {
   )
 }
 
-export function Converter() {
+export function Converter({ images, setImages }: {
+  images: WorkspaceImage[]
+  setImages: Dispatch<SetStateAction<WorkspaceImage[]>>
+}) {
   const inputRef = useRef<HTMLInputElement>(null)
   const operation = useRef(false)
-  const [images, setImages] = useState<WorkspaceImage[]>([])
   const [quality, setQuality] = useState(85)
   const [resizeEnabled, setResizeEnabled] = useState(false)
   const [resize, setResize] = useState(initialResize)

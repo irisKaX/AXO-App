@@ -1,4 +1,5 @@
 import { collectMetadata } from './collect.js'
+import { readImage } from './webImages.js'
 
 const appUrl = new URL('https://iriskax.github.io/AXO-App/')
 const protocol = 2
@@ -146,6 +147,13 @@ chrome.runtime.onConnectExternal.addListener((port) => {
   let listRevision = 0
   /** @type {AbortController | undefined} */
   let analysis
+  /** @type {{ id: string, urls: string[], controller: AbortController, pending: number } | undefined} */
+  let images
+
+  function clearImages() {
+    images?.controller.abort()
+    images = undefined
+  }
 
   /** @param {object} message */
   function send(message) {
@@ -195,6 +203,7 @@ chrome.runtime.onConnectExternal.addListener((port) => {
     connected = false
     clearTimeout(listTimer)
     analysis?.abort()
+    clearImages()
     chrome.tabs.onCreated.removeListener(scheduleList)
     chrome.tabs.onUpdated.removeListener(onTabUpdated)
     chrome.tabs.onRemoved.removeListener(onTabRemoved)
@@ -203,12 +212,31 @@ chrome.runtime.onConnectExternal.addListener((port) => {
 
   port.onMessage.addListener((message) => {
     if (!message || typeof message !== 'object' || Array.isArray(message)) return
+    if (message.type === 'AXO_IMAGE' && Object.keys(message).length === 5 &&
+        Number.isSafeInteger(message.id) && message.id > 0) {
+      const snapshot = images
+      const { id, index, mode } = message
+      const url = snapshot && Number.isSafeInteger(index) && index >= 0 ? snapshot.urls[index] : undefined
+      if (!snapshot || snapshot.id !== message.capture || !url || snapshot.pending >= 8 ||
+          (mode !== 'metadata' && mode !== 'file')) {
+        send({ type: 'AXO_IMAGE_RESULT', id, error: 'Obrázek není dostupný.' })
+        return
+      }
+      snapshot.pending++
+      readImage(url, mode, snapshot.controller.signal).then(
+        (image) => send({ type: 'AXO_IMAGE_RESULT', id, image }),
+        () => send({ type: 'AXO_IMAGE_RESULT', id, error: 'Obrázek se nepodařilo načíst.' }),
+      ).finally(() => { snapshot.pending-- })
+      return
+    }
+
     if (message.type === 'AXO_SYNC' && Object.keys(message).length === 1) {
       scheduleList()
       return
     }
     if (message.type === 'AXO_CANCEL' && Object.keys(message).length === 1) {
       analysis?.abort()
+      clearImages()
       return
     }
 
@@ -221,6 +249,7 @@ chrome.runtime.onConnectExternal.addListener((port) => {
     if (!validTab && !validUrl) return
 
     analysis?.abort()
+    clearImages()
     const controller = new AbortController()
     analysis = controller
     const { signal } = controller
@@ -234,7 +263,14 @@ chrome.runtime.onConnectExternal.addListener((port) => {
 
     readSource(source, signal, port.sender?.tab?.windowId).then(
       (result) => {
-        if (!signal.aborted) send({ type: 'AXO_RESULT', id, result })
+        if (signal.aborted) return
+        images = {
+          id: crypto.randomUUID(),
+          urls: result.data.images.map(({ url }) => url),
+          controller: new AbortController(),
+          pending: 0,
+        }
+        send({ type: 'AXO_RESULT', id, result: { ...result, imageCapture: images.id } })
       },
       (failure) => {
         if (!signal.aborted) {
