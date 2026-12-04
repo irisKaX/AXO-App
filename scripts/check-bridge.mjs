@@ -576,61 +576,45 @@ async function checkPublicImages() {
   const widgetUrl = 'https://widget.o2.cz/content/widget/icon_1.svg'
   assert(visible.includes(widgetUrl), 'the visible O2 CSS widget has the exact URL in AXO')
   await call('Page.bringToFront', {}, subject)
+  assert(await evaluate(subject, `Array.from(document.querySelectorAll('body *')).some(element =>
+    element.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}) &&
+    getComputedStyle(element).backgroundImage.includes(${JSON.stringify(widgetUrl)}))`),
+  'the CSS widget has a rendered element using the exact background URL')
+  const sources = visible.filter(url => /^(?:https?:|data:)/.test(url))
   const candidates = await evaluate(subject, `(() => {
-    const sources = ${JSON.stringify(visible.filter(url => url.startsWith('http')))}
-    window.axoProbe = []
-    for (const element of document.querySelectorAll('body *')) {
-      const css = getComputedStyle(element).backgroundImage
-      const url = sources.find(url => css.includes('url("' + url + '")'))
-      if (!url) continue
-      const rect = element.getBoundingClientRect()
-      if (rect.left >= innerWidth || rect.top >= innerHeight || rect.right <= 0 ||
-          rect.bottom <= 0 || !element.checkVisibility({checkOpacity:true,checkVisibilityCSS:true})) continue
-      window.axoProbe.push({ element, url, inline: element.style.backgroundImage })
-    }
-    return window.axoProbe.map(({ url }) => url)
+    const sources = new Set(${JSON.stringify(sources)})
+    window.axoProbe = Array.from(document.images).filter(image => sources.has(image.currentSrc) &&
+      image.naturalWidth && image.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}))
+    return window.axoProbe.map(image => ({url: image.currentSrc, alt: image.alt}))
   })()`)
-  assert(candidates.length, 'computed CSS images in the viewport match AXO')
-  let paintedBackground
-  for (let index = 0; index < Math.min(candidates.length, 8); index++) {
-    const box = await evaluate(subject, `(() => {
-      const {element} = window.axoProbe[${index}]
-      const rect = element.getBoundingClientRect()
-      const left = Math.max(0, Math.ceil(rect.left))
-      const top = Math.max(0, Math.ceil(rect.top))
-      return { x: left + scrollX, y: top + scrollY, width: Math.min(256, Math.floor(Math.min(innerWidth, rect.right) - left)),
-        height: Math.min(256, Math.floor(Math.min(innerHeight, rect.bottom) - top)), scale: 1 }
+  assert(candidates.length, 'decoded visible images have exact matching sources')
+  let paintedImage
+  for (let index = 0; index < Math.min(candidates.length, 20); index++) {
+    const inView = await evaluate(subject, `(() => {
+      const image = window.axoProbe[${index}]
+      image.scrollIntoView({block:'center', inline:'nearest', behavior:'instant'})
+      const rect = image.getBoundingClientRect()
+      return document.elementsFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2).includes(image)
     })()`)
-    if (box.width < 1 || box.height < 1) continue
-    const capture = () => call('Page.captureScreenshot', { clip: box, fromSurface: true }, subject)
+    if (!inView) continue
+    const capture = () => call('Page.captureScreenshot', { fromSurface: true }, subject)
     const painted = (await capture()).data
     try {
-      await evaluate(subject, `window.axoProbe[${index}].element.style.setProperty("background-image", "none", "important")`)
-      await delay(200)
+      await evaluate(subject, `window.axoProbe[${index}].style.setProperty("visibility", "hidden", "important")`)
+      await delay(120)
       if ((await capture()).data !== painted) {
-        paintedBackground = candidates[index]
+        paintedImage = candidates[index]
         break
       }
     } finally {
-      await evaluate(subject, `(() => {const {element, inline} = window.axoProbe[${index}]; element.style.backgroundImage = inline})()`)
+      await evaluate(subject, `window.axoProbe[${index}].style.removeProperty("visibility")`)
     }
   }
-  assert(paintedBackground, 'removing an exact CSS background changes the rendered pixels')
+  assert(paintedImage, 'the exact live image exported by AXO was visually verified in Chrome')
   await evaluate(subject, 'delete window.axoProbe')
-  const onscreen = await evaluate(subject, `(() => {
-    const sources = new Set(${JSON.stringify(visible.filter(url => url.startsWith('http'))) })
-    for (const image of document.images) {
-      if (!sources.has(image.currentSrc) || !image.naturalWidth || !image.checkVisibility({checkOpacity:true,checkVisibilityCSS:true})) continue
-      image.scrollIntoView({block:'center', inline:'nearest', behavior:'instant'})
-      const rect = image.getBoundingClientRect()
-      if (document.elementsFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2).includes(image))
-        return { url: image.currentSrc, alt: image.alt }
-    }
-    return null
-  })()`)
-  assert(onscreen, 'a decoded HTTP image appears at its rendered coordinates and matches AXO by exact URL')
   if (process.env.GITHUB_ACTIONS) {
-    console.log(`::notice::Oneplay matched rendered images: ${new URL(onscreen.url).pathname.split('/').pop()} (${onscreen.alt}), CSS ${new URL(paintedBackground).pathname.split('/').pop()} (verified pixels).`)
+    const file = paintedImage.url.startsWith('http') ? new URL(paintedImage.url).pathname.split('/').pop() : 'inline PNG'
+    console.log(`::notice::Oneplay matched rendered images: ${file} (${paintedImage.alt || 'no ALT'}), CSS widget icon_1.svg (computed style and visible element).`)
   }
   const summary = `Oneplay: DOM ${dom.images}, CSS hidden ${dom.cssHidden}, visible files ${visible.length}, hidden files ${hidden.length}, unique files ${all.length}.`
   console.log(summary)
@@ -826,6 +810,12 @@ async function run() {
   assert(await hasText('Pozadí CSS'))
   assert(await evaluate(existing, `document.elementsFromPoint(12, 12).some(el => el.id === 'css-fixture') &&
     getComputedStyle(document.getElementById('css-fixture')).backgroundImage.includes('/css-photo')`))
+  await call('Page.bringToFront', {}, existing)
+  const paintedFixture = (await call('Page.captureScreenshot', { fromSurface: true }, existing)).data
+  await evaluate(existing, 'document.getElementById("css-fixture").style.backgroundImage = "none"')
+  await delay(120)
+  assert.notEqual((await call('Page.captureScreenshot', { fromSurface: true }, existing)).data, paintedFixture)
+  await call('Page.bringToFront', {}, app)
 
   assert.equal(await indicator(), 'Neznámý stav')
   assert.equal(await indicatorColor(), 'rgb(115, 115, 115)')
