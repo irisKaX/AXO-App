@@ -1,15 +1,17 @@
 import { useState } from 'react'
 import { AppShell } from './layout/AppShell'
 import { Dashboard } from './screens/Dashboard'
-import { Metadata } from './screens/Metadata'
+import { SeoScreenView, seoScreens, type SeoScreen } from './screens/SeoScreenView'
 import type { PageSelection } from './lib/bridge'
 import { useBridge } from './lib/useBridge'
 import { Settings } from './screens/Settings'
 
-export type Screen = 'Dashboard' | 'Metadata' | 'Settings'
+export type Screen = 'Dashboard' | 'Settings' | SeoScreen
 
 export function App() {
   const [screen, setScreen] = useState<Screen>('Dashboard')
+
+  const seoScreen = seoScreens.find((item) => item === screen)
 
   const [selection, setSelection] = useState<PageSelection | null>(null)
   const { status, tabs, capture, reading } = useBridge(selection)
@@ -24,7 +26,7 @@ export function App() {
 
   function selectPage(source: PageSelection) {
     setSelection(source)
-    setScreen('Metadata')
+    if (!seoScreen) setScreen('Metadata')
   }
 
   return (
@@ -32,7 +34,10 @@ export function App() {
       indexStatus={reading ? 'Ověřování…' : noindex ? 'Noindex' : indexable ? 'Indexovatelné' : 'Neznámý stav'}>
       {screen === 'Settings' && <Settings />}
       {screen === 'Dashboard' && <Dashboard />}
-      {screen === 'Metadata' && <Metadata connection={status} selected={Boolean(selection)} reading={reading} capture={capture} />}
+      {seoScreen && (
+        <SeoScreenView screen={seoScreen} connection={status} selected={Boolean(selection)}
+          reading={reading} capture={capture} />
+      )}
     </AppShell>
   )
 }

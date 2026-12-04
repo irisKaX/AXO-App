@@ -1,7 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import type { Screen } from '../App'
-
-const destinations = ['Metadata'] as const satisfies readonly Screen[]
+import { seoScreens } from '../screens/SeoScreenView'
 
 interface SeoGeoNavigationProps {
   screen: Screen
@@ -36,7 +35,7 @@ export function SeoGeoNavigation({ screen, onNavigate }: SeoGeoNavigationProps) 
         trigger.current?.focus()
       }}>
       <button ref={trigger} type="button" className="nav-item seo-geo-trigger"
-        aria-controls={listId} aria-expanded={open} data-active={destinations.some((item) => item === screen)}
+        aria-controls={listId} aria-expanded={open} data-active={seoScreens.some((item) => item === screen)}
         onClick={() => setOpen(!open)}>
         SEO/GEO
         <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor"
@@ -45,7 +44,7 @@ export function SeoGeoNavigation({ screen, onNavigate }: SeoGeoNavigationProps) 
         </svg>
       </button>
       <ul id={listId} className="seo-geo-dropdown" hidden={!open}>
-        {destinations.map((item) => (
+        {seoScreens.map((item) => (
           <li key={item}>
             <button type="button" className="nav-item w-full justify-items-start"
               aria-current={screen === item ? 'page' : undefined}

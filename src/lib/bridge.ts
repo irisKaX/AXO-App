@@ -7,7 +7,7 @@ export type BridgeStatus =
 
 type Pair = { name: string; content: string }
 
-type PageMetadata = {
+export type PageMetadata = {
   url: string
   title: string
   metaTitle: string
