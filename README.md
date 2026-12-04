@@ -1,47 +1,38 @@
-# AXO Extension
+# AXO-App
 
-AXO Extension v0.1.0 je základ osobního pracovního prostředí v samostatné kartě prohlížeče. Výchozí Dashboard obsahuje pět prázdných widgetů. Tools a Settings mají připravené obrazovky.
+AXO je samostatná webová aplikace s Dashboardem, pěti widgety a navigací do Tools a Settings. Produkční adresa je [axo-app-ashy.vercel.app](https://axo-app-ashy.vercel.app/) a funguje v běžné kartě i bez rozšíření. Web vyžaduje připojení k internetu.
 
-## Lokální vývoj
+## Lokální vývoj a změny
 
-Vyžaduje Node.js 20.19+ v řadě 20 nebo 22.12 a novější. Pro balení použijte na Linuxu nebo macOS příkaz `zip`, ve Windows je potřeba Windows PowerShell.
+Vyžaduje Node.js 20.19+ v řadě 20 nebo 22.12 a novější.
 
 ```sh
-npm install
+npm ci
 npm run dev
-```
-
-Otevřete http://localhost:3000/. Vývojový server zobrazuje aplikační rozhraní. Chování ikony prohlížeče lze ověřit v nainstalovaném buildu.
-
-```sh
-npm run check
 npm run build
-npm run package
 ```
 
-Kontrola používá TypeScript, build vytvoří `dist/` a balení po novém buildu uloží `AXO-Extension-v0.1.0.zip` do kořene projektu.
+Vývojová adresa je http://localhost:3000/. Produkční build webu je v `dist/`. Po každé dokončené změně spusťte `npm run build`, vytvořte commit a pushněte jej do `main`.
 
-## Instalace
+## Produkce na Vercelu
 
-1. Vytvořte `dist/` nebo rozbalte instalační ZIP do samostatné složky.
-2. V Chrome otevřete `chrome://extensions`, v Microsoft Edge otevřete `edge://extensions`. Použijte verzi 116 nebo novější.
-3. Zapněte režim pro vývojáře. Zvolte **Načíst rozbalené rozšíření** a vyberte složku, která přímo obsahuje `manifest.json`.
-4. V nabídce rozšíření připněte AXO Extension na panel nástrojů a klikněte na jeho ikonu. Další kliknutí aktivuje existující kartu AXO.
+GitHub repozitář [irisKaX/AXO-App](https://github.com/irisKaX/AXO-App) je zdroj produkčního kódu. Vercel nasazuje každý push do produkční větve `main` na stejnou adresu. Konfigurace v `vercel.json` používá Vite, `npm ci`, `npm run build` a výstup `dist/`.
 
-Po instalaci jsou všechny soubory dostupné místně a aplikace funguje offline. Manifest nežádá žádná dodatečná oprávnění.
+Pokud bude potřeba obnovit propojení, otevřete existující projekt **axo-app** v týmu **axo21** na Vercelu. V **Settings → Git → Connected Git Repository** připojte `irisKaX/AXO-App`. Pokud GitHub vyžádá autorizaci, při instalaci nebo konfiguraci aplikace **Vercel** vyberte repozitář **AXO-App**. V **Settings → Environments → Production** ověřte, že produkční větví je `main`. V **Settings → Domains** ověřte přiřazení `axo-app-ashy.vercel.app` k produkci. Projekt můžete nasadit pushem commitu do `main`.
 
-## Aktualizace a vydání
+## Volitelný spouštěč pro Chrome a Edge
 
-Spusťte znovu `npm run build` nebo nahraďte soubory v instalační složce obsahem nového ZIP. Klikněte na **Znovu načíst** u AXO Extension v přehledu rozšíření a obnovte otevřenou kartu AXO.
+Verze spouštěče 0.2.0 otevírá produkční URL nebo aktivuje stávající kartu AXO. Oprávnění je omezené na produkční doménu, aby spouštěč mohl najít i kartu otevřenou ručně.
 
-Pro vydání aktualizujte verzi v `package.json`, `package-lock.json` a `public/manifest.json`. Push odpovídající značky (například `v0.1.0`) spustí GitHub Actions, který zkontroluje typy, vytvoří produkční build a přidá ZIP k vydání.
+1. Stáhněte ZIP spouštěče z [GitHub Releases](https://github.com/irisKaX/AXO-App/releases) nebo jej vytvořte příkazem `npm run package`. Pro balení je na Linuxu nebo macOS potřeba příkaz `zip`, ve Windows Windows PowerShell.
+2. ZIP rozbalte a v Chrome otevřete `chrome://extensions`, v Microsoft Edge `edge://extensions`.
+3. Zapněte režim pro vývojáře, zvolte **Načíst rozbalené rozšíření** a vyberte složku přímo obsahující `manifest.json`. Při práci se zdrojovým kódem můžete načíst přímo složku `extension/`.
+4. Připněte AXO Extension na panel nástrojů. Pokud používáte původní verzi 0.1.0, jednorázově ji nahraďte spouštěčem.
+
+Další aktualizace webu získáte otevřením nebo obnovením stránky. Nový ZIP je potřeba pouze při vydání změny samotného spouštěče. Pro takové vydání upravte verzi v `extension/manifest.json` a pushněte odpovídající značku `vX.Y.Z`. GitHub Actions vytvoří ZIP obsahující pouze rozšíření a připojí ho k vydání.
 
 ## Struktura
 
-- `src/App.tsx` řídí výběr obrazovky.
-- `src/layout/` obsahuje hlavičku, navigaci a oblast hlavního obsahu.
-- `src/screens/` obsahuje Dashboard a jeho mřížku.
-- `src/components/` obsahuje znovupoužitelný kontejner widgetu.
-- `src/styles.css` obsahuje globální styly a responzivní rozvržení.
-- `public/` obsahuje manifest, service worker a místní ikony.
-- `scripts/package.mjs` a `.github/workflows/build.yml` zajišťují balení a vydání.
+- `src/`, `index.html` a `public/` obsahují webovou aplikaci.
+- `extension/` obsahuje samostatný Manifest V3, service worker a ikony spouštěče.
+- `vercel.json` řídí webový build pro Vercel, `scripts/package.mjs` balí spouštěč.

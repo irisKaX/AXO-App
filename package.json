@@ -1,14 +1,16 @@
 {
-  "name": "axo-extension",
+  "name": "axo-app",
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "engines": { "node": "^20.19.0 || >=22.12.0" },
+  "engines": {
+    "node": "^20.19.0 || >=22.12.0"
+  },
   "scripts": {
     "dev": "vite --port 3000 --strictPort",
     "check": "tsc --noEmit",
     "build": "npm run check && vite build",
-    "package": "npm run build && node scripts/package.mjs"
+    "package": "npm run check && node scripts/package.mjs"
   },
   "dependencies": {
     "react": "^19.2.0",

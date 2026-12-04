@@ -4,12 +4,13 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
-const dist = join(root, 'dist')
-const { version } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
-const manifest = JSON.parse(readFileSync(join(dist, 'manifest.json'), 'utf8'))
+const extension = join(root, 'extension')
+const { version } = JSON.parse(
+  readFileSync(join(extension, 'manifest.json'), 'utf8'),
+)
 
-if (manifest.version !== version) {
-  throw new Error('Versions in package.json and manifest.json must match.')
+if (!/^\d+\.\d+\.\d+$/.test(version)) {
+  throw new Error('Invalid launcher version in manifest.')
 }
 
 const filename = `AXO-Extension-v${version}.zip`
@@ -21,9 +22,9 @@ try {
     execFileSync('powershell.exe', [
       '-NoProfile', '-NonInteractive', '-Command',
       'Compress-Archive -Path * -DestinationPath $env:AXO_ARCHIVE -ErrorAction Stop',
-    ], { cwd: dist, env: { ...process.env, AXO_ARCHIVE: archive }, stdio: 'inherit' })
+    ], { cwd: extension, env: { ...process.env, AXO_ARCHIVE: archive }, stdio: 'inherit' })
   } else {
-    execFileSync('zip', ['-q', '-r', archive, '.'], { cwd: dist, stdio: 'inherit' })
+    execFileSync('zip', ['-q', '-r', archive, '.'], { cwd: extension, stdio: 'inherit' })
   }
 
   renameSync(archive, join(root, filename))
