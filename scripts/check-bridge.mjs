@@ -1,0 +1,154 @@
+import assert from 'node:assert/strict'
+import { spawn } from 'node:child_process'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { createServer } from 'node:http'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { setTimeout as delay } from 'node:timers/promises'
+
+const appUrl = 'https://iriskax.github.io/AXO-App/'
+const manifest = JSON.parse(await readFile('extension/manifest.json', 'utf8'))
+const server = createServer((request, response) => {
+  const page = new URL(request.url, 'http://localhost').pathname
+  if (page === '/redirect') {
+    response.writeHead(302, { location: '/manual?private=omit' })
+    response.end()
+    return
+  }
+  response.writeHead(200, { 'Content-Type': 'text/html' })
+  response.end(`<!doctype html><title>Fixture ${page}</title>
+    <meta name="description" content="Metadata ${page}"><body>
+    <script>document.body.innerHTML = '<h1>Rendered heading</h1>'</script>`)
+})
+await new Promise((done) => server.listen(0, '127.0.0.1', done))
+const fixture = `http://127.0.0.1:${server.address().port}`
+const profile = await mkdtemp(join(tmpdir(), 'axo-browser-'))
+const browser = spawn(process.env.AXO_CHROME || 'google-chrome', [
+  '--headless', '--no-sandbox', '--disable-gpu', '--disable-background-networking',
+  '--no-first-run', '--no-proxy-server', '--remote-debugging-pipe',
+  '--enable-unsafe-extension-debugging', `--user-data-dir=${profile}`, 'about:blank',
+], { stdio: ['ignore', 'ignore', 'inherit', 'pipe', 'pipe'] })
+
+const requests = new Map()
+const waitingForBrowser = new Promise((_, reject) => {
+  browser.once('error', reject)
+  browser.once('exit', (code) => reject(new Error(`Chrome exited (${code})`)))
+})
+const closed = new Promise((done) => browser.once('close', done))
+let nextId = 0
+let buffer = ''
+
+function call(method, params = {}, sessionId) {
+  const id = ++nextId
+  return new Promise((resolve, reject) => {
+    requests.set(id, { resolve, reject })
+    browser.stdio[3].write(JSON.stringify({ id, method, params, sessionId }) + '\0')
+  })
+}
+
+browser.stdio[4].setEncoding('utf8').on('data', (chunk) => {
+  buffer += chunk
+  const frames = buffer.split('\0')
+  buffer = frames.pop()
+  for (const frame of frames) {
+    const event = JSON.parse(frame)
+    if (event.id) {
+      const request = requests.get(event.id)
+      requests.delete(event.id)
+      if (event.error) request.reject(new Error(event.error.message))
+      else request.resolve(event.result)
+    } else if (event.method === 'Fetch.requestPaused') {
+      void serveApp(event).catch((error) => {
+        console.error(error)
+        browser.kill('SIGTERM')
+      })
+    }
+  }
+})
+
+async function serveApp({ params, sessionId }) {
+  const url = new URL(params.request.url)
+  assert(url.href.startsWith(appUrl))
+  const filename = url.pathname.substring('/AXO-App/'.length) || 'index.html'
+  const body = await readFile(join('dist', filename))
+  const mime = filename.endsWith('.js') ? 'text/javascript' :
+    filename.endsWith('.css') ? 'text/css' :
+    filename.endsWith('.png') ? 'image/png' : 'text/html'
+  await call('Fetch.fulfillRequest', {
+    requestId: params.requestId,
+    responseCode: 200,
+    responseHeaders: [{ name: 'Content-Type', value: mime }],
+    body: body.toString('base64'),
+  }, sessionId)
+}
+
+async function newPage(url, intercept = false) {
+  const { targetId } = await call('Target.createTarget', { url: 'about:blank' })
+  const { sessionId } = await call('Target.attachToTarget', { targetId, flatten: true })
+  if (intercept) {
+    await call('Fetch.enable', { patterns: [{ urlPattern: appUrl + '*' }] }, sessionId)
+  }
+  await call('Page.navigate', { url }, sessionId)
+  return sessionId
+}
+
+async function evaluate(sessionId, expression) {
+  const { result, exceptionDetails } = await call('Runtime.evaluate',
+    { expression, returnByValue: true }, sessionId)
+  if (exceptionDetails) throw new Error(exceptionDetails.exception?.description ?? exceptionDetails.text)
+  return result.value
+}
+
+async function until(check, label) {
+  const end = Date.now() + 20000
+  while (Date.now() < end) {
+    if (await check()) return
+    await delay(100)
+  }
+  throw new Error(`Timed out: ${label}`)
+}
+
+async function run() {
+  const { id } = await call('Extensions.loadUnpacked', { path: resolve('extension') })
+  assert.equal(id, 'hlcfcfhdndlpgikicmaanmjalmmekedd')
+  const existing = await newPage(fixture + '/open?private=omit')
+  await until(() => evaluate(existing, 'document.title.includes("Fixture /open")'), 'open fixture')
+  const app = await newPage(appUrl, true)
+  const click = (predicate) => evaluate(app,
+    `Array.from(document.querySelectorAll('button')).find(b => ${predicate}).click()`)
+  const hasText = (text) => evaluate(app, `document.body?.textContent.includes(${JSON.stringify(text)})`)
+  await until(() => hasText('Dashboard'), 'dashboard')
+  await click('b.textContent.trim() === "Choose URL"')
+  await until(() => hasText('Fixture /open'), 'automatic tab list')
+  await click('b.textContent.includes("Fixture /open")')
+  await until(() => hasText('Metadata /open'), 'selected tab metadata')
+  assert(await hasText(`Connected · v${manifest.version}`))
+  assert(await hasText('Rendered heading'))
+  assert(!(await hasText('private=omit')))
+  console.log('Tab selection used the rendered DOM through native extension messaging.')
+
+  await call('Page.navigate', { url: fixture + '/changed' }, existing)
+  await until(() => hasText('Metadata /changed'), 'automatic refresh after tab navigation')
+  assert(!(await hasText('Metadata /open')))
+
+  await click('b.classList.contains("url-trigger")')
+  await evaluate(app, `const input = document.querySelector('#manual-url')
+    input.value = ${JSON.stringify(fixture + '/redirect')}; input.form.requestSubmit()`)
+  await until(() => hasText('Metadata /manual'), 'automatic manual URL analysis after redirect')
+  assert(!(await hasText('Metadata /changed')))
+  assert(!(await hasText('private=omit')))
+  const { targetInfos } = await call('Target.getTargets')
+  assert(!targetInfos.some((target) => target.url.startsWith(fixture + '/manual')))
+  console.log('Navigation refreshed the result and manual URL analysis closed its background tab.')
+}
+
+const cutoff = setTimeout(() => browser.kill('SIGTERM'), 60000)
+try {
+  await Promise.race([run(), waitingForBrowser])
+} finally {
+  clearTimeout(cutoff)
+  browser.kill('SIGTERM')
+  await closed
+  await new Promise((done) => server.close(done))
+  await rm(profile, { recursive: true, force: true, maxRetries: 3 })
+}

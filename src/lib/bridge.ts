@@ -1,5 +1,5 @@
 const extensionId = 'hlcfcfhdndlpgikicmaanmjalmmekedd'
-const protocol = 1
+const protocol = 2
 
 export type BridgeStatus =
   | { label: 'Not connected' }
@@ -50,17 +50,21 @@ export async function connectToBridge(): Promise<BridgeStatus> {
   return { label: hello.protocol === protocol ? 'Connected' : 'Update required', version: hello.version }
 }
 
-export async function readCapture(): Promise<Capture | null> {
-  const response = await send<{ protocol: number; capture: Capture | null }>({
-    type: 'AXO_READ_CAPTURE', protocol,
-  })
-  if (response?.protocol !== protocol) return { error: 'The extension did not respond.' }
-  return response.capture
-}
+export type BrowserTab = { id: number; title: string; url: string }
 
-export function comparableUrl(address: string) {
-  const url = new URL(address)
-  url.search = ''
-  url.hash = ''
-  return url.href
+export type PageSelection =
+  | { kind: 'tab'; tabId: number }
+  | { kind: 'url'; url: string }
+
+export type BridgeEvent =
+  | { type: 'AXO_TABS'; tabs: BrowserTab[] }
+  | { type: 'AXO_TAB_CHANGED'; tabId: number }
+  | { type: 'AXO_RESULT'; id: number; result: Capture }
+
+export function openBridge(): chrome.runtime.Port | undefined {
+  try {
+    return globalThis.chrome?.runtime?.connect(extensionId, { name: 'AXO_DATA_V2' })
+  } catch {
+    return undefined
+  }
 }

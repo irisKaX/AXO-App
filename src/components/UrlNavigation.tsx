@@ -1,6 +1,12 @@
 import { useRef, useState, type FormEvent } from 'react'
 
-export function UrlNavigation({ url, onUrlChange }: { url: string; onUrlChange: (url: string) => void }) {
+import type { BrowserTab, PageSelection } from '../lib/bridge'
+
+export function UrlNavigation({ url, tabs, onSelectPage }: {
+  url: string
+  tabs: BrowserTab[]
+  onSelectPage: (source: PageSelection) => void
+}) {
   const [error, setError] = useState('')
   const dialog = useRef<HTMLDialogElement>(null)
   const input = useRef<HTMLInputElement>(null)
@@ -20,11 +26,15 @@ export function UrlNavigation({ url, onUrlChange }: { url: string; onUrlChange: 
       if (!['https:', 'http:'].includes(candidate.protocol) || candidate.username || candidate.password) {
         throw new Error('Unsupported address')
       }
-      onUrlChange(candidate.href)
-      dialog.current?.close()
+      selectPage({ kind: 'url', url: candidate.href })
     } catch {
       setError('Enter a valid HTTP or HTTPS address.')
     }
+  }
+
+  function selectPage(source: PageSelection) {
+    onSelectPage(source)
+    dialog.current?.close()
   }
 
   return (
@@ -35,6 +45,19 @@ export function UrlNavigation({ url, onUrlChange }: { url: string; onUrlChange: 
       </button>
       <dialog ref={dialog} className="url-dialog" aria-labelledby="url-picker-title">
         <h2 id="url-picker-title">Choose URL</h2>
+        <h3 className="mb-1 text-sm font-medium">Open tabs</h3>
+        <ul className="mb-4 max-h-52 overflow-y-auto">
+          {tabs.map((tab) => (
+            <li key={tab.id}>
+              <button type="button" className="nav-item w-full items-start justify-items-start text-left"
+                onClick={() => selectPage({ kind: 'tab', tabId: tab.id })}>
+                <span className="max-w-full break-all">{tab.title || tab.url}</span>
+                {tab.title && <span className="max-w-full break-all text-xs text-neutral-500">{tab.url}</span>}
+              </button>
+            </li>
+          ))}
+          {!tabs.length && <li className="text-sm text-neutral-500">No browser tabs available.</li>}
+        </ul>
         <form onSubmit={selectUrl}>
           <label htmlFor="manual-url">Enter URL</label>
           <input id="manual-url" ref={input} type="text" inputMode="url" required
