@@ -1,17 +1,18 @@
 import { useState } from 'react'
 import { AppShell } from './layout/AppShell'
+import { ImageWorkspace } from './screens/ImageWorkspace'
 import { Dashboard } from './screens/Dashboard'
 import { PageDataView, seoScreens, type PageDataScreen } from './screens/PageDataView'
 import type { PageSelection } from './lib/bridge'
 import { useBridge } from './lib/useBridge'
 import { Settings } from './screens/Settings'
 
-export type Screen = 'Dashboard' | 'Settings' | PageDataScreen
+export type Screen = 'Dashboard' | 'Settings' | 'Obrázky' | PageDataScreen
 
 export function App() {
   const [screen, setScreen] = useState<Screen>('Dashboard')
 
-  const pageDataScreen = screen === 'Obrázky' ? screen : seoScreens.find((item) => item === screen)
+  const pageDataScreen = seoScreens.find((item) => item === screen)
 
   const [selection, setSelection] = useState<PageSelection | null>(null)
   const { status, tabs, capture, reading } = useBridge(selection)
@@ -26,7 +27,7 @@ export function App() {
 
   function selectPage(source: PageSelection) {
     setSelection(source)
-    if (!pageDataScreen) setScreen('Metadata')
+    if (!pageDataScreen && screen !== 'Obrázky') setScreen('Metadata')
   }
 
   return (
@@ -38,6 +39,8 @@ export function App() {
         <PageDataView screen={pageDataScreen} connection={status} selected={Boolean(selection)}
           reading={reading} capture={capture} />
       )}
+      <ImageWorkspace hidden={screen !== 'Obrázky'} connection={status} selected={Boolean(selection)}
+        reading={reading} capture={capture} />
     </AppShell>
   )
 }

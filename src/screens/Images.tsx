@@ -1,9 +1,9 @@
 import { MetadataList } from '../components/MetadataList'
-import type { PageMetadata } from '../lib/bridge'
+import type { WorkspaceImage } from '../lib/imageWorkspace'
 
-export function Images({ data }: { data: PageMetadata }) {
+export function Images({ images }: { images: WorkspaceImage[] }) {
   return (
-    <MetadataList label="Images" values={data.images.map(({ url, alt }) =>
-      `${url || 'Image URL unavailable'} · ALT: ${alt === null ? 'Missing' : alt || 'Empty'}`)} />
+    <MetadataList label="Images" values={images.map(({ sourceUrl, currentMetadata: { alt } }) =>
+      `${sourceUrl || 'Image URL unavailable'} · ALT: ${alt === null ? 'Missing' : alt || 'Empty'}`)} />
   )
 }

@@ -124,7 +124,11 @@ async function run() {
   const app = await newPage(appUrl, true)
   const click = (predicate) => evaluate(app,
     `Array.from(document.querySelectorAll('button')).find(b => ${predicate}).click()`)
-  const hasText = (text) => evaluate(app, `document.body?.textContent.includes(${JSON.stringify(text)})`)
+  const hasText = (text) => evaluate(app, `(() => {
+    const body = document.body?.cloneNode(true)
+    body?.querySelectorAll('main [hidden]').forEach(node => node.remove())
+    return body?.textContent.includes(${JSON.stringify(text)})
+  })()`)
   const navigate = async (label) => {
     await click('b.classList.contains("seo-geo-trigger")')
     await click(`b.closest('.seo-geo-dropdown') && b.textContent.trim() === ${JSON.stringify(label)}`)
@@ -171,6 +175,18 @@ async function run() {
   assert(await hasText(fixture + '/internal/open'))
   assert(await hasText('https://example.test/external/open'))
   await navigateToImages()
+  assert.deepEqual(await evaluate(app, `Array.from(document.querySelectorAll('[role=tab]'),
+    tab => tab.textContent.trim())`), ['Obrázky z webu', 'Konvertor', 'Screenshot', 'Úpravy'])
+  assert.equal(await evaluate(app, 'document.querySelector("[role=tab][aria-selected=true]").textContent.trim()'), 'Obrázky z webu')
+  await evaluate(app, 'document.querySelector("[role=tabpanel]:not([hidden]) summary").click()')
+  for (const label of ['Konvertor', 'Screenshot', 'Úpravy']) {
+    await click(`b.getAttribute('role') === 'tab' && b.textContent.trim() === ${JSON.stringify(label)}`)
+    assert.equal(await evaluate(app, 'document.querySelector("[role=tab][aria-selected=true]").textContent.trim()'), label)
+    assert(!(await hasText('Images (3)')))
+  }
+  await evaluate(app, `document.querySelector('[role=tab][aria-selected=true]')
+    .dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true }))`)
+  assert(await evaluate(app, 'document.querySelector("[role=tabpanel]:not([hidden]) details").open'))
   assert(await hasText('Images (3)'))
   assert(await hasText(fixture + '/image/open · ALT: Fixture /open'))
   assert(await hasText(fixture + '/empty · ALT: Empty'))
