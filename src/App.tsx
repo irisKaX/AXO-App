@@ -1,13 +1,13 @@
 import { useState } from 'react'
 import { AppShell } from './layout/AppShell'
 import { Dashboard } from './screens/Dashboard'
-import { SeoGeo } from './screens/SeoGeo'
+import { Metadata } from './screens/Metadata'
 
-export type Screen = 'Dashboard' | 'SEO/GEO' | 'Settings'
+export type Screen = 'Dashboard' | 'Metadata' | 'Settings'
 
 const screens = {
   Dashboard: <Dashboard />,
-  'SEO/GEO': <SeoGeo />,
+  Metadata: <Metadata />,
   Settings: <h1 className="screen-title">Settings</h1>,
 }
 

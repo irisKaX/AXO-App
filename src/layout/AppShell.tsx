@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import type { Screen } from '../App'
+import { SeoGeoNavigation } from '../components/SeoGeoNavigation'
 import { UrlNavigation } from '../components/UrlNavigation'
 
 interface AppShellProps {
@@ -16,12 +17,11 @@ export function AppShell({ screen, onNavigate, children }: AppShellProps) {
           AXO
         </button>
         <nav className="flex items-center gap-1" aria-label="Main navigation">
-          {(['Dashboard', 'SEO/GEO'] as const).map((item) => (
-            <button key={item} type="button" className="nav-item"
-              aria-current={screen === item ? 'page' : undefined} onClick={() => onNavigate(item)}>
-              {item}
-            </button>
-          ))}
+          <button type="button" className="nav-item" aria-current={screen === 'Dashboard' ? 'page' : undefined}
+            onClick={() => onNavigate('Dashboard')}>
+            Dashboard
+          </button>
+          <SeoGeoNavigation screen={screen} onNavigate={onNavigate} />
         </nav>
         <UrlNavigation />
         <button type="button" className="nav-item settings-button" aria-label="Settings"
