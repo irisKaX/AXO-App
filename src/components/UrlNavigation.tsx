@@ -1,4 +1,5 @@
 import { useRef, useState, type FormEvent } from 'react'
+import { GoogleIndexStatus } from './GoogleIndexStatus'
 
 export function UrlNavigation() {
   const [url, setUrl] = useState('')
@@ -34,6 +35,7 @@ export function UrlNavigation() {
         aria-label={url ? `Change URL. Current URL: ${url}` : 'Choose URL'}>
         <span className="url-label">{url || 'Choose URL'}</span>
       </button>
+      <GoogleIndexStatus url={url} />
       <dialog ref={dialog} className="url-dialog" aria-labelledby="url-picker-title">
         <h2 id="url-picker-title">Choose URL</h2>
         <form onSubmit={selectUrl}>

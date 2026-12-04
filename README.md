@@ -36,3 +36,17 @@ Další aktualizace webu získáte otevřením nebo obnovením stránky. Nový Z
 - `src/`, `index.html` a `public/` obsahují webovou aplikaci.
 - `extension/` obsahuje samostatný Manifest V3, service worker a ikony spouštěče.
 - `vercel.json` řídí webový build pro Vercel, `scripts/package.mjs` balí spouštěč.
+
+## Indexace v Googlu
+
+Stav u vybrané URL pochází z Google Search Console URL Inspection. Zelená tečka označuje potvrzenou indexaci, červená vyloučenou nebo neplatnou URL podle Googlu. Šedá znamená, že výsledek zatím není známý. Vysvětlivku zobrazíte najetím na tečku nebo jejím zaměřením klávesnicí. Kliknutím se připojíte ke Google účtu nebo stav znovu zkontrolujete.
+
+Nastavení pro správce:
+
+1. V [Google Cloud Console](https://console.cloud.google.com/) vyberte projekt a zapněte **Google Search Console API**.
+2. V **Google Auth Platform** nastavte značku a publikum. Pro externí aplikaci v testovacím režimu přidejte svůj účet do **Test users**. V **Data Access** použijte oprávnění pouze pro čtení `https://www.googleapis.com/auth/webmasters.readonly`.
+3. V **Clients** vytvořte OAuth klienta typu **Web application**. Do **Authorized JavaScript origins** přidejte `https://axo-app-ashy.vercel.app` a pro lokální vývoj případně `http://localhost:3000`.
+4. V projektu Vercel přidejte **Settings → Environment Variables → Production → `VITE_GOOGLE_CLIENT_ID`** s hodnotou OAuth Client ID a spusťte nasazení znovu. Pro lokální vývoj použijte stejnou proměnnou v `.env.local`. Client ID je veřejný identifikátor; klientský secret do aplikace nepřidávejte.
+5. Otevřete AXO, vyberte URL, klikněte na tečku a autorizujte účet s přístupem k ověřené službě pro tuto URL v [Search Console](https://search.google.com/search-console). Google vrací známý stav svého indexu. Přístupový token drží AXO pouze v paměti aktuální karty.
+
+Bez konfigurace, souhlasu nebo přístupu k odpovídající službě zůstane tečka šedá.
