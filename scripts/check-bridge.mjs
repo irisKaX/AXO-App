@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
+
+import { unzipSync } from 'fflate'
 
 const appUrl = 'https://iriskax.github.io/AXO-App/'
 const manifest = JSON.parse(await readFile('extension/manifest.json', 'utf8'))
@@ -114,6 +116,92 @@ async function until(check, label) {
     await delay(100)
   }
   throw new Error(`Timed out: ${label}`)
+}
+
+async function checkConverter() {
+  const app = await newPage(appUrl, true)
+  const click = (name, within = 'body') => evaluate(app,
+    `Array.from(document.querySelector(${JSON.stringify(within)}).querySelectorAll('button'))
+      .find(button => button.textContent.trim() === ${JSON.stringify(name)}).click()`)
+  await until(() => evaluate(app, 'document.querySelector("main h1")?.textContent === "Dashboard"'), 'converter app load')
+  await click('Obrázky')
+  await click('Konvertor')
+  assert.equal(await evaluate(app, 'document.querySelector("input[type=range]").value'), '85')
+  assert.equal(await evaluate(app, 'document.querySelector(".url-trigger").textContent.trim()'), 'Choose URL')
+
+  const downloads = join(profile, 'downloads')
+  await mkdir(downloads)
+  await call('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: downloads })
+  const image = await evaluate(app, `(() => {
+    const canvas = document.createElement('canvas')
+    canvas.width = 12
+    canvas.height = 8
+    const context = canvas.getContext('2d')
+    context.fillStyle = '#224488'
+    context.fillRect(0, 0, 12, 8)
+    return canvas.toDataURL('image/png').split(',')[1]
+  })()`)
+  const png = Buffer.from(image, 'base64')
+  const first = join(profile, 'prvni.png')
+  const second = join(profile, 'druhy.png')
+  await writeFile(first, png)
+  await writeFile(second, png)
+  const { root } = await call('DOM.getDocument', {}, app)
+  const { nodeId } = await call('DOM.querySelector', { nodeId: root.nodeId, selector: 'input[type=file]' }, app)
+  await call('DOM.setFileInputFiles', { nodeId, files: [first, second] }, app)
+  await until(() => evaluate(app, 'document.querySelectorAll("article").length === 2 && !Array.from(document.querySelectorAll("button")).find(b => b.textContent === "Převést vše").disabled'), 'multiple file selection')
+
+  await evaluate(app, `(() => {
+    const transfer = new DataTransfer()
+    transfer.items.add(new File(['broken'], 'vadny.png', { type: 'image/png' }))
+    const bytes = Uint8Array.from(atob(${JSON.stringify(image)}), character => character.charCodeAt(0))
+    transfer.items.add(new File([bytes], 'pretazeny.png', { type: 'image/png' }))
+    document.querySelector('input[type=file]').parentElement.dispatchEvent(new DragEvent('drop', {
+      dataTransfer: transfer, bubbles: true, cancelable: true,
+    }))
+  })()`)
+  await until(() => evaluate(app, 'document.querySelectorAll("article").length === 4 && !Array.from(document.querySelectorAll("button")).find(b => b.textContent === "Převést vše").disabled'), 'additional files by drop')
+
+  await click('Obrázky z webu')
+  await click('Konvertor')
+  assert.equal(await evaluate(app, 'document.querySelectorAll("article").length'), 4)
+  await evaluate(app, `Array.from(document.querySelectorAll('label'))
+    .find(label => label.textContent.trim() === 'Změnit rozměry').querySelector('input').click()`)
+  await evaluate(app, `(() => {
+    const input = document.querySelector('input[type=number]')
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, '6')
+    input.dispatchEvent(new InputEvent('input', { bubbles: true }))
+  })()`)
+  await click('Převést vše')
+  await until(() => evaluate(app, 'document.querySelectorAll("article input").length === 3'), 'three valid WebP results')
+  assert(await evaluate(app, 'document.querySelector("article [role=status]").textContent === "Převedeno"'))
+  assert(await evaluate(app, 'Array.from(document.querySelectorAll("article [role=alert]")).length === 1'))
+  assert(await evaluate(app, 'document.querySelector("article").textContent.includes("6 × 4 px")'))
+  await click('Porovnat', 'article')
+  await until(() => evaluate(app, 'Array.from(document.querySelectorAll("article:first-of-type img")).map(img => img.naturalWidth).join(",") === "12,6"'), 'decoded original and resized previews')
+  await evaluate(app, `(() => {
+    const input = document.querySelector('article input')
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, 'export')
+    input.dispatchEvent(new InputEvent('input', { bubbles: true }))
+  })()`)
+  assert(await evaluate(app, 'document.querySelector("article h3").textContent === "prvni.png"'))
+  await click('Stáhnout WebP', 'article')
+  await click('Stáhnout ZIP')
+  async function downloaded(name) {
+    const path = join(downloads, name)
+    await until(async () => {
+      try { return (await readFile(path)).length > 0 } catch { return false }
+    }, name)
+    return readFile(path)
+  }
+  const webp = await downloaded('export.webp')
+  assert.equal(webp.toString('ascii', 0, 4), 'RIFF')
+  assert.equal(webp.toString('ascii', 8, 12), 'WEBP')
+  const zip = unzipSync(await downloaded('axo-webp.zip'))
+  assert.deepEqual(Object.keys(zip).sort(), ['druhy.webp', 'export.webp', 'pretazeny.webp'])
+  assert.deepEqual(Buffer.from(zip['export.webp']), webp)
+  for (const output of Object.values(zip)) assert.equal(Buffer.from(output).toString('ascii', 8, 12), 'WEBP')
+  console.log('Offline converter: selected and dropped files, verified WebP and ZIP downloads, resizing, rename, and isolated errors.')
 }
 
 async function run() {
@@ -236,7 +324,11 @@ async function run() {
 
 const cutoff = setTimeout(() => browser.kill('SIGTERM'), 60000)
 try {
-  await Promise.race([run(), waitingForBrowser])
+  const checks = async () => {
+    await checkConverter()
+    if (!process.env.AXO_CONVERTER_ONLY) await run()
+  }
+  await Promise.race([checks(), waitingForBrowser])
 } finally {
   clearTimeout(cutoff)
   browser.kill('SIGTERM')

@@ -1,11 +1,12 @@
 import { useId, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { PageCapture, type PageCaptureProps } from '../components/PageCapture'
 import { webWorkspaceImages } from '../lib/imageWorkspace'
+import { Converter } from './Converter'
 import { Images } from './Images'
 
 const tabs = [
   { label: 'Obrázky z webu', description: '' },
-  { label: 'Konvertor', description: 'Hromadný převod obrázků do WebP bude dostupný v další etapě.' },
+  { label: 'Konvertor', description: '' },
   { label: 'Screenshot', description: 'Pořizování snímků stránek bude dostupné v samostatné etapě.' },
   { label: 'Úpravy', description: 'Lokální editor obrázků bude dostupný v samostatné etapě.' },
 ]
@@ -52,7 +53,7 @@ export function ImageWorkspace({ hidden, ...page }: PageCaptureProps & { hidden:
           className="max-h-[70dvh] space-y-4 overflow-auto">
           {index === 0
             ? <PageCapture {...page}>{() => <Images images={images} />}</PageCapture>
-            : <div className="widget text-sm text-neutral-600">{description}</div>}
+            : index === 1 ? <Converter /> : <div className="widget text-sm text-neutral-600">{description}</div>}
         </div>
       ))}
     </section>
