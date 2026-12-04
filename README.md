@@ -39,7 +39,19 @@ Další aktualizace webu získáte otevřením nebo obnovením stránky. Nový Z
 
 ## Indexace v Googlu
 
-Stav u vybrané URL pochází z Google Search Console URL Inspection. Zelená tečka označuje potvrzenou indexaci, červená vyloučenou nebo neplatnou URL podle Googlu. Šedá znamená, že výsledek zatím není známý. Vysvětlivku zobrazíte najetím na tečku nebo jejím zaměřením klávesnicí. Kliknutím se připojíte ke Google účtu nebo stav znovu zkontrolujete.
+Kliknutím na tečku u vybrané veřejné URL spusťte orientační dotaz `site:<URL>`. Základní kontrola běží bez přihlášení. Modrá znamená, že se přesná URL objevila v organických výsledcích Google, žlutá, že se v dodané sadě výsledků neobjevila. Google negarantuje úplnost výsledků operátoru `site:`. Šedá označuje neznámý stav a tooltip uvádí zdroj a čas poslední kontroly.
+
+### Zapnutí základní kontroly
+
+1. Vytvořte klíč v [SerpApi](https://serpapi.com/pricing). Bezplatný tarif nabízí 250 vyhledávání měsíčně.
+2. V projektu Vercel přidejte serverovou proměnnou `SERPAPI_API_KEY` do prostředí **Production** a znovu nasaďte projekt. Použijte serverovou proměnnou bez prefixu `VITE_`.
+3. Pro veřejný endpoint `/api/index-check` nastavte v projektu Vercel omezení frekvence podle možností tarifu a ponechte limit útraty u poskytovatele. Úspěšné odpovědi se ukládají do CDN cache na hodinu. Pro lokální zkoušku funkce použijte `vercel dev`.
+
+Kontrola odesílá vybranou URL bez fragmentu poskytovateli. Používejte veřejné adresy bez soukromých údajů v parametrech.
+
+### Volitelné ověření přes Google Search Console
+
+V Settings můžete připojit Google účet. Pokud Search Console vrátí pro danou URL stav, přednost dostane její výsledek. Zelená znamená potvrzenou indexaci, červená vyloučenou nebo neplatnou URL podle Search Console. Pro ostatní URL se použije základní vyhledávání.
 
 Nastavení pro správce:
 
@@ -47,6 +59,6 @@ Nastavení pro správce:
 2. V **Google Auth Platform** nastavte značku a publikum. Pro externí aplikaci v testovacím režimu přidejte svůj účet do **Test users**. V **Data Access** použijte oprávnění pouze pro čtení `https://www.googleapis.com/auth/webmasters.readonly`.
 3. V **Clients** vytvořte OAuth klienta typu **Web application**. Do **Authorized JavaScript origins** přidejte `https://axo-app-ashy.vercel.app` a pro lokální vývoj případně `http://localhost:3000`.
 4. V projektu Vercel přidejte **Settings → Environment Variables → Production → `VITE_GOOGLE_CLIENT_ID`** s hodnotou OAuth Client ID a spusťte nasazení znovu. Pro lokální vývoj použijte stejnou proměnnou v `.env.local`. Client ID je veřejný identifikátor; klientský secret do aplikace nepřidávejte.
-5. Otevřete AXO, vyberte URL, klikněte na tečku a autorizujte účet s přístupem k ověřené službě pro tuto URL v [Search Console](https://search.google.com/search-console). Google vrací známý stav svého indexu. Přístupový token drží AXO pouze v paměti aktuální karty.
+5. V AXO otevřete **Settings**, klikněte na **Connect Google Search Console** a autorizujte účet s přístupem k ověřené službě pro tuto URL v [Search Console](https://search.google.com/search-console). Google vrací známý stav svého indexu. Přístupový token drží AXO pouze v paměti aktuální karty.
 
-Bez konfigurace, souhlasu nebo přístupu k odpovídající službě zůstane tečka šedá.
+Bez konfigurace SerpApi i dostupného výsledku Search Console zůstane tečka šedá.

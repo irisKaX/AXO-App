@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import type { SearchConsoleToken } from '../lib/searchConsole'
 import type { Screen } from '../App'
 import { SeoGeoNavigation } from '../components/SeoGeoNavigation'
 import { UrlNavigation } from '../components/UrlNavigation'
@@ -7,9 +8,10 @@ interface AppShellProps {
   screen: Screen
   onNavigate: (screen: Screen) => void
   children: ReactNode
+  token?: SearchConsoleToken
 }
 
-export function AppShell({ screen, onNavigate, children }: AppShellProps) {
+export function AppShell({ screen, onNavigate, children, token }: AppShellProps) {
   return (
     <div className="app-shell">
       <header className="app-header flex items-center">
@@ -23,7 +25,7 @@ export function AppShell({ screen, onNavigate, children }: AppShellProps) {
           </button>
           <SeoGeoNavigation screen={screen} onNavigate={onNavigate} />
         </nav>
-        <UrlNavigation />
+        <UrlNavigation token={token} />
         <button type="button" className="nav-item settings-button" aria-label="Settings"
           title="Settings" aria-current={screen === 'Settings' ? 'page' : undefined}
           onClick={() => onNavigate('Settings')}>

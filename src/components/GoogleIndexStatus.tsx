@@ -1,104 +1,78 @@
 import { useEffect, useId, useState } from 'react'
-import {
-  authorizeSearchConsole, ExpiredSearchConsoleToken, googleClientId, inspectGoogleIndex,
-  loadGoogleOAuth, type Inspection, type SearchConsoleToken,
-} from '../lib/searchConsole'
+import { inspectGoogleIndex, type SearchConsoleToken } from '../lib/searchConsole'
 
-export function GoogleIndexStatus({ url }: { url: string }) {
+type Status = {
+  state: 'indexed' | 'excluded' | 'found' | 'not-found' | 'unknown'
+  detail: string
+  source: string
+  checkedAt: string | null
+}
+
+const searchSource = 'Google Search (site: via SerpApi)'
+const labels: Record<Status['state'], string> = {
+  indexed: 'Indexing confirmed by Google',
+  excluded: 'Not indexed according to Search Console',
+  found: 'Found in Google Search',
+  'not-found': 'Not found in the returned Google results',
+  unknown: 'Google index status unknown',
+}
+
+async function checkUrl(url: string, token: SearchConsoleToken | undefined, signal: AbortSignal): Promise<Status> {
+  if (token && token.expiresAt > Date.now()) {
+    try {
+      const result = await inspectGoogleIndex(url, token, signal)
+      if (result.state !== 'unknown') {
+        return { ...result, source: 'Google Search Console', checkedAt: new Date().toISOString() }
+      }
+    } catch (error) {
+      if (signal.aborted) throw error
+    }
+  }
+
+  const target = new URL(url)
+  target.hash = ''
+  const response = await fetch(`/api/index-check?${new URLSearchParams({ url: target.href })}`, { signal })
+  return { ...await response.json(), source: searchSource }
+}
+
+export function GoogleIndexStatus({ url, token }: { url: string; token?: SearchConsoleToken }) {
   const tooltipId = useId()
-  const [oauth, setOAuth] = useState<Awaited<ReturnType<typeof loadGoogleOAuth>>>()
-  const [token, setToken] = useState<SearchConsoleToken>()
-  const [connecting, setConnecting] = useState(false)
-  const [error, setError] = useState('')
-  const [result, setResult] = useState<{ url: string; inspection: Inspection }>()
   const [attempt, setAttempt] = useState(0)
+  const [result, setResult] = useState<{ url: string; token?: SearchConsoleToken; attempt: number; status: Status }>()
 
   useEffect(() => {
-    if (!googleClientId || !url || oauth) return
-    let cancelled = false
-    void loadGoogleOAuth().then(
-      (client) => { if (!cancelled) setOAuth(client) },
-      () => {},
-    )
-    return () => { cancelled = true }
-  }, [url, oauth, attempt])
-
-  useEffect(() => {
-    if (!url || !token) return
+    if (!url || !attempt) return
     const controller = new AbortController()
-
-    void inspectGoogleIndex(url, token, controller.signal).then(
-      (inspection) => {
-        if (!controller.signal.aborted) setResult({ url, inspection })
+    void checkUrl(url, token, controller.signal).then(
+      (status) => {
+        if (!controller.signal.aborted) setResult({ url, token, attempt, status })
       },
-      (failure: unknown) => {
-        if (controller.signal.aborted) return
-        if (failure instanceof ExpiredSearchConsoleToken) {
-          setToken(undefined)
-          setError('Google authorization expired. Select to reconnect.')
-        } else {
-          const detail = failure instanceof Error ? failure.message : 'Google Search Console is unavailable.'
-          setResult({ url, inspection: { state: 'unknown', detail } })
-        }
+      () => {
+        if (!controller.signal.aborted) setResult({ url, token, attempt, status: {
+          state: 'unknown', source: searchSource, detail: 'Search check is unavailable.', checkedAt: null,
+        } })
       },
     )
     return () => controller.abort()
   }, [url, token, attempt])
 
-  async function check() {
-    if (!googleClientId || connecting) return
-    setError('')
-    if (token) {
-      setResult(undefined)
-      setAttempt((value) => value + 1)
-      return
-    }
-
-    if (!oauth) {
-      setConnecting(true)
-      try {
-        setOAuth(await loadGoogleOAuth())
-        setError('Google authorization is ready. Select again to connect.')
-      } catch {
-        setError('Google authorization is unavailable. Select to try again.')
-      } finally {
-        setConnecting(false)
-      }
-      return
-    }
-
-    setConnecting(true)
-    try {
-      setResult(undefined)
-      setToken(await authorizeSearchConsole(oauth))
-    } catch (failure) {
-      setError(failure instanceof Error ? failure.message : 'Google authorization failed.')
-    } finally {
-      setConnecting(false)
-    }
-  }
-
   if (!url) return null
-
-  const inspection = result?.url === url && token ? result.inspection : undefined
-  const label = inspection?.state === 'indexed' ? 'Indexed by Google'
-    : inspection?.state === 'excluded' ? 'Not indexed by Google' : 'Google index status unknown'
-  const detail = inspection?.detail || error || (
-    !googleClientId ? 'Google Search Console is not configured.'
-      : connecting ? 'Connecting to Google Search Console…'
-      : token ? 'Checking Google Search Console…'
-      : 'Select to connect your Google Search Console account.'
-  )
+  const status = result?.url === url && result.token === token && result.attempt === attempt ? result.status : undefined
+  const label = labels[status?.state ?? 'unknown']
+  const pending = Boolean(attempt && !status)
 
   return (
-    <span className="index-status" data-state={inspection?.state ?? 'unknown'}>
+    <span className="index-status" data-state={status?.state ?? 'unknown'}>
       <button className="index-status-button" type="button" aria-label={label}
-        aria-describedby={tooltipId} onClick={() => void check()}>
+        aria-describedby={tooltipId} aria-disabled={pending}
+        onClick={() => { if (!pending) setAttempt((value) => value + 1) }}>
         <span className="index-status-dot" aria-hidden="true" />
       </button>
       <span className="index-status-tooltip" id={tooltipId} role="tooltip" aria-live="polite">
         <strong>{label}</strong>
-        <span>{detail}</span>
+        <span>{status?.detail ?? (attempt ? 'Checking Google…' : 'Select to check this public URL in Google.')}</span>
+        <span>Source: {status?.source ?? searchSource}</span>
+        <span>Last check: {status?.checkedAt ? new Date(status.checkedAt).toLocaleString() : '—'}</span>
       </span>
     </span>
   )

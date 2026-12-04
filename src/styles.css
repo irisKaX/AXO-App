@@ -261,3 +261,6 @@ button:focus-visible {
   border-radius: var(--radius);
   background: #fff;
 }
+
+.index-status[data-state="found"] .index-status-dot { background: #2563eb; }
+.index-status[data-state="not-found"] .index-status-dot { background: #a16207; }
