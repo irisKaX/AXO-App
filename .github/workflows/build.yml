@@ -21,6 +21,14 @@ jobs:
       - run: npm run build
       - name: Test the Data Bridge in Chrome
         run: node scripts/check-bridge.mjs
+      - name: Verify live Oneplay pixels and legacy bridge compatibility
+        if: always() && github.ref_name == 'verify/rendered-image-identities'
+        run: |
+          git fetch origin tag v0.4.3
+          mkdir -p /tmp/axo-bridge-043
+          git archive v0.4.3:extension | tar -xf - -C /tmp/axo-bridge-043
+          AXO_LEGACY_BRIDGE=/tmp/axo-bridge-043 node scripts/check-bridge.mjs
+          AXO_PUBLIC_IMAGES=https://www.o2.cz/osobni/oneplay node scripts/check-bridge.mjs
       - name: Test native screenshots in Chrome
         run: |
           sudo apt-get update -qq
