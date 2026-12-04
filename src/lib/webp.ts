@@ -17,7 +17,7 @@ export async function inspectImage(file: File) {
   }
 }
 
-export async function convertWebp(file: File, quality: number, resize?: ResizeOptions) {
+export async function convertWebp(file: Blob, quality: number, resize?: ResizeOptions) {
   const bitmap = await createImageBitmap(file)
   const canvas = document.createElement('canvas')
   try {

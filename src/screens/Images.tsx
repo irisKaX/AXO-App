@@ -27,7 +27,7 @@ function exportName(image: WorkspaceImage, name: string | undefined, format: str
 type Request = (index: number, mode: 'metadata' | 'file', signal: AbortSignal) =>
   ReturnType<typeof requestWebImage>
 
-function WebImageRow({ image, index, checked, onCheck, name, onRename, request, onDownload, onCopy, busy }: {
+function WebImageRow({ image, index, checked, onCheck, name, onRename, request, onDownload, onEdit, onCopy, busy }: {
   image: WorkspaceImage
   index: number
   checked: boolean
@@ -36,6 +36,7 @@ function WebImageRow({ image, index, checked, onCheck, name, onRename, request, 
   onRename: (value: string) => void
   request?: Request
   onDownload: () => void
+  onEdit: () => void
   onCopy: () => void
   busy: boolean
 }) {
@@ -93,6 +94,7 @@ function WebImageRow({ image, index, checked, onCheck, name, onRename, request, 
         </label>
         <div className="flex flex-wrap gap-2">
           <button type="button" className={action} disabled={busy || !request || !image.sourceUrl} onClick={onDownload}>Stáhnout</button>
+          <button type="button" className={action} disabled={busy || !request || !image.sourceUrl} onClick={onEdit}>Upravit obrázek</button>
           {image.sourceUrl && <>
             <button type="button" className={action} onClick={onCopy}>Kopírovat URL</button>
             <a className={action} href={image.sourceUrl} target="_blank" rel="noopener noreferrer">Otevřít originál</a>
@@ -103,10 +105,11 @@ function WebImageRow({ image, index, checked, onCheck, name, onRename, request, 
   )
 }
 
-export function Images({ images, request, onImport }: {
+export function Images({ images, request, onImport, onEdit }: {
   images: WorkspaceImage[]
   request?: Request
   onImport: (images: WorkspaceImage[], activate: boolean) => void
+  onEdit: (image: WorkspaceImage) => void
 }) {
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [names, setNames] = useState<Record<string, string>>({})
@@ -126,7 +129,7 @@ export function Images({ images, request, onImport }: {
     }))
   }
 
-  async function process(indices: number[], operation: 'download' | 'zip' | 'import') {
+  async function process(indices: number[], operation: 'download' | 'zip' | 'import' | 'edit') {
     if (!request || currentOperation.current) return
     const controller = new AbortController()
     currentOperation.current = controller
@@ -159,17 +162,19 @@ export function Images({ images, request, onImport }: {
       const skipped = indices.length - files.length
       if (operation === 'zip') await downloadZip(files, 'axo-obrazky.zip')
       if (operation === 'download') downloadImage(files[0].blob, files[0].name)
-      if (operation === 'import') {
-        onImport(files.map(({ blob, name, image }) => {
+      if (operation === 'import' || operation === 'edit') {
+        const imported = files.map(({ blob, name, image }) => {
           const metadata = { ...image.original.metadata, format: blob.type, bytes: blob.size }
           return {
             ...image,
             id: crypto.randomUUID(),
             original: { ...image.original, file: blob, metadata },
-            outputName: webpName(name.replace(/\.[^.]+$/, '')),
+            outputName: operation === 'edit' ? name : webpName(name.replace(/\.[^.]+$/, '')),
             currentMetadata: metadata,
           }
-        }), skipped === 0)
+        })
+        if (operation === 'edit') onEdit(imported[0])
+        else onImport(imported, skipped === 0)
       }
       setMessage(skipped ? `Zpracováno: ${files.length}. Nedostupné nebo nad limitem: ${skipped}.` : '')
     } catch {
@@ -221,7 +226,7 @@ export function Images({ images, request, onImport }: {
             else next.delete(image.id)
             return next
           })}
-          onDownload={() => void process([index], 'download')} onCopy={() => void copy(image.sourceUrl ?? '')} />
+          onDownload={() => void process([index], 'download')} onEdit={() => void process([index], 'edit')} onCopy={() => void copy(image.sourceUrl ?? '')} />
       ))}
     </section>
   )

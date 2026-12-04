@@ -14,27 +14,30 @@ function describe(metadata: WorkspaceImage['currentMetadata']) {
   return `${metadata.format || 'Neznámý formát'} · ${dimensions} · ${size}`
 }
 
-function ImageRow({ image, busy, canConvert, onConvert, onRemove, onRename }: {
+function ImageRow({ image, busy, canConvert, onConvert, onRemove, onRename, onEdit }: {
   image: WorkspaceImage
   busy: boolean
   canConvert: boolean
   onConvert: () => void
+  onEdit: () => void
   onRemove: () => void
   onRename: (name: string) => void
 }) {
   const [compare, setCompare] = useState(false)
   const { original, output, currentMetadata, outputName, status } = image
-  const difference = original.metadata.bytes && currentMetadata.bytes !== undefined
-    ? (1 - currentMetadata.bytes / original.metadata.bytes) * 100 : undefined
+  const input = image.input ?? original
+  const inputLabel = image.input ? 'Vstup' : 'Originál'
+  const difference = input.metadata.bytes && currentMetadata.bytes !== undefined
+    ? (1 - currentMetadata.bytes / input.metadata.bytes) * 100 : undefined
 
   return (
     <article className="space-y-3 rounded border border-neutral-200 p-3">
       <h3 className="break-all font-semibold">{original.name}</h3>
       <div className={output && compare ? 'grid grid-cols-2 gap-3' : ''}>
-        {original.file && (!output || compare) && (
+        {input.file && (!output || compare) && (
           <figure className="space-y-1">
-            <ImagePreview file={original.file} label={`Originál: ${original.name}`} />
-            <figcaption className="text-sm">Originál · {describe(original.metadata)}</figcaption>
+            <ImagePreview file={input.file} label={`${inputLabel}: ${original.name}`} />
+            <figcaption className="text-sm">{inputLabel} · {describe(input.metadata)}</figcaption>
           </figure>
         )}
         {output && (
@@ -44,7 +47,7 @@ function ImageRow({ image, busy, canConvert, onConvert, onRemove, onRename }: {
           </figure>
         )}
       </div>
-      {output && !compare && <p className="text-sm">Originál · {describe(original.metadata)}</p>}
+      {output && !compare && <p className="text-sm">{inputLabel} · {describe(input.metadata)}</p>}
       {output && difference !== undefined && (
         <p className="text-sm">{difference >= 0 ? 'Úspora' : 'Nárůst velikosti'} {Math.abs(difference).toLocaleString('cs-CZ', { maximumFractionDigits: 1 })} %</p>
       )}
@@ -62,6 +65,7 @@ function ImageRow({ image, busy, canConvert, onConvert, onRemove, onRename }: {
         {output && <>
           <button type="button" className={action} aria-pressed={compare} onClick={() => setCompare(!compare)}>Porovnat</button>
           <button type="button" className={action} onClick={() => downloadImage(output, webpName(outputName))}>Stáhnout WebP</button>
+          <button type="button" className={action} onClick={onEdit}>Upravit výsledek</button>
         </>}
         <button type="button" className={action} disabled={busy} onClick={onRemove}>Odebrat</button>
       </div>
@@ -69,9 +73,10 @@ function ImageRow({ image, busy, canConvert, onConvert, onRemove, onRename }: {
   )
 }
 
-export function Converter({ images, setImages }: {
+export function Converter({ images, setImages, onEdit }: {
   images: WorkspaceImage[]
   setImages: Dispatch<SetStateAction<WorkspaceImage[]>>
+  onEdit: (image: WorkspaceImage) => void
 }) {
   const inputRef = useRef<HTMLInputElement>(null)
   const operation = useRef(false)
@@ -126,7 +131,7 @@ export function Converter({ images, setImages }: {
     if (!validSize) return
     void process(async () => {
       for (const image of items) {
-        const { file } = image.original
+        const file = image.input?.file ?? image.original.file
         if (!file) continue
         update(image.id, { status: 'processing' })
         try {
@@ -215,7 +220,7 @@ export function Converter({ images, setImages }: {
           <button type="button" className={action} disabled={busy} onClick={() => setImages([])}>Odebrat vše</button>
         )}
         {images.map((image) => (
-          <ImageRow key={image.id} image={image} busy={busy} canConvert={validSize} onConvert={() => convert([image])}
+          <ImageRow key={image.id} image={image} busy={busy} canConvert={validSize} onEdit={() => onEdit(image)} onConvert={() => convert([image])}
             onRemove={() => setImages((current) => current.filter(({ id }) => id !== image.id))}
             onRename={(outputName) => update(image.id, { outputName })} />
         ))}

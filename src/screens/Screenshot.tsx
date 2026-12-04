@@ -11,13 +11,14 @@ function pngName(name?: string) {
   return `${safeFilename(name?.replace(/\.png$/i, '') ?? '')}.png`
 }
 
-export function Screenshot({ port, selected, sourceUrl, images, setImages, onImport }: {
+export function Screenshot({ port, selected, sourceUrl, images, setImages, onImport, onEdit }: {
   port?: chrome.runtime.Port
   selected: boolean
   sourceUrl?: string
   images: WorkspaceImage[]
   setImages: Dispatch<SetStateAction<WorkspaceImage[]>>
   onImport: (image: WorkspaceImage) => void
+  onEdit: (image: WorkspaceImage) => void
 }) {
   const [mode, setMode] = useState<ScreenshotMode>('viewport')
   const [selector, setSelector] = useState('')
@@ -123,6 +124,7 @@ export function Screenshot({ port, selected, sourceUrl, images, setImages, onImp
                 id: crypto.randomUUID(),
                 outputName: webpName(pngName(image.outputName).slice(0, -4)),
               })}>Odeslat snímek do konvertoru</button>
+              <button type="button" className={action} onClick={() => onEdit(image)}>Upravit snímek</button>
               <button type="button" className={action} onClick={() => setImages((current) =>
                 current.filter(({ id }) => id !== image.id))}>Odebrat snímek</button>
             </div>

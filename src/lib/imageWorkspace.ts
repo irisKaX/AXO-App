@@ -16,6 +16,7 @@ export type WorkspaceImage = {
   source: 'local' | 'web' | 'screenshot'
   sourceUrl?: string
   original: { name?: string; file?: File; metadata: ImageMetadata }
+  input?: { file: Blob; metadata: ImageMetadata }
   outputName?: string
   currentMetadata: ImageMetadata
   output?: Blob

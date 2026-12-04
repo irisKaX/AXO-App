@@ -221,6 +221,138 @@ async function checkConverter() {
   console.log('Offline converter: selected and dropped files, verified WebP and ZIP downloads, resizing, rename, and isolated errors.')
 }
 
+async function checkEditor() {
+  const app = await newPage(appUrl, true)
+  const click = (name) => evaluate(app, `Array.from(document.querySelectorAll('button'))
+    .find(button => button.textContent.trim() === ${JSON.stringify(name)} && button.getBoundingClientRect().width > 0).click()`)
+  const panel = '[role=tabpanel]:not([hidden])'
+  const canvas = `${panel} canvas`
+  const dimensions = () => evaluate(app, `(() => {
+    const canvas = document.querySelector('${canvas}')
+    return canvas && [canvas.width, canvas.height]
+  })()`)
+  const sizeIs = (w, h) => async () => (await dimensions())?.join(',') === `${w},${h}`
+  const colorAt = (x, y) => evaluate(app, `Array.from(document.querySelector('${canvas}')
+    .getContext('2d').getImageData(${x}, ${y}, 1, 1).data)`)
+  const pixels = () => evaluate(app, `document.querySelector('${canvas}').toDataURL()`)
+  const pointer = async (x1, y1, x2 = x1, y2 = y1) => {
+    const { left, top, sx, sy } = await evaluate(app, `(() => {
+      const canvas = document.querySelector('${canvas}')
+      canvas.scrollIntoView({ block: 'center' })
+      const rect = canvas.getBoundingClientRect()
+      return { left: rect.left, top: rect.top, sx: rect.width / canvas.width, sy: rect.height / canvas.height }
+    })()`)
+    await call('Input.dispatchMouseEvent', { type: 'mousePressed', x: left + x1 * sx, y: top + y1 * sy, button: 'left', clickCount: 1 }, app)
+    await call('Input.dispatchMouseEvent', { type: 'mouseMoved', x: left + x2 * sx, y: top + y2 * sy, buttons: 1 }, app)
+    await call('Input.dispatchMouseEvent', { type: 'mouseReleased', x: left + x2 * sx, y: top + y2 * sy, button: 'left', clickCount: 1 }, app)
+  }
+  await until(() => evaluate(app, 'document.querySelector("main h1")?.textContent === "Dashboard"'), 'editor app load')
+  await click('Obrázky')
+  await click('Úpravy')
+  const png = await evaluate(app, `(() => {
+    const canvas = document.createElement('canvas')
+    canvas.width = 120
+    canvas.height = 80
+    const context = canvas.getContext('2d')
+    for (const [color, x, y] of [['#f00', 0, 0], ['#0f0', 60, 0], ['#00f', 0, 40], ['#fff', 60, 40]]) {
+      context.fillStyle = color
+      context.fillRect(x, y, 60, 40)
+    }
+    return canvas.toDataURL('image/png').split(',')[1]
+  })()`)
+  await evaluate(app, `(() => {
+    const transfer = new DataTransfer()
+    const bytes = Uint8Array.from(atob(${JSON.stringify(png)}), ch => ch.charCodeAt(0))
+    transfer.items.add(new File([bytes], 'editor-original.png', { type: 'image/png' }))
+    document.querySelector('${panel} .widget').dispatchEvent(new DragEvent('drop', {
+      dataTransfer: transfer, bubbles: true, cancelable: true,
+    }))
+  })()`)
+  await until(sizeIs(120, 80), 'local drop loaded')
+  assert.deepEqual(await colorAt(10, 10), [255, 0, 0, 255])
+  await click('Převrácení')
+  await click('Převrátit vodorovně')
+  assert.deepEqual(await colorAt(10, 10), [0, 255, 0, 255])
+  await click('Převrátit svisle')
+  assert.deepEqual(await colorAt(10, 10), [255, 255, 255, 255])
+  await click('Zpět')
+  assert.deepEqual(await colorAt(10, 10), [0, 255, 0, 255])
+  await click('Vpřed')
+  assert.deepEqual(await colorAt(10, 10), [255, 255, 255, 255])
+  await click('Obnovit originál')
+  assert.deepEqual(await colorAt(10, 10), [255, 0, 0, 255])
+  await click('Otočení')
+  await click('Otočit vpravo')
+  await until(sizeIs(80, 120), 'rotation')
+  assert.deepEqual(await colorAt(10, 10), [0, 0, 255, 255])
+  await click('Okraje')
+  await click('Přidat okraj')
+  await until(sizeIs(120, 160), 'border dimensions')
+  assert.deepEqual(await colorAt(2, 2), [23, 23, 23, 255])
+  await click('Obnovit originál')
+  await click('Rozmazání')
+  await pointer(48, 20, 72, 35)
+  assert((await colorAt(59, 27))[1] > 0)
+  assert.deepEqual(await colorAt(59, 10), [255, 0, 0, 255])
+  await click('Zvýraznění')
+  await pointer(5, 5, 25, 25)
+  assert((await colorAt(10, 10))[0] < 255)
+  for (const tool of ['Obdélník', 'Elipsa', 'Šipka', 'Text']) {
+    await click(tool)
+    if (tool === 'Text') {
+      await evaluate(app, `(() => {
+        const input = document.querySelector('${panel} input[maxlength]')
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, 'AXO')
+        input.dispatchEvent(new InputEvent('input', { bubbles: true }))
+      })()`)
+    }
+    const before = await pixels()
+    await pointer(35, 40, 100, 70)
+    assert.notEqual(await pixels(), before, tool)
+  }
+  await click('Ořez')
+  await pointer(20, 10, 100, 70)
+  await until(sizeIs(80, 60), 'crop')
+  await click('Screenshot')
+  await click('Úpravy')
+  assert(await sizeIs(80, 60)())
+  await click('Zpět')
+  assert(await sizeIs(120, 80)())
+  await click('Vpřed')
+  assert(await sizeIs(80, 60)())
+
+  const downloads = join(profile, 'edits')
+  await mkdir(downloads)
+  await call('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: downloads })
+  await click('Stáhnout výsledek')
+  const path = join(downloads, 'editor-original-uprava.png')
+  await until(async () => {
+    try { return (await readFile(path)).length > 8 } catch { return false }
+  }, 'edited PNG download')
+  const result = await readFile(path)
+  assert.equal(result.toString('hex', 0, 8), '89504e470d0a1a0a')
+  assert.equal(result.readUInt32BE(16), 80)
+  assert.equal(result.readUInt32BE(20), 60)
+  await click('Výsledek do konvertoru')
+  await until(() => evaluate(app, `Boolean(document.querySelector('${panel} article'))`), 'edited file transferred')
+  await click('Převést vše')
+  await until(() => evaluate(app, `document.querySelector('${panel} article')?.textContent.includes('Převedeno')`), 'edited input converted')
+  assert(await evaluate(app, `document.querySelector('${panel} article').textContent.includes('80 × 60 px')`))
+  assert.equal(await evaluate(app, `document.querySelector('${panel} article h3').textContent`), 'editor-original.png')
+  await click('Upravit výsledek')
+  await until(sizeIs(80, 60), 'converted result opened')
+  await click('Obnovit originál')
+  await until(sizeIs(120, 80), 'original is still available after transfer')
+  assert.deepEqual(await colorAt(10, 10), [255, 0, 0, 255])
+
+  const { root } = await call('DOM.getDocument', {}, app)
+  const { nodeId } = await call('DOM.querySelector', { nodeId: root.nodeId, selector: `${panel} input[type=file]` }, app)
+  await call('DOM.setFileInputFiles', { nodeId, files: [path] }, app)
+  await until(sizeIs(80, 60), 'local file selection works')
+  assert.equal(await evaluate(app, `document.querySelector('${panel} select').options.length`), 3)
+  console.log('Verified actual pixels, tool history, edited PNG download, and round-trip converter input with the original intact.')
+}
+
 async function checkScreenshots() {
   await call('Extensions.loadUnpacked', { path: resolve('extension') })
   const subject = await newPage(fixture + '/screenshot-fixture')
@@ -366,6 +498,9 @@ async function checkScreenshots() {
   assert.deepEqual(await colorAt(60, 100), [34, 170, 68, 255])
   const { targetInfos } = await call('Target.getTargets')
   assert(!targetInfos.some((target) => target.url === manual))
+  await click('Upravit snímek')
+  await until(() => evaluate(app, `document.querySelector('${activePanel} canvas')?.width === ${viewportWidth}`), 'screenshot opened in editor')
+  assert(await evaluate(app, `document.querySelector('${activePanel} select').selectedOptions[0].textContent.startsWith('screenshot-')`))
   console.log('Verified actual Viewport, Full Page, CSS and pointer Element, and Area PNG captures, clipboard, converter, cancellation, and manual URL cleanup.')
 }
 
@@ -489,6 +624,10 @@ async function run() {
   assert(await hasText(fixture + '/image/open?variant=original'))
   assert(await hasText(fixture + '/empty'))
   assert(await hasText(fixture + '/missing'))
+  await click('b.closest("article") && b.textContent.trim() === "Upravit obrázek"')
+  await until(() => evaluate(app, 'document.querySelector("[role=tabpanel]:not([hidden]) canvas")?.width === 12'), 'web image opened in editor')
+  assert.equal(await evaluate(app, 'document.querySelector("[role=tabpanel]:not([hidden]) canvas").height'), 8)
+  await click('b.getAttribute("role") === "tab" && b.textContent.trim() === "Obrázky z webu"')
   await navigate('Metadata')
   assert.equal(await captured(), initialCapture)
   assert.equal(await evaluate(app, 'document.querySelector(".url-trigger").title'), initialUrl)
@@ -532,16 +671,20 @@ async function run() {
   console.log('Navigation refreshed the result and manual URL analysis closed its background tab.')
 }
 
-const cutoff = setTimeout(() => browser.kill('SIGTERM'), process.env.AXO_SCREENSHOT_ONLY ? 110000 : 60000)
+const cutoff = setTimeout(() => browser.kill('SIGTERM'), 120000)
 try {
   const checks = async () => {
     if (process.env.AXO_SCREENSHOT_ONLY) return checkScreenshots()
+    if (process.env.AXO_EDITOR_ONLY) return checkEditor()
     await checkConverter()
-    if (!process.env.AXO_CONVERTER_ONLY) await run()
+    if (!process.env.AXO_CONVERTER_ONLY) {
+      await checkEditor()
+      await run()
+    }
   }
   await Promise.race([checks(), waitingForBrowser])
 } catch (error) {
-  if (process.env.GITHUB_ACTIONS && process.env.AXO_SCREENSHOT_ONLY) {
+  if (process.env.GITHUB_ACTIONS) {
     console.error(`::error::${String(error).replace(/[\r\n]+/g, ' ')}`)
   }
   throw error

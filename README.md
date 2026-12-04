@@ -33,6 +33,10 @@ Vyberte URL v horní liště a v **Obrázky → Screenshot** zvolte režim. Sní
 
 Výsledkem je lokální PNG s náhledem, rozměry a velikostí. Snímek lze stáhnout, kopírovat do schránky nebo poslat do konvertoru. Full Page skládá viditelné výřezy a obnoví původní pozici posunu. Limit je 36 výřezů, 32 megapixelů a 16 384 px na stranu výsledku. Obsah, který se při posunu mění, se může mezi výřezy lišit.
 
+## Úpravy obrázků
+
+V **Obrázky → Úpravy** otevřete místní soubor nebo použijte tlačítko pro úpravy u webového obrázku, screenshotu či výsledku konverze. Na pracovní ploše můžete ořezávat, otáčet, převracet, přidávat okraje a kreslit oblasti, text, šipky, obdélníky a elipsy. Zpět a Vpřed procházejí změny daného obrázku. **Obnovit originál** načte původní soubor i po převzetí výsledku konverze. Úpravy jsou lokální a zůstávají během aktuální relace. Výsledek můžete stáhnout jako PNG nebo odeslat do konvertoru bez opětovného nahrání.
+
 ## Indikátor indexovatelnosti
 
 Tečka vyhodnocuje dostupná data z vykreslené stránky. Direktiva `noindex` nebo `none` platná pro Googlebot má přednost. Úplná analýza bez takové direktivy a bez odkazu canonical na jinou adresu dostane stav **Indexovatelné**. Chybějící či zkrácená data a odlišná canonical vedou ke stavu **Neznámý stav**. Canonical se porovnává v podobě dodané rozšířením, tedy bez query a fragmentu.

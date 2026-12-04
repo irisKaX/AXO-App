@@ -5,13 +5,9 @@ import { Converter } from './Converter'
 import { requestWebImage } from '../lib/webImageTransfer'
 import { Images } from './Images'
 import { Screenshot } from './Screenshot'
+import { Editor } from './Editor'
 
-const tabs = [
-  { label: 'Obrázky z webu', description: '' },
-  { label: 'Konvertor', description: '' },
-  { label: 'Screenshot', description: '' },
-  { label: 'Úpravy', description: 'Lokální editor obrázků bude dostupný v samostatné etapě.' },
-]
+const tabs = ['Obrázky z webu', 'Konvertor', 'Screenshot', 'Úpravy']
 
 export function ImageWorkspace({ hidden, port, url, ...page }: PageCaptureProps & {
   hidden: boolean
@@ -24,6 +20,8 @@ export function ImageWorkspace({ hidden, port, url, ...page }: PageCaptureProps 
   const data = page.capture && 'data' in page.capture ? page.capture.data : undefined
   const images = useMemo(() => data ? webWorkspaceImages(data) : [], [data])
 
+  const [editorImages, setEditorImages] = useState<WorkspaceImage[]>([])
+  const [editorId, setEditorId] = useState<string>()
   const [screenshots, setScreenshots] = useState<WorkspaceImage[]>([])
   const screenshotPort = page.connection.label === 'Connected' &&
     page.connection.version.localeCompare('0.4.3', undefined, { numeric: true }) >= 0 ? port : undefined
@@ -36,6 +34,19 @@ export function ImageWorkspace({ hidden, port, url, ...page }: PageCaptureProps 
   function importImages(imported: WorkspaceImage[], activate: boolean) {
     setConverterImages((current) => [...current, ...imported])
     if (activate) setActive(1)
+  }
+
+  function openEditor(image: WorkspaceImage) {
+    const draft = { ...image, id: crypto.randomUUID() }
+    setEditorImages((current) => [...current, draft])
+    setEditorId(draft.id)
+    setActive(3)
+  }
+
+  function removeDraft(id: string) {
+    const next = editorImages.filter((image) => image.id !== id)
+    setEditorImages(next)
+    if (id === editorId) setEditorId(next.at(-1)?.id)
   }
 
   function navigate(event: KeyboardEvent<HTMLButtonElement>) {
@@ -57,7 +68,7 @@ export function ImageWorkspace({ hidden, port, url, ...page }: PageCaptureProps 
     <section hidden={hidden} className="min-w-0 self-start space-y-4">
       <h1 className="screen-title">Obrázky</h1>
       <div role="tablist" aria-label="Nástroje pro obrázky" className="flex gap-1 overflow-x-auto pb-2">
-        {tabs.map(({ label }, index) => (
+        {tabs.map((label, index) => (
           <button key={label} ref={(button) => { buttons.current[index] = button }}
             className="nav-item shrink-0 whitespace-nowrap aria-selected:bg-neutral-200 aria-selected:text-neutral-950"
             type="button" id={`${id}-tab-${index}`} role="tab" aria-selected={active === index}
@@ -67,16 +78,18 @@ export function ImageWorkspace({ hidden, port, url, ...page }: PageCaptureProps 
           </button>
         ))}
       </div>
-      {tabs.map(({ label, description }, index) => (
+      {tabs.map((label, index) => (
         <div key={label} id={`${id}-panel-${index}`} role="tabpanel"
           aria-labelledby={`${id}-tab-${index}`} hidden={active !== index} tabIndex={0}
           className="max-h-[70dvh] space-y-4 overflow-auto">
           {index === 0
-            ? <PageCapture {...page}>{() => <Images key={imageCapture ?? data?.url} images={images} request={request} onImport={importImages} />}</PageCapture>
-            : index === 1 ? <Converter images={converterImages} setImages={setConverterImages} />
+            ? <PageCapture {...page}>{() => <Images key={imageCapture ?? data?.url} images={images} request={request} onImport={importImages} onEdit={openEditor} />}</PageCapture>
+            : index === 1 ? <Converter images={converterImages} setImages={setConverterImages} onEdit={openEditor} />
               : index === 2 ? <Screenshot port={screenshotPort} selected={page.selected} sourceUrl={url || undefined}
-                images={screenshots} setImages={setScreenshots} onImport={(image) => importImages([image], true)} />
-                : <div className="widget text-sm text-neutral-600">{description}</div>}
+                images={screenshots} setImages={setScreenshots} onImport={(image) => importImages([image], true)} onEdit={openEditor} />
+                : <Editor images={editorImages} image={editorImages.find(({ id }) => id === editorId)}
+                  onOpen={openEditor} onSelect={setEditorId} onRemove={removeDraft}
+                  onConvert={(image) => importImages([image], true)} />}
         </div>
       ))}
     </section>
