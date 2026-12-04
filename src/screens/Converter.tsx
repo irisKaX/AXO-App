@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react'
+import { useRef, useState, type Dispatch, type SetStateAction } from 'react'
+import { ImagePreview } from '../components/ImagePreview'
 import type { WorkspaceImage } from '../lib/imageWorkspace'
 import { convertWebp, downloadImage, downloadWebpZip, inspectImage, webpName } from '../lib/webp'
 
@@ -6,17 +7,6 @@ const action = 'rounded border border-neutral-300 px-3 py-2 text-sm hover:bg-neu
 const primary = 'rounded bg-neutral-900 px-3 py-2 text-sm text-white hover:bg-neutral-700 disabled:opacity-40'
 const field = 'rounded border border-neutral-300 bg-white px-2 py-1'
 const initialResize = { width: 1920, height: 1080, keepRatio: true, noUpscale: true }
-
-function ImagePreview({ file, label }: { file: Blob; label: string }) {
-  const [url, setUrl] = useState('')
-  useEffect(() => {
-    const next = URL.createObjectURL(file)
-    setUrl(next)
-    return () => URL.revokeObjectURL(next)
-  }, [file])
-
-  return url && <img className="h-36 w-full rounded bg-neutral-100 object-contain" src={url} alt={label} loading="lazy" />
-}
 
 function describe(metadata: WorkspaceImage['currentMetadata']) {
   const dimensions = metadata.width && metadata.height ? `${metadata.width} × ${metadata.height} px` : 'Neznámé rozměry'

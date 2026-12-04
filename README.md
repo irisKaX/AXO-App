@@ -27,6 +27,12 @@ Data Bridge potřebuje přístup ke kartám a k HTTP(S) stránkám. Seznam vynec
 
 Pro rozšířená metadata, stahování a předávání obrázků do konvertoru použijte Data Bridge 0.4.2 nebo novější. Rozšíření načítá pouze HTTP(S) adresy obrázků z aktuálního snímku. Adresy obrázků zachovávají query, aby například CDN vrátila správnou variantu. Načítání souborů probíhá bez přihlašovacích údajů. Soubor s odpovědí jiného typu než `image/*`, soubor nad 12 MiB nebo soubor nedostupný do 12 sekund se přeskočí. Dávka přenese nejvýš 128 MiB a při částečném úspěchu ukáže počet přeskočených obrázků.
 
+## Screenshot
+
+Vyberte URL v horní liště a v **Obrázky → Screenshot** zvolte režim. Snímání začne po kliknutí na **Pořídit snímek**. Vyžaduje Data Bridge 0.4.3. Pokud karta ještě nemá dočasné oprávnění Chrome `activeTab`, potvrďte ho kliknutím na ikonu rozšíření na cílové kartě. Stejnou akci lze vyvolat zkratkou Alt + Shift + S, pokud ji prohlížeč přiřadil. V režimu Element můžete zadat CSS selektor v hlavním rámci nebo kliknout na prvek přímo na stránce. V režimu Area přetáhněte rámeček přes viditelnou část karty. Výběr lze zrušit klávesou Esc.
+
+Výsledkem je lokální PNG s náhledem, rozměry a velikostí. Snímek lze stáhnout, kopírovat do schránky nebo poslat do konvertoru. Full Page skládá viditelné výřezy a obnoví původní pozici posunu. Limit je 36 výřezů, 32 megapixelů a 16 384 px na stranu výsledku. Obsah, který se při posunu mění, se může mezi výřezy lišit.
+
 ## Indikátor indexovatelnosti
 
 Tečka vyhodnocuje dostupná data z vykreslené stránky. Direktiva `noindex` nebo `none` platná pro Googlebot má přednost. Úplná analýza bez takové direktivy a bez odkazu canonical na jinou adresu dostane stav **Indexovatelné**. Chybějící či zkrácená data a odlišná canonical vedou ke stavu **Neznámý stav**. Canonical se porovnává v podobě dodané rozšířením, tedy bez query a fragmentu.

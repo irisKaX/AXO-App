@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { spawn } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
@@ -18,6 +18,15 @@ const server = createServer((request, response) => {
     const ok = !page.startsWith('/image/') || address.searchParams.get('variant') === 'original'
     response.writeHead(ok ? 200 : 404, { 'Content-Type': 'image/png' })
     response.end(ok ? fixturePng : undefined)
+    return
+  }
+  if (page === '/screenshot-fixture') {
+    response.writeHead(200, { 'Content-Type': 'text/html' })
+    response.end(`<!doctype html><title>Screenshot fixture</title><style>
+      html, body { margin: 0 }
+      body { height: 1600px; background: linear-gradient(#224488 0 50%, #882244 50%) }
+      #target { position:absolute; left:40px; top:80px; width:180px; height:120px; background:#22aa44 }
+    </style><div id="target"></div>`)
     return
   }
   if (page === '/redirect') {
@@ -42,7 +51,7 @@ await new Promise((done) => server.listen(0, '127.0.0.1', done))
 const fixture = `http://127.0.0.1:${server.address().port}`
 const profile = await mkdtemp(join(tmpdir(), 'axo-browser-'))
 const browser = spawn(process.env.AXO_CHROME || 'google-chrome', [
-  '--headless', '--no-sandbox', '--disable-gpu', '--disable-background-networking',
+  ...(process.env.AXO_SCREENSHOT_ONLY ? ['--window-size=1000,700'] : ['--headless']), '--no-sandbox', '--disable-gpu', '--disable-background-networking',
   '--no-first-run', '--no-proxy-server', '--remote-debugging-pipe',
   '--enable-unsafe-extension-debugging', `--user-data-dir=${profile}`, 'about:blank',
 ], { stdio: ['ignore', 'ignore', 'inherit', 'pipe', 'pipe'] })
@@ -212,6 +221,133 @@ async function checkConverter() {
   console.log('Offline converter: selected and dropped files, verified WebP and ZIP downloads, resizing, rename, and isolated errors.')
 }
 
+async function checkScreenshots() {
+  await call('Extensions.loadUnpacked', { path: resolve('extension') })
+  const subject = await newPage(fixture + '/screenshot-fixture')
+  await until(() => evaluate(subject, 'document.title === "Screenshot fixture"'), 'screenshot fixture')
+  const app = await newPage(appUrl, true)
+  const click = (name) => evaluate(app, `Array.from(document.querySelectorAll('button'))
+    .find(button => button.textContent.trim() === ${JSON.stringify(name)} && button.getBoundingClientRect().width > 0).click()`)
+  const activePanel = '[role=tabpanel]:not([hidden])'
+  const articles = () => evaluate(app, `document.querySelectorAll('${activePanel} article').length`)
+  const setMode = (mode) => evaluate(app, `(() => {
+    const select = document.querySelector('${activePanel} select')
+    select.value = ${JSON.stringify(mode)}
+    select.dispatchEvent(new Event('change', { bubbles: true }))
+  })()`)
+  const setField = (selector, value) => evaluate(app, `(() => {
+    const field = document.querySelector(${JSON.stringify(selector)})
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(field, ${JSON.stringify(value)})
+    field.dispatchEvent(new InputEvent('input', { bubbles: true }))
+  })()`)
+  const dimensions = () => evaluate(app, `(() => {
+    const image = document.querySelector('${activePanel} article img')
+    return image && [image.naturalWidth, image.naturalHeight]
+  })()`)
+  async function waitResult(count) {
+    await until(async () => {
+      const error = await evaluate(app, `document.querySelector('${activePanel} [role=alert]')?.textContent`)
+      if (error) throw new Error(error)
+      return await articles() === count && (await dimensions())?.[0] > 0
+    }, `screenshot ${count}`)
+  }
+  async function mouse(type, x, y, button = 'none') {
+    await call('Input.dispatchMouseEvent', { type, x, y, button, clickCount: button === 'left' ? 1 : 0 }, subject)
+  }
+  async function colorAt(x, y) {
+    return evaluate(app, `(() => {
+      const image = document.querySelector('${activePanel} article img')
+      const canvas = document.createElement('canvas')
+      canvas.width = image.naturalWidth
+      canvas.height = image.naturalHeight
+      const context = canvas.getContext('2d')
+      context.drawImage(image, 0, 0)
+      return Array.from(context.getImageData(${x}, ${y}, 1, 1).data)
+    })()`)
+  }
+
+  await until(() => evaluate(app, 'document.querySelector(".url-trigger")?.textContent.trim() === "Choose URL"'), 'app ready')
+  await click('Choose URL')
+  await until(() => evaluate(app, 'document.querySelector(".url-dialog")?.textContent.includes("Screenshot fixture")'), 'screenshot tab in URL picker')
+  await evaluate(app, `Array.from(document.querySelectorAll('.url-dialog button'))
+    .find(button => button.textContent.includes('Screenshot fixture')).click()`)
+  await click('Obrázky')
+  await click('Screenshot')
+  assert.equal(await articles(), 0)
+  await click('Pořídit snímek')
+  await until(async () => {
+    const error = await evaluate(app, `document.querySelector('${activePanel} [role=alert]')?.textContent`)
+    if (error) throw new Error(error)
+    return evaluate(app, 'document.body.textContent.includes("Klikněte na ikonu AXO")')
+  }, 'request for activeTab grant')
+  execFileSync('xdotool', ['search', '--onlyvisible', '--name', 'Screenshot fixture', 'windowfocus'])
+  execFileSync('xdotool', ['key', 'alt+shift+s'])
+  await waitResult(1)
+  const [viewportWidth, viewportHeight] = await evaluate(subject, '[innerWidth, innerHeight]')
+  assert.deepEqual(await dimensions(), [viewportWidth, viewportHeight])
+  assert.deepEqual(await colorAt(60, 100), [34, 170, 68, 255])
+
+  await evaluate(subject, 'scrollTo(0, 120)')
+  await setMode('full')
+  await click('Pořídit snímek')
+  await waitResult(2)
+  assert.equal((await dimensions())[1], 1600)
+  assert.deepEqual(await colorAt(300, 30), [34, 68, 136, 255])
+  assert.deepEqual(await colorAt(300, 1500), [136, 34, 68, 255])
+  assert.equal(await evaluate(subject, 'scrollY'), 120)
+
+  await evaluate(subject, 'scrollTo(0, 0)')
+  await setMode('element')
+  await setField(`${activePanel} input[placeholder]`, '#target')
+  await click('Pořídit snímek')
+  await waitResult(3)
+  assert.deepEqual(await dimensions(), [180, 120])
+  assert.deepEqual(await colorAt(10, 10), [34, 170, 68, 255])
+
+  await setField(`${activePanel} input[placeholder]`, '')
+  await click('Pořídit snímek')
+  await until(() => evaluate(subject, 'document.body.parentElement.textContent.includes("Klikněte na prvek")'), 'element picker')
+  await mouse('mouseMoved', 60, 100)
+  await mouse('mousePressed', 60, 100, 'left')
+  await mouse('mouseReleased', 60, 100, 'left')
+  await waitResult(4)
+  assert.deepEqual(await dimensions(), [180, 120])
+
+  await setMode('area')
+  await click('Pořídit snímek')
+  await until(() => evaluate(subject, 'document.body.parentElement.textContent.includes("Přetáhněte oblast")'), 'area picker')
+  await mouse('mousePressed', 50, 90, 'left')
+  await call('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 150, y: 170, buttons: 1 }, subject)
+  await mouse('mouseReleased', 150, 170, 'left')
+  await waitResult(5)
+  assert.deepEqual(await dimensions(), [100, 80])
+  assert.deepEqual(await colorAt(10, 10), [34, 170, 68, 255])
+
+  await setField(`${activePanel} article input`, 'vyrez')
+  const downloads = join(profile, 'screenshots')
+  await mkdir(downloads)
+  await call('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: downloads })
+  await click('Stáhnout PNG')
+  await until(async () => {
+    try { return (await readFile(join(downloads, 'vyrez.png'))).length > 8 } catch { return false }
+  }, 'renamed PNG download')
+  const png = await readFile(join(downloads, 'vyrez.png'))
+  assert.equal(png.toString('hex', 0, 8), '89504e470d0a1a0a')
+  assert.equal(png.readUInt32BE(16), 100)
+  assert.equal(png.readUInt32BE(20), 80)
+  await call('Browser.grantPermissions', { origin: new URL(appUrl).origin, permissions: ['clipboardReadWrite', 'clipboardSanitizedWrite'] })
+  await click('Kopírovat snímek')
+  await until(() => evaluate(app, 'document.body.textContent.includes("Snímek zkopírován")'), 'PNG clipboard write')
+  await evaluate(app, 'navigator.clipboard.read().then(items => {window.copiedPng = items.some(item => item.types.includes("image/png"))}); true')
+  await until(() => evaluate(app, 'window.copiedPng === true'), 'clipboard PNG type')
+  await click('Odeslat snímek do konvertoru')
+  await click('Převést vše')
+  await until(() => evaluate(app, `document.querySelector('${activePanel} article').textContent.includes('Převedeno')`), 'actual screenshot converted to WebP')
+  await click('Screenshot')
+  assert.equal(await articles(), 5)
+  console.log('Verified actual Viewport, Full Page, CSS and pointer Element, and Area PNG captures, clipboard, and converter.')
+}
+
 async function run() {
   const { id } = await call('Extensions.loadUnpacked', { path: resolve('extension') })
   assert.equal(id, 'hlcfcfhdndlpgikicmaanmjalmmekedd')
@@ -375,9 +511,10 @@ async function run() {
   console.log('Navigation refreshed the result and manual URL analysis closed its background tab.')
 }
 
-const cutoff = setTimeout(() => browser.kill('SIGTERM'), 60000)
+const cutoff = setTimeout(() => browser.kill('SIGTERM'), process.env.AXO_SCREENSHOT_ONLY ? 110000 : 60000)
 try {
   const checks = async () => {
+    if (process.env.AXO_SCREENSHOT_ONLY) return checkScreenshots()
     await checkConverter()
     if (!process.env.AXO_CONVERTER_ONLY) await run()
   }

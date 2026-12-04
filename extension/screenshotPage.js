@@ -1,0 +1,151 @@
+/** @typedef {{left: number, top: number, width: number, height: number}} Rect */
+
+/**
+ * Runs in the selected tab's isolated world. The expected address protects
+ * against navigation between a tabs API check and script execution.
+ * @param {string} expectedUrl
+ * @param {{kind: 'inspect' | 'scroll' | 'restore' | 'select' | 'cancel', selector?: string, mode?: string, x?: number, y?: number, hideFixed?: boolean}} command
+ */
+export async function screenshotPage(expectedUrl, command) {
+  if (location.href !== expectedUrl) return null
+  const root = document.documentElement
+  const state = /** @type {typeof globalThis & { axoPick?: () => void; axoHidden?: Map<HTMLElement, [string, string]> }} */ (globalThis)
+
+  if (command.kind === 'cancel') {
+    state.axoPick?.()
+    return null
+  }
+  if (command.kind === 'restore' || command.kind === 'scroll') {
+    if (command.kind === 'restore' && state.axoHidden) {
+      for (const [element, [value, priority]] of state.axoHidden) {
+        if (value) element.style.setProperty('visibility', value, priority)
+        else element.style.removeProperty('visibility')
+      }
+      delete state.axoHidden
+    }
+    if (command.hideFixed && !state.axoHidden) {
+      state.axoHidden = new Map()
+      for (const node of document.querySelectorAll('body *')) {
+        if (!(node instanceof HTMLElement)) continue
+        const { position, visibility } = getComputedStyle(node)
+        if ((position === 'fixed' || position === 'sticky') && visibility === 'visible') {
+          state.axoHidden.set(node, [node.style.getPropertyValue('visibility'), node.style.getPropertyPriority('visibility')])
+          node.style.setProperty('visibility', 'hidden', 'important')
+        }
+      }
+    }
+    window.scrollTo({ left: command.x, top: command.y, behavior: 'instant' })
+  }
+
+  /** @param {{left: number, top: number, width: number, height: number}} rect */
+  function documentRect(rect) {
+    return { left: rect.left + scrollX, top: rect.top + scrollY, width: rect.width, height: rect.height }
+  }
+
+  /** @type {Rect | undefined} */
+  let rect
+  if (command.selector) {
+    let element
+    try { element = document.querySelector(command.selector) } catch { throw new Error('Neplatný CSS selektor.') }
+    if (!element) throw new Error('CSS selektor nenašel žádný prvek.')
+    rect = documentRect(element.getBoundingClientRect())
+  }
+
+  if (command.kind === 'select') {
+    state.axoPick?.()
+    rect = await new Promise((resolve) => {
+      const overlay = document.createElement('div')
+      Object.assign(overlay.style, {
+        position: 'fixed', inset: '0', zIndex: '2147483647', pointerEvents: 'none',
+      })
+      const help = document.createElement('div')
+      Object.assign(help.style, {
+        position: 'absolute', top: '8px', left: '50%', transform: 'translateX(-50%)',
+        background: '#171717', color: '#fff', padding: '7px 12px', borderRadius: '4px',
+        font: '14px system-ui', whiteSpace: 'nowrap',
+      })
+      help.textContent = command.mode === 'area' ? 'Přetáhněte oblast · Esc zruší' : 'Klikněte na prvek · Esc zruší'
+      const outline = document.createElement('div')
+      Object.assign(outline.style, { position: 'absolute', outline: '2px solid #fff', boxShadow: '0 0 0 3px #171717' })
+      overlay.append(outline, help)
+      root.append(overlay)
+      const listeners = new AbortController()
+      const options = { capture: true, signal: listeners.signal }
+      /** @type {{x: number, y: number} | undefined} */
+      let start
+      /** @type {Rect | undefined} */
+      let selection
+      const timer = setTimeout(() => finish(), 90000)
+      state.axoPick = () => finish()
+
+      /** @param {Rect} [value] */
+      function finish(value) {
+        clearTimeout(timer)
+        listeners.abort()
+        overlay.remove()
+        delete state.axoPick
+        resolve(value ? documentRect(value) : undefined)
+      }
+
+      /** @param {PointerEvent} event */
+      function move(event) {
+        if (command.mode === 'element') {
+          selection = document.elementFromPoint(event.clientX, event.clientY)?.getBoundingClientRect()
+        } else if (start) {
+          const x = Math.max(0, Math.min(root.clientWidth, event.clientX))
+          const y = Math.max(0, Math.min(root.clientHeight, event.clientY))
+          selection = { left: Math.min(start.x, x), top: Math.min(start.y, y), width: Math.abs(x - start.x), height: Math.abs(y - start.y) }
+        }
+        if (selection) Object.assign(outline.style, {
+          left: `${selection.left}px`, top: `${selection.top}px`,
+          width: `${selection.width}px`, height: `${selection.height}px`,
+        })
+      }
+
+      /** @param {Event} event */
+      function block(event) {
+        event.preventDefault()
+        event.stopImmediatePropagation()
+      }
+
+      window.addEventListener('keydown', (event) => {
+        if (event.key === 'Escape') { block(event); finish() }
+      }, options)
+      window.addEventListener('pointermove', move, options)
+      window.addEventListener('pointerdown', (event) => {
+        if (event.button !== 0) return
+        block(event)
+        start = { x: event.clientX, y: event.clientY }
+        move(event)
+      }, options)
+      window.addEventListener('pointerup', (event) => {
+        if (!start || event.button !== 0) return
+        block(event)
+        move(event)
+        if (command.mode === 'area') {
+          // Consume the subsequent click so selecting cannot activate page controls.
+          window.addEventListener('click', block, { capture: true, once: true })
+          setTimeout(() => window.removeEventListener('click', block, true), 0)
+          finish(selection)
+        }
+      }, options)
+      window.addEventListener('click', (event) => {
+        block(event)
+        if (command.mode === 'element') {
+          const target = document.elementFromPoint(event.clientX, event.clientY)
+          finish(target?.getBoundingClientRect())
+        }
+      }, options)
+      window.addEventListener('wheel', (event) => { if (start) block(event) }, { ...options, passive: false })
+    })
+    if (!rect) return null
+  }
+
+  return {
+    x: scrollX, y: scrollY, innerWidth, innerHeight,
+    width: root.clientWidth, height: root.clientHeight,
+    pageWidth: Math.max(root.scrollWidth, root.clientWidth),
+    pageHeight: Math.max(root.scrollHeight, root.clientHeight),
+    rect,
+  }
+}

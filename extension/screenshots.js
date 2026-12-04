@@ -1,0 +1,304 @@
+import { screenshotPage } from './screenshotPage.js'
+
+/** @type {Map<number | undefined, () => void>} */
+const grants = new Map()
+let busy = false
+let lastFrame = 0
+
+/** @param {chrome.tabs.Tab} tab */
+export function grantScreenshot(tab) {
+  const grant = grants.get(tab.id)
+  if (!grant) return false
+  grant()
+  return true
+}
+
+/** @param {number} ms */
+function delay(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms))
+}
+
+/**
+ * @param {chrome.runtime.Port} port
+ * @param {() => ({ kind: 'tab', tabId: number } | { kind: 'url', url: string }) | undefined} getSource
+ * @param {Set<number>} temporaryTabs
+ */
+export function attachScreenshots(port, getSource, temporaryTabs) {
+  /** @type {AbortController | undefined} */
+  let active
+
+  function cancel() {
+    active?.abort()
+  }
+
+  port.onDisconnect.addListener(cancel)
+  /** @param {object} message */
+  function send(message) {
+    try { port.postMessage(message) } catch { cancel() }
+  }
+
+  port.onMessage.addListener((message) => {
+    if (message?.type === 'AXO_SCREENSHOT_CANCEL') {
+      cancel()
+      return
+    }
+    if (message?.type !== 'AXO_SCREENSHOT' || Object.keys(message).length !== 4 ||
+      !Number.isSafeInteger(message.id) || message.id < 1 ||
+      !['viewport', 'full', 'element', 'area'].includes(message.mode) ||
+      typeof message.selector !== 'string' || message.selector.length > 2000 ||
+      (message.selector && message.mode !== 'element')) return
+    const { id, mode, selector } = message
+    const source = getSource()
+    const workspace = port.sender?.tab
+    if (!source || workspace?.id === undefined || busy) {
+      send({ type: 'AXO_SCREENSHOT_ERROR', id, error: 'Snímek není dostupný. Vyberte stránku a zkuste to znovu.' })
+      return
+    }
+    busy = true
+    const controller = new AbortController()
+    active = controller
+    const deadline = setTimeout(cancel, 120000)
+    capture(source, workspace.id, workspace.windowId, mode, selector, controller, temporaryTabs,
+      (payload) => send({ ...payload, id })).then(
+      () => send({ type: 'AXO_SCREENSHOT_DONE', id }),
+      (failure) => send({ type: 'AXO_SCREENSHOT_ERROR', id,
+        error: failure instanceof Error && !controller.signal.aborted ? failure.message : 'Snímání bylo zrušeno.' }),
+    ).finally(() => {
+      clearTimeout(deadline)
+      active = undefined
+      busy = false
+    })
+  })
+
+  return cancel
+}
+
+/**
+ * @param {{ kind: 'tab', tabId: number } | { kind: 'url', url: string }} source
+ * @param {number} workspaceId
+ * @param {number} workspaceWindow
+ * @param {string} mode
+ * @param {string} selector
+ * @param {AbortController} controller
+ * @param {Set<number>} temporaryTabs
+ * @param {(message: object) => void} send
+ */
+async function capture(source, workspaceId, workspaceWindow, mode, selector, controller, temporaryTabs, send) {
+  const { signal } = controller
+  let temporary
+  /** @type {number | undefined} */
+  let targetId
+  /** @type {number | undefined} */
+  let targetWindow
+  /** @type {string | undefined} */
+  let expectedUrl
+  let initial
+  let moved = false
+  let watching = false
+  let interacted = false
+
+  /** @param {{tabId: number, windowId: number}} info */
+  function onActivated(info) {
+    if (info.windowId === targetWindow && info.tabId !== targetId) controller.abort()
+  }
+
+  /** @param {number} tabId @param {{url?: string}} change */
+  function onUpdated(tabId, change) {
+    if (tabId === targetId && change.url && change.url !== expectedUrl) controller.abort()
+  }
+
+  /** @param {number} tabId */
+  function onRemoved(tabId) {
+    if (tabId === targetId) controller.abort()
+  }
+
+  /** @param {Parameters<typeof screenshotPage>[1]} command */
+  async function page(command) {
+    const [result] = await chrome.scripting.executeScript({
+      target: { tabId: /** @type {number} */ (targetId) },
+      func: screenshotPage,
+      args: [/** @type {string} */ (expectedUrl), command],
+    })
+    return result?.result
+  }
+
+  async function ensureActive() {
+    signal.throwIfAborted()
+    const tab = await chrome.tabs.get(/** @type {number} */ (targetId))
+    const window = await chrome.windows.get(/** @type {number} */ (targetWindow))
+    if (!tab.active || tab.url !== expectedUrl || tab.pendingUrl || !window.focused) {
+      throw new Error('Během snímání musí zůstat vybraná karta v popředí.')
+    }
+    signal.throwIfAborted()
+  }
+
+  async function frame() {
+    await delay(Math.max(0, 600 - (Date.now() - lastFrame)))
+    await ensureActive()
+    lastFrame = Date.now()
+    const png = await chrome.tabs.captureVisibleTab(/** @type {number} */ (targetWindow), { format: 'png' })
+    await ensureActive()
+    return png
+  }
+
+  function waitForGrant() {
+    return new Promise((resolve, reject) => {
+      signal.throwIfAborted()
+      function clear() {
+        signal.removeEventListener('abort', abort)
+        grants.delete(targetId)
+      }
+      function abort() {
+        clear()
+        reject(signal.reason)
+      }
+      grants.set(targetId, () => { clear(); resolve(undefined) })
+      signal.addEventListener('abort', abort, { once: true })
+      send({ type: 'AXO_SCREENSHOT_STATUS', message: 'Klikněte na ikonu AXO v liště prohlížeče nebo stiskněte Alt + Shift + S.' })
+    })
+  }
+
+  function cancelPicker() {
+    if (interacted) void page({ kind: 'cancel' }).catch(() => {})
+  }
+
+  try {
+    let tab
+    if (source.kind === 'tab') {
+      if (temporaryTabs.has(source.tabId)) throw new Error('Vybraná karta není dostupná.')
+      tab = await chrome.tabs.get(source.tabId)
+    } else {
+      const tabs = await chrome.tabs.query({ windowId: workspaceWindow })
+      tab = tabs.find(({ id, url, pendingUrl, incognito }) => id !== workspaceId && !temporaryTabs.has(/** @type {number} */ (id)) &&
+        !pendingUrl && !incognito && url === source.url)
+      if (!tab) {
+        tab = await chrome.tabs.create({ windowId: workspaceWindow, active: false, url: 'about:blank' })
+        if (tab.id === undefined) throw new Error('Kartu se nepodařilo otevřít.')
+        temporary = tab.id
+        temporaryTabs.add(temporary)
+        await chrome.tabs.update(temporary, { url: source.url })
+      }
+    }
+
+    if (tab.id === undefined || tab.incognito) throw new Error('Vybraná karta není dostupná.')
+    targetId = tab.id
+    targetWindow = tab.windowId
+    const loadDeadline = Date.now() + 15000
+    do {
+      signal.throwIfAborted()
+      tab = await chrome.tabs.get(targetId)
+      if (tab.status === 'complete' && !tab.pendingUrl && /^https?:\/\//i.test(tab.url ?? '')) break
+      if (Date.now() >= loadDeadline) throw new Error('Stránku se nepodařilo načíst.')
+      await delay(100)
+    } while (true)
+    expectedUrl = tab.url
+    if (new URL(/** @type {string} */ (expectedUrl)).origin === 'https://iriskax.github.io' &&
+        /^\/AXO-App\/(?:index\.html)?$/.test(new URL(/** @type {string} */ (expectedUrl)).pathname)) {
+      throw new Error('Vyberte webovou stránku mimo pracovní plochu AXO.')
+    }
+    if (source.kind === 'url' && !temporary && expectedUrl !== source.url) {
+      throw new Error('Vybraná adresa se změnila.')
+    }
+    await chrome.tabs.update(targetId, { active: true })
+    await chrome.windows.update(targetWindow, { focused: true })
+    chrome.tabs.onActivated.addListener(onActivated)
+    chrome.tabs.onUpdated.addListener(onUpdated)
+    chrome.tabs.onRemoved.addListener(onRemoved)
+    signal.addEventListener('abort', cancelPicker, { once: true })
+    watching = true
+
+    await delay(150)
+    let first
+    try {
+      first = await frame()
+    } catch (failure) {
+      if (!(failure instanceof Error) || !failure.message.includes('activeTab')) throw failure
+      await waitForGrant()
+      if (mode === 'viewport') first = await frame()
+    }
+    send({ type: 'AXO_SCREENSHOT_STATUS', message: 'Pořizování snímku…' })
+    if (mode === 'viewport') {
+      send({ type: 'AXO_SCREENSHOT_FRAME', png: first })
+      return
+    }
+
+    initial = await page({ kind: 'inspect', selector })
+    if (!initial) throw new Error('Stránka se změnila.')
+    let area = initial.rect
+    if (mode === 'full') {
+      area = { left: 0, top: 0, width: initial.pageWidth, height: initial.pageHeight }
+    } else if (!selector) {
+      interacted = true
+      send({ type: 'AXO_SCREENSHOT_STATUS', message: 'Vyberte na stránce prvek nebo oblast. Esc výběr zruší.' })
+      const picked = await page({ kind: 'select', mode })
+      interacted = false
+      signal.throwIfAborted()
+      area = picked?.rect
+    }
+    if (!area || area.width < 1 || area.height < 1) throw new Error('Nebyla vybrána viditelná oblast.')
+
+    const left = Math.max(0, Math.floor(area.left))
+    const top = Math.max(0, Math.floor(area.top))
+    const right = Math.min(initial.pageWidth, Math.ceil(area.left + area.width))
+    const bottom = Math.min(initial.pageHeight, Math.ceil(area.top + area.height))
+    const width = right - left
+    const height = bottom - top
+    const columns = Math.ceil(width / initial.width)
+    const rows = Math.ceil(height / initial.height)
+    if (width < 1 || height < 1 || width * height > 32_000_000 || columns * rows > 36) {
+      throw new Error('Oblast je příliš velká nebo není viditelná.')
+    }
+    send({ type: 'AXO_SCREENSHOT_STATUS', message: 'Pořizování snímku…' })
+    for (let y = top; y < bottom; y += initial.height) {
+      for (let x = left; x < right; x += initial.width) {
+        await ensureActive()
+        const clipWidth = Math.min(initial.width, right - x)
+        const clipHeight = Math.min(initial.height, bottom - y)
+        let current = mode === 'full' ? undefined : await page({ kind: 'inspect' })
+        if (!current || x < current.x || y < current.y ||
+          x + clipWidth > current.x + current.width || y + clipHeight > current.y + current.height) {
+          const hideFixed = mode === 'full' && (x !== left || y !== top)
+          moved = true
+          current = await page({ kind: 'scroll', x, y, hideFixed })
+        }
+        if (!current || current.width !== initial.width || current.height !== initial.height ||
+          current.innerWidth !== initial.innerWidth || current.innerHeight !== initial.innerHeight) {
+          throw new Error('Rozměry stránky se během snímání změnily.')
+        }
+        if (x < current.x || y < current.y || x + clipWidth > current.x + current.width + 0.5 ||
+          y + clipHeight > current.y + current.height + 0.5) {
+          throw new Error('Stránku nelze posunout do požadované oblasti.')
+        }
+        await delay(100)
+        const png = await frame()
+        send({ type: 'AXO_SCREENSHOT_FRAME', png, region: {
+          width, height, viewportWidth: current.innerWidth, viewportHeight: current.innerHeight,
+          sourceX: x - current.x, sourceY: y - current.y,
+          x: x - left, y: y - top, clipWidth, clipHeight,
+        } })
+      }
+    }
+  } finally {
+    grants.delete(targetId)
+    signal.removeEventListener('abort', cancelPicker)
+    if (watching) {
+      chrome.tabs.onActivated.removeListener(onActivated)
+      chrome.tabs.onUpdated.removeListener(onUpdated)
+      chrome.tabs.onRemoved.removeListener(onRemoved)
+    }
+    if ((moved || interacted) && targetId !== undefined) {
+      await page({ kind: 'cancel' }).catch(() => {})
+      if (moved && initial) await page({ kind: 'restore', x: initial.x, y: initial.y }).catch(() => {})
+    }
+    const targetWasActive = targetId !== undefined &&
+      (await chrome.tabs.get(targetId).catch(() => undefined))?.active === true
+    if (temporary !== undefined) {
+      await chrome.tabs.remove(temporary).catch(() => {})
+      temporaryTabs.delete(temporary)
+    }
+    if (targetWasActive) {
+      await chrome.tabs.update(workspaceId, { active: true }).catch(() => {})
+      await chrome.windows.update(workspaceWindow, { focused: true }).catch(() => {})
+    }
+  }
+}

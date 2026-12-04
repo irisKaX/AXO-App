@@ -39,7 +39,7 @@ export function App() {
         <PageDataView screen={pageDataScreen} connection={status} selected={Boolean(selection)}
           reading={reading} capture={capture} />
       )}
-      <ImageWorkspace port={port} hidden={screen !== 'Obrázky'} connection={status} selected={Boolean(selection)}
+      <ImageWorkspace url={url} port={port} hidden={screen !== 'Obrázky'} connection={status} selected={Boolean(selection)}
         reading={reading} capture={capture} />
     </AppShell>
   )

@@ -1,4 +1,5 @@
 import { collectMetadata } from './collect.js'
+import { attachScreenshots, grantScreenshot } from './screenshots.js'
 import { readImage } from './webImages.js'
 
 const appUrl = new URL('https://iriskax.github.io/AXO-App/')
@@ -37,7 +38,8 @@ function openApp() {
   return pendingOpen
 }
 
-chrome.action.onClicked.addListener(() => {
+chrome.action.onClicked.addListener((tab) => {
+  if (grantScreenshot(tab)) return
   void openApp().catch(() => console.error('AXO Web could not be opened.'))
 })
 
@@ -147,6 +149,9 @@ chrome.runtime.onConnectExternal.addListener((port) => {
   let listRevision = 0
   /** @type {AbortController | undefined} */
   let analysis
+  /** @type {{kind: 'tab', tabId: number} | {kind: 'url', url: string} | undefined} */
+  let selectedSource
+  const cancelScreenshot = attachScreenshots(port, () => selectedSource, temporaryTabs)
   /** @type {{ id: string, urls: string[], controller: AbortController, pending: number } | undefined} */
   let images
 
@@ -236,6 +241,8 @@ chrome.runtime.onConnectExternal.addListener((port) => {
     }
     if (message.type === 'AXO_CANCEL' && Object.keys(message).length === 1) {
       analysis?.abort()
+      selectedSource = undefined
+      cancelScreenshot()
       clearImages()
       return
     }
@@ -249,6 +256,8 @@ chrome.runtime.onConnectExternal.addListener((port) => {
     if (!validTab && !validUrl) return
 
     analysis?.abort()
+    if (JSON.stringify(selectedSource) !== JSON.stringify(source)) cancelScreenshot()
+    selectedSource = source
     clearImages()
     const controller = new AbortController()
     analysis = controller

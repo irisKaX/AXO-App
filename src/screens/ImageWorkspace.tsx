@@ -4,16 +4,18 @@ import { webWorkspaceImages, type WorkspaceImage } from '../lib/imageWorkspace'
 import { Converter } from './Converter'
 import { requestWebImage } from '../lib/webImageTransfer'
 import { Images } from './Images'
+import { Screenshot } from './Screenshot'
 
 const tabs = [
   { label: 'Obrázky z webu', description: '' },
   { label: 'Konvertor', description: '' },
-  { label: 'Screenshot', description: 'Pořizování snímků stránek bude dostupné v samostatné etapě.' },
+  { label: 'Screenshot', description: '' },
   { label: 'Úpravy', description: 'Lokální editor obrázků bude dostupný v samostatné etapě.' },
 ]
 
-export function ImageWorkspace({ hidden, port, ...page }: PageCaptureProps & {
+export function ImageWorkspace({ hidden, port, url, ...page }: PageCaptureProps & {
   hidden: boolean
+  url: string
   port?: chrome.runtime.Port
 }) {
   const [active, setActive] = useState(0)
@@ -22,6 +24,9 @@ export function ImageWorkspace({ hidden, port, ...page }: PageCaptureProps & {
   const data = page.capture && 'data' in page.capture ? page.capture.data : undefined
   const images = useMemo(() => data ? webWorkspaceImages(data) : [], [data])
 
+  const [screenshots, setScreenshots] = useState<WorkspaceImage[]>([])
+  const screenshotPort = page.connection.label === 'Connected' &&
+    page.connection.version.localeCompare('0.4.3', undefined, { numeric: true }) >= 0 ? port : undefined
   const [converterImages, setConverterImages] = useState<WorkspaceImage[]>([])
   const imageCapture = page.capture && 'data' in page.capture ? page.capture.imageCapture : undefined
   const request = useMemo(() => port && imageCapture
@@ -68,7 +73,10 @@ export function ImageWorkspace({ hidden, port, ...page }: PageCaptureProps & {
           className="max-h-[70dvh] space-y-4 overflow-auto">
           {index === 0
             ? <PageCapture {...page}>{() => <Images key={imageCapture ?? data?.url} images={images} request={request} onImport={importImages} />}</PageCapture>
-            : index === 1 ? <Converter images={converterImages} setImages={setConverterImages} /> : <div className="widget text-sm text-neutral-600">{description}</div>}
+            : index === 1 ? <Converter images={converterImages} setImages={setConverterImages} />
+              : index === 2 ? <Screenshot port={screenshotPort} selected={page.selected} sourceUrl={url || undefined}
+                images={screenshots} setImages={setScreenshots} onImport={(image) => importImages([image], true)} />
+                : <div className="widget text-sm text-neutral-600">{description}</div>}
         </div>
       ))}
     </section>
