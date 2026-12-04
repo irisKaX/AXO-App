@@ -504,6 +504,56 @@ async function checkScreenshots() {
   console.log('Verified actual Viewport, Full Page, CSS and pointer Element, and Area PNG captures, clipboard, converter, cancellation, and manual URL cleanup.')
 }
 
+async function diagnoseProduction() {
+  const { id } = await call('Extensions.loadUnpacked', { path: resolve(process.env.AXO_DIAG_BRIDGE) })
+  const subject = await newPage('https://www.o2.cz/osobni/oneplay')
+  await until(() => evaluate(subject, 'location.hostname === "www.o2.cz" && document.readyState === "complete" && document.images.length > 10'), 'live Oneplay')
+  const app = await newPage(appUrl)
+  await until(() => evaluate(app, 'document.querySelector(".url-trigger")?.textContent.trim() === "Choose URL"'), 'production web')
+  const click = (predicate) => evaluate(app, `Array.from(document.querySelectorAll('button')).find(b => ${predicate}).click()`)
+  await click('b.textContent.trim() === "Choose URL"')
+  await until(() => evaluate(app, 'document.querySelector(".url-dialog")?.textContent.includes("www.o2.cz/osobni/oneplay")'), 'Oneplay tab selected')
+  await click('b.textContent.includes("www.o2.cz/osobni/oneplay")')
+  await click('b.textContent.trim() === "Obrázky"')
+  await until(() => evaluate(app, 'Boolean(document.querySelector("[role=tabpanel]:not([hidden]) select"))'), 'production image result')
+  const visibleRows = await evaluate(app, 'document.querySelectorAll("[role=tabpanel]:not([hidden]) article").length')
+  const deployedAsset = await evaluate(app, 'document.querySelector("script[type=module]").src')
+  const reply = (await call('Runtime.evaluate', { awaitPromise: true, returnByValue: true, expression: `new Promise(resolve => {
+    const port = chrome.runtime.connect(${JSON.stringify(id)}, {name:'AXO_DATA_V2'})
+    let sent = false
+    port.onMessage.addListener(m => {
+      if (m.type === 'AXO_TABS' && !sent) {
+        const tab = m.tabs.find(t => t.url.includes('www.o2.cz/osobni/oneplay'))
+        if (!tab) return
+        sent = true
+        port.postMessage({type:'AXO_METADATA',id:1,source:{kind:'tab',tabId:tab.id}})
+      }
+      if (m.type === 'AXO_RESULT') { resolve(m.result); port.disconnect() }
+    })
+  })` }, app)).result.value
+  const dom = await evaluate(subject, `(() => {
+    const imgs = [...document.images]
+    const hits = imgs.filter(el => {
+      const r = el.getBoundingClientRect()
+      return el.currentSrc && r.width > 5 && r.height > 5 &&
+        document.elementsFromPoint(r.left + r.width / 2, r.top + r.height / 2).includes(el)
+    }).slice(0,4).map(el => el.currentSrc)
+    const background = [...document.querySelectorAll('body *')].flatMap(el => {
+      const css = getComputedStyle(el).backgroundImage
+      const r = el.getBoundingClientRect()
+      return css.includes('url(') && r.width > 5 && r.height > 5 &&
+        document.elementsFromPoint(r.left + r.width / 2, r.top + r.height / 2).includes(el) ? [css] : []
+    }).slice(0,4)
+    return {hits,background,href:location.href}
+  })()`)
+  const html = await evaluate(app, 'document.querySelector("[role=tabpanel]:not([hidden]) h2").textContent')
+  const images = reply?.data?.images ?? []
+  const visible = images.filter(i => i.visible)
+  const summary = {deployedAsset, html, captured:reply?.data?.url, fields:images.filter(i => typeof i.visible === 'boolean').length, visibleRows, hits:dom.hits.map(u => ({file:new URL(u).pathname.split('/').pop(), found:visible.some(i => i.url===u)})), backgrounds:dom.background.map(css=>css.slice(0,210))}
+  console.log(`::notice::${JSON.stringify(summary)}`)
+  assert(reply?.data?.url.includes('www.o2.cz/osobni/oneplay'))
+}
+
 async function checkPublicImages() {
   const pageUrl = process.env.AXO_PUBLIC_IMAGES
   const { id } = await call('Extensions.loadUnpacked', { path: resolve('extension') })
@@ -765,6 +815,7 @@ async function run() {
 const cutoff = setTimeout(() => browser.kill('SIGTERM'), 120000)
 try {
   const checks = async () => {
+    if (process.env.AXO_DIAG_BRIDGE) return diagnoseProduction()
     if (process.env.AXO_PUBLIC_IMAGES) return checkPublicImages()
     if (process.env.AXO_SCREENSHOT_ONLY) return checkScreenshots()
     if (process.env.AXO_EDITOR_ONLY) return checkEditor()
