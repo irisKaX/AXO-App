@@ -505,6 +505,7 @@ async function checkScreenshots() {
 }
 
 async function run() {
+  await call('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: join(profile, 'downloads') })
   const { id } = await call('Extensions.loadUnpacked', { path: resolve('extension') })
   assert.equal(id, 'hlcfcfhdndlpgikicmaanmjalmmekedd')
   const existing = await newPage(fixture + '/open?private=omit')

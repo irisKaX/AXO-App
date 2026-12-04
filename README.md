@@ -35,7 +35,7 @@ Výsledkem je lokální PNG s náhledem, rozměry a velikostí. Snímek lze stá
 
 ## Úpravy obrázků
 
-V **Obrázky → Úpravy** otevřete místní soubor nebo použijte tlačítko pro úpravy u webového obrázku, screenshotu či výsledku konverze. Na pracovní ploše můžete ořezávat, otáčet, převracet, přidávat okraje a kreslit oblasti, text, šipky, obdélníky a elipsy. Zpět a Vpřed procházejí změny daného obrázku. **Obnovit originál** načte původní soubor i po převzetí výsledku konverze. Úpravy jsou lokální a zůstávají během aktuální relace. Výsledek můžete stáhnout jako PNG nebo odeslat do konvertoru bez opětovného nahrání.
+V **Obrázky → Úpravy** otevřete místní soubor nebo použijte tlačítko pro úpravy u webového obrázku, screenshotu či výsledku konverze. Na pracovní ploše můžete ořezávat, otáčet, převracet, přidávat okraje a kreslit oblasti, text, šipky, obdélníky a elipsy. Zpět a Vpřed procházejí změny daného obrázku. **Obnovit originál** načte původní soubor i po převzetí výsledku konverze. Úpravy jsou lokální a zůstávají během aktuální relace. Pracovní plocha přijímá nejvýš 32 megapixelů a 16 384 px na stranu. Výsledek můžete stáhnout jako PNG nebo odeslat do konvertoru bez opětovného nahrání.
 
 ## Indikátor indexovatelnosti
 
