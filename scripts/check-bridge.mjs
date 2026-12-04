@@ -519,6 +519,11 @@ try {
     if (!process.env.AXO_CONVERTER_ONLY) await run()
   }
   await Promise.race([checks(), waitingForBrowser])
+} catch (error) {
+  if (process.env.GITHUB_ACTIONS && process.env.AXO_SCREENSHOT_ONLY) {
+    console.error(`::error::${String(error).replace(/[\r\n]+/g, ' ')}`)
+  }
+  throw error
 } finally {
   clearTimeout(cutoff)
   browser.kill('SIGTERM')

@@ -122,19 +122,10 @@ export async function screenshotPage(expectedUrl, command) {
         if (!start || event.button !== 0) return
         block(event)
         move(event)
-        if (command.mode === 'area') {
-          // Consume the subsequent click so selecting cannot activate page controls.
-          window.addEventListener('click', block, { capture: true, once: true })
-          setTimeout(() => window.removeEventListener('click', block, true), 0)
-          finish(selection)
-        }
-      }, options)
-      window.addEventListener('click', (event) => {
-        block(event)
-        if (command.mode === 'element') {
-          const target = document.elementFromPoint(event.clientX, event.clientY)
-          finish(target?.getBoundingClientRect())
-        }
+        // Consume the subsequent click so selecting cannot activate page controls.
+        window.addEventListener('click', block, { capture: true, once: true })
+        setTimeout(() => window.removeEventListener('click', block, true), 0)
+        finish(selection)
       }, options)
       window.addEventListener('wheel', (event) => { if (start) block(event) }, { ...options, passive: false })
     })

@@ -34,6 +34,7 @@ export function takeScreenshot(port: chrome.runtime.Port, mode: ScreenshotMode, 
     function cleanup() {
       settled = true
       clearTimeout(timer)
+      clearInterval(keepAlive)
       port.onMessage.removeListener(onMessage)
       port.onDisconnect.removeListener(disconnect)
       signal.removeEventListener('abort', cancel)
@@ -123,6 +124,10 @@ export function takeScreenshot(port: chrome.runtime.Port, mode: ScreenshotMode, 
     }
 
     const timer = window.setTimeout(cancel, 125000)
+    const keepAlive = window.setInterval(() => {
+      // The AXO tab is in the background while the selection is on the page.
+      try { port.postMessage({ type: 'AXO_SCREENSHOT_PING' }) } catch { disconnect() }
+    }, 10000)
     port.onMessage.addListener(onMessage)
     port.onDisconnect.addListener(disconnect)
     signal.addEventListener('abort', cancel, { once: true })

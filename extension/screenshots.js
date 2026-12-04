@@ -291,7 +291,8 @@ async function capture(source, workspaceId, workspaceWindow, mode, selector, con
       if (moved && initial) await page({ kind: 'restore', x: initial.x, y: initial.y }).catch(() => {})
     }
     const targetWasActive = targetId !== undefined &&
-      (await chrome.tabs.get(targetId).catch(() => undefined))?.active === true
+      (await chrome.tabs.get(targetId).catch(() => undefined))?.active === true &&
+      targetWindow !== undefined && (await chrome.windows.get(targetWindow).catch(() => undefined))?.focused === true
     if (temporary !== undefined) {
       await chrome.tabs.remove(temporary).catch(() => {})
       temporaryTabs.delete(temporary)
