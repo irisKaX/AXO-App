@@ -1,6 +1,6 @@
 {
   "name": "axo-app",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
   "type": "module",
   "engines": {
@@ -10,7 +10,7 @@
     "dev": "vite --port 3000 --strictPort",
     "check": "tsc --noEmit",
     "build": "npm run check && vite build",
-    "package": "npm run build && node scripts/package.mjs"
+    "package": "node scripts/package.mjs"
   },
   "dependencies": {
     "react": "^19.2.0",

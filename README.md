@@ -1,10 +1,10 @@
 # AXO-App
 
-AXO je samostatné rozšíření Manifest V3 pro Chrome a Microsoft Edge 116+. Kliknutí na ikonu otevře lokální aplikaci ve vlastní kartě nebo aktivuje již otevřenou kartu AXO. Rozšíření funguje offline a nepožaduje oprávnění k webům.
+[AXO Web](https://iriskax.github.io/AXO-App/) je aplikace na GitHub Pages. Dashboard, widgety, navigace a výběr URL fungují v běžné kartě. Sběr metadat používá volitelné rozšíření AXO Data Bridge pro Chrome a Edge 116+.
 
-## Vývoj a instalace
+## Vývoj a nasazení webu
 
-Vyžaduje Node.js 20.19+ v řadě 20 nebo 22.12 a novější.
+V CI používáme Node.js 24.
 
 ```sh
 npm ci
@@ -12,24 +12,19 @@ npm run dev
 npm run build
 ```
 
-`npm run dev` spustí lokální náhled rozhraní na http://localhost:3000/. `npm run build` vytvoří celé rozšíření v `dist/`, včetně manifestu, service workeru a aplikace.
+Vite spouští aplikaci na portu 3000 pod cestou `/AXO-App/`. Build do `dist/` obsahuje pouze web. Zdroj GitHub Pages je nastavený na **GitHub Actions**. Push do `main` sestaví a nasadí web. Komunikace s rozšířením funguje na produkční adrese, kde lze ověřit celý postup.
 
-1. V Chrome otevřete `chrome://extensions`, v Microsoft Edge `edge://extensions`.
-2. Zapněte **Režim pro vývojáře**, zvolte **Načíst rozbalené rozšíření** a vyberte `dist/`. Při instalaci z GitHub Release vyberte rozbalenou složku obsahující `manifest.json`.
-3. Pokud máte původní webový spouštěč, nahraďte jej touto verzí. Připněte AXO Extension na panel nástrojů.
+## Instalace a sběr metadat
 
-## Aktualizace a vydání
+1. Stáhněte ZIP z [GitHub Releases](https://github.com/irisKaX/AXO-App/releases) nebo jej vytvořte příkazem `npm run package`. Rozbalte ho. Při vývoji můžete použít přímo složku `extension/`.
+2. V `chrome://extensions` nebo `edge://extensions` zapněte režim pro vývojáře a načtěte složku s manifestem jako rozbalené rozšíření. Verze před 0.4.0 používaly ID závislé na instalační cestě. Při přechodu na Data Bridge starou instalaci nahraďte. Veřejný klíč v manifestu zachovává ID nových verzí. Při aktualizaci nahraďte soubory v instalační složce a rozšíření znovu načtěte.
+3. Kliknutím na ikonu otevřete nebo aktivujte AXO Web. V nabídce **SEO/GEO → Metadata** se zobrazí stav připojení a verze.
+4. Na analyzované stránce klikněte pravým tlačítkem a vyberte **Collect page metadata for AXO**. V AXO vyberte **Open page** a klikněte na **Load latest capture**. Pro ručně zadanou adresu ji nejprve vyberte přes **Choose URL**, přepněte na **Manually entered URL** a otevřete odkaz. Sběr spusťte v otevřené kartě. Pokud server přesměruje na jinou adresu, výsledek zobrazíte volbou **Open page**.
 
-Pro vlastní instalaci ponechte klon repozitáře a jednou načtěte jeho složku `dist/`. Při aktualizaci spusťte `git pull --ff-only`, `npm ci` a `npm run build`, u rozšíření klikněte na **Znovu načíst** a otevřete AXO znovu. Tento postup používá Git a stejnou instalační složku.
+Rozšíření čte vykreslený DOM hlavního rámce pouze po vyvolání kontextové nabídky. Prohlížeč k tomu uděluje dočasný přístup `activeTab`. Omezené stránky prohlížeče nejsou dostupné. Nejnovější sběr je v paměti relace rozšíření a zaniká při restartu prohlížeče nebo znovunačtení rozšíření. Z URL odstraňujeme uživatelské údaje, query a fragment. Při ověřování ruční URL se porovnává takto očištěná adresa. Rozsah sběru zahrnuje i JSON-LD a dostupné deklarace Microdata/RDFa. Výsledky pocházejí z obsahu stránky, proto sběr spouštějte na stránkách, jejichž obsah chcete zobrazit v AXO.
 
-GitHub Actions ověřuje build po změně. Značka `vX.Y.Z` odpovídající verzi v `extension/manifest.json` spustí vytvoření instalačního ZIPu na GitHub Releases. Lokálně vytvoří ZIP příkaz `npm run package`, který na Linuxu nebo macOS používá `zip` a na Windows PowerShell.
+## Protokol a vydávání
 
-Plně automatické aktualizace běžné instalace řeší Chrome Web Store nebo Microsoft Edge Add-ons. Pro vlastní distribuci podepsaného CRX s aktualizačním manifestem platí omezení podle prohlížeče, platformy a správy zařízení. GitHub Releases samy neaktualizují rozbalenou instalaci. AXO používá jen stávající GitHub a lokální build.
+Data Bridge přijímá zprávy pouze z hlavního rámce produkčního AXO Web. `AXO_HELLO` vrací verzi protokolu a rozšíření. `AXO_READ_CAPTURE` s podporovanou verzí protokolu vrací poslední lokální sběr nebo jeho stav. Rozšíření neprovádí síťové požadavky a web zobrazuje získaná data jako text. Vyhodnocení a prezentace probíhají ve webu.
 
-## Kontrola indexace
-
-Nativní API prohlížeče neposkytuje stav v indexu Google. Ruční dotaz `site:<URL>` v Google může najít konkrétní adresu bez přihlášení. Výsledky nejsou úplné a chybějící shoda nedokazuje neindexaci. AXO proto automatickou kontrolu indexace ani stavovou tečku v této verzi nezobrazuje.
-
-## Původní webová verze
-
-Výchozí větev běží jako rozšíření. Soubor `vercel.json` pouze vypíná automatické deploye dříve připojeného projektu. Předchozí webová verze zůstává na záložní větvi `backup/web-before-native`.
+ZIP obsahuje pouze soubory rozšíření. Změny webu se nasazují samostatně. Vydání rozšíření spouští značka `vX.Y.Z`, která odpovídá verzi v manifestu, ukazuje na commit z `main` a obsahuje změnu v `extension/` od předchozí značky. Na Linuxu nebo macOS používá balení `zip`, ve Windows PowerShell.

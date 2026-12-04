@@ -6,10 +6,12 @@ import { UrlNavigation } from '../components/UrlNavigation'
 interface AppShellProps {
   screen: Screen
   onNavigate: (screen: Screen) => void
+  url: string
+  onUrlChange: (url: string) => void
   children: ReactNode
 }
 
-export function AppShell({ screen, onNavigate, children }: AppShellProps) {
+export function AppShell({ screen, onNavigate, url, onUrlChange, children }: AppShellProps) {
   return (
     <div className="app-shell">
       <header className="app-header flex items-center">
@@ -23,7 +25,7 @@ export function AppShell({ screen, onNavigate, children }: AppShellProps) {
           </button>
           <SeoGeoNavigation screen={screen} onNavigate={onNavigate} />
         </nav>
-        <UrlNavigation />
+        <UrlNavigation url={url} onUrlChange={onUrlChange} />
         <button type="button" className="nav-item settings-button" aria-label="Settings"
           title="Settings" aria-current={screen === 'Settings' ? 'page' : undefined}
           onClick={() => onNavigate('Settings')}>

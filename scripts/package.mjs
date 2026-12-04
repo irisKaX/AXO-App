@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
-const extension = join(root, 'dist')
+const extension = join(root, 'extension')
 const { version } = JSON.parse(
   readFileSync(join(extension, 'manifest.json'), 'utf8'),
 )

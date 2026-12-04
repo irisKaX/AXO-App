@@ -1,0 +1,51 @@
+name: Publish AXO Data Bridge
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - name: Verify the tag and extension changes
+        run: |
+          version=$(node -p "require('./extension/manifest.json').version")
+          test "$GITHUB_REF_NAME" = "v$version"
+          git merge-base --is-ancestor HEAD origin/main
+          previous=$(git describe --tags --match 'v[0-9]*' --abbrev=0 HEAD^ 2>/dev/null || true)
+          if [ -n "$previous" ] && git diff --quiet "$previous" HEAD -- extension/; then
+            echo "The extension directory is identical to $previous."
+            exit 1
+          fi
+      - run: npm run package
+      - uses: actions/upload-artifact@v6
+        with:
+          name: AXO-Data-Bridge
+          path: AXO-Extension-v*.zip
+          if-no-files-found: error
+
+  release:
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v6
+        with:
+          name: AXO-Data-Bridge
+      - name: Publish extension ZIP
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: gh release create "$TAG" "AXO-Extension-${TAG}.zip" --verify-tag --title "AXO Data Bridge $TAG" --generate-notes

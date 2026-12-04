@@ -6,17 +6,16 @@ import { Settings } from './screens/Settings'
 
 export type Screen = 'Dashboard' | 'Metadata' | 'Settings'
 
-const screens = {
-  Dashboard: <Dashboard />,
-  Metadata: <Metadata />,
-}
-
 export function App() {
   const [screen, setScreen] = useState<Screen>('Dashboard')
 
+  const [url, setUrl] = useState('')
+
   return (
-    <AppShell screen={screen} onNavigate={setScreen}>
-      {screen === 'Settings' ? <Settings /> : screens[screen]}
+    <AppShell screen={screen} onNavigate={setScreen} url={url} onUrlChange={setUrl}>
+      {screen === 'Settings' && <Settings />}
+      {screen === 'Dashboard' && <Dashboard />}
+      {screen === 'Metadata' && <Metadata url={url} />}
     </AppShell>
   )
 }

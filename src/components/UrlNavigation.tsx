@@ -1,7 +1,6 @@
 import { useRef, useState, type FormEvent } from 'react'
 
-export function UrlNavigation() {
-  const [url, setUrl] = useState('')
+export function UrlNavigation({ url, onUrlChange }: { url: string; onUrlChange: (url: string) => void }) {
   const [error, setError] = useState('')
   const dialog = useRef<HTMLDialogElement>(null)
   const input = useRef<HTMLInputElement>(null)
@@ -21,7 +20,7 @@ export function UrlNavigation() {
       if (!['https:', 'http:'].includes(candidate.protocol) || candidate.username || candidate.password) {
         throw new Error('Unsupported address')
       }
-      setUrl(candidate.href)
+      onUrlChange(candidate.href)
       dialog.current?.close()
     } catch {
       setError('Enter a valid HTTP or HTTPS address.')

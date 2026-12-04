@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "AXO Extension",
-  "version": "0.3.0",
-  "description": "A personal workspace in its own browser tab.",
+  "name": "AXO Data Bridge",
+  "version": "0.4.0",
+  "description": "Opens AXO Web and reads page metadata on request.",
   "minimum_chrome_version": "116",
   "action": {
     "default_title": "Open AXO",
@@ -18,6 +18,22 @@
     "128": "icons/axo-128.png"
   },
   "background": {
-    "service_worker": "background.js"
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAsQu6lYm2P+tzCMe7iqW8mJaSNOybR+c7m9ONw9ntE9NHC+ghBxk0IPl5cEBXTGZWbeepgoVMonbm9mJV5dlpQkaa+8YueIn/iAgjE5ivQHS+ObdMv0W/WM7UvqopFMq45kLnLQaziuGlAT2TBHgGSza9zi5SGwldA4xU3n2f8fV2xidoGROQksWBInFJiXsILrJYDxteTkxSyuVBOcxGym3saeaq6PjasLp/X75UIk97VqkMX8tIe//ghhPtjt7al89XEtGfZ/Co/t9eCdB9+CqxO9DcFOYNNR37g85DtQZmgIku4KagmpL9KVwDPc342EdHGDUve3YMcix9rb3kZwIDAQAB",
+  "permissions": [
+    "activeTab",
+    "scripting",
+    "contextMenus",
+    "storage"
+  ],
+  "host_permissions": [
+    "https://iriskax.github.io/*"
+  ],
+  "externally_connectable": {
+    "matches": [
+      "https://iriskax.github.io/AXO-App/*"
+    ]
   }
 }
