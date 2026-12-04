@@ -11,13 +11,18 @@ const manifest = JSON.parse(await readFile('extension/manifest.json', 'utf8'))
 const server = createServer((request, response) => {
   const page = new URL(request.url, 'http://localhost').pathname
   if (page === '/redirect') {
-    response.writeHead(302, { location: '/manual?private=omit' })
-    response.end()
+    setTimeout(() => {
+      response.writeHead(302, { location: '/manual?private=omit' })
+      response.end()
+    }, 1000)
     return
   }
+  const robots = page === '/open' ? '<meta name="Googlebot" content="follow, NOINDEX">' :
+    page === '/changed' ? '<meta name="robots" content="none">' :
+    '<meta name="bingbot" content="noindex"><meta name="robots" content="index, follow">'
   response.writeHead(200, { 'Content-Type': 'text/html' })
   response.end(`<!doctype html><title>Fixture ${page}</title>
-    <meta name="description" content="Metadata ${page}"><body>
+    <meta name="description" content="Metadata ${page}">${robots}<body>
     <script>document.body.innerHTML = '<h1>Rendered heading</h1>'</script>`)
 })
 await new Promise((done) => server.listen(0, '127.0.0.1', done))
@@ -117,25 +122,36 @@ async function run() {
   const click = (predicate) => evaluate(app,
     `Array.from(document.querySelectorAll('button')).find(b => ${predicate}).click()`)
   const hasText = (text) => evaluate(app, `document.body?.textContent.includes(${JSON.stringify(text)})`)
+  const indicator = () => evaluate(app, 'document.querySelector(".index-dot")?.title')
   await until(() => hasText('Dashboard'), 'dashboard')
+  assert.equal(await indicator(), 'Neznámý stav')
+  assert(await evaluate(app, `(() => {
+    const dot = document.querySelector('.index-dot').getBoundingClientRect()
+    const url = document.querySelector('.url-trigger').getBoundingClientRect()
+    return dot.width === 8 && dot.height === 8 && dot.top + dot.height / 2 === url.top + url.height / 2
+  })()`))
   await click('b.textContent.trim() === "Choose URL"')
   await until(() => hasText('Fixture /open'), 'automatic tab list')
   await click('b.textContent.includes("Fixture /open")')
   await until(() => hasText('Metadata /open'), 'selected tab metadata')
   assert(await hasText(`Connected · v${manifest.version}`))
   assert(await hasText('Rendered heading'))
+  assert.equal(await indicator(), 'Noindex')
   assert(!(await hasText('private=omit')))
   console.log('Tab selection used the rendered DOM through native extension messaging.')
 
   await call('Page.navigate', { url: fixture + '/changed' }, existing)
   await until(() => hasText('Metadata /changed'), 'automatic refresh after tab navigation')
   assert(!(await hasText('Metadata /open')))
+  assert.equal(await indicator(), 'Noindex')
 
   await click('b.classList.contains("url-trigger")')
   await evaluate(app, `const input = document.querySelector('#manual-url')
     input.value = ${JSON.stringify(fixture + '/redirect')}; input.form.requestSubmit()`)
+  await until(async () => await indicator() === 'Ověřování…', 'index indicator reset while loading')
   await until(() => hasText('Metadata /manual'), 'automatic manual URL analysis after redirect')
   assert(!(await hasText('Metadata /changed')))
+  assert.equal(await indicator(), 'Neznámý stav')
   assert(!(await hasText('private=omit')))
   const { targetInfos } = await call('Target.getTargets')
   assert(!targetInfos.some((target) => target.url.startsWith(fixture + '/manual')))

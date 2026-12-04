@@ -127,6 +127,18 @@ button:focus-visible {
   cursor: pointer;
 }
 
+.index-dot {
+  flex: 0 0 8px;
+  height: 8px;
+  margin-inline-start: 8px;
+  border-radius: 50%;
+  background: #737373;
+}
+
+.index-dot[data-noindex="true"] {
+  background: #b91c1c;
+}
+
 .url-trigger:hover {
   background: #f7f7f7;
 }

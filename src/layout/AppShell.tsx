@@ -2,18 +2,19 @@ import type { ReactNode } from 'react'
 import type { Screen } from '../App'
 import type { BrowserTab, PageSelection } from '../lib/bridge'
 import { SeoGeoNavigation } from '../components/SeoGeoNavigation'
-import { UrlNavigation } from '../components/UrlNavigation'
+import { UrlNavigation, type IndexStatus } from '../components/UrlNavigation'
 
 interface AppShellProps {
   screen: Screen
   onNavigate: (screen: Screen) => void
   url: string
+  indexStatus: IndexStatus
   tabs: BrowserTab[]
   onSelectPage: (source: PageSelection) => void
   children: ReactNode
 }
 
-export function AppShell({ screen, onNavigate, url, tabs, onSelectPage, children }: AppShellProps) {
+export function AppShell({ screen, onNavigate, url, indexStatus, tabs, onSelectPage, children }: AppShellProps) {
   return (
     <div className="app-shell">
       <header className="app-header flex items-center">
@@ -27,7 +28,7 @@ export function AppShell({ screen, onNavigate, url, tabs, onSelectPage, children
           </button>
           <SeoGeoNavigation screen={screen} onNavigate={onNavigate} />
         </nav>
-        <UrlNavigation url={url} tabs={tabs} onSelectPage={onSelectPage} />
+        <UrlNavigation url={url} indexStatus={indexStatus} tabs={tabs} onSelectPage={onSelectPage} />
         <button type="button" className="nav-item settings-button" aria-label="Settings"
           title="Settings" aria-current={screen === 'Settings' ? 'page' : undefined}
           onClick={() => onNavigate('Settings')}>

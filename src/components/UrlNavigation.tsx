@@ -2,8 +2,11 @@ import { useRef, useState, type FormEvent } from 'react'
 
 import type { BrowserTab, PageSelection } from '../lib/bridge'
 
-export function UrlNavigation({ url, tabs, onSelectPage }: {
+export type IndexStatus = 'Noindex' | 'Neznámý stav' | 'Ověřování…'
+
+export function UrlNavigation({ url, indexStatus, tabs, onSelectPage }: {
   url: string
+  indexStatus: IndexStatus
   tabs: BrowserTab[]
   onSelectPage: (source: PageSelection) => void
 }) {
@@ -43,6 +46,8 @@ export function UrlNavigation({ url, tabs, onSelectPage }: {
         aria-label={url ? `Change URL. Current URL: ${url}` : 'Choose URL'}>
         <span className="url-label">{url || 'Choose URL'}</span>
       </button>
+      <span className="index-dot" data-noindex={indexStatus === 'Noindex'} role="img"
+        aria-label={indexStatus} title={indexStatus} />
       <dialog ref={dialog} className="url-dialog" aria-labelledby="url-picker-title">
         <h2 id="url-picker-title">Choose URL</h2>
         <h3 className="mb-1 text-sm font-medium">Open tabs</h3>
