@@ -10,7 +10,6 @@ import { Editor } from './Editor'
 const tabs = ['Obrázky z webu', 'Konvertor', 'Screenshot', 'Úpravy']
 
 export type ImageWorkspaceHandle = {
-  importToConverter: (image: WorkspaceImage) => void
   openEditor: (image: WorkspaceImage) => void
 }
 
@@ -53,7 +52,7 @@ export function ImageWorkspace({ hidden, port, url, ref, ...page }: PageCaptureP
     setActive(3)
   }
 
-  useImperativeHandle(ref, () => ({ importToConverter: (image) => importImages([image], true), openEditor }))
+  useImperativeHandle(ref, () => ({ openEditor }))
 
   function removeDraft(id: string) {
     const next = editorImages.filter((image) => image.id !== id)

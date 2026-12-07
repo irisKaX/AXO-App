@@ -13,7 +13,7 @@ export async function checkQr({ appUrl, profile, newPage, evaluate, call, until,
   const set = (expression, value) => evaluate(app, `(() => {
     const field = ${expression}
     Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), 'value').set.call(field, ${JSON.stringify(value)})
-    field.dispatchEvent(new Event(field instanceof HTMLSelectElement ? 'change' : 'input', { bubbles: true }))
+    field.dispatchEvent(new Event('input', { bubbles: true }))
   })()`)
   const setField = (label, value) => set(field(label), value)
   const image = 'img[alt="Vygenerovaný QR kód"]'
@@ -59,20 +59,30 @@ export async function checkQr({ appUrl, profile, newPage, evaluate, call, until,
   await until(() => evaluate(app, 'document.querySelector("main h1")?.textContent === "Dashboard"'), 'QR app loaded')
   await click('QR')
   assert.equal(await evaluate(app, `${button('QR')}.getAttribute('aria-current')`), 'page')
+  const selectedTab = () => evaluate(app, 'document.querySelector(\'[aria-labelledby="qr-type-label"] [aria-selected="true"]\')?.textContent.trim()')
+  assert.equal(await selectedTab(), 'URL')
+  await evaluate(app, 'document.getElementById("qr-type-tab-0").focus()')
+  for (const [key, expected] of [['ArrowRight', 'Text'], ['End', 'E-mail'], ['ArrowRight', 'URL'], ['Home', 'URL']]) {
+    await call('Input.dispatchKeyEvent', { type: 'keyDown', key }, app)
+    await call('Input.dispatchKeyEvent', { type: 'keyUp', key }, app)
+    assert.equal(await selectedTab(), expected)
+    assert.equal(await evaluate(app, 'document.activeElement.textContent.trim()'), expected)
+  }
   assert.equal(await evaluate(app, `${button('Použít URL z lišty')}.disabled`), true)
 
   const fixtures = [
     { type: 'URL', field: 'URL', value: 'example.com/qr?ok=1', expected: 'https://example.com/qr?ok=1' },
     { type: 'Text', field: 'Text', value: 'Příliš žluťoučký kůň\n🦊', expected: 'Příliš žluťoučký kůň\n🦊' },
     { type: 'Telefon', field: 'Telefonní číslo', value: '+420 123 456 789', expected: 'tel:+420123456789' },
-    { type: 'SMS', field: 'Telefonní číslo', value: '+420 123 456 789', message: 'Ahoj & #?',
-      expected: 'sms:+420123456789?body=Ahoj%20%26%20%23%3F' },
+    { type: 'SMS', field: 'Telefonní číslo', value: '+420 987 654 321', message: 'Ahoj & #?',
+      expected: 'sms:+420987654321?body=Ahoj%20%26%20%23%3F' },
     { type: 'E-mail', field: 'E-mailová adresa', value: 'axo+qr@example.com', subject: 'QR & test', message: 'Příloha?',
       expected: 'mailto:axo%2Bqr@example.com?subject=QR%20%26%20test&body=P%C5%99%C3%ADloha%3F' },
   ]
   const styles = ['Klasický', 'Zaoblený', 'Tečkovaný', 'Elegantní', 'O2 Brand']
   for (const fixture of fixtures) {
-    await setField('Typ QR kódu', fixture.type)
+    await click(fixture.type)
+    assert.equal(await selectedTab(), fixture.type)
     await setField(fixture.field, fixture.value)
     if (fixture.subject) await setField('Předmět', fixture.subject)
     if (fixture.message) await setField('Zpráva', fixture.message)
@@ -90,7 +100,14 @@ export async function checkQr({ appUrl, profile, newPage, evaluate, call, until,
   await setField('Barva kódu', '#171717')
   await decode(fixtures.at(-1).expected, undefined, undefined, true)
 
-  await setField('Typ QR kódu', 'URL')
+  for (const fixture of fixtures) {
+    await click(fixture.type)
+    assert.equal(await evaluate(app, `${field(fixture.field)}.value`), fixture.value)
+    if (fixture.message) assert.equal(await evaluate(app, `${field('Zpráva')}.value`), fixture.message)
+    if (fixture.subject) assert.equal(await evaluate(app, `${field('Předmět')}.value`), fixture.subject)
+  }
+
+  await click('URL')
   await evaluate(app, 'document.querySelector(".url-trigger").click()')
   await set('document.querySelector("#manual-url")', 'https://example.org/from-header')
   await click('Use URL')
@@ -153,9 +170,7 @@ export async function checkQr({ appUrl, profile, newPage, evaluate, call, until,
   const clipboard = `URL.createObjectURL(await (await navigator.clipboard.read())[0].getType('image/png'))`
   assert.equal(await decode(expected, clipboard, [640, 480]), 0)
 
-  await click('Otevřít v konvertoru')
-  await until(() => evaluate(app, 'document.querySelector("[role=tabpanel]:not([hidden]) article h3")?.textContent === "qr-ověření.png"'), 'QR delivered to converter')
-  await click('QR')
+  assert.equal(await evaluate(app, `Boolean(${button('Otevřít v konvertoru')})`), false)
   await click('Otevřít v editoru')
   await until(() => evaluate(app, 'document.querySelector("[role=tabpanel]:not([hidden])")?.textContent.includes("qr-ověření.png · 640 × 480 px")'), 'QR delivered to editor')
   await click('QR')
@@ -169,5 +184,11 @@ export async function checkQr({ appUrl, profile, newPage, evaluate, call, until,
   assert.equal(await evaluate(app, 'document.querySelector("section:not([hidden]) > #qr-title")?.textContent'), 'QR generátor')
   const [pageWidth, viewportWidth] = await evaluate(app, '[document.documentElement.scrollWidth, innerWidth]')
   assert(pageWidth <= viewportWidth, `QR layout overflowed the mobile viewport (${pageWidth}px > ${viewportWidth}px)`)
-  console.log('Decoded 25 QR type and style combinations, all downloads and clipboard PNG. Verified margins, custom logo, navigation and image tool transfers.')
+  const tabs = await evaluate(app, `[...document.querySelectorAll('[aria-labelledby="qr-type-label"] [role=tab]')].map(tab => {
+    const { top, width } = tab.getBoundingClientRect()
+    return { top, width, label: tab.textContent.trim(), icon: Boolean(tab.querySelector('svg')) }
+  })`)
+  assert.deepEqual(tabs.map(({ label }) => label), fixtures.map(({ type }) => type))
+  assert(tabs.every(({ top, width, icon }) => top === tabs[0].top && Math.abs(width - tabs[0].width) < 1 && icon))
+  console.log('Decoded all 25 QR combinations and exports. Verified type tabs, retained fields, clipboard PNG and editor transfer.')
 }

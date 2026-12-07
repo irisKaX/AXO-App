@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type ChangeEvent } from 'react'
+import { useMemo, useRef, useState, type ChangeEvent, type KeyboardEvent } from 'react'
 import type { WorkspaceImage } from '../lib/imageWorkspace'
 import { downloadImage, safeFilename } from '../lib/webp'
 import {
@@ -19,7 +19,13 @@ const samples = qrStyles.map((style) => {
   }))
 })
 
-export type QrDestination = 'converter' | 'editor'
+const typeIcons: Record<QrType, string> = {
+  URL: 'M10 13a4 4 0 0 0 6 0l4-4a4 4 0 0 0-6-6l-2 2m2 6a4 4 0 0 0-6 0l-4 4a4 4 0 0 0 6 6l2-2',
+  Text: 'M5 6h14M5 12h14M5 18h8',
+  Telefon: 'M7 3H4a1 1 0 0 0-1 1c0 9.4 7.6 17 17 17a1 1 0 0 0 1-1v-3l-5-2-2 2a14 14 0 0 1-7-7l2-2-2-5Z',
+  SMS: 'M4 4h16a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H9l-5 4v-4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1Zm3 5h10M7 13h7',
+  'E-mail': 'M3 5h18v14H3zM3 6l9 7 9-7',
+}
 
 function ColorField({ label, value, onChange, disabled }: {
   label: string
@@ -40,10 +46,10 @@ function ColorField({ label, value, onChange, disabled }: {
   )
 }
 
-export function Qr({ hidden, url, onTransfer }: {
+export function Qr({ hidden, url, onEdit }: {
   hidden: boolean
   url: string
-  onTransfer: (image: WorkspaceImage, destination: QrDestination) => void
+  onEdit: (image: WorkspaceImage) => void
 }) {
   const [type, setType] = useState<QrType>('URL')
   const [values, setValues] = useState<Record<QrType, string>>({ URL: '', Text: '', Telefon: '', SMS: '', 'E-mail': '' })
@@ -57,6 +63,7 @@ export function Qr({ hidden, url, onTransfer }: {
   const [status, setStatus] = useState('')
   const logoRequest = useRef(0)
   const fileInput = useRef<HTMLInputElement>(null)
+  const typeTabs = useRef<Array<HTMLButtonElement | null>>([])
   const value = values[type]
   const logo = ownLogo ?? (style === 'O2 Brand' ? o2Logo : undefined)
   const { foreground, background, width, height, margin, trim, logoSize, transparent, filename } = settings
@@ -69,6 +76,25 @@ export function Qr({ hidden, url, onTransfer }: {
   function updateValue(value: string) {
     setValues((current) => ({ ...current, [type]: value }))
     setStatus('')
+  }
+
+  function chooseType(next: QrType) {
+    setType(next)
+    setStatus('')
+  }
+
+  function navigateTypes(event: KeyboardEvent<HTMLButtonElement>, index: number) {
+    const positions = {
+      ArrowLeft: (index + qrTypes.length - 1) % qrTypes.length,
+      ArrowRight: (index + 1) % qrTypes.length,
+      Home: 0,
+      End: qrTypes.length - 1,
+    }
+    const next = positions[event.key as keyof typeof positions]
+    if (typeof next !== 'number') return
+    event.preventDefault()
+    chooseType(qrTypes[next])
+    typeTabs.current[next]?.focus()
   }
 
   function chooseStyle(next: QrStyle) {
@@ -152,15 +178,15 @@ export function Qr({ hidden, url, onTransfer }: {
     }
   }
 
-  async function transfer(destination: QrDestination) {
+  async function openEditor() {
     if (!svg) return
     try {
       const blob = await exportQr(svg, 'png')
       const name = `${safeFilename(filename.replace(/\.(png|svg|webp)$/i, ''))}.png`
       const file = new File([blob], name, { type: blob.type })
       const metadata = { width, height, bytes: file.size, format: file.type }
-      onTransfer({ id: crypto.randomUUID(), source: 'local', original: { name, file, metadata },
-        currentMetadata: metadata, outputName: name, status: 'ready' }, destination)
+      onEdit({ id: crypto.randomUUID(), source: 'local', original: { name, file, metadata },
+        currentMetadata: metadata, outputName: name, status: 'ready' })
     } catch {
       setStatus('QR kód se nepodařilo předat do nástroje.')
     }
@@ -171,35 +197,52 @@ export function Qr({ hidden, url, onTransfer }: {
       <h1 id="qr-title" className="screen-title">QR generátor</h1>
       <div className="grid items-start gap-4 lg:grid-cols-2">
         <div className="widget min-w-0 space-y-5">
-          <label className="block space-y-1 text-sm">
-            <span>Typ QR kódu</span>
-            <select className={field} value={type} onChange={(event) => { setType(event.target.value as QrType); setStatus('') }}>
-              {qrTypes.map((option) => <option key={option}>{option}</option>)}
-            </select>
-          </label>
-          <div className="space-y-3">
-            <label className="block space-y-1 text-sm">
-              <span>{type === 'SMS' || type === 'Telefon' ? 'Telefonní číslo' : type === 'E-mail' ? 'E-mailová adresa' : type}</span>
-              {type === 'Text'
-                ? <textarea rows={4} className={field} value={value} onChange={(event) => updateValue(event.target.value)} />
-                : <input className={field} type={type === 'E-mail' ? 'email' : type === 'URL' ? 'text' : 'tel'}
-                  inputMode={type === 'URL' ? 'url' : undefined} value={value} onChange={(event) => updateValue(event.target.value)} />}
-            </label>
-            {type === 'URL' && <button className={button} type="button" disabled={!url} onClick={() => updateValue(url)}>Použít URL z lišty</button>}
-            {type === 'E-mail' && (
-              <label className="block space-y-1 text-sm">
-                <span>Předmět (volitelné)</span>
-                <input className={field} value={subject} onChange={(event) => { setSubject(event.target.value); setStatus('') }} />
-              </label>
-            )}
-            {(type === 'SMS' || type === 'E-mail') && (
-              <label className="block space-y-1 text-sm">
-                <span>Zpráva (volitelné)</span>
-                <textarea className={field} rows={3} value={type === 'SMS' ? sms : message}
-                  onChange={(event) => { (type === 'SMS' ? setSms : setMessage)(event.target.value); setStatus('') }} />
-              </label>
-            )}
+          <div className="space-y-1">
+            <p id="qr-type-label" className="text-sm">Typ QR kódu</p>
+            <div role="tablist" aria-labelledby="qr-type-label" className="grid grid-cols-5 gap-1">
+              {qrTypes.map((option, index) => (
+                <button key={option} type="button" ref={(element) => { typeTabs.current[index] = element }}
+                  id={`qr-type-tab-${index}`} role="tab" aria-selected={type === option}
+                  aria-controls={`qr-type-panel-${index}`} tabIndex={type === option ? 0 : -1}
+                  className="grid min-w-0 cursor-pointer place-items-center content-center gap-1 rounded-lg border border-neutral-200 py-2 text-xs font-medium whitespace-nowrap text-neutral-600 hover:bg-neutral-100 aria-selected:border-neutral-700 aria-selected:bg-neutral-200 aria-selected:text-neutral-950"
+                  onClick={() => chooseType(option)} onKeyDown={(event) => navigateTypes(event, index)}>
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                    strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d={typeIcons[option]} />
+                  </svg>
+                  {option}
+                </button>
+              ))}
+            </div>
           </div>
+          {qrTypes.map((option, index) => (
+            <div key={option} id={`qr-type-panel-${index}`} role="tabpanel"
+              aria-labelledby={`qr-type-tab-${index}`} hidden={type !== option} className="space-y-3">
+              {type === option && <>
+                <label className="block space-y-1 text-sm">
+                  <span>{type === 'SMS' || type === 'Telefon' ? 'Telefonní číslo' : type === 'E-mail' ? 'E-mailová adresa' : type}</span>
+                  {type === 'Text'
+                    ? <textarea rows={4} className={field} value={value} onChange={(event) => updateValue(event.target.value)} />
+                    : <input className={field} type={type === 'E-mail' ? 'email' : type === 'URL' ? 'text' : 'tel'}
+                      inputMode={type === 'URL' ? 'url' : undefined} value={value} onChange={(event) => updateValue(event.target.value)} />}
+                </label>
+                {type === 'URL' && <button className={button} type="button" disabled={!url} onClick={() => updateValue(url)}>Použít URL z lišty</button>}
+                {type === 'E-mail' && (
+                  <label className="block space-y-1 text-sm">
+                    <span>Předmět (volitelné)</span>
+                    <input className={field} value={subject} onChange={(event) => { setSubject(event.target.value); setStatus('') }} />
+                  </label>
+                )}
+                {(type === 'SMS' || type === 'E-mail') && (
+                  <label className="block space-y-1 text-sm">
+                    <span>Zpráva (volitelné)</span>
+                    <textarea className={field} rows={3} value={type === 'SMS' ? sms : message}
+                      onChange={(event) => { (type === 'SMS' ? setSms : setMessage)(event.target.value); setStatus('') }} />
+                  </label>
+                )}
+              </>}
+            </div>
+          ))}
           <fieldset className="min-w-0">
             <legend className="mb-1 text-sm">Vzhled</legend>
             <div className="flex snap-x gap-2 overflow-x-auto px-1 pt-1 pb-3">
@@ -285,8 +328,7 @@ export function Qr({ hidden, url, onTransfer }: {
             ))}
           </div>
           <div className="flex flex-wrap gap-2 border-t border-neutral-200 pt-3">
-            <button type="button" className={button} disabled={!svg} onClick={() => void transfer('converter')}>Otevřít v konvertoru</button>
-            <button type="button" className={button} disabled={!svg} onClick={() => void transfer('editor')}>Otevřít v editoru</button>
+            <button type="button" className={button} disabled={!svg} onClick={() => void openEditor()}>Otevřít v editoru</button>
           </div>
           {status && <p role="status" className="text-sm">{status}</p>}
         </div>

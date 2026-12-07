@@ -938,7 +938,7 @@ async function run() {
   assert.equal(await captured(), initialCapture)
   assert.equal(await evaluate(app, 'document.querySelector(".url-trigger").title'), initialUrl)
   await navigateToImages()
-  assert.deepEqual(await evaluate(app, `Array.from(document.querySelectorAll('[role=tab]'),
+  assert.deepEqual(await evaluate(app, `Array.from(document.querySelectorAll('section:not([hidden]) [role=tab]'),
     tab => tab.textContent.trim())`), ['Obrázky z webu', 'Konvertor', 'Screenshot', 'Úpravy'])
   assert.equal(await evaluate(app, 'document.querySelector("[role=tab][aria-selected=true]").textContent.trim()'), 'Obrázky z webu')
   const webPanel = '[role=tabpanel]:not([hidden])'

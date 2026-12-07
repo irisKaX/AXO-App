@@ -45,9 +45,8 @@ export function App() {
       )}
       <ImageWorkspace ref={imageWorkspace} url={url} port={port} hidden={screen !== 'Obrázky'} connection={status} selected={Boolean(selection)}
         reading={reading} capture={capture} />
-      <Qr url={url} hidden={screen !== 'QR'} onTransfer={(image, destination) => {
-        if (destination === 'converter') imageWorkspace.current?.importToConverter(image)
-        else imageWorkspace.current?.openEditor(image)
+      <Qr url={url} hidden={screen !== 'QR'} onEdit={(image) => {
+        imageWorkspace.current?.openEditor(image)
         setScreen('Obrázky')
       }} />
     </AppShell>
