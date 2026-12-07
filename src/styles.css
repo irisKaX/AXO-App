@@ -111,6 +111,10 @@ button:focus-visible {
   grid-column: 1 / -1;
 }
 
+.qr-transparent {
+  background: repeating-conic-gradient(#eee 0% 25%, #fff 0% 50%) 0 0 / 16px 16px;
+}
+
 @media (max-width: 540px) {
   .widget-grid {
     grid-template-columns: minmax(0, 1fr);

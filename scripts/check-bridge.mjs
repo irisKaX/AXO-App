@@ -7,6 +7,7 @@ import { join, resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 
 import { unzipSync } from 'fflate'
+import { checkQr } from './check-qr.mjs'
 
 const appUrl = 'https://iriskax.github.io/AXO-App/'
 const manifest = JSON.parse(await readFile('extension/manifest.json', 'utf8'))
@@ -1094,8 +1095,10 @@ try {
       return checkColorPickerOnTab()
     }
     if (process.env.AXO_EDITOR_ONLY) return checkEditor()
+    if (process.env.AXO_QR_ONLY) return checkQr({ appUrl, profile, newPage, evaluate, call, until, trustedClick })
     await checkConverter()
     if (!process.env.AXO_CONVERTER_ONLY) {
+      await checkQr({ appUrl, profile, newPage, evaluate, call, until, trustedClick })
       await checkEditor()
       await run()
     }

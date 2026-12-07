@@ -1,4 +1,4 @@
-import { useId, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import { useId, useImperativeHandle, useMemo, useRef, useState, type KeyboardEvent, type Ref } from 'react'
 import { PageCapture, type PageCaptureProps } from '../components/PageCapture'
 import { webWorkspaceImages, type WorkspaceImage } from '../lib/imageWorkspace'
 import { Converter } from './Converter'
@@ -9,10 +9,16 @@ import { Editor } from './Editor'
 
 const tabs = ['Obrázky z webu', 'Konvertor', 'Screenshot', 'Úpravy']
 
-export function ImageWorkspace({ hidden, port, url, ...page }: PageCaptureProps & {
+export type ImageWorkspaceHandle = {
+  importToConverter: (image: WorkspaceImage) => void
+  openEditor: (image: WorkspaceImage) => void
+}
+
+export function ImageWorkspace({ hidden, port, url, ref, ...page }: PageCaptureProps & {
   hidden: boolean
   url: string
   port?: chrome.runtime.Port
+  ref?: Ref<ImageWorkspaceHandle>
 }) {
   const [active, setActive] = useState(0)
   const id = useId()
@@ -46,6 +52,8 @@ export function ImageWorkspace({ hidden, port, url, ...page }: PageCaptureProps 
     setEditorId(draft.id)
     setActive(3)
   }
+
+  useImperativeHandle(ref, () => ({ importToConverter: (image) => importImages([image], true), openEditor }))
 
   function removeDraft(id: string) {
     const next = editorImages.filter((image) => image.id !== id)

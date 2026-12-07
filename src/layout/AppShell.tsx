@@ -34,6 +34,10 @@ export function AppShell({ colorBridge, screen, onNavigate, url, indexStatus, ta
             onClick={() => onNavigate('Obrázky')}>
             Obrázky
           </button>
+          <button type="button" className="nav-item" aria-current={screen === 'QR' ? 'page' : undefined}
+            onClick={() => onNavigate('QR')}>
+            QR
+          </button>
         </nav>
         <UrlNavigation url={url} indexStatus={indexStatus} tabs={tabs} onSelectPage={onSelectPage} />
         <div className="header-actions">

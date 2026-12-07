@@ -1,17 +1,19 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { AppShell } from './layout/AppShell'
-import { ImageWorkspace } from './screens/ImageWorkspace'
+import { ImageWorkspace, type ImageWorkspaceHandle } from './screens/ImageWorkspace'
 import { Dashboard } from './screens/Dashboard'
 import { PageDataView, seoScreens, type PageDataScreen } from './screens/PageDataView'
 import type { PageSelection } from './lib/bridge'
 import { useColorBridge } from './lib/colorBridge'
 import { useBridge } from './lib/useBridge'
 import { Settings } from './screens/Settings'
+import { Qr } from './screens/Qr'
 
-export type Screen = 'Dashboard' | 'Settings' | 'Obrázky' | PageDataScreen
+export type Screen = 'Dashboard' | 'Settings' | 'Obrázky' | 'QR' | PageDataScreen
 
 export function App() {
   const [screen, setScreen] = useState<Screen>('Dashboard')
+  const imageWorkspace = useRef<ImageWorkspaceHandle>(null)
 
   const pageDataScreen = seoScreens.find((item) => item === screen)
 
@@ -29,7 +31,7 @@ export function App() {
 
   function selectPage(source: PageSelection) {
     setSelection(source)
-    if (!pageDataScreen && screen !== 'Obrázky') setScreen('Metadata')
+    if (!pageDataScreen && screen !== 'Obrázky' && screen !== 'QR') setScreen('Metadata')
   }
 
   return (
@@ -41,7 +43,12 @@ export function App() {
         <PageDataView screen={pageDataScreen} connection={status} selected={Boolean(selection)}
           reading={reading} capture={capture} />
       )}
-      <ImageWorkspace url={url} port={port} hidden={screen !== 'Obrázky'} connection={status} selected={Boolean(selection)}
+      <Qr url={url} hidden={screen !== 'QR'} onTransfer={(image, destination) => {
+        if (destination === 'converter') imageWorkspace.current?.importToConverter(image)
+        else imageWorkspace.current?.openEditor(image)
+        setScreen('Obrázky')
+      }} />
+      <ImageWorkspace ref={imageWorkspace} url={url} port={port} hidden={screen !== 'Obrázky'} connection={status} selected={Boolean(selection)}
         reading={reading} capture={capture} />
     </AppShell>
   )
