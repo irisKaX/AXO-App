@@ -1,10 +1,11 @@
 import type { BridgePort } from '../../core/bridge/bridge'
 import { FetchError, requestSitePage } from '../../core/bridge/sitePages'
 import type { Section, StoredPage } from '../../core/data/pages'
+import { o2 } from '../../core/domains/o2'
 
 /** Local full-text search over pages fetched by Data Bridge and stored in the shared AXO database. */
 
-export const allowedHost = 'www.o2.cz'
+export const allowedHost = o2.hosts[0]
 
 export type { PageStatus, Section, StoredPage } from '../../core/data/pages'
 export { clearPages, loadPages, loadState, savePages, saveState, type SearchState } from '../../core/data/pages'
@@ -135,12 +136,11 @@ export function parsePage(html: string, url: string): Pick<StoredPage, 'title' |
 
 // --- Sitemaps and URLs ------------------------------------------------------------------------------------
 
-/** Public pages of www.o2.cz only; private, order and account areas are never collected. */
+/** Public pages of www.o2.cz only (O2 domain adapter); private, order and account areas are never collected. */
 export function eligibleUrl(value: string): string | undefined {
   try {
     const url = new URL(value.trim())
-    if (url.protocol !== 'https:' || url.hostname !== allowedHost || url.username || url.password) return undefined
-    if (/^\/(o2service|osobni\/ccc|telefony-a-zarizeni\/(basket|api)|kosik|objednavka|prihlaseni|login|moje-o2)(\/|$)/i.test(url.pathname)) return undefined
+    if (!o2.isPublicUrl(url)) return undefined
     url.hash = ''
     return url.href
   } catch {
@@ -295,9 +295,9 @@ export function resultsCsv(report: SearchReport, options: SearchOptions) {
 
 /** Reads robots.txt and every sitemap it lists, including nested sitemap indexes. */
 export async function readSitemaps(port: BridgePort, signal: AbortSignal, progress: (read: number) => void) {
-  const robots = await requestSitePage(port, `https://${allowedHost}/robots.txt`, signal)
+  const robots = await requestSitePage(port, o2.crawl.robots, signal)
   const queue = Array.from(robots.body.matchAll(/^\s*sitemap\s*:\s*(\S+)/gim), (match) => match[1])
-  queue.push(`https://${allowedHost}/sitemap.xml`)
+  queue.push(o2.crawl.sitemap)
   const seen = new Set<string>()
   const urls = new Set<string>()
   const failed: string[] = []

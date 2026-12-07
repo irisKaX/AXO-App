@@ -3,9 +3,10 @@ import { collectMetadata } from './collect.js'
 import { attachScreenshots, grantScreenshot } from './screenshots.js'
 import { readImage } from './webImages.js'
 import { fetchSitePage, SiteError } from './sitePages.js'
+import { CAPABILITIES, HOSTED_APP, NATIVE_APP, parseAppMessage, PORT_NAME, PROTOCOL } from './protocol.js'
 
-const appUrl = new URL('https://iriskax.github.io/AXO-App/')
-const protocol = 2
+const appUrl = new URL(HOSTED_APP)
+const nativeAppUrl = new URL(chrome.runtime.getURL(NATIVE_APP))
 const version = chrome.runtime.getManifest().version
 let pendingOpen = Promise.resolve()
 const temporaryTabs = new Set()
@@ -61,6 +62,24 @@ function pageUrl(value) {
 function isAppSender(sender) {
   return sender?.frameId === 0 && !sender.tab?.incognito && sender.origin === appUrl.origin && isAppPage(sender.url)
 }
+
+/** AXO packaged in this extension, in the top frame of a normal tab. @param {chrome.runtime.MessageSender | undefined} sender */
+function isNativeAppSender(sender) {
+  if (sender?.id !== chrome.runtime.id || sender.frameId !== 0 || !sender.tab || sender.tab.incognito || !sender.url) return false
+  try {
+    const url = new URL(sender.url)
+    return url.origin === nativeAppUrl.origin && url.pathname === nativeAppUrl.pathname
+  } catch {
+    return false
+  }
+}
+
+/** @type {import('./protocol.js').Hello} */
+const hello = { protocol: PROTOCOL, version, capabilities: [...CAPABILITIES] }
+
+/** @param {unknown} message */
+const isHello = (message) => Boolean(message) && typeof message === 'object' &&
+  /** @type {{ type?: unknown }} */ (message).type === 'AXO_HELLO' && Object.keys(/** @type {object} */ (message)).length === 1
 
 /** @param {chrome.tabs.Tab} tab */
 function availableTab(tab) {
@@ -134,18 +153,24 @@ async function readSource(source, signal, windowId) {
   }
 }
 
+// The hosted preview connects from its web origin; the packaged app from this extension.
 chrome.runtime.onMessageExternal.addListener((message, sender, reply) => {
-  if (isAppSender(sender) && message?.type === 'AXO_HELLO' && Object.keys(message).length === 1) {
-    reply({ protocol, version })
-  }
+  if (isAppSender(sender) && isHello(message)) reply(hello)
+})
+chrome.runtime.onMessage.addListener((message, sender, reply) => {
+  if (isNativeAppSender(sender) && isHello(message)) reply(hello)
+})
+chrome.runtime.onConnectExternal.addListener((port) => {
+  if (port.name !== PORT_NAME || !isAppSender(port.sender)) port.disconnect()
+  else serve(port)
+})
+chrome.runtime.onConnect.addListener((port) => {
+  if (port.name !== PORT_NAME || !isNativeAppSender(port.sender)) port.disconnect()
+  else serve(port)
 })
 
-chrome.runtime.onConnectExternal.addListener((port) => {
-  if (port.name !== 'AXO_DATA_V2' || !isAppSender(port.sender)) {
-    port.disconnect()
-    return
-  }
-
+/** @param {chrome.runtime.Port} port */
+function serve(port) {
   attachColorPicker(port)
 
   let connected = true
@@ -166,7 +191,7 @@ chrome.runtime.onConnectExternal.addListener((port) => {
     images = undefined
   }
 
-  /** @param {object} message */
+  /** @param {import('./protocol.js').BridgeMessage} message */
   function send(message) {
     if (!connected) return
     try {
@@ -183,7 +208,7 @@ chrome.runtime.onConnectExternal.addListener((port) => {
       try {
         const tabs = await chrome.tabs.query({})
         if (revision === listRevision) {
-          send({ type: 'AXO_TABS', tabs: tabs.map(availableTab).filter(Boolean) })
+          send({ type: 'AXO_TABS', tabs: tabs.map(availableTab).filter((tab) => tab !== undefined) })
         }
       } catch {
         if (revision === listRevision) send({ type: 'AXO_TABS', tabs: [] })
@@ -222,15 +247,14 @@ chrome.runtime.onConnectExternal.addListener((port) => {
   })
   scheduleList()
 
-  port.onMessage.addListener((message) => {
-    if (!message || typeof message !== 'object' || Array.isArray(message)) return
-    if (message.type === 'AXO_IMAGE' && Object.keys(message).length === 5 &&
-        Number.isSafeInteger(message.id) && message.id > 0) {
+  port.onMessage.addListener((/** @type {unknown} */ received) => {
+    const message = parseAppMessage(received)
+    if (!message) return
+    if (message.type === 'AXO_IMAGE') {
       const snapshot = images
       const { id, index, mode } = message
-      const url = snapshot && Number.isSafeInteger(index) && index >= 0 ? snapshot.urls[index] : undefined
-      if (!snapshot || snapshot.id !== message.capture || !url || snapshot.pending >= 8 ||
-          (mode !== 'metadata' && mode !== 'file')) {
+      const url = snapshot && index >= 0 ? snapshot.urls[index] : undefined
+      if (!snapshot || snapshot.id !== message.capture || !url || snapshot.pending >= 8) {
         send({ type: 'AXO_IMAGE_RESULT', id, error: 'Obrázek není dostupný.' })
         return
       }
@@ -242,8 +266,7 @@ chrome.runtime.onConnectExternal.addListener((port) => {
       return
     }
 
-    if (message.type === 'AXO_SITE_FETCH' && Object.keys(message).length === 3 &&
-        Number.isSafeInteger(message.id) && message.id > 0 && typeof message.url === 'string') {
+    if (message.type === 'AXO_SITE_FETCH') {
       const { id } = message
       fetchSitePage(message.url, siteFetches.signal).then(
         (page) => send({ type: 'AXO_SITE_RESULT', id, page }),
@@ -256,17 +279,17 @@ chrome.runtime.onConnectExternal.addListener((port) => {
       )
       return
     }
-    if (message.type === 'AXO_SITE_CANCEL' && Object.keys(message).length === 1) {
+    if (message.type === 'AXO_SITE_CANCEL') {
       siteFetches.abort()
       siteFetches = new AbortController()
       return
     }
 
-    if (message.type === 'AXO_SYNC' && Object.keys(message).length === 1) {
+    if (message.type === 'AXO_SYNC') {
       scheduleList()
       return
     }
-    if (message.type === 'AXO_CANCEL' && Object.keys(message).length === 1) {
+    if (message.type === 'AXO_CANCEL') {
       analysis?.abort()
       selectedSource = undefined
       cancelScreenshot()
@@ -274,13 +297,9 @@ chrome.runtime.onConnectExternal.addListener((port) => {
       return
     }
 
-    if (message.type !== 'AXO_METADATA' || Object.keys(message).length !== 3 ||
-        !Number.isSafeInteger(message.id) || message.id < 1) return
-    const source = message.source
-    if (!source || typeof source !== 'object' || Array.isArray(source) || Object.keys(source).length !== 2) return
-    const validTab = source.kind === 'tab' && Number.isSafeInteger(source.tabId) && source.tabId >= 0
-    const validUrl = source.kind === 'url' && pageUrl(source.url)
-    if (!validTab && !validUrl) return
+    if (message.type !== 'AXO_METADATA') return
+    const { source } = message
+    if (source.kind === 'url' && !pageUrl(source.url)) return
 
     analysis?.abort()
     if (JSON.stringify(selectedSource) !== JSON.stringify(source)) cancelScreenshot()
@@ -319,4 +338,4 @@ chrome.runtime.onConnectExternal.addListener((port) => {
       if (analysis === controller) analysis = undefined
     })
   })
-})
+}

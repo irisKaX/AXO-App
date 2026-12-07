@@ -1,3 +1,4 @@
+import { parseAppMessage } from './protocol.js'
 import { screenshotPage } from './screenshotPage.js'
 
 /** @type {Map<number | undefined, () => void>} */
@@ -32,21 +33,18 @@ export function attachScreenshots(port, getSource, temporaryTabs) {
   }
 
   port.onDisconnect.addListener(cancel)
-  /** @param {object} message */
+  /** @param {import('./protocol.js').BridgeMessage} message */
   function send(message) {
     try { port.postMessage(message) } catch { cancel() }
   }
 
-  port.onMessage.addListener((message) => {
+  port.onMessage.addListener((/** @type {unknown} */ received) => {
+    const message = parseAppMessage(received)
     if (message?.type === 'AXO_SCREENSHOT_CANCEL') {
       cancel()
       return
     }
-    if (message?.type !== 'AXO_SCREENSHOT' || Object.keys(message).length !== 4 ||
-      !Number.isSafeInteger(message.id) || message.id < 1 ||
-      !['viewport', 'full', 'element', 'area'].includes(message.mode) ||
-      typeof message.selector !== 'string' || message.selector.length > 2000 ||
-      (message.selector && message.mode !== 'element')) return
+    if (message?.type !== 'AXO_SCREENSHOT') return
     const { id, mode, selector } = message
     const source = getSource()
     const workspace = port.sender?.tab
@@ -59,7 +57,7 @@ export function attachScreenshots(port, getSource, temporaryTabs) {
     active = controller
     const deadline = setTimeout(cancel, 120000)
     capture(source, workspace.id, workspace.windowId, mode, selector, controller, temporaryTabs,
-      (payload) => send({ ...payload, id })).then(
+      (payload) => send(/** @type {import('./protocol.js').BridgeMessage} */ ({ ...payload, id }))).then(
       () => send({ type: 'AXO_SCREENSHOT_DONE', id }),
       (failure) => send({ type: 'AXO_SCREENSHOT_ERROR', id,
         error: failure instanceof Error && !controller.signal.aborted ? failure.message : 'Snímání bylo zrušeno.' }),

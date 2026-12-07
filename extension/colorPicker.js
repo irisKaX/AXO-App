@@ -1,3 +1,4 @@
+import { parseAppMessage } from './protocol.js'
 /** @typedef {{id: string, hex: string, at: number, copied: boolean}} PickedColor */
 /** @typedef {{id: string, tabId: number, url: string}} Target */
 /** @typedef {{owner?: chrome.runtime.Port, windowId: number, appTabId?: number, timer: number, target?: Target, revision: number}} Selection */
@@ -7,7 +8,7 @@ const ports = new Set()
 let selection
 let saving = Promise.resolve()
 
-/** @param {chrome.runtime.Port} port @param {object} message */
+/** @param {chrome.runtime.Port} port @param {import('./protocol.js').BridgeMessage} message */
 function send(port, message) {
   try { port.postMessage(message) } catch { ports.delete(port) }
 }
@@ -231,8 +232,9 @@ export function attachColorPicker(port) {
     ports.delete(port)
     if (selection?.owner === port) stop()
   })
-  port.onMessage.addListener((message) => {
-    if (!message || typeof message !== 'object' || Object.keys(message).length !== 1) return
+  port.onMessage.addListener((/** @type {unknown} */ received) => {
+    const message = parseAppMessage(received)
+    if (!message) return
     if (message.type === 'AXO_COLOR_SYNC') {
       void history().then((colors) => send(port, { type: 'AXO_COLOR_HISTORY', colors })).catch(() => {})
     }

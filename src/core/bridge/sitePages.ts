@@ -1,6 +1,7 @@
-import type { BridgePort } from './bridge'
+import type { FetchedPage } from '../../../extension/protocol.js'
+import { post, type BridgePort } from './bridge'
 
-export type FetchedPage = { finalUrl: string; status: number; contentType: string; body: string }
+export type { FetchedPage }
 export class FetchError extends Error {
   constructor(message: string, readonly kind: 'blocked' | 'error' | 'stopped', readonly status?: number) {
     super(message)
@@ -36,7 +37,7 @@ export function requestSitePage(port: BridgePort, url: string, signal: AbortSign
     port.onDisconnect.addListener(disconnected)
     signal.addEventListener('abort', stopped, { once: true })
     try {
-      port.postMessage({ type: 'AXO_SITE_FETCH', id, url })
+      post(port, { type: 'AXO_SITE_FETCH', id, url })
     } catch {
       disconnected()
     }
@@ -45,7 +46,7 @@ export function requestSitePage(port: BridgePort, url: string, signal: AbortSign
 
 export function cancelSiteFetch(port?: BridgePort) {
   try {
-    port?.postMessage({ type: 'AXO_SITE_CANCEL' })
+    if (port) post(port, { type: 'AXO_SITE_CANCEL' })
   } catch {
     // The bridge already disconnected.
   }

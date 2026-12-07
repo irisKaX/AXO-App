@@ -160,3 +160,6 @@ vite.config.ts.timestamp-*
 AXO-Extension-v*.zip
 .package-*/
 *.local
+
+# AXO app built into the extension (npm run build)
+extension/app/

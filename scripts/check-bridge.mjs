@@ -1524,6 +1524,8 @@ async function run() {
   await checkAssetEvidence(app)
   await checkOccurrenceWrites(app)
   await checkSiteSearch(app, click)
+  await checkExtensionFoundation(app, id)
+  await checkDomainIdentity(app)
 }
 
 /** Page captures are stored as assets unique per domain, with every occurrence on every page. */
@@ -1718,14 +1720,16 @@ async function checkMigration(app, seed, sitemapState) {
 }
 
 /** Bundles the real data-layer module with the project's Vite, for scenarios that the UI cannot time. */
-async function dataModule() {
+async function bundle(entry, name) {
   const { build } = await import('vite')
   const output = await build({
     configFile: false, logLevel: 'silent',
-    build: { write: false, minify: false, lib: { entry: resolve('src/core/data/assets.ts'), name: 'axoData', formats: ['iife'] } },
+    build: { write: false, minify: false, lib: { entry: resolve(entry), name, formats: ['iife'] } },
   })
   return [output].flat()[0].output[0].code
 }
+const dataModule = () => bundle('src/core/data/assets.ts', 'axoData')
+const domainModule = () => bundle('scripts/domain-checks.ts', 'axoDomains')
 
 /**
  * Occurrence rules (src/core/data/assets.ts) under every delivery order: incomplete, late, empty and
@@ -1824,6 +1828,23 @@ async function checkOccurrenceWrites(app) {
   assert(!JSON.stringify(stored).includes('canary'), 'no secret value is stored')
   assert.deepEqual(stored.assets.filter(({ domain }) => domain === 'secret.test').map(({ key }) => key).sort(), [`${secret}/a.png?w=10`, `${secret}/b.png`])
 
+  // O2 (synthetic IDs): the adapter's real ID joins renditions and paths of one file into one asset and
+  // keeps the rendition on each occurrence; other addresses on the page stay derived from the URL.
+  const o2 = 'https://www.o2.cz'
+  orders += await scenario('O2 identity', o2, [
+    capture('P', 100, [`${o2}/osobni/-a100001?field=data&_linka=a900001`, `${o2}/-a100001?field=data2x&_linka=a900001`,
+      `${o2}/static/logo.svg?token=canary14`, 'https://cdn.example.test/-a100002'], o2),
+    capture('V', 200, [`${o2}/-a100001?field=image&_linka=a900001`], o2),
+  ], { occurrences: ['page a100001#0@100', 'page a100001#1@100', 'page static/logo.svg#0@100',
+    'page https://cdn.example.test/-a100002#0@100', 'variant a100001#0@200'], assets: ['a100001', 'static/logo.svg', 'https://cdn.example.test/-a100002'] })
+  const o2State = await readDatabase(app, 'axo', ['assets', 'occurrences'])
+  const o2Assets = o2State.assets.filter(({ domain }) => domain === 'www.o2.cz')
+  assert.deepEqual(o2Assets.map(({ key, identity, identitySource }) => `${key} ${identity} ${identitySource}`).sort(), [
+    'a100001 real o2:url-path', 'https://cdn.example.test/-a100002 derived url', `${o2}/static/logo.svg derived url`])
+  assert.equal(o2Assets.find(({ key }) => key === 'a100001').url, `${o2}/-a100001`, 'the stored address keeps no O2 parameter')
+  assert.deepEqual(new Set(o2State.occurrences.filter(({ domain }) => domain === 'www.o2.cz').map(({ variant }) => variant ?? '-')),
+    new Set(['data', 'data2x', 'image', '-']))
+
   // Elements without a source create no asset; an empty address must not become the page itself.
   const empty = 'https://empty.test'
   orders += await scenario('empty sources', empty, [capture('P', 100, ['', '   ', 'real', 'data:image/png;base64,AA=='], empty)],
@@ -1831,9 +1852,157 @@ async function checkOccurrenceWrites(app) {
   console.log(`Occurrence rules held in all ${orders} delivery orders: incomplete, late, empty and equal-time captures, clean and query variants, shared assets, empty sources and rotating signatures; no secret parameter was stored.`)
 }
 
+/**
+ * Typed protocol and the native AXO page: capabilities in AXO_HELLO, strict message validation, and
+ * AXO packaged inside the extension connecting to its own service worker.
+ */
+async function checkExtensionFoundation(app, extensionId) {
+  const bridge = JSON.stringify(extensionId)
+  const hello = await settle(app, `new Promise((resolve) => chrome.runtime.sendMessage(${bridge}, { type: 'AXO_HELLO' }, resolve))`)
+  assert.deepEqual([hello.protocol, hello.version], [2, manifest.version])
+  assert.deepEqual(hello.capabilities, ['metadata', 'tabs', 'images', 'screenshots', 'color-picker', 'site-fetch', 'page-query', 'native-app'])
+  assert.equal(await settle(app, `new Promise((resolve) => chrome.runtime.sendMessage(${bridge}, { type: 'AXO_HELLO', extra: 1 }, resolve))`), undefined,
+    'a hello in another shape gets no answer')
+
+  // Malformed messages are ignored; an image request with a usable id is always answered.
+  const answers = await settle(app, `new Promise((resolve) => {
+    const port = chrome.runtime.connect(${bridge}, { name: 'AXO_DATA_V2' })
+    const results = []
+    port.onMessage.addListener((message) => {
+      if (message.type !== 'AXO_IMAGE_RESULT') return
+      results.push(message)
+      if (results.length === 2) setTimeout(() => { port.disconnect(); resolve(results) }, 300)
+    })
+    port.postMessage({ type: 'AXO_IMAGE', id: 7, capture: 'none', index: -1, mode: 'bad' })
+    port.postMessage({ type: 'AXO_IMAGE', id: 0, capture: 'none', index: 0, mode: 'file' })
+    port.postMessage({ type: 'AXO_METADATA', id: 3, source: { kind: 'url', url: 'javascript:alert(1)' } })
+    port.postMessage({ type: 'AXO_SYNC', extra: true })
+    port.postMessage(['AXO_CANCEL'])
+    port.postMessage({ type: 'AXO_IMAGE', id: 8, capture: 'none', index: 0, mode: 'file' })
+  })`)
+  assert.deepEqual(answers.map(({ id, error }) => [id, Boolean(error)]), [[7, true], [8, true]])
+  assert.equal(await settle(app, `new Promise((resolve) => {
+    const port = chrome.runtime.connect(${bridge}, { name: 'OTHER' })
+    port.onDisconnect.addListener(() => resolve('closed'))
+    setTimeout(() => resolve('open'), 2000)
+  })`), 'closed', 'a port with another name is closed')
+
+  // AXO packaged in the extension: same app, own origin, own service worker connection.
+  const target = await newPage(fixture + '/nofollow?view=native')
+  await until(() => evaluate(target, 'document.title.includes("Fixture /nofollow")'), 'native fixture')
+  const native = await newPage(`chrome-extension://${extensionId}/app/index.html#/tools/seo`)
+  await until(() => evaluate(native, `document.body?.textContent.includes('Connected · v${manifest.version}')`), 'native AXO connected')
+  const nativeHello = await settle(native, `new Promise((resolve) => chrome.runtime.sendMessage({ type: 'AXO_HELLO' }, resolve))`)
+  assert(nativeHello.capabilities.includes('native-app'))
+  await evaluate(native, `Array.from(document.querySelectorAll('button')).find((button) => button.textContent.trim() === 'Choose URL').click()`)
+  await until(() => evaluate(native, 'document.body.textContent.includes("Fixture /nofollow")'), 'native tab list')
+  await evaluate(native, `Array.from(document.querySelectorAll('button')).find((button) => button.textContent.includes('Fixture /nofollow')).click()`)
+  await until(() => evaluate(native, 'document.body.textContent.includes("Metadata /nofollow")'), 'native page metadata')
+  // The native page keeps its own local data; the capture was recorded there as a query variant.
+  await until(async () => (await readDatabase(native, 'axo', ['occurrences']))?.occurrences?.some(({ pageUrl, channel }) =>
+    pageUrl === fixture + '/nofollow' && channel === 'variant'), 'native asset evidence')
+  await call('Target.closeTarget', { targetId: (await call('Target.getTargetInfo', {}, native)).targetInfo.targetId })
+  console.log('Typed protocol: capabilities, strict validation and closed foreign ports; native AXO page connected, read a tab and stored evidence locally.')
+}
+
+/**
+ * O2 Domain Adapter and identity upgrade: real, derived and unknown identifiers of assets and
+ * components (synthetic markup and IDs), and the conversion of a version 1 database.
+ */
+async function checkDomainIdentity(app) {
+  await evaluate(app, await domainModule())
+  const results = await settle(app, 'axoDomains.run()')
+  for (const [name, actual, expected] of results) assert.deepEqual(actual, expected, name)
+
+  // A database written by AXO with schema version 1 (Dexie stores it as IndexedDB version 10).
+  const domain = 'www.o2.cz'
+  const v1 = (key) => JSON.stringify([domain, key])
+  const page = 'https://www.o2.cz/sample'
+  const seed = {
+    assets: [
+      { id: v1('https://www.o2.cz/osobni/-a100001'), domain, key: 'https://www.o2.cz/osobni/-a100001', type: 'image', url: 'https://www.o2.cz/osobni/-a100001', firstSeenAt: 100, lastSeenAt: 300, source: 'dom' },
+      { id: v1('https://www.o2.cz/-a100001'), domain, key: 'https://www.o2.cz/-a100001', type: 'image', url: 'https://www.o2.cz/-a100001', firstSeenAt: 50, lastSeenAt: 200, source: 'dom' },
+      { id: v1('https://www.o2.cz/static/logo.svg'), domain, key: 'https://www.o2.cz/static/logo.svg', type: 'image', url: 'https://www.o2.cz/static/logo.svg', firstSeenAt: 100, lastSeenAt: 100, source: 'dom' },
+    ],
+    occurrences: [
+      { pageUrl: page, channel: 'page', assetId: v1('https://www.o2.cz/osobni/-a100001'), ordinal: 0, position: 4, domain, kind: 'image', alt: null, seenAt: 300, source: 'dom' },
+      { pageUrl: page, channel: 'page', assetId: v1('https://www.o2.cz/-a100001'), ordinal: 0, position: 1, domain, kind: 'image', alt: null, seenAt: 300, source: 'dom' },
+      { pageUrl: page, channel: 'variant', assetId: v1('https://www.o2.cz/-a100001'), ordinal: 0, position: 0, domain, kind: 'image', alt: null, seenAt: 200, source: 'dom' },
+      { pageUrl: page, channel: 'page', assetId: v1('https://www.o2.cz/static/logo.svg'), ordinal: 0, position: 2, domain, kind: 'image', alt: null, seenAt: 300, source: 'dom' },
+    ],
+  }
+  await settle(app, `new Promise((resolve, reject) => {
+    const removal = indexedDB.deleteDatabase('axo')
+    removal.onerror = () => reject(removal.error)
+    removal.onsuccess = () => {
+      const request = indexedDB.open('axo', 10)
+      request.onupgradeneeded = () => {
+        const db = request.result
+        db.createObjectStore('pages', { keyPath: 'url' })
+        db.createObjectStore('assets', { keyPath: 'id' }).createIndex('domain', 'domain')
+        const occurrences = db.createObjectStore('occurrences', { keyPath: ['pageUrl', 'channel', 'assetId', 'ordinal'] })
+        occurrences.createIndex('[pageUrl+channel]', ['pageUrl', 'channel'])
+        occurrences.createIndex('assetId', 'assetId')
+        db.createObjectStore('captures', { keyPath: 'pageUrl' })
+        db.createObjectStore('meta', { keyPath: 'key' })
+      }
+      request.onsuccess = () => {
+        const transaction = request.result.transaction(['assets', 'occurrences'], 'readwrite')
+        const seed = ${JSON.stringify(seed)}
+        for (const asset of seed.assets) transaction.objectStore('assets').put(asset)
+        for (const entry of seed.occurrences) transaction.objectStore('occurrences').put(entry)
+        transaction.oncomplete = () => { request.result.close(); resolve(true) }
+        transaction.onerror = () => reject(transaction.error)
+      }
+      request.onerror = () => reject(request.error)
+    }
+  })`)
+  await call('Page.reload', {}, app)
+  await until(() => evaluate(app, 'Boolean(document.querySelector("header nav"))'), 'reloaded AXO after the version 1 database')
+  let upgraded
+  await until(async () => {
+    upgraded = await settle(app, `new Promise((resolve) => {
+      const request = indexedDB.open('axo')
+      request.onsuccess = () => { const version = request.result.version; request.result.close(); resolve(version) }
+      request.onerror = () => resolve(0)
+    })`) >= 20 ? await readDatabase(app, 'axo', ['assets', 'occurrences']) : undefined
+    return upgraded
+  }, 'database upgraded to version 2')
+  const real = JSON.stringify([domain, 'a100001'])
+  assert.deepEqual(upgraded.assets.map(({ id, identity, identitySource, firstSeenAt, lastSeenAt }) =>
+    `${id} ${identity} ${identitySource} ${firstSeenAt}-${lastSeenAt}`).sort(), [
+    `${JSON.stringify([domain, 'https://www.o2.cz/static/logo.svg'])} derived url 100-100`,
+    `${real} real o2:url-path 50-300`,
+  ].sort())
+  assert.deepEqual(upgraded.occurrences.map(({ channel, assetId, ordinal, position }) =>
+    `${channel} ${assetId === real ? 'a100001' : 'logo'} #${ordinal} @${position}`).sort(), [
+    'page a100001 #0 @1', 'page a100001 #1 @4', 'page logo #0 @2', 'variant a100001 #0 @0',
+  ], 'every occurrence survives the merge, renumbered by position')
+  console.log('O2 adapter classified real, derived and unknown asset and component identifiers; a version 1 database was upgraded without losing occurrences.')
+}
+
+/**
+ * Live public O2 pages (opt-in, needs internet): how many images and components have real, derived or
+ * unknown identifiers. Prints counts only.
+ */
+async function checkPublicIdentifiers() {
+  const code = await domainModule()
+  for (const path of ['/', '/osobni/oneplay', '/osobni/internet']) {
+    const page = await newPage('https://www.o2.cz' + path)
+    await until(() => evaluate(page, 'document.readyState === "complete" && document.images.length > 10'), `www.o2.cz${path}`)
+    await delay(2000)
+    await evaluate(page, code)
+    const result = await evaluate(page, 'axoDomains.inspectIdentifiers(document)')
+    assert.equal(result.adapter, 'o2')
+    assert(result.images.real > 0, 'public O2 images carry real asset IDs')
+    assert(result.components.real > 0, 'public O2 components carry real IDs')
+    console.log(`www.o2.cz${path}: images ${JSON.stringify(result.images)}, components ${JSON.stringify(result.components)}`)
+  }
+}
+
 /** Only the shared data layer: asset evidence from page captures and migration of the local index. */
 async function checkDataOnly() {
-  await call('Extensions.loadUnpacked', { path: resolve('extension') })
+  const { id } = await call('Extensions.loadUnpacked', { path: resolve('extension') })
   const existing = await newPage(fixture + '/open')
   await until(() => evaluate(existing, 'document.title.includes("Fixture /open")'), 'open fixture')
   const app = await newPage(appUrl, true)
@@ -1849,6 +2018,8 @@ async function checkDataOnly() {
   await checkAssetEvidence(app)
   await checkOccurrenceWrites(app)
   await checkSiteSearch(app, click)
+  await checkExtensionFoundation(app, id)
+  await checkDomainIdentity(app)
 }
 
 const cutoff = setTimeout(() => browser.kill('SIGTERM'), 120000)
@@ -1856,6 +2027,7 @@ try {
   const checks = async () => {
     if (process.env.AXO_LEGACY_BRIDGE) return checkLegacyVisibility()
     if (process.env.AXO_PUBLIC_IMAGES) return checkPublicImages()
+    if (process.env.AXO_PUBLIC_IDS) return checkPublicIdentifiers()
     if (process.env.AXO_SCREENSHOT_ONLY) {
       await checkScreenshots()
       await checkColorPicker()

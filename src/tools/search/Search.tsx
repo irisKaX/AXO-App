@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import type { BridgePort, BridgeStatus } from '../../core/bridge/bridge'
+import { supports } from '../../core/bridge/capabilities'
 import { cancelSiteFetch, FetchError, requestSitePage } from '../../core/bridge/sitePages'
 import {
   clearPages, eligibleUrl, loadPages, loadState, parsePage, readSitemaps, resultsCsv, saveState,
@@ -9,19 +10,13 @@ import {
 const action = 'rounded border border-neutral-300 px-3 py-1.5 text-sm hover:bg-neutral-100 disabled:opacity-40 disabled:hover:bg-transparent'
 const field = 'min-w-0 rounded border border-neutral-300 bg-white px-2 py-1.5 text-sm'
 const box = 'widget min-w-0 space-y-3'
-const requiredBridge = [0, 5, 0]
 const pageSize = 50
 const defaultOptions: SearchOptions = {
   query: '', wholeWord: false, caseSensitive: false, diacritics: false, urlPart: '', scopes: ['text'],
 }
 
 function bridgeSupports(connection: BridgeStatus) {
-  if (connection.label !== 'Connected') return false
-  const parts = connection.version.split('.').map(Number)
-  for (let index = 0; index < 3; index++) {
-    if ((parts[index] ?? 0) !== requiredBridge[index]) return (parts[index] ?? 0) > requiredBridge[index]
-  }
-  return true
+  return supports(connection, 'site-fetch')
 }
 
 function formatTime(value?: number) {

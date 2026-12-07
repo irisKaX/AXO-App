@@ -1,6 +1,6 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import {
-  connectToBridge, openBridge, type BridgeEvent, type BridgeStatus, type BrowserTab, type Capture,
+  connectToBridge, openBridge, post, type BridgeEvent, type BridgeStatus, type BrowserTab, type Capture,
   type PageSelection,
 } from './bridge'
 
@@ -17,7 +17,7 @@ export function useBridge(selection: PageSelection | null) {
     pending.current = source ? { id, source } : null
     setResult(undefined)
     try {
-      channel.postMessage(source ? { type: 'AXO_METADATA', id, source } : { type: 'AXO_CANCEL' })
+      post(channel, source ? { type: 'AXO_METADATA', id, source } : { type: 'AXO_CANCEL' })
     } catch {
       if (source) setResult({ selection: source, capture: { error: 'The extension disconnected.' } })
     }
@@ -83,7 +83,7 @@ export function useBridge(selection: PageSelection | null) {
       } else if (!document.hidden) {
         // Chrome keeps a worker listening to a port alive while it receives traffic.
         try {
-          channel.postMessage({ type: 'AXO_SYNC' })
+          post(channel, { type: 'AXO_SYNC' })
         } catch {
           // onDisconnect will clear the channel.
         }

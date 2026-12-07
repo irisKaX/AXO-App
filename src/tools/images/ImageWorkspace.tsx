@@ -1,4 +1,5 @@
 import type { BridgePort } from '../../core/bridge/bridge'
+import { supports } from '../../core/bridge/capabilities'
 import { useImperativeHandle, useMemo, useState, type Ref } from 'react'
 import { CategoryTabs } from '../../components/CategoryTabs'
 import { PageCapture, type PageCaptureProps } from '../../components/PageCapture'
@@ -31,8 +32,7 @@ export function ImageWorkspace({ hidden, port, url, ref, active, onSelect, ...pa
   const [editorImages, setEditorImages] = useState<WorkspaceImage[]>([])
   const [editorId, setEditorId] = useState<string>()
   const [screenshots, setScreenshots] = useState<WorkspaceImage[]>([])
-  const screenshotPort = page.connection.label === 'Connected' &&
-    page.connection.version.localeCompare('0.4.3', undefined, { numeric: true }) >= 0 ? port : undefined
+  const screenshotPort = supports(page.connection, 'screenshots') ? port : undefined
   const [converterImages, setConverterImages] = useState<WorkspaceImage[]>([])
   const imageVisibility = Boolean(data && (data.images.length > 0
     ? data.images.some(({ visible }) => typeof visible === 'boolean')

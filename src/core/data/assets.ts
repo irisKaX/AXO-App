@@ -1,5 +1,6 @@
 import type { PageMetadata } from '../bridge/bridge'
 import { database, type AssetRecord, type Channel, type OccurrenceRecord } from './database'
+import { assetId, identifyAsset, storableAddress, type AssetIdentity } from './identity'
 
 /**
  * Evidence of assets and their occurrences.
@@ -19,41 +20,12 @@ import { database, type AssetRecord, type Channel, type OccurrenceRecord } from 
  *    occurrences of the channel last seen before it and moves `replacedAt` to its time.
  *    The result does not depend on the order in which captures arrive. At equal times nothing is
  *    removed, so two captures with the same time keep the union of both.
- * 4. Assets are identified by an address without secrets (see `storableAddress`). An asset without
+ * 4. Assets are identified by their domain adapter's real ID (see src/core/domains), otherwise by an
+ *    address without secrets (`storableAddress`); the asset records which. An asset without
  *    any remaining occurrence is removed.
  */
 
-/**
- * Returns the identity of an asset within its domain, or undefined to leave the address out.
- * It receives the address after `storableAddress`. The default identity is that address. A domain
- * adapter (#5) may return a stable asset ID instead, so that variants of one asset count together.
- */
-export type AssetIdentity = (url: URL, domain: string) => string | undefined
-
-export const urlIdentity: AssetIdentity = (url) => url.href
-
-// Query parameters kept in a stored address: only common image-variant parameters with a short plain
-// value. Every other parameter is dropped, because an unknown one may be a token or a signature
-// (CDN tokens such as hdnts or __token__, imgix `s`, AWS, Google Cloud, Azure SAS…).
-const variantParameters = new Set(['w', 'width', 'h', 'height', 'q', 'quality', 'fm', 'format', 'fit', 'crop', 'dpr',
-  'size', 'variant', 'v', 'version', 'rendition'])
-const plainValue = /^[\w.,:-]{0,32}$/
-
-/** The address of an asset as it may be stored: no user info, fragment or parameter outside the allowlist. */
-export function storableAddress(value: URL): URL {
-  const url = new URL(value)
-  url.username = ''
-  url.password = ''
-  url.hash = ''
-  const kept = Array.from(url.searchParams).filter(([name, parameter]) =>
-    variantParameters.has(name.toLowerCase()) && plainValue.test(parameter))
-  url.search = new URLSearchParams(kept).toString()
-  return url
-}
-
-export function assetId(domain: string, key: string) {
-  return JSON.stringify([domain, key])
-}
+export { assetId, identifyAsset, storableAddress, type AssetIdentity } from './identity'
 
 function pageAddress(value: string) {
   try {
@@ -75,7 +47,7 @@ const keyOf = ({ pageUrl, channel, assetId, ordinal }: OccurrenceRecord): Occurr
 export type RecordResult = { channel: Channel; status: 'replaced' | 'merged' | 'stale' | 'skipped'; assets: number; occurrences: number }
 
 /** Stores the images of one page capture following the rules above. */
-export async function recordPageAssets(data: PageMetadata, capturedAt: number, identify: AssetIdentity = urlIdentity): Promise<RecordResult> {
+export async function recordPageAssets(data: PageMetadata, capturedAt: number, identify: AssetIdentity = identifyAsset): Promise<RecordResult> {
   const channel: Channel = data.hasQuery === false ? 'page' : 'variant'
   const page = pageAddress(data.url)
   if (!page) return { channel, status: 'skipped', assets: 0, occurrences: 0 }
@@ -93,18 +65,22 @@ export async function recordPageAssets(data: PageMetadata, capturedAt: number, i
     try { url = new URL(source) } catch { return }
     // Inline data and blob addresses have no identity that could be shared between pages.
     if (url.protocol !== 'https:' && url.protocol !== 'http:') return
-    const address = storableAddress(url)
-    const key = identify(address, domain)
-    if (!key) return
+    const identity = identify(url, domain)
+    if (!identity) return
+    const { key, kind, source: identitySource, variant } = identity
     const id = assetId(domain, key)
     if (!assets.has(id)) {
-      assets.set(id, { id, domain, key, type: 'image', url: address.href, firstSeenAt: capturedAt, lastSeenAt: capturedAt, source: 'dom' })
+      assets.set(id, {
+        id, domain, key, identity: kind, identitySource, type: 'image', url: storableAddress(url).href,
+        firstSeenAt: capturedAt, lastSeenAt: capturedAt, source: 'dom',
+      })
     }
     const ordinal = ordinals.get(id) ?? 0
     ordinals.set(id, ordinal + 1)
-    const { visible, kind, alt, width, height, renderedWidth, renderedHeight, loading } = image
+    const { visible, kind: elementKind, alt, width, height, renderedWidth, renderedHeight, loading } = image
     occurrences.push({
-      pageUrl: page.href, channel, assetId: id, ordinal, position, domain, kind: kind ?? 'image', alt,
+      pageUrl: page.href, channel, assetId: id, ordinal, position, domain, kind: elementKind ?? 'image', alt,
+      ...(variant === undefined ? {} : { variant }),
       ...(visible === undefined ? {} : { visible }),
       ...(width === undefined ? {} : { width }),
       ...(height === undefined ? {} : { height }),
