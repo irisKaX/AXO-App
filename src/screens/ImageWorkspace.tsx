@@ -1,4 +1,5 @@
-import { useId, useImperativeHandle, useMemo, useRef, useState, type KeyboardEvent, type Ref } from 'react'
+import { useImperativeHandle, useMemo, useState, type Ref } from 'react'
+import { CategoryTabs } from '../components/CategoryTabs'
 import { PageCapture, type PageCaptureProps } from '../components/PageCapture'
 import { webWorkspaceImages, type WorkspaceImage } from '../lib/imageWorkspace'
 import { Converter } from './Converter'
@@ -7,21 +8,22 @@ import { Images } from './Images'
 import { Screenshot } from './Screenshot'
 import { Editor } from './Editor'
 
-const tabs = ['Obrázky z webu', 'Konvertor', 'Screenshot', 'Úpravy']
+const tabs = ['Obrázky z webu', 'Konvertor', 'Screenshot', 'Úpravy'] as const
+
+export type ImageTab = (typeof tabs)[number]
 
 export type ImageWorkspaceHandle = {
   openEditor: (image: WorkspaceImage) => void
 }
 
-export function ImageWorkspace({ hidden, port, url, ref, ...page }: PageCaptureProps & {
+export function ImageWorkspace({ hidden, port, url, ref, active, onSelect, ...page }: PageCaptureProps & {
+  active: ImageTab | null
+  onSelect: (tab: ImageTab) => void
   hidden: boolean
   url: string
   port?: chrome.runtime.Port
   ref?: Ref<ImageWorkspaceHandle>
 }) {
-  const [active, setActive] = useState(0)
-  const id = useId()
-  const buttons = useRef<Array<HTMLButtonElement | null>>([])
   const data = page.capture && 'data' in page.capture ? page.capture.data : undefined
   const images = useMemo(() => data ? webWorkspaceImages(data) : [], [data])
 
@@ -42,14 +44,14 @@ export function ImageWorkspace({ hidden, port, url, ref, ...page }: PageCaptureP
 
   function importImages(imported: WorkspaceImage[], activate: boolean) {
     setConverterImages((current) => [...current, ...imported])
-    if (activate) setActive(1)
+    if (activate) onSelect('Konvertor')
   }
 
   function openEditor(image: WorkspaceImage) {
     const draft = { ...image, id: crypto.randomUUID() }
     setEditorImages((current) => [...current, draft])
     setEditorId(draft.id)
-    setActive(3)
+    onSelect('Úpravy')
   }
 
   useImperativeHandle(ref, () => ({ openEditor }))
@@ -60,49 +62,22 @@ export function ImageWorkspace({ hidden, port, url, ref, ...page }: PageCaptureP
     if (id === editorId) setEditorId(next.at(-1)?.id)
   }
 
-  function navigate(event: KeyboardEvent<HTMLButtonElement>) {
-    const count = tabs.length
-    const positions = {
-      ArrowLeft: (active + count - 1) % count,
-      ArrowRight: (active + 1) % count,
-      Home: 0,
-      End: count - 1,
-    }
-    const next = positions[event.key as keyof typeof positions]
-    if (typeof next !== 'number') return
-    event.preventDefault()
-    setActive(next)
-    buttons.current[next]?.focus()
-  }
-
   return (
-    <section hidden={hidden} className="min-w-0 self-start space-y-4">
-      <h1 className="screen-title">Obrázky</h1>
-      <div role="tablist" aria-label="Nástroje pro obrázky" className="flex gap-1 overflow-x-auto pb-2">
-        {tabs.map((label, index) => (
-          <button key={label} ref={(button) => { buttons.current[index] = button }}
-            className="nav-item shrink-0 whitespace-nowrap aria-selected:bg-neutral-200 aria-selected:text-neutral-950"
-            type="button" id={`${id}-tab-${index}`} role="tab" aria-selected={active === index}
-            aria-controls={`${id}-panel-${index}`} tabIndex={active === index ? 0 : -1}
-            onClick={() => setActive(index)} onKeyDown={navigate}>
-            {label}
-          </button>
-        ))}
-      </div>
-      {tabs.map((label, index) => (
-        <div key={label} id={`${id}-panel-${index}`} role="tabpanel"
-          aria-labelledby={`${id}-tab-${index}`} hidden={active !== index} tabIndex={0}
-          className="max-h-[70dvh] space-y-4 overflow-auto">
-          {index === 0
-            ? <PageCapture {...page}>{() => <Images key={imageCapture ?? data?.url} images={images} visibilityAvailable={imageVisibility} request={request} onImport={importImages} onEdit={openEditor} />}</PageCapture>
-            : index === 1 ? <Converter images={converterImages} setImages={setConverterImages} onEdit={openEditor} />
-              : index === 2 ? <Screenshot port={screenshotPort} selected={page.selected} sourceUrl={url || undefined}
-                images={screenshots} setImages={setScreenshots} onImport={(image) => importImages([image], true)} onEdit={openEditor} />
-                : <Editor images={editorImages} image={editorImages.find(({ id }) => id === editorId)}
-                  onOpen={openEditor} onSelect={setEditorId} onRemove={removeDraft}
-                  onConvert={(image) => importImages([image], true)} />}
-        </div>
-      ))}
-    </section>
+    <CategoryTabs title="Obrázky" tabs={tabs} active={active} onSelect={onSelect} hidden={hidden}
+      renderPanel={(tab) => {
+        switch (tab) {
+          case 'Obrázky z webu':
+            return <PageCapture {...page}>{() => <Images key={imageCapture ?? data?.url} images={images} visibilityAvailable={imageVisibility}
+              request={request} onImport={importImages} onEdit={openEditor} />}</PageCapture>
+          case 'Konvertor':
+            return <Converter images={converterImages} setImages={setConverterImages} onEdit={openEditor} />
+          case 'Screenshot':
+            return <Screenshot port={screenshotPort} selected={page.selected} sourceUrl={url || undefined}
+              images={screenshots} setImages={setScreenshots} onImport={(image) => importImages([image], true)} onEdit={openEditor} />
+          case 'Úpravy':
+            return <Editor images={editorImages} image={editorImages.find(({ id }) => id === editorId)}
+              onOpen={openEditor} onSelect={setEditorId} onRemove={removeDraft} onConvert={(image) => importImages([image], true)} />
+        }
+      }} />
   )
 }

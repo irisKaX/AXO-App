@@ -3,7 +3,6 @@ import type { Screen } from '../App'
 import type { BrowserTab, PageSelection } from '../lib/bridge'
 import type { ColorBridge } from '../lib/colorBridge'
 import { ColorPicker } from '../components/ColorPicker'
-import { SeoGeoNavigation } from '../components/SeoGeoNavigation'
 import { UrlNavigation, type IndexStatus } from '../components/UrlNavigation'
 
 interface AppShellProps {
@@ -29,7 +28,10 @@ export function AppShell({ colorBridge, screen, onNavigate, url, indexStatus, ta
             onClick={() => onNavigate('Dashboard')}>
             Dashboard
           </button>
-          <SeoGeoNavigation screen={screen} onNavigate={onNavigate} />
+          <button type="button" className="nav-item" aria-current={screen === 'SEO/GEO' ? 'page' : undefined}
+            onClick={() => onNavigate('SEO/GEO')}>
+            SEO/GEO
+          </button>
           <button type="button" className="nav-item" aria-current={screen === 'Obrázky' ? 'page' : undefined}
             onClick={() => onNavigate('Obrázky')}>
             Obrázky

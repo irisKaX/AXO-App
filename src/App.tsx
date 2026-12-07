@@ -1,21 +1,21 @@
 import { useRef, useState } from 'react'
 import { AppShell } from './layout/AppShell'
-import { ImageWorkspace, type ImageWorkspaceHandle } from './screens/ImageWorkspace'
+import { ImageWorkspace, type ImageTab, type ImageWorkspaceHandle } from './screens/ImageWorkspace'
 import { Dashboard } from './screens/Dashboard'
-import { PageDataView, seoScreens, type PageDataScreen } from './screens/PageDataView'
+import { PageDataView, type PageDataScreen } from './screens/PageDataView'
 import type { PageSelection } from './lib/bridge'
 import { useColorBridge } from './lib/colorBridge'
 import { useBridge } from './lib/useBridge'
 import { Settings } from './screens/Settings'
 import { Qr } from './screens/Qr'
 
-export type Screen = 'Dashboard' | 'Settings' | 'Obrázky' | 'QR' | PageDataScreen
+export type Screen = 'Dashboard' | 'Settings' | 'SEO/GEO' | 'Obrázky' | 'QR'
 
 export function App() {
   const [screen, setScreen] = useState<Screen>('Dashboard')
+  const [seoTab, setSeoTab] = useState<PageDataScreen | null>(null)
+  const [imageTab, setImageTab] = useState<ImageTab | null>(null)
   const imageWorkspace = useRef<ImageWorkspaceHandle>(null)
-
-  const pageDataScreen = seoScreens.find((item) => item === screen)
 
   const [selection, setSelection] = useState<PageSelection | null>(null)
   const { status, tabs, capture, port, reading } = useBridge(selection)
@@ -29,21 +29,26 @@ export function App() {
 
   const indexable = data && !data.truncated && (!data.canonical || data.canonical === data.url)
 
+  function navigate(next: Screen) {
+    setSeoTab(null)
+    setImageTab(null)
+    setScreen(next)
+  }
+
   function selectPage(source: PageSelection) {
     setSelection(source)
-    if (!pageDataScreen && screen !== 'Obrázky' && screen !== 'QR') setScreen('Metadata')
+    if (screen === 'Dashboard' || screen === 'Settings') navigate('SEO/GEO')
   }
 
   return (
-    <AppShell colorBridge={colorBridge} screen={screen} onNavigate={setScreen} url={url} tabs={tabs} onSelectPage={selectPage}
+    <AppShell colorBridge={colorBridge} screen={screen} onNavigate={navigate} url={url} tabs={tabs} onSelectPage={selectPage}
       indexStatus={reading ? 'Ověřování…' : noindex ? 'Noindex' : indexable ? 'Indexovatelné' : 'Neznámý stav'}>
       {screen === 'Settings' && <Settings />}
       {screen === 'Dashboard' && <Dashboard />}
-      {pageDataScreen && (
-        <PageDataView screen={pageDataScreen} connection={status} selected={Boolean(selection)}
-          reading={reading} capture={capture} />
-      )}
-      <ImageWorkspace ref={imageWorkspace} url={url} port={port} hidden={screen !== 'Obrázky'} connection={status} selected={Boolean(selection)}
+      <PageDataView hidden={screen !== 'SEO/GEO'} active={seoTab} onSelect={setSeoTab} connection={status}
+        selected={Boolean(selection)} reading={reading} capture={capture} />
+      <ImageWorkspace ref={imageWorkspace} url={url} port={port} hidden={screen !== 'Obrázky'} active={imageTab}
+        onSelect={setImageTab} connection={status} selected={Boolean(selection)}
         reading={reading} capture={capture} />
       <Qr url={url} hidden={screen !== 'QR'} onEdit={(image) => {
         imageWorkspace.current?.openEditor(image)

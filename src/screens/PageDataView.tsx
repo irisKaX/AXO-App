@@ -1,10 +1,11 @@
 import { PageCapture, type PageCaptureProps } from '../components/PageCapture'
+import { CategoryTabs } from '../components/CategoryTabs'
 import { Metadata } from './Metadata'
 import { Headings } from './Headings'
 import { Links } from './Links'
 import { JsonLd } from './JsonLd'
 
-export const seoScreens = ['Metadata', 'Nadpisy', 'Odkazy', 'JSON-LD'] as const
+const seoScreens = ['Metadata', 'Nadpisy', 'Odkazy', 'JSON-LD'] as const
 export type PageDataScreen = (typeof seoScreens)[number]
 
 const screens = {
@@ -14,13 +15,16 @@ const screens = {
   'JSON-LD': JsonLd,
 }
 
-export function PageDataView({ screen, ...page }: PageCaptureProps & { screen: PageDataScreen }) {
-  const Content = screens[screen]
-
+export function PageDataView({ active, onSelect, hidden, ...page }: PageCaptureProps & {
+  active: PageDataScreen | null
+  onSelect: (tab: PageDataScreen) => void
+  hidden: boolean
+}) {
   return (
-    <section className="self-start space-y-4">
-      <h1 className="screen-title">{screen}</h1>
-      <PageCapture {...page}>{(data) => <Content data={data} />}</PageCapture>
-    </section>
+    <CategoryTabs title="SEO/GEO" tabs={seoScreens} active={active} onSelect={onSelect} hidden={hidden}
+      renderPanel={(tab) => {
+        const Content = screens[tab]
+        return <PageCapture {...page}>{(data) => <Content data={data} />}</PageCapture>
+      }} />
   )
 }

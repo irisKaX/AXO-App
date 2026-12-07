@@ -226,28 +226,3 @@ button:focus-visible {
     flex-basis: 100%;
   }
 }
-
-.seo-geo-trigger {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  white-space: nowrap;
-}
-
-.seo-geo-trigger[aria-expanded="true"],
-.seo-geo-trigger[data-active="true"] {
-  background: #eee;
-  color: #171717;
-}
-
-.seo-geo-dropdown {
-  position: absolute;
-  z-index: 2;
-  inset-block-start: calc(100% + 4px);
-  inset-inline-start: 0;
-  min-width: 144px;
-  padding: 4px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: #fff;
-}
