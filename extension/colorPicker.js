@@ -49,9 +49,6 @@ async function sampleInPage(expectedUrl, id, mode) {
   page.axoColorPicker = { id, controller }
   const { signal } = controller
   const timer = setTimeout(() => controller.abort(), 25000)
-  /** @type {HTMLDialogElement | undefined} */
-  let dialog
-
   /** @param {string} hex */
   async function copy(hex) {
     let written = false
@@ -81,47 +78,63 @@ async function sampleInPage(expectedUrl, id, mode) {
     }
   }
 
+  function confirm() {
+    signal.throwIfAborted()
+    const panel = document.createElement('div')
+    panel.dataset.axoColorPicker = id
+    panel.setAttribute('popover', 'manual')
+    panel.style.cssText = 'position:fixed;inset:auto 16px 16px auto;margin:0;background:#fff;color:#171717;border:1px solid #ccc;border-radius:8px;padding:12px;box-shadow:0 6px 20px #0002;'
+    const button = document.createElement('button')
+    button.type = 'button'
+    button.textContent = 'Spustit pipetu AXO'
+    button.style.cssText = 'background:#171717;color:#fff;border:0;border-radius:6px;padding:8px 12px;font:14px system-ui;cursor:pointer;'
+    panel.append(button)
+    document.documentElement.append(panel)
+    return new Promise((resolve, reject) => {
+      /** @param {KeyboardEvent} event */
+      function escape(event) {
+        if (event.key !== 'Escape') return
+        event.preventDefault()
+        event.stopImmediatePropagation()
+        controller.abort()
+      }
+      function cleanup() {
+        panel.remove()
+        window.removeEventListener('keydown', escape, true)
+        signal.removeEventListener('abort', abort)
+      }
+      function abort() {
+        cleanup()
+        reject(signal.reason)
+      }
+      window.addEventListener('keydown', escape, true)
+      signal.addEventListener('abort', abort, { once: true })
+      button.addEventListener('click', (event) => {
+        if (!event.isTrusted || signal.aborted) return
+        cleanup()
+        // Paint without the floating control before Chrome samples the screen.
+        requestAnimationFrame(() => requestAnimationFrame(resolve))
+      })
+      panel.showPopover()
+    })
+  }
+
   try {
     const eyeDropper = new page.EyeDropper()
+    let direct = mode === 'pick' && navigator.userActivation.isActive
     let picked
-    if (mode === 'pick' && navigator.userActivation.isActive) {
+    while (!picked) {
+      if (!direct) await confirm()
+      signal.throwIfAborted()
       try {
         picked = await eyeDropper.open({ signal })
       } catch (error) {
-        if (!(error instanceof DOMException) || error.name !== 'NotAllowedError') throw error
+        // Escape exits Chrome's picker. Leave the control available to
+        // reposition the page or press Escape again to dismiss it.
+        if (signal.aborted || !(error instanceof DOMException) ||
+            (error.name !== 'AbortError' && !(direct && error.name === 'NotAllowedError'))) throw error
       }
-    }
-    if (!picked) {
-      picked = await new Promise((resolve, reject) => {
-        signal.throwIfAborted()
-        dialog = document.createElement('dialog')
-        dialog.dataset.axoColorPicker = id
-        dialog.setAttribute('aria-label', 'AXO Color Picker')
-        dialog.style.cssText = 'background:#fff;color:#171717;border:1px solid #ccc;border-radius:8px;padding:12px;box-shadow:0 6px 20px #0002;'
-        const style = document.createElement('style')
-        style.textContent = 'dialog[data-axo-color-picker]::backdrop { background: transparent !important; }'
-        const button = document.createElement('button')
-        button.type = 'button'
-        button.textContent = 'Spustit pipetu AXO'
-        button.style.cssText = 'background:#171717;color:#fff;border:0;border-radius:6px;padding:8px 12px;font:14px system-ui;cursor:pointer;'
-        button.addEventListener('click', (event) => {
-          if (!event.isTrusted || signal.aborted) return
-          dialog?.remove()
-          // Let Chrome paint the page without the dialog before the pipette
-          // takes its first screen sample. The trusted click is still active.
-          requestAnimationFrame(() => requestAnimationFrame(() => {
-            if (!signal.aborted) eyeDropper.open({ signal }).then(resolve, reject)
-          }))
-        })
-        dialog.addEventListener('cancel', (event) => {
-          event.preventDefault()
-          controller.abort()
-        })
-        signal.addEventListener('abort', () => reject(signal.reason), { once: true })
-        dialog.append(style, button)
-        document.documentElement.append(dialog)
-        dialog.showModal()
-      })
+      direct = false
     }
     signal.throwIfAborted()
     const { sRGBHex } = /** @type {{sRGBHex: string}} */ (picked)
@@ -133,7 +146,7 @@ async function sampleInPage(expectedUrl, id, mode) {
       ? null : { error: 'Výběr barvy se nepodařilo spustit.' }
   } finally {
     clearTimeout(timer)
-    dialog?.remove()
+    controller.abort()
     if (page.axoColorPicker?.id === id) delete page.axoColorPicker
   }
 }

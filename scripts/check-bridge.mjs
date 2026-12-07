@@ -23,7 +23,11 @@ const server = createServer((request, response) => {
   if (page === '/color-fixture') {
     response.writeHead(200, { 'Content-Type': 'text/html' })
     const color = address.searchParams.get('color')
-    response.end(`<!doctype html><title>Color fixture</title><style>body{background:#${/^[0-9a-f]{6}$/.test(color ?? '') ? color : '336699'}}</style>`)
+    const background = /^[0-9a-f]{6}$/.test(color ?? '') ? color : '336699'
+    const scroll = address.searchParams.has('scroll')
+    response.end(`<!doctype html><title>Color fixture</title><style>body{
+      ${scroll ? `margin:0;height:5000px;background:linear-gradient(#662211 650px,#${background} 650px)` : `background:#${background}`}
+    }</style>`)
     return
   }
   if (page === '/screenshot-fixture') {
@@ -473,13 +477,15 @@ async function checkColorPickerOnTab() {
   await call('Target.closeTarget', { targetId: await targetId(settings) })
 
   const app = await newPage(appUrl, true)
-  const target = await newPage(fixture + '/color-fixture?color=114477')
+  const target = await newPage(fixture + '/color-fixture?color=114477&scroll')
   const getWindow = async (session) => call('Browser.getWindowForTarget', { targetId: await targetId(session) })
   const { windowId, bounds } = await getWindow(app)
   assert.equal((await getWindow(target)).windowId, windowId, 'both tabs are in the same Chrome window')
   const trigger = "button[title=\"Color Picker\"]"
   const arm = () => trustedClick(app, `document.querySelector(${JSON.stringify(trigger)})`)
-  const dialog = 'dialog[data-axo-color-picker]'
+  const prompt = '[data-axo-color-picker]:popover-open'
+  const promptOpen = () => evaluate(target, `Boolean(document.querySelector('${prompt}'))`)
+  const startPicker = () => trustedClick(target, `document.querySelector('${prompt} button')`)
   const result = () => evaluate(app, `document.querySelector('.color-picker-panel button[title="Zkopírovat hodnotu"]')?.textContent`)
   const text = () => evaluate(app, 'document.querySelector(".color-picker-panel")?.textContent')
   async function focusApp() {
@@ -490,9 +496,13 @@ async function checkColorPickerOnTab() {
     execFileSync('xdotool', ['key', 'ctrl+Tab'])
     await until(() => evaluate(target, 'document.visibilityState === "visible"'), 'real tab switch in the same Chrome window')
   }
+  const x = String(Math.round((bounds.left ?? 0) + (bounds.width ?? 650) / 2))
+  const y = Math.round((bounds.top ?? 0) + (bounds.height ?? 700) * 0.75)
+  const scrollY = () => evaluate(target, 'window.scrollY')
+  function wheel() {
+    execFileSync('xdotool', ['mousemove', x, String(y), 'click', '5'])
+  }
   async function sample() {
-    const x = String(Math.round((bounds.left ?? 0) + (bounds.width ?? 650) / 2))
-    const y = Math.round((bounds.top ?? 0) + (bounds.height ?? 700) * 0.75)
     await delay(500)
     execFileSync('xdotool', ['mousemove', x, String(y - 20)])
     await delay(300)
@@ -514,8 +524,35 @@ async function checkColorPickerOnTab() {
   await arm()
   await until(async () => (await text()).includes('Přepněte na cílovou kartu'), 'header armed without native lock')
   await switchTab()
-  await until(() => evaluate(target, `Boolean(document.querySelector('${dialog}[open]'))`), 'one-click permission on the target tab')
-  await trustedClick(target, `document.querySelector('${dialog} button')`)
+  await until(promptOpen, 'non-modal control on the target tab')
+  wheel()
+  await until(async () => await scrollY() > 0, 'native wheel scrolled with the control open')
+  await delay(350)
+  const afterWheel = await scrollY()
+  await call('Input.synthesizeScrollGesture', {
+    x: 200, y: 200, yDistance: -100, speed: 500, gestureSourceType: 'mouse',
+  }, target)
+  await until(async () => await scrollY() > afterWheel + 50, 'smooth scroll gesture with the control open')
+  const afterGesture = await scrollY()
+  execFileSync('xdotool', ['key', 'Page_Down'])
+  await until(async () => await scrollY() > afterGesture + 160, 'native keyboard scrolled with the control open')
+  await delay(350)
+  const beforeNative = await scrollY()
+  await startPicker()
+  await delay(500)
+  wheel()
+  await delay(350)
+  const nativeWheel = await scrollY()
+  execFileSync('xdotool', ['key', 'Page_Down'])
+  await delay(350)
+  console.log(`Scroll positions before native sampling and after native wheel and Page Down: ${beforeNative}, ${nativeWheel}, ${await scrollY()}`)
+  execFileSync('xdotool', ['key', 'Escape'])
+  await until(promptOpen, 'native Escape restored the non-modal control')
+  const afterEscape = await scrollY()
+  wheel()
+  await until(async () => await scrollY() > afterEscape, 'native wheel scrolled again after Escape')
+  await delay(350)
+  await startPicker()
   await sample()
   await until(async () => await result() === '#114477', 'real target-tab pixel synchronized into AXO')
   await focusApp()
@@ -527,9 +564,7 @@ async function checkColorPickerOnTab() {
   await until(() => evaluate(target, 'getComputedStyle(document.body).backgroundColor === "rgb(68, 119, 17)"'), 'shortcut pixel source')
   execFileSync('xdotool', ['key', 'alt+shift+c'])
   await delay(700)
-  if (await evaluate(target, `Boolean(document.querySelector('${dialog}[open]'))`)) {
-    await trustedClick(target, `document.querySelector('${dialog} button')`)
-  }
+  if (await promptOpen()) await startPicker()
   await sample()
   await until(async () => await result() === '#447711', 'shortcut picked on the active tab and synchronized')
   await focusApp()
@@ -539,11 +574,13 @@ async function checkColorPickerOnTab() {
   const before = await history()
   await arm()
   await switchTab()
-  await until(() => evaluate(target, `Boolean(document.querySelector('${dialog}[open]'))`), 'target confirmation before Escape')
-  await trustedClick(target, `document.querySelector('${dialog} button')`)
+  await until(promptOpen, 'target control before Escape')
+  await startPicker()
   await delay(400)
   execFileSync('xdotool', ['key', 'Escape'])
-  await until(async () => (await text()).includes('Výběr barvy byl zrušen.'), 'native Escape canceled on the target tab')
+  await until(promptOpen, 'native Escape restored the non-modal control')
+  execFileSync('xdotool', ['key', 'Escape'])
+  await until(async () => (await text()).includes('Výběr barvy byl zrušen.'), 'Escape dismissed the non-modal control')
   await focusApp()
   assert.deepEqual(await history(), before)
   assert.equal(await clipboard(), '#447711')
