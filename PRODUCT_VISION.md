@@ -1,0 +1,51 @@
+# AXO – Web Editor Operating System
+
+Aktualizovaná produktová vize, 7. 12. 2026. Finální produkt je plnohodnotná Chrome extension; GitHub Pages je pouze dočasné vývojové preview.
+
+## 1. Vize
+AXO je jednotné pracovní prostředí pro webové editory a SEO specialisty. Prozkoumávat, porozumět, naplánovat, zkontrolovat a vyhodnotit web. Není CMS ani vizuální editor webu. Úpravy obsahu probíhají v CMS.
+
+## 2. Pracovní prostředí
+- AXO App: celá karta, Dashboard, Tools, Workspace, Settings.
+- Side Panel: kontext aktuální stránky (Overview, Assets, SEO, Links, Images, Analytics, History).
+- Overlay: vizuální inspekce, zvýrazňování a identifikace prvků, bez editace webu.
+
+## 3. Core a Tools
+Core sdílí společná data: Web Brain, X-Ray, Impact, Content Radar, Preflight, SEO Intelligence, Time Machine, Ask AXO.
+Tools zachovávají existující funkce: QR, konverze obrázků, stahování obrázků, screenshoty, editor obrázků, pipeta, další utility. Hledání frází a SEO kontroly se postupně integrují do Core.
+
+## 4. Dashboard
+Řídicí centrum, ne katalog utilit. Global Search, AXO Office s maskotem, Web Brain (stav indexu), X-Ray (rychlá inspekce), Content Radar (problémy), Impact (projekty), SEO Intelligence (výkon), Preflight (kontrola), kompaktní Quick Tools. Přizpůsobitelné widgety, bez vertikálního scrollu na referenčních desktopových viewports 1366×768, 1366×657, 1280×800 a 1920×1080. Widget informuje, nabízí rychlou akci a navigaci. Žádné fiktivní statistiky ani zavádějící ovládání.
+
+## 5. Moduly
+### Web Brain
+Společný index webu: URL, texty, nadpisy, metadata, strukturovaná data, canonical, robots, HTTP stav, assety, komponenty, obrázky, odkazy a historie. Fulltext, přesné fráze, asset ID, obrázky a příchozí/odchozí odkazy, duplicity, detail stránky a assetu. Rozsah a aktuálnost výsledků musí být viditelné. Rozlišovat skutečné CMS ID, odvozené identifikátory a neznámé údaje; více výskytů jednoho assetu na jedné stránce.
+### X-Ray
+Interaktivní informační vrstvy nad stránkou: assets, components, headings, SEO, links, images, accessibility, analytics, responsive. Hover inspektor a detail v Side Panelu, další výskyty, CMS deep link pouze při ověřené vazbě.
+### Impact
+Analýza dopadů změn cen, názvů, kampaní, URL a sdílených assetů. Potvrzené a potenciální výskyty odděleně. Checklisty, stav úprav a opakovaná kontrola.
+### Content Radar
+Prošlé kampaně, nekonzistentní ceny, terminologie, nefunkční odkazy, duplicity, metadata, obrázky, indexovatelnost, pokles výkonu a obsahové příležitosti. Vlastní firemní pravidla, závažnost a konkrétní důkazy.
+### Preflight
+Předpublikační kontrola metadat, nadpisů, strukturovaných dat, canonical, robots, odkazů, obrázků, přístupnosti, mobilního zobrazení a dostupných firemních pravidel. Report s chybami, varováními, úspěšnými i neproveditelnými kontrolami a doporučeními. Není zárukou bezchybnosti.
+### SEO Intelligence
+GSC, Adobe Analytics a Web Brain: content gap, cannibalization, interní odkazy, quick wins, content decay, FAQ, entity mapping, GEO/AEO, výkon před a po úpravách. Bez nepodložených skóre; dostupnost dat závisí na integracích.
+### Time Machine
+Snapshoty, časová osa, textové a vizuální porovnání, metadata, obrázky, odkazy, komponenty, strukturovaná data, výkon. Historie jen od zahájení sběru.
+### Ask AXO
+AI nad vlastními ověřenými daty webu. Odpovědi s URL, zdroji a důkazy; až po vybudování datového základu a schválení zpracování dat.
+
+## 6. Workspace
+Projekty, úkoly, checklisty, poznámky, uložené stránky, rozpracované analýzy a historie. Tok: Impact → checklist → X-Ray → úprava v CMS → Preflight → opakovaná kontrola → uzavření.
+
+## 7. Design
+Nyní zachovat současný basic černobílý vzhled. Pozdější redesign: vybraný shadcn/ui preset b6nBthJajI (https://ui.shadcn.com/create?preset=b6nBthJajI&pointer=true). Neimplementovat nový designový systém nyní.
+
+## 8. Architektura
+Clean Core + Migration ve stávajícím repozitáři. Stabilní 0.1 do funkční parity. React, TypeScript, Vite, Tailwind, Manifest V3. Společná verzovaná lokální datová vrstva (IndexedDB/Dexie jako kandidát), typovaný Bridge, oddělené služby, Domain Adapters (O2 jako první). Cílová nativní extension; hostované UI jen dočasné. Detailní technické volby podle ověření, nikoli domněnek. Základní entity Domain, Page, Asset, Component, Occurrence, Image, Link, Snapshot, Issue, Project, Task, Scan, Rule. Evidovat zdroj, čas, spolehlivost a doménu. Crawler s omezením rozsahu, rychlosti a možností zastavení. Minimální oprávnění, žádná automatická publikace ani neoprávněné odesílání dat.
+
+## 9. Roadmapa
+Viz ROADMAP.md a GitHub Issues. 0.2 Foundation; 0.3 Vision; 0.4 Web Brain; 0.5 Workflow; 0.6 History; 0.7 Intelligence; 0.8 Autonomous; 1.0 Web Editor OS. Každou etapu ověřit, zachovat existující funkce, nepředstírat hotové moduly.
+
+## 10. Dlouhodobý cíl
+Jedno pracovní prostředí, jeden propojený datový základ, celý web pod kontrolou. Kvalita a vzájemná spolupráce modulů mají přednost před jejich množstvím.
