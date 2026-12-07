@@ -22,7 +22,8 @@ const server = createServer((request, response) => {
   }
   if (page === '/color-fixture') {
     response.writeHead(200, { 'Content-Type': 'text/html' })
-    response.end('<!doctype html><title>Color fixture</title><style>body{background:#336699}</style>')
+    const color = address.searchParams.get('color')
+    response.end(`<!doctype html><title>Color fixture</title><style>body{background:#${/^[0-9a-f]{6}$/.test(color ?? '') ? color : '336699'}}</style>`)
     return
   }
   if (page === '/screenshot-fixture') {
@@ -367,6 +368,16 @@ async function checkEditor() {
   console.log('Verified actual pixels, tool history, edited PNG download, and round-trip converter input with the original intact.')
 }
 
+async function trustedClick(session, expression) {
+  const { x, y } = await evaluate(session, `(() => {
+    const box = (${expression}).getBoundingClientRect()
+    return { x: box.x + box.width / 2, y: box.y + box.height / 2 }
+  })()`)
+  for (const type of ['mousePressed', 'mouseReleased']) {
+    await call('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 }, session)
+  }
+}
+
 async function checkColorPicker() {
   const app = await newPage(appUrl, true)
   const { targetInfo: { targetId: appTarget } } = await call('Target.getTargetInfo', {}, app)
@@ -395,13 +406,9 @@ async function checkColorPicker() {
   const panel = '.color-picker-panel'
   const value = () => evaluate(app, `document.querySelector('${panel} button[title="Zkopírovat hodnotu"]')?.textContent`)
   async function start() {
-    const { x, y } = await evaluate(app, `(() => {
-      const box = document.querySelector('${trigger}').getBoundingClientRect()
-      return { x: box.x + box.width / 2, y: box.y + box.height / 2 }
-    })()`)
-    for (const type of ['mousePressed', 'mouseReleased']) {
-      await call('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 }, app)
-    }
+    await trustedClick(app, `document.querySelector('${trigger}')`)
+    const localButton = `[...document.querySelectorAll('${panel} button')].find(button => button.textContent === 'Vybrat v AXO')`
+    if (await evaluate(app, `Boolean(${localButton})`)) await trustedClick(app, localButton)
     await until(() => evaluate(app, `!document.querySelector('${panel}').hidden &&
       document.querySelector('${panel}').textContent.includes('Vyberte barvu na obrazovce')`), 'native eyedropper running')
   }
@@ -422,7 +429,7 @@ async function checkColorPicker() {
   assert.equal(await clipboard(), '#336699')
   assert.equal(await evaluate(app, `getComputedStyle(document.querySelector('${panel} [role=img]')).backgroundColor`), 'rgb(51, 102, 153)')
   const stored = JSON.parse(await evaluate(app, `localStorage.getItem(${JSON.stringify(historyKey)})`))
-  assert.deepEqual(stored, ['#336699', ...seed.slice(0, 9)])
+  assert.deepEqual(stored.map(({ hex }) => hex), ['#336699', ...seed.slice(0, 9)])
 
   await evaluate(app, `Array.from(document.querySelectorAll('${panel} [aria-pressed]')).find(b => b.textContent === 'RGB').click()`)
   assert.equal(await value(), 'rgb(51, 102, 153)')
@@ -439,6 +446,84 @@ async function checkColorPicker() {
   await until(async () => await value() === '#111111', 'Escape canceled color selection')
   assert.deepEqual(JSON.parse(await evaluate(app, `localStorage.getItem(${JSON.stringify(historyKey)})`)), stored)
   console.log('Verified native screen sampling across Chrome windows, formats, automatic and manual clipboard, history and Escape.')
+}
+
+async function checkColorPickerOnTab() {
+  const app = await newPage(appUrl, true)
+  const target = await newPage(fixture + '/color-fixture?color=114477')
+  const targetId = async (session) => (await call('Target.getTargetInfo', {}, session)).targetInfo.targetId
+  const getWindow = async (session) => call('Browser.getWindowForTarget', { targetId: await targetId(session) })
+  const { windowId, bounds } = await getWindow(app)
+  assert.equal((await getWindow(target)).windowId, windowId, 'both tabs are in the same Chrome window')
+  const arm = () => trustedClick(app, 'document.querySelector("button[aria-label=\"Color Picker\"]")')
+  const dialog = 'dialog[data-axo-color-picker]'
+  const result = () => evaluate(app, 'document.querySelector(".color-picker-panel button[title=\"Zkopírovat hodnotu\"]")?.textContent')
+  const text = () => evaluate(app, 'document.querySelector(".color-picker-panel")?.textContent')
+  async function focusApp() {
+    await call('Page.bringToFront', {}, app)
+    execFileSync('xdotool', ['search', '--onlyvisible', '--name', '^AXO', 'windowfocus'])
+  }
+  async function switchTab() {
+    execFileSync('xdotool', ['key', 'ctrl+Tab'])
+    await until(() => evaluate(target, 'document.visibilityState === "visible"'), 'real tab switch in the same Chrome window')
+  }
+  async function sample() {
+    const x = String(Math.round((bounds.left ?? 0) + (bounds.width ?? 650) / 2))
+    const y = String(Math.round((bounds.top ?? 0) + (bounds.height ?? 700) * 0.6))
+    execFileSync('xdotool', ['mousemove', x, y])
+    await delay(800)
+    execFileSync('xdotool', ['click', '1'])
+  }
+  async function clipboard() {
+    return (await call('Runtime.evaluate', {
+      expression: 'navigator.clipboard.readText()', awaitPromise: true, returnByValue: true,
+    }, app)).result.value
+  }
+  const history = () => evaluate(app, 'JSON.parse(localStorage.getItem("axo.color-picker.history"))')
+  await focusApp()
+  await until(() => evaluate(app, 'Boolean(document.querySelector("button[aria-label=\"Color Picker\"]"))'), 'AXO color trigger')
+  await until(() => evaluate(target, 'document.title === "Color fixture"'), 'same-window color fixture')
+  await delay(400)
+
+  await arm()
+  await until(async () => (await text()).includes('Přepněte na cílovou kartu'), 'header armed without native lock')
+  await switchTab()
+  await until(() => evaluate(target, `Boolean(document.querySelector('${dialog}[open]'))`), 'one-click permission on the target tab')
+  await trustedClick(target, `document.querySelector('${dialog} button')`)
+  await sample()
+  await until(async () => await result() === '#114477', 'real target-tab pixel synchronized into AXO')
+  await focusApp()
+  assert.equal(await clipboard(), '#114477')
+  assert.equal((await history())[0].hex, '#114477')
+
+  await switchTab()
+  await call('Page.navigate', { url: fixture + '/color-fixture?color=447711' }, target)
+  await until(() => evaluate(target, 'getComputedStyle(document.body).backgroundColor === "rgb(68, 119, 17)"'), 'shortcut pixel source')
+  execFileSync('xdotool', ['key', 'alt+shift+c'])
+  await delay(700)
+  if (await evaluate(target, `Boolean(document.querySelector('${dialog}[open]'))`)) {
+    await trustedClick(target, `document.querySelector('${dialog} button')`)
+  }
+  await sample()
+  await until(async () => await result() === '#447711', 'shortcut picked on the active tab and synchronized')
+  await focusApp()
+  assert.equal(await clipboard(), '#447711')
+  assert.deepEqual((await history()).slice(0, 2).map(({ hex }) => hex), ['#447711', '#114477'])
+
+  const before = await history()
+  await arm()
+  await switchTab()
+  await until(() => evaluate(target, `Boolean(document.querySelector('${dialog}[open]'))`), 'target confirmation before Escape')
+  await trustedClick(target, `document.querySelector('${dialog} button')`)
+  execFileSync('xdotool', ['key', 'Escape'])
+  await until(async () => (await text()).includes('Výběr barvy byl zrušen.'), 'native Escape canceled on the target tab')
+  await focusApp()
+  assert.deepEqual(await history(), before)
+  assert.equal(await clipboard(), '#447711')
+  await call('Page.reload', {}, app)
+  await until(() => evaluate(app, 'document.querySelector("main h1")?.textContent === "Dashboard"'), 'AXO reload')
+  assert.deepEqual(await history(), before)
+  console.log('Verified actual pixels on another tab in the same window, native shortcut, clipboard, history and Escape.')
 }
 
 async function checkScreenshots() {
@@ -941,7 +1026,8 @@ try {
     if (process.env.AXO_PUBLIC_IMAGES) return checkPublicImages()
     if (process.env.AXO_SCREENSHOT_ONLY) {
       await checkScreenshots()
-      return checkColorPicker()
+      await checkColorPicker()
+      return checkColorPickerOnTab()
     }
     if (process.env.AXO_EDITOR_ONLY) return checkEditor()
     await checkConverter()

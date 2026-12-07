@@ -1,11 +1,13 @@
 import type { ReactNode } from 'react'
 import type { Screen } from '../App'
 import type { BrowserTab, PageSelection } from '../lib/bridge'
+import type { ColorBridge } from '../lib/colorBridge'
 import { ColorPicker } from '../components/ColorPicker'
 import { SeoGeoNavigation } from '../components/SeoGeoNavigation'
 import { UrlNavigation, type IndexStatus } from '../components/UrlNavigation'
 
 interface AppShellProps {
+  colorBridge: ColorBridge
   screen: Screen
   onNavigate: (screen: Screen) => void
   url: string
@@ -15,7 +17,7 @@ interface AppShellProps {
   children: ReactNode
 }
 
-export function AppShell({ screen, onNavigate, url, indexStatus, tabs, onSelectPage, children }: AppShellProps) {
+export function AppShell({ colorBridge, screen, onNavigate, url, indexStatus, tabs, onSelectPage, children }: AppShellProps) {
   return (
     <div className="app-shell">
       <header className="app-header flex items-center">
@@ -35,7 +37,7 @@ export function AppShell({ screen, onNavigate, url, indexStatus, tabs, onSelectP
         </nav>
         <UrlNavigation url={url} indexStatus={indexStatus} tabs={tabs} onSelectPage={onSelectPage} />
         <div className="header-actions">
-          <ColorPicker />
+          <ColorPicker bridge={colorBridge} />
           <button type="button" className="nav-item header-icon-button" aria-label="Settings"
             title="Settings" aria-current={screen === 'Settings' ? 'page' : undefined}
             onClick={() => onNavigate('Settings')}>

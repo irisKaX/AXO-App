@@ -1,4 +1,5 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useId, useRef, useState } from 'react'
+import { isColorRecord, type ColorBridge, type ColorRecord } from '../lib/colorBridge'
 
 type EyeDropperConstructor = new () => {
   open(options?: { signal: AbortSignal }): Promise<{ sRGBHex: string }>
@@ -8,15 +9,29 @@ const storageKey = 'axo.color-picker.history'
 const formats = ['HEX', 'RGB', 'HSL'] as const
 type Format = (typeof formats)[number]
 
-function readHistory(): string[] {
+function readHistory(): ColorRecord[] {
   try {
     const value: unknown = JSON.parse(localStorage.getItem(storageKey) ?? '[]')
-    return Array.isArray(value)
-      ? value.filter((hex): hex is string => typeof hex === 'string' && /^#[0-9a-f]{6}$/i.test(hex)).slice(0, 10)
-      : []
+    if (!Array.isArray(value)) return []
+    return value.flatMap((entry, index) => {
+      if (isColorRecord(entry)) return [entry]
+      if (typeof entry === 'string' && /^#[0-9a-f]{6}$/i.test(entry)) {
+        return [{ id: `legacy-${index}-${entry}`, hex: entry, at: 0 }]
+      }
+      return []
+    }).slice(0, 10)
   } catch {
     return []
   }
+}
+
+function mergeHistory(...lists: ColorRecord[][]) {
+  const unique = new Map(lists.flat().map((entry) => [entry.id, entry]))
+  return Array.from(unique.values()).sort((a, b) => b.at - a.at).slice(0, 10)
+}
+
+function writeHistory(history: ColorRecord[]) {
+  try { localStorage.setItem(storageKey, JSON.stringify(history)) } catch { /* Keep history in memory. */ }
 }
 
 function colorValues(hex: string): Record<Format, string> {
@@ -46,9 +61,9 @@ function colorValues(hex: string): Record<Format, string> {
   }
 }
 
-export function ColorPicker() {
+export function ColorPicker({ bridge }: { bridge: ColorBridge }) {
   const [history, setHistory] = useState(readHistory)
-  const [color, setColor] = useState(() => history[0])
+  const [color, setColor] = useState(() => history[0]?.hex)
   const [format, setFormat] = useState<Format>('HEX')
   const [open, setOpen] = useState(false)
   const [picking, setPicking] = useState(false)
@@ -58,6 +73,23 @@ export function ColorPicker() {
   const picker = useRef<AbortController | null>(null)
   const panelId = useId()
   const values = color ? colorValues(color) : undefined
+
+  const receive = useEffectEvent((colors: ColorRecord[]) => {
+    const previous = mergeHistory(readHistory(), history)
+    const next = mergeHistory(colors, previous)
+    if (next.length === history.length && next.every(({ id }, index) => id === history[index].id)) return
+    setHistory(next)
+    writeHistory(next)
+    const newest = next[0]
+    if (newest && colors.some(({ id }) => id === newest.id) && !history.some(({ id }) => id === newest.id)) {
+      setColor(newest.hex)
+      setFormat('HEX')
+      setOpen(true)
+      setStatus(newest.copied ? 'Barva zkopírována.' : 'Automatické kopírování se nezdařilo. Kliknutím zkopírujte hodnotu.')
+    }
+  })
+
+  useEffect(() => { receive(bridge.colors) }, [bridge.colors])
 
   useEffect(() => () => picker.current?.abort(), [])
 
@@ -70,17 +102,18 @@ export function ColorPicker() {
 
     function onKey(event: KeyboardEvent) {
       if (event.key !== 'Escape') return
+      if (bridge.armed) bridge.cancel()
       setOpen(false)
       if (root.current?.contains(document.activeElement)) trigger.current?.focus()
     }
 
-    document.addEventListener('pointerdown', dismiss)
+    if (!bridge.armed) document.addEventListener('pointerdown', dismiss)
     document.addEventListener('keydown', onKey)
     return () => {
       document.removeEventListener('pointerdown', dismiss)
       document.removeEventListener('keydown', onKey)
     }
-  }, [open, picking])
+  }, [open, picking, bridge])
 
   async function copy(value: string) {
     try {
@@ -91,7 +124,7 @@ export function ColorPicker() {
     }
   }
 
-  async function pick() {
+  async function pickHere() {
     if (picker.current) return
     setOpen(true)
     setStatus('')
@@ -107,15 +140,11 @@ export function ColorPicker() {
     try {
       const { sRGBHex } = await new EyeDropper().open({ signal: controller.signal })
       const hex = sRGBHex.toUpperCase()
-      const next = [hex, ...history].slice(0, 10)
+      const next = mergeHistory([{ id: crypto.randomUUID(), hex, at: Date.now() }], readHistory(), history)
       setColor(hex)
       setFormat('HEX')
       setHistory(next)
-      try {
-        localStorage.setItem(storageKey, JSON.stringify(next))
-      } catch {
-        // The current selection remains available if storage is disabled.
-      }
+      writeHistory(next)
       void copy(hex)
     } catch (error) {
       if (error instanceof DOMException && error.name === 'AbortError') {
@@ -129,11 +158,23 @@ export function ColorPicker() {
     }
   }
 
+  function pick() {
+    if (picker.current) return
+    if (bridge.armed) {
+      bridge.cancel()
+      setOpen(false)
+      return
+    }
+    setOpen(true)
+    setStatus('')
+    if (!bridge.arm()) void pickHere()
+  }
+
   return (
     <div ref={root}>
       <button ref={trigger} type="button" className="nav-item header-icon-button"
         aria-label="Color Picker" title="Color Picker" aria-expanded={open} aria-controls={panelId}
-        onClick={() => void pick()}
+        onClick={pick}
         onKeyDown={(event) => {
           if (event.key !== 'ArrowDown' || picker.current) return
           event.preventDefault()
@@ -150,7 +191,16 @@ export function ColorPicker() {
       <section id={panelId} hidden={!open} className="color-picker-panel widget space-y-3"
         aria-label="Color Picker">
         {picking && <p role="status" className="text-sm">Vyberte barvu na obrazovce. Esc výběr zruší.</p>}
-        {!picking && values && (
+        {bridge.armed && (
+          <div className="space-y-2 text-sm">
+            <p role="status">Přepněte na cílovou kartu a potvrďte pipetu na stránce.</p>
+            <div className="flex flex-wrap gap-1">
+              <button type="button" className="nav-item" onClick={() => { bridge.cancel(); void pickHere() }}>Vybrat v AXO</button>
+              <button type="button" className="nav-item" onClick={() => { bridge.cancel(); setOpen(false) }}>Zrušit</button>
+            </div>
+          </div>
+        )}
+        {!picking && !bridge.armed && values && (
           <>
             <div className="flex items-center gap-2">
               <span className="size-9 shrink-0 rounded border border-neutral-300"
@@ -166,10 +216,10 @@ export function ColorPicker() {
             </div>
           </>
         )}
-        {!picking && history.length > 0 && (
+        {!picking && !bridge.armed && history.length > 0 && (
           <ul className="flex flex-wrap gap-2" aria-label="Historie barev">
-            {history.map((hex, index) => (
-              <li key={`${hex}-${index}`}>
+            {history.map(({ hex, id }) => (
+              <li key={id}>
                 <button type="button" className="block size-7 rounded border border-neutral-300"
                   style={{ backgroundColor: hex }} aria-label={`Zkopírovat ${hex}`} title={hex}
                   onClick={() => { setColor(hex); void copy(colorValues(hex)[format]) }} />
@@ -177,7 +227,7 @@ export function ColorPicker() {
             ))}
           </ul>
         )}
-        {!picking && status && <p role="status" className="text-xs">{status}</p>}
+        {!picking && !bridge.armed && (bridge.message || status) && <p role="status" className="text-xs">{bridge.message || status}</p>}
       </section>
     </div>
   )

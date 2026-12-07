@@ -29,6 +29,10 @@ Pro rozšířená metadata, stahování a předávání obrázků do konvertoru 
 
 Od verze 0.4.4 se obrázky dají filtrovat podle viditelnosti v analyzovaném DOM. Výchozí filtr zahrnuje i vykreslené obrázky pod okrajem obrazovky. Varianty vybírá prohlížeč přes `currentSrc`. Opakované URL souboru se slučují bez ztráty ALT textů a údajů o výskytech. Nativně odložené obrázky AXO načte bez posouvání stránky. Od verze 0.4.5 se sběr krátce ustaluje po dokončení načítání karty a zahrnuje i přímo určené URL z CSS pozadí a malé vložené obrázky. CSS `image-set()` může v prohlížeči stále obsahovat více alternativ, proto se jeho kandidáti nevypisují jako samostatné obrázky. Obsah přidaný až po interakci se objeví po nové analýze.
 
+## Color Picker
+
+S Data Bridge 0.4.6 klikněte na pipetu v liště AXO, přepněte na cílovou kartu ve stejném okně a na stránce potvrďte **Spustit pipetu AXO**. Chrome tím získá uživatelské gesto pro nativní odběr. Na běžné webové stránce lze odběr vyvolat i klávesami **Alt + Shift + C**, pokud je zkratka přiřazená v nastavení rozšíření. Když Chrome vyžaduje potvrzení, objeví se stejné tlačítko. **Esc** výběr zruší. HEX se kopíruje automaticky a barva se přidá do místní historie AXO. Odběr v samotném AXO zůstává dostupný přes **Vybrat v AXO**.
+
 ## Screenshot
 
 Vyberte URL v horní liště a v **Obrázky → Screenshot** zvolte režim. Snímání začne po kliknutí na **Pořídit snímek**. Vyžaduje Data Bridge 0.4.3. Pokud karta ještě nemá dočasné oprávnění Chrome `activeTab`, potvrďte ho kliknutím na ikonu rozšíření na cílové kartě. Stejnou akci lze vyvolat zkratkou Alt + Shift + S, pokud ji prohlížeč přiřadil. V režimu Element můžete zadat CSS selektor v hlavním rámci nebo kliknout na prvek přímo na stránce. V režimu Area přetáhněte rámeček přes viditelnou část karty. Výběr lze zrušit klávesou Esc.

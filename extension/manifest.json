@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "AXO Data Bridge",
-  "version": "0.4.5",
+  "version": "0.4.6",
   "description": "Opens AXO Web and reads page metadata on request.",
   "minimum_chrome_version": "116",
   "action": {
@@ -25,7 +25,9 @@
   "permissions": [
     "tabs",
     "scripting",
-    "activeTab"
+    "activeTab",
+    "clipboardWrite",
+    "storage"
   ],
   "host_permissions": [
     "http://*/*",
@@ -34,6 +36,10 @@
   "commands": {
     "_execute_action": {
       "suggested_key": { "default": "Alt+Shift+S" }
+    },
+    "pick-color": {
+      "suggested_key": { "default": "Alt+Shift+C" },
+      "description": "Pick a screen color with AXO"
     }
   },
   "externally_connectable": {

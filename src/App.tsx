@@ -4,6 +4,7 @@ import { ImageWorkspace } from './screens/ImageWorkspace'
 import { Dashboard } from './screens/Dashboard'
 import { PageDataView, seoScreens, type PageDataScreen } from './screens/PageDataView'
 import type { PageSelection } from './lib/bridge'
+import { useColorBridge } from './lib/colorBridge'
 import { useBridge } from './lib/useBridge'
 import { Settings } from './screens/Settings'
 
@@ -16,6 +17,7 @@ export function App() {
 
   const [selection, setSelection] = useState<PageSelection | null>(null)
   const { status, tabs, capture, port, reading } = useBridge(selection)
+  const colorBridge = useColorBridge(port)
   const selectedTab = selection?.kind === 'tab' ? tabs.find((tab) => tab.id === selection.tabId) : undefined
   const url = selection?.kind === 'url' ? selection.url : selectedTab?.url ?? ''
 
@@ -31,7 +33,7 @@ export function App() {
   }
 
   return (
-    <AppShell screen={screen} onNavigate={setScreen} url={url} tabs={tabs} onSelectPage={selectPage}
+    <AppShell colorBridge={colorBridge} screen={screen} onNavigate={setScreen} url={url} tabs={tabs} onSelectPage={selectPage}
       indexStatus={reading ? 'Ověřování…' : noindex ? 'Noindex' : indexable ? 'Indexovatelné' : 'Neznámý stav'}>
       {screen === 'Settings' && <Settings />}
       {screen === 'Dashboard' && <Dashboard />}

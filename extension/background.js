@@ -1,3 +1,4 @@
+import { attachColorPicker } from './colorPicker.js'
 import { collectMetadata } from './collect.js'
 import { attachScreenshots, grantScreenshot } from './screenshots.js'
 import { readImage } from './webImages.js'
@@ -143,6 +144,8 @@ chrome.runtime.onConnectExternal.addListener((port) => {
     port.disconnect()
     return
   }
+
+  attachColorPicker(port)
 
   let connected = true
   let listTimer = 0
