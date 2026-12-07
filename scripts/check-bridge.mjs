@@ -157,6 +157,40 @@ async function until(check, label) {
   throw new Error(`Timed out: ${label}`)
 }
 
+async function checkDashboard(app) {
+  for (const [width, height] of [[1280, 900], [1024, 600], [568, 320], [360, 480]]) {
+    await call('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false }, app)
+    const layout = await evaluate(app, `(() => {
+      const grid = document.querySelector('.widget-grid')
+      return {
+        scrollHeight: document.documentElement.scrollHeight,
+        viewportHeight: innerHeight,
+        gridBottom: grid.getBoundingClientRect().bottom,
+        padding: parseFloat(getComputedStyle(document.querySelector('.main-content')).paddingBottom),
+        widgets: Array.from(grid.children, widget => {
+          const { top, left, width, height } = widget.getBoundingClientRect()
+          return { title: widget.firstElementChild.textContent, children: widget.children.length, top, left, width, height }
+        }),
+      }
+    })()`)
+    assert.deepEqual(layout.widgets.map(({ title }) => title),
+      ['Widget 01', 'Widget 02', 'Widget 03', 'Widget 04', 'Widget 05', 'Widget 06'])
+    assert(layout.widgets.every(({ children }) => children === 1), 'widgets contain only their labels')
+    assert(layout.widgets.every((widget, index) => {
+      const column = layout.widgets[index % 2]
+      const row = layout.widgets[index - index % 2]
+      return widget.top === row.top && widget.height === row.height && widget.left === column.left &&
+        Math.abs(widget.width - layout.widgets[0].width) < 0.05
+    }), `Dashboard has two equal columns and three rows at ${width} × ${height}`)
+    assert(layout.widgets[0].height > layout.widgets[2].height)
+    assert(Math.abs(layout.widgets[2].height - layout.widgets[4].height) < 0.05)
+    assert.equal(layout.scrollHeight, layout.viewportHeight, `Dashboard fits without vertical scroll at ${width} × ${height}`)
+    assert(Math.abs(layout.gridBottom + layout.padding - height) < 0.05, 'Dashboard fills the available height')
+  }
+  await call('Emulation.clearDeviceMetricsOverride', {}, app)
+  console.log('Verified six empty Dashboard widgets, three rows, equal columns and no vertical scroll in desktop, mobile and landscape viewports.')
+}
+
 async function checkHeaderClock() {
   const app = await newPage('about:blank', true)
   await call('Page.enable', {}, app)
@@ -218,6 +252,7 @@ async function checkConverter() {
     `Array.from(document.querySelector(${JSON.stringify(within)}).querySelectorAll('button'))
       .find(button => button.textContent.trim() === ${JSON.stringify(name)}).click()`)
   await until(() => evaluate(app, 'document.querySelector("main h1")?.textContent === "Dashboard"'), 'converter app load')
+  await checkDashboard(app)
   await click('Obrázky')
   await click('Konvertor')
   assert.equal(await evaluate(app, 'document.querySelector("input[type=range]").value'), '85')

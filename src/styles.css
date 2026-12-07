@@ -100,9 +100,18 @@ button:focus-visible {
   padding: clamp(16px, 3vh, 36px) var(--gutter);
 }
 
+.app-shell:has(> .main-content > .dashboard) {
+  block-size: 100dvh;
+  grid-template-rows: auto minmax(0, 1fr);
+}
+
+.main-content:has(> .dashboard) {
+  grid-template-rows: minmax(0, 1fr);
+}
+
 .dashboard {
   display: grid;
-  grid-template-rows: auto 1fr;
+  grid-template-rows: auto minmax(0, 1fr);
   gap: var(--gap);
 }
 
@@ -114,9 +123,13 @@ button:focus-visible {
 }
 
 .widget-grid {
+  /* Keep the original row minimums unless the available height is smaller. */
+  --row-space: max(0px, calc(100% - 2 * var(--gap)));
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  grid-template-rows: minmax(110px, 1.25fr) repeat(2, minmax(85px, 1fr));
+  grid-template-rows:
+    minmax(min(110px, calc(var(--row-space) * 110 / 280)), 1.25fr)
+    repeat(2, minmax(min(85px, calc(var(--row-space) * 85 / 280)), 1fr));
   gap: var(--gap);
 }
 
@@ -127,20 +140,8 @@ button:focus-visible {
   background: #fff;
 }
 
-.widget-wide {
-  grid-column: 1 / -1;
-}
-
 .qr-transparent {
   background: repeating-conic-gradient(#eee 0% 25%, #fff 0% 50%) 0 0 / 16px 16px;
-}
-
-@media (max-width: 540px) {
-  .widget-grid {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: minmax(110px, 1.25fr);
-    grid-auto-rows: minmax(85px, 1fr);
-  }
 }
 
 .url-navigation {
