@@ -25,7 +25,7 @@ export function AppShell({ colorBridge, screen, onNavigate, url, indexStatus, ta
           AXO
         </button>
         <nav className="flex items-center gap-1" aria-label="Main navigation">
-          <button type="button" className="nav-item" aria-current={screen === 'Dashboard' ? 'page' : undefined}
+          <button type="button" className="nav-item nav-dashboard" aria-current={screen === 'Dashboard' ? 'page' : undefined}
             onClick={() => onNavigate('Dashboard')}>
             Dashboard
           </button>
@@ -40,6 +40,10 @@ export function AppShell({ colorBridge, screen, onNavigate, url, indexStatus, ta
           <button type="button" className="nav-item" aria-current={screen === 'QR' ? 'page' : undefined}
             onClick={() => onNavigate('QR')}>
             QR
+          </button>
+          <button type="button" className="nav-item" aria-current={screen === 'Hledání' ? 'page' : undefined}
+            onClick={() => onNavigate('Hledání')}>
+            Hledání
           </button>
         </nav>
         <UrlNavigation url={url} indexStatus={indexStatus} tabs={tabs} onSelectPage={onSelectPage} />

@@ -2,6 +2,7 @@ import { attachColorPicker } from './colorPicker.js'
 import { collectMetadata } from './collect.js'
 import { attachScreenshots, grantScreenshot } from './screenshots.js'
 import { readImage } from './webImages.js'
+import { fetchSitePage, SiteError } from './sitePages.js'
 
 const appUrl = new URL('https://iriskax.github.io/AXO-App/')
 const protocol = 2
@@ -157,6 +158,8 @@ chrome.runtime.onConnectExternal.addListener((port) => {
   const cancelScreenshot = attachScreenshots(port, () => selectedSource, temporaryTabs)
   /** @type {{ id: string, urls: string[], controller: AbortController, pending: number } | undefined} */
   let images
+  /** Site search fetches share one controller so the app can stop a running collection. */
+  let siteFetches = new AbortController()
 
   function clearImages() {
     images?.controller.abort()
@@ -212,6 +215,7 @@ chrome.runtime.onConnectExternal.addListener((port) => {
     clearTimeout(listTimer)
     analysis?.abort()
     clearImages()
+    siteFetches.abort()
     chrome.tabs.onCreated.removeListener(scheduleList)
     chrome.tabs.onUpdated.removeListener(onTabUpdated)
     chrome.tabs.onRemoved.removeListener(onTabRemoved)
@@ -235,6 +239,26 @@ chrome.runtime.onConnectExternal.addListener((port) => {
         (image) => send({ type: 'AXO_IMAGE_RESULT', id, image }),
         () => send({ type: 'AXO_IMAGE_RESULT', id, error: 'Obrázek se nepodařilo načíst.' }),
       ).finally(() => { snapshot.pending-- })
+      return
+    }
+
+    if (message.type === 'AXO_SITE_FETCH' && Object.keys(message).length === 3 &&
+        Number.isSafeInteger(message.id) && message.id > 0 && typeof message.url === 'string') {
+      const { id } = message
+      fetchSitePage(message.url, siteFetches.signal).then(
+        (page) => send({ type: 'AXO_SITE_RESULT', id, page }),
+        (failure) => send({
+          type: 'AXO_SITE_RESULT', id,
+          error: failure instanceof SiteError ? failure.message : 'Sběr byl zastaven.',
+          kind: failure instanceof SiteError ? failure.kind : 'stopped',
+          status: failure instanceof SiteError ? failure.status : undefined,
+        }),
+      )
+      return
+    }
+    if (message.type === 'AXO_SITE_CANCEL' && Object.keys(message).length === 1) {
+      siteFetches.abort()
+      siteFetches = new AbortController()
       return
     }
 

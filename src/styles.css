@@ -260,6 +260,13 @@ button:focus-visible {
   border: 1px solid var(--border);
 }
 
+@media (max-width: 860px) {
+  /* The AXO logo opens the Dashboard, so narrow headers leave room for the other sections. */
+  .app-header nav .nav-dashboard {
+    display: none;
+  }
+}
+
 @media (max-width: 540px) {
   .app-header {
     flex-wrap: wrap;

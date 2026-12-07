@@ -8,8 +8,9 @@ import { useColorBridge } from './lib/colorBridge'
 import { useBridge } from './lib/useBridge'
 import { Settings } from './screens/Settings'
 import { Qr } from './screens/Qr'
+import { Search } from './screens/Search'
 
-export type Screen = 'Dashboard' | 'Settings' | 'SEO/GEO' | 'Obrázky' | 'QR'
+export type Screen = 'Dashboard' | 'Settings' | 'SEO/GEO' | 'Obrázky' | 'QR' | 'Hledání'
 
 export function App() {
   const [screen, setScreen] = useState<Screen>('Dashboard')
@@ -55,6 +56,7 @@ export function App() {
         imageWorkspace.current?.openEditor(image)
         setScreen('Obrázky')
       }} />
+      <Search hidden={screen !== 'Hledání'} port={port} connection={status} />
     </AppShell>
   )
 }

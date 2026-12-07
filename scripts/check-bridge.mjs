@@ -365,7 +365,7 @@ async function checkHeaderClock() {
   assert.deepEqual(await parts(), ['00:00', 'Út, 8. 12. 2026'])
   assert.deepEqual(await clockBox(), before)
 
-  for (const screen of ['SEO/GEO', 'Obrázky', 'QR', 'Settings', 'Dashboard']) {
+  for (const screen of ['SEO/GEO', 'Obrázky', 'QR', 'Hledání', 'Settings', 'Dashboard']) {
     await evaluate(app, `Array.from(document.querySelectorAll('header button'))
       .find(button => (button.getAttribute('aria-label') || button.textContent.trim()) === ${JSON.stringify(screen)}).click()`)
     assert.deepEqual(await parts(), ['00:00', 'Út, 8. 12. 2026'])
@@ -1187,7 +1187,7 @@ async function run() {
   await assertNeutral('SEO/GEO')
   assert.deepEqual(await evaluate(app, `Array.from(document.querySelectorAll('${activeSection} [role=tab]'),
     tab => tab.textContent.trim())`), ['Metadata', 'OG', 'Nadpisy', 'Odkazy', 'Strukturovaná data'])
-  assert(await evaluate(app, `Array.from(document.querySelectorAll('header nav button'), button => button.textContent.trim()).join('|') === 'Dashboard|SEO/GEO|Obrázky|QR'`))
+  assert(await evaluate(app, `Array.from(document.querySelectorAll('header nav button'), button => button.textContent.trim()).join('|') === 'Dashboard|SEO/GEO|Obrázky|QR|Hledání'`))
   const keyboardTab = await evaluate(app, `(() => {
     const first = document.querySelector('${activeSection} [role=tab][tabindex="0"]')
     first.focus()
@@ -1419,6 +1419,89 @@ async function run() {
   await click('b.textContent.startsWith("Jen problémy")')
   assert.equal((await offers()).length, 5)
   console.log('Structured data compared JSON-LD products, offers and properties with the visible tariff cards.')
+
+  await checkSiteSearch(app, click, header)
+}
+
+// Site search over pages stored in IndexedDB; fetching live www.o2.cz pages is checked manually.
+async function checkSiteSearch(app, click, header) {
+  const fetchedAt = Date.UTC(2026, 0, 2)
+  const seed = [{
+    url: 'https://www.o2.cz/a', status: 'ok', origin: 'sitemap', source: 'html', fetchedAt, title: 'Stránka A',
+    sections: [{ heading: '', text: 'Úvodní text o Rodinném sledování.' },
+      { heading: 'Rodinné sledování', level: 2, text: 'Rodinné sledování stojí 99 Kč. Také rodinne sledovani bez diakritiky.' }],
+    layout: 'Menu Rodinné sledování', meta: [{ name: 'title', value: 'Stránka A' }], headings: [{ level: 2, text: 'Rodinné sledování' }],
+    alts: ['Rodinné sledování na TV'], structured: ['Product\u0000Rodinné sledování · 99'],
+  }, {
+    url: 'https://www.o2.cz/podpora/b', status: 'ok', origin: 'sitemap', source: 'html', fetchedAt, title: 'Stránka B',
+    sections: [{ heading: '', text: 'Nic tu není.' }], layout: '', meta: [], headings: [], alts: [], structured: [],
+  }, { url: 'https://www.o2.cz/c', status: 'pending', origin: 'custom' },
+  { url: 'https://www.o2.cz/d', status: 'error', origin: 'sitemap', error: 'HTTP 404', httpStatus: 404, fetchedAt }]
+  await evaluate(app, `new Promise((resolve, reject) => {
+    const request = indexedDB.open('axo-site-search', 1)
+    request.onsuccess = () => {
+      const transaction = request.result.transaction('pages', 'readwrite')
+      for (const page of ${JSON.stringify(seed)}) transaction.objectStore('pages').put(page)
+      transaction.oncomplete = () => { request.result.close(); resolve(true) }
+      transaction.onerror = () => reject(transaction.error)
+    }
+    request.onerror = () => reject(request.error)
+  })`)
+  await call('Page.reload', {}, app)
+  await until(() => evaluate(app, 'Boolean(document.querySelector("header nav"))'), 'reloaded AXO')
+  await header('Hledání')
+  const section = 'main section[aria-label="Hledání"]'
+  const stat = (name) => evaluate(app, `document.querySelector('${section} [data-pages=${name}]')?.textContent ?? null`)
+  await until(async () => await stat('total') === '4', 'stored pages loaded')
+  assert.deepEqual([await stat('ok'), await stat('error'), await stat('blocked'), await stat('pending')], ['2', '1', '0', '1'])
+  const setValue = (selector, value) => evaluate(app, `(() => {
+    const input = document.querySelector('${section} ${selector}')
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, ${JSON.stringify(value)})
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+  })()`)
+  const toggle = (label, checked) => evaluate(app, `(() => {
+    const box = Array.from(document.querySelectorAll('${section} label')).find((item) => item.textContent.trim() === ${JSON.stringify(label)}).querySelector('input')
+    if (box.checked !== ${checked}) box.click()
+  })()`)
+  const find = async (query, url = '') => {
+    await setValue('input[type=search]', query)
+    await setValue('input[aria-label="Část URL"]', url)
+    await click('b.textContent === "Hledat"')
+    return evaluate(app, `['searched', 'pages', 'occurrences'].map((name) => document.querySelector('${section} [data-result=' + name + ']')?.textContent)`)
+  }
+  assert.deepEqual(await find('rodinné   sledování'), ['2', '1', '3'])
+  assert(await evaluate(app, `document.querySelector('${section} [role=note]').textContent.includes('2 URL v rozsahu není načteno')`))
+  assert.equal(await evaluate(app, `document.querySelector('${section} mark').textContent`), 'Rodinné sledování')
+  assert.equal(await evaluate(app, `document.querySelector('${section} [data-result-url] ul li span').textContent`), 'Text · nadpis H2')
+  assert.equal(await evaluate(app, `document.querySelector('${section} [data-result-url] a').target`), '_blank')
+  await toggle('Rozlišovat diakritiku', true)
+  assert.deepEqual(await find('rodinné sledování'), ['2', '1', '2'])
+  await toggle('Rozlišovat diakritiku', false)
+  await toggle('Rozlišovat velká a malá písmena', true)
+  assert.deepEqual(await find('rodinne sledovani'), ['2', '1', '1'])
+  await toggle('Rozlišovat velká a malá písmena', false)
+  assert.deepEqual(await find('rodinn'), ['2', '1', '4'])
+  await toggle('Celá slova', true)
+  assert.deepEqual(await find('rodinn'), ['2', '0', '0'])
+  await toggle('Celá slova', false)
+  for (const scope of ['Hlavička, menu a patička', 'Metadata', 'Nadpisy', 'ALT texty', 'Strukturovaná data']) await toggle(scope, true)
+  assert.deepEqual(await find('rodinné sledování'), ['2', '1', '6'])
+  assert.deepEqual(await find('rodinné sledování', '/podpora/'), ['1', '0', '0'])
+  await find('rodinné sledování')
+  const downloads = join(profile, 'downloads')
+  await mkdir(downloads, { recursive: true })
+  await call('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: downloads })
+  await click('b.textContent === "Export CSV"')
+  const csvName = `axo-hledani-${new Date().toISOString().slice(0, 10)}.csv`
+  let csv = ''
+  await until(async () => {
+    csv = await readFile(join(downloads, csvName), 'utf8').catch(() => '')
+    return csv.includes('Strukturovaná data · Product')
+  }, 'CSV export')
+  assert(csv.startsWith('\ufeff# Hledaný výraz: rodinné sledování; prohledáno URL: 2; neprohledáno nebo nedostupné: 2'))
+  assert(csv.includes('URL,Title,Počet výskytů,Umístění,Úryvek,Načteno,Zdroj obsahu'))
+  assert.equal(csv.split('\r\n').filter((line) => line.startsWith('https://www.o2.cz/a,')).length, 6)
+  console.log('Site search found phrases in stored pages with case, diacritics, whole-word, scope and URL filters, and exported CSV.')
 }
 
 const cutoff = setTimeout(() => browser.kill('SIGTERM'), 120000)
