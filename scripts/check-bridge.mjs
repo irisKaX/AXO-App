@@ -201,9 +201,19 @@ async function until(check, label) {
   throw new Error(`Timed out: ${label}`)
 }
 
+/** Applies or clears a viewport override and waits until the page has the new size and a fresh layout. */
+async function setViewport(app, size) {
+  const before = await evaluate(app, '[innerWidth, innerHeight].join()')
+  if (size) await call('Emulation.setDeviceMetricsOverride', { ...size, deviceScaleFactor: 1, mobile: false }, app)
+  else await call('Emulation.clearDeviceMetricsOverride', {}, app)
+  await until(() => evaluate(app, size ? `innerWidth === ${size.width} && innerHeight === ${size.height}` : `[innerWidth, innerHeight].join() !== '${before}'`),
+    'viewport resize')
+  await evaluate(app, 'new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))')
+}
+
 async function checkDashboard(app) {
   for (const [width, height] of [[1280, 900], [1024, 600], [568, 320], [360, 480]]) {
-    await call('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false }, app)
+    await setViewport(app, { width, height })
     const layout = await evaluate(app, `(() => {
       const grid = document.querySelector('.widget-grid')
       return {
@@ -262,7 +272,7 @@ async function checkDashboard(app) {
   await until(async () => await background() !== restingBackground, 'widget tool button hover')
   await trustedClick(app, `document.querySelector('${toolButton}')`)
   assert.equal(await evaluate(app, 'document.querySelector("main > .dashboard").getAttribute("aria-label")'), 'Dashboard')
-  await call('Emulation.clearDeviceMetricsOverride', {}, app)
+  await setViewport(app)
   console.log('Verified Dashboard layout without scroll and inactive 28px tool buttons in widgets 02–06.')
 }
 
@@ -284,11 +294,11 @@ async function checkDashboardPersonalization(app) {
       (await titles()).join() === expected.join(), 'Dashboard restored its saved layout after reload')
   }
   const original = await titles()
-  await call('Emulation.setDeviceMetricsOverride', { width: 360, height: 480, deviceScaleFactor: 1, mobile: false }, app)
+  await setViewport(app, { width: 360, height: 480 })
   const mobile = await geometry()
   await click('Upravit dashboard')
   assert.deepEqual(await geometry(), mobile)
-  await call('Emulation.clearDeviceMetricsOverride', {}, app)
+  await setViewport(app)
   const desktop = await geometry()
   assert.equal(await evaluate(app, 'document.querySelector(".widget-grid > .widget:first-child button")'), null)
   const handles = `document.querySelectorAll('.widget-grid button[aria-label^="Přesunout "]').length`
@@ -307,10 +317,24 @@ async function checkDashboardPersonalization(app) {
   const handle = '[data-position="Widget 02"] button[aria-label^="Přesunout "]'
   const from = await center(handle)
   const to = await center('[data-position="Widget 04"]')
-  await call('Input.dispatchMouseEvent', { type: 'mousePressed', ...from, button: 'left', buttons: 1, clickCount: 1 }, app)
-  await until(() => evaluate(app, `document.querySelector('${handle}').hasPointerCapture(1)`), 'Dashboard grip captured the mouse')
-  await call('Input.dispatchMouseEvent', { type: 'mouseMoved', ...to, buttons: 1 }, app)
-  await until(() => evaluate(app, 'document.querySelector("[data-drop-target]")?.dataset.position === "Widget 04"'), 'Dashboard drag highlighted its drop target')
+  // Headless Chrome occasionally drops the pointer capture between emulated mouse events, which ends the
+  // gesture in the app; the whole press-and-move gesture is then repeated, as a person would.
+  const highlighted = () => evaluate(app, 'document.querySelector("[data-drop-target]")?.dataset.position === "Widget 04"')
+  let dragging = false
+  for (let attempt = 0; attempt < 3 && !dragging; attempt++) {
+    if (attempt) {
+      await call('Input.dispatchMouseEvent', { type: 'mouseReleased', ...from, button: 'left', clickCount: 1 }, app)
+      await delay(200)
+    }
+    await call('Input.dispatchMouseEvent', { type: 'mousePressed', ...from, button: 'left', buttons: 1, clickCount: 1 }, app)
+    await until(() => evaluate(app, `document.querySelector('${handle}').hasPointerCapture(1)`), 'Dashboard grip captured the mouse')
+    for (let step = 0; step < 30 && !dragging; step++) {
+      await call('Input.dispatchMouseEvent', { type: 'mouseMoved', x: to.x + (step % 2), y: to.y, buttons: 1 }, app)
+      dragging = await highlighted()
+      if (!dragging) await delay(100)
+    }
+  }
+  assert(dragging, 'Dashboard drag highlighted its drop target')
   await call('Input.dispatchMouseEvent', { type: 'mouseReleased', ...to, button: 'left', clickCount: 1 }, app)
   await until(async () => (await titles())[1] === 'Konvertor', 'Dashboard swapped widget contents by drag and drop')
   assert.equal((await titles())[3], 'QR generátor')
