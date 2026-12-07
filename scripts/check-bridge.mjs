@@ -193,14 +193,19 @@ async function checkDashboard(app) {
     for (const { action } of layout.widgets.slice(1)) {
       assert.deepEqual(action, { title: 'Otevřít nástroj', width: 28, height: 28, disabled: true, aligned: true })
     }
-    assert(layout.widgets.every((widget, index) => {
-      const column = layout.widgets[index % 2]
-      const row = layout.widgets[index - index % 2]
-      return widget.top === row.top && widget.height === row.height && widget.left === column.left &&
-        Math.abs(widget.width - layout.widgets[0].width) < 0.05
-    }), `Dashboard has two equal columns and three rows at ${width} × ${height}`)
-    assert(layout.widgets[0].height > layout.widgets[2].height)
-    assert(Math.abs(layout.widgets[2].height - layout.widgets[4].height) < 0.05)
+    const [w01, w02, w03, w04, w05, w06] = layout.widgets
+    const near = (a, b) => Math.abs(a - b) < 0.05
+    const half = w01.width
+    const bottom = widget => widget.top + widget.height
+    assert(
+      [w02, w03, w05].every(widget => near(widget.width, half)) &&
+      near(w01.top, w02.top) && near(w01.height, w02.height) &&
+      near(w03.left, w01.left) && near(w05.left, w01.left) && near(w03.height, w05.height) &&
+      w01.height > w03.height &&
+      near(w04.left, w02.left) && near(w06.left + w06.width, w02.left + w02.width) &&
+      near(w04.width, w06.width) && w04.width < half / 2 &&
+      [w04, w06].every(widget => near(widget.top, w03.top) && near(bottom(widget), bottom(w05))),
+      `Dashboard keeps 01, 02, 03 and 05 at half width with 04 and 06 as equal tall widgets at ${width} × ${height}`)
     assert.equal(layout.scrollHeight, layout.viewportHeight, `Dashboard fits without vertical scroll at ${width} × ${height}`)
     assert(Math.abs(layout.gridBottom + layout.padding - height) < 0.05, 'Dashboard fills the available height')
   }
