@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<title>AXO – přístup k webu</title>
+<style>
+  body { margin: 0; font: 14px/1.5 system-ui, sans-serif; color: #171717; background: #fff; }
+  main { padding: 20px 24px; }
+  h1 { font-size: 17px; margin: 0 0 8px; }
+  ul { padding-left: 18px; margin: 8px 0 12px; word-break: break-all; }
+  p { margin: 0 0 10px; color: #404040; }
+  .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+  button { border: 1px solid #171717; border-radius: 6px; padding: 7px 12px; font: inherit; background: #fff; color: #171717; cursor: pointer; }
+  button.primary { background: #171717; color: #fff; }
+  button:disabled { opacity: .4; cursor: default; }
+</style>
+</head>
+<body>
+<main>
+  <h1>AXO žádá o přístup k webu</h1>
+  <p id="status">Načítání žádosti…</p>
+  <ul id="hosts"></ul>
+  <p>Přístup umožní číst stránky, obrázky a data těchto domén pro nástroje AXO. Odebrat ho můžete kdykoli v nastavení AXO nebo v nastavení rozšíření v Chromu.</p>
+  <div class="actions">
+    <button type="button" class="primary" data-choice="session" disabled>Povolit pro tuto relaci</button>
+    <button type="button" data-choice="persistent" disabled>Povolit trvale</button>
+    <button type="button" data-choice="deny" disabled>Zamítnout</button>
+  </div>
+</main>
+<script type="module" src="access.js"></script>
+</body>
+</html>

@@ -1,7 +1,8 @@
 import { parseAppMessage } from './protocol.js'
+import { missingAccess } from './siteAccess.js'
 /** @typedef {{id: string, hex: string, at: number, copied: boolean}} PickedColor */
 /** @typedef {{id: string, tabId: number, url: string}} Target */
-/** @typedef {{owner?: chrome.runtime.Port, windowId: number, appTabId?: number, timer: number, target?: Target, revision: number}} Selection */
+/** @typedef {{owner?: chrome.runtime.Port, windowId: number, appTabId?: number, timer: number, target?: Target, revision: number, waiting?: number}} Selection */
 
 const ports = new Set()
 /** @type {Selection | undefined} */
@@ -175,6 +176,7 @@ async function pickInTab(session, tabId, mode) {
   const revision = ++session.revision
   removePicker(session.target)
   session.target = undefined
+  session.waiting = undefined
   const tab = await chrome.tabs.get(tabId).catch(() => undefined)
   if (selection !== session || session.revision !== revision) return
   if (!tab?.active || tab.incognito || !tab.url || !/^https?:\/\//i.test(tab.url)) {
@@ -194,8 +196,27 @@ async function pickInTab(session, tabId, mode) {
       if (selection === session) stop()
     } else stop(result?.error ?? 'Výběr barvy byl zrušen.')
   } catch {
-    if (selection === session && session.target === target) stop('Na této kartě se pipetu nepodařilo spustit.')
+    if (selection !== session || session.target !== target) return
+    // Without access to the site, the user's click on AXO (or the shortcut) grants this tab.
+    const blocked = session.owner && await missingAccess(target.url)
+    if (selection !== session || session.target !== target) return
+    if (!blocked || !session.owner) {
+      stop('Na této kartě se pipetu nepodařilo spustit.')
+      return
+    }
+    session.target = undefined
+    session.waiting = tabId
+    send(session.owner, { type: 'AXO_COLOR_STATE', state: 'armed',
+      message: 'AXO nemá přístup k tomuto webu. Klikněte na ikonu AXO v liště prohlížeče nebo stiskněte Alt + Shift + C.' })
   }
+}
+
+/** The user clicked AXO on a tab the armed picker is waiting for. @param {chrome.tabs.Tab} tab */
+export function grantColorPicker(tab) {
+  const session = selection
+  if (!session?.owner || tab.id === undefined || session.waiting !== tab.id || session.windowId !== tab.windowId) return false
+  void pickInTab(session, tab.id, 'confirm')
+  return true
 }
 
 chrome.tabs.onActivated.addListener(({ tabId, windowId }) => {
@@ -203,6 +224,7 @@ chrome.tabs.onActivated.addListener(({ tabId, windowId }) => {
   if (!session?.owner || session.windowId !== windowId) return
   if (tabId === session.appTabId) {
     session.revision++
+    session.waiting = undefined
     removePicker(session.target)
     session.target = undefined
   } else {

@@ -33,7 +33,7 @@ export function App() {
       onSelectPage={onSelectPage} indexStatus={indexStatus}>
       {route.section === '/dashboard' && <Dashboard connection={page.connection} searchIndex={searchIndex} onSearch={searchFromDashboard} />}
       {route.section === '/workspace' && <Workspace />}
-      {route.section === '/settings' && <Settings />}
+      {route.section === '/settings' && <Settings connection={page.connection} access={page.access} />}
       <ToolScreens route={route} page={page} url={url} port={port} colorAction={setColorAction}
         dashboardSearch={dashboardSearch} onIndexChange={setSearchIndex} />
     </AppShell>

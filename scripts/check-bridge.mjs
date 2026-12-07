@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -10,6 +10,7 @@ import { unzipSync } from 'fflate'
 import { checkQr } from './check-qr.mjs'
 
 const appUrl = 'https://iriskax.github.io/AXO-App/'
+const bridgeId = 'hlcfcfhdndlpgikicmaanmjalmmekedd'
 const manifest = JSON.parse(await readFile('extension/manifest.json', 'utf8'))
 const fixturePng = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAwAAAAICAIAAABChommAAAAEUlEQVR4nGNQcukgiBhGFQEAduVZQWv1vNAAAAAASUVORK5CYII=', 'base64')
 const server = createServer((request, response) => {
@@ -38,6 +39,14 @@ const server = createServer((request, response) => {
       body { height: 1600px; background: linear-gradient(#224488 0 50%, #882244 50%) }
       #target { position:absolute; left:40px; top:80px; width:180px; height:120px; background:#22aa44 }
     </style><div id="target"></div>`)
+    return
+  }
+  if (page === '/access-fixture') {
+    // One image from the page's own site and one from another site (localhost), without CORS headers.
+    const port = request.headers.host.split(':')[1]
+    response.writeHead(200, { 'Content-Type': 'text/html' })
+    response.end(`<!doctype html><title>Access fixture</title><img src="/image/own.png?variant=original" alt="own">
+      <img src="http://localhost:${port}/image/other.png?variant=original" alt="other">`)
     return
   }
   if (page === '/redirect') {
@@ -173,6 +182,20 @@ async function serveApp({ params, sessionId }) {
     responseHeaders: [{ name: 'Content-Type', value: mime }],
     body: body.toString('base64'),
   }, sessionId)
+}
+
+/**
+ * Data Bridge starts without access to any website and asks the user per site. Without a display Chrome
+ * cannot confirm its permission dialog, so the headless checks load a copy with access to the test sites
+ * granted in advance, as after the user allowed them persistently. The dialog itself, refusal, session and
+ * persistent access and removal are checked with the real manifest under Xvfb (checkSiteAccess).
+ */
+let bridgeCopies = 0
+async function bridgeWithAccess(patterns = ['http://127.0.0.1/*']) {
+  const copy = join(profile, `bridge-${++bridgeCopies}`)
+  await cp(resolve('extension'), copy, { recursive: true })
+  await writeFile(join(copy, 'manifest.json'), JSON.stringify({ ...manifest, host_permissions: patterns }))
+  return copy
 }
 
 async function newPage(url, intercept = false) {
@@ -871,6 +894,20 @@ async function checkColorPickerOnTab() {
   await until(() => evaluate(target, 'document.title === "Color fixture"'), 'same-window color fixture')
   await delay(400)
 
+  // Without access to the site, the armed picker waits for the user's click on AXO (activeTab).
+  await arm()
+  await switchTab()
+  await until(async () => (await text()).includes('AXO nemá přístup k tomuto webu'), 'picker asks for a click on AXO')
+  assert(!(await promptOpen()))
+  execFileSync('xdotool', ['key', 'alt+shift+s'])
+  await until(promptOpen, 'control after the click on AXO')
+  execFileSync('xdotool', ['key', 'Escape'])
+  await until(async () => (await text()).includes('Výběr barvy byl zrušen.'), 'picker without access dismissed')
+  await focusApp()
+  // Persistent access to the site: the picker opens on the tab directly from now on.
+  await allowSite(app, fixture, 'persistent')
+  await focusApp()
+
   await arm()
   await until(async () => (await text()).includes('Přepněte na cílovou kartu'), 'header armed without native lock')
   await switchTab()
@@ -938,6 +975,123 @@ async function checkColorPickerOnTab() {
   await until(() => evaluate(app, 'Boolean(document.querySelector("main > .dashboard"))'), 'AXO reload')
   assert.deepEqual(await history(), before)
   console.log('Verified actual pixels on another tab in the same window, native shortcut, clipboard, history and Escape.')
+}
+
+/** Chrome's permission dialog: Deny has the focus; Tab moves to Allow. */
+async function answerChromeDialog(allow) {
+  await delay(1200)
+  for (const key of allow ? ['Tab', 'Return'] : ['Escape']) {
+    execFileSync('xdotool', ['key', key])
+    await delay(300)
+  }
+}
+
+/** Grants access to the origin from AXO's page through the access page and Chrome's dialog. */
+async function allowSite(app, origin, choice) {
+  await evaluate(app, `(() => {
+    const port = chrome.runtime.connect(${JSON.stringify(bridgeId)}, { name: 'AXO_DATA_V2' })
+    window.axoAllow = { port, granted: undefined }
+    port.onMessage.addListener((message) => { if (message.type === 'AXO_ACCESS_RESULT') window.axoAllow.granted = message.granted })
+    port.postMessage({ type: 'AXO_ACCESS_REQUEST', id: 1, origins: [${JSON.stringify(new URL(origin).origin)}] })
+  })()`)
+  await (await accessPage(bridgeId)).choose(choice)
+  await answerChromeDialog(true)
+  await until(() => evaluate(app, 'window.axoAllow.granted === true'), `access to ${origin} granted`)
+  await evaluate(app, 'window.axoAllow.port.disconnect()')
+}
+
+/**
+ * Web access with the real manifest and Chrome's own permission dialog (Xvfb): refusal on the access page
+ * and in Chrome, access for the session and persistent access, reuse on the same site, cross-origin
+ * images, the end of session access when the extension starts again, and removal in AXO.
+ */
+async function checkSiteAccess() {
+  const other = `http://localhost:${new URL(fixture).port}`
+  const subject = await newPage(fixture + '/open')
+  await until(() => evaluate(subject, 'document.title.includes("Fixture /open")'), 'fixture without access')
+  const app = await newPage(appUrl, true)
+  const panel = '[role=tabpanel]:not([hidden])'
+  const notice = (origin) => `document.querySelector('${panel} [data-access=${JSON.stringify(origin)}]')`
+  const panelText = () => evaluate(app, `document.querySelector('${panel}')?.textContent ?? ''`)
+  await until(() => evaluate(app, 'document.querySelector(".url-trigger")?.textContent.trim() === "Choose URL"'), 'app ready')
+  await evaluate(app, 'document.querySelector(".url-trigger").click()')
+  await until(() => evaluate(app, 'document.querySelector(".url-dialog")?.textContent.includes("Fixture /open")'), 'fixture in URL picker')
+  await evaluate(app, `Array.from(document.querySelectorAll('.url-dialog button')).find(button => button.textContent.includes('Fixture /open')).click()`)
+  await openTool(app, 'SEO/GEO')
+  await evaluate(app, `Array.from(document.querySelectorAll('[role=tab]')).find(tab => tab.textContent.trim() === 'Metadata').click()`)
+  await until(() => evaluate(app, `Boolean(${notice(fixture)})`), 'metadata asks for access to the fixture site')
+  const ask = () => evaluate(app, `${notice(fixture)}.querySelector('button').click()`)
+  const refused = () => until(async () => (await panelText()).includes('Přístup nebyl povolen.'), 'refusal shown in AXO')
+
+  // Refused on the access page, then in Chrome's own dialog.
+  await ask()
+  await (await accessPage(bridgeId)).choose('deny')
+  await refused()
+  await ask()
+  await (await accessPage(bridgeId)).choose('session')
+  await answerChromeDialog(false)
+  await refused()
+  assert(!(await panelText()).includes('Metadata /open'))
+
+  // Allowed for this session: the page is read again without another step.
+  await ask()
+  await (await accessPage(bridgeId)).choose('session')
+  await answerChromeDialog(true)
+  await until(async () => (await panelText()).includes('Metadata /open'), 'page read after access was granted')
+  // The same site again: another page of the tab and an address opened by AXO, without asking.
+  await call('Page.navigate', { url: fixture + '/changed' }, subject)
+  await until(async () => (await panelText()).includes('Metadata /changed'), 'granted site reused after navigation')
+  await evaluate(app, 'document.querySelector(".url-trigger").click()')
+  await evaluate(app, `const input = document.querySelector('#manual-url')
+    input.value = ${JSON.stringify(fixture + '/manual')}; input.form.requestSubmit()`)
+  await until(async () => (await panelText()).includes('Metadata /manual'), 'granted site reused for an address')
+
+  // Cross-origin images: the other site is named and allowed persistently; its image then loads.
+  await call('Page.navigate', { url: fixture + '/access-fixture' }, subject)
+  await evaluate(app, 'document.querySelector(".url-trigger").click()')
+  await until(() => evaluate(app, 'document.querySelector(".url-dialog")?.textContent.includes("Access fixture")'), 'image fixture in URL picker')
+  await evaluate(app, `Array.from(document.querySelectorAll('.url-dialog button')).find(button => button.textContent.includes('Access fixture')).click()`)
+  await openTool(app, 'Obrázky')
+  await evaluate(app, `Array.from(document.querySelectorAll('[role=tab]')).find(tab => tab.textContent.trim() === 'Obrázky z webu').click()`)
+  await until(() => evaluate(app, `Boolean(${notice(other)})`), 'images name the other site')
+  assert(!(await evaluate(app, `Boolean(${notice(fixture)})`)), 'the granted site is not named')
+  await evaluate(app, `${notice(other)}.querySelector('button').click()`)
+  await (await accessPage(bridgeId)).choose('persistent')
+  await answerChromeDialog(true)
+  await until(() => evaluate(app, `!${notice(other)}`), 'images without missing access')
+  const image = await settle(app, `new Promise((resolve) => {
+    const port = chrome.runtime.connect(${JSON.stringify(bridgeId)}, { name: 'AXO_DATA_V2' })
+    port.onMessage.addListener((message) => {
+      if (message.type === 'AXO_TABS') {
+        const tab = message.tabs.find(({ url }) => url.endsWith('/access-fixture'))
+        if (tab) port.postMessage({ type: 'AXO_METADATA', id: 1, source: { kind: 'tab', tabId: tab.id } })
+      }
+      if (message.type === 'AXO_RESULT') port.postMessage({ type: 'AXO_IMAGE', id: 2, capture: message.result.imageCapture, index: 1, mode: 'file' })
+      if (message.type === 'AXO_IMAGE_RESULT') { port.disconnect(); resolve(message) }
+    })
+  })`)
+  assert.equal(image.image?.format, 'image/png', 'cross-origin image loaded with access')
+
+  // Settings: session and persistent access; a new start of the extension ends the session access.
+  await evaluate(app, `document.querySelector('header a[href="#/settings"]').click()`)
+  const grant = (pattern) => evaluate(app, `document.querySelector('[data-pattern=${JSON.stringify(pattern)}]')?.textContent ?? ''`)
+  await until(async () => (await grant('http://127.0.0.1/*')).includes('jen pro tuto relaci') &&
+    (await grant('http://localhost/*')).includes('trvale'), 'settings list session and persistent access')
+  // Loading the extension again starts it like a new browser session: storage.session is empty, granted
+  // permissions remain.
+  await call('Extensions.loadUnpacked', { path: resolve('extension') })
+  await call('Page.bringToFront', {}, app)
+  await until(async () => {
+    await evaluate(app, 'window.dispatchEvent(new Event("focus"))')
+    return !(await grant('http://127.0.0.1/*')) && (await grant('http://localhost/*')).includes('trvale')
+  }, 'session access ended, persistent access kept')
+
+  // Removal in AXO.
+  await evaluate(app, `document.querySelector('[data-pattern="http://localhost/*"] button').click()`)
+  await until(() => evaluate(app, `document.querySelector('[data-access-grants="0"]')?.textContent.includes('nemá přístup')`), 'access removed')
+  await call('Target.closeTarget', { targetId: (await call('Target.getTargetInfo', {}, subject)).targetInfo.targetId })
+  await call('Target.closeTarget', { targetId: (await call('Target.getTargetInfo', {}, app)).targetInfo.targetId })
+  console.log('Verified site access in Chrome\'s dialog: refusal, session and persistent access, reuse on the site, cross-origin images, end of session access and removal.')
 }
 
 async function checkScreenshots() {
@@ -1098,7 +1252,7 @@ async function checkScreenshots() {
 
 async function checkPublicImages() {
   const pageUrl = process.env.AXO_PUBLIC_IMAGES
-  const { id } = await call('Extensions.loadUnpacked', { path: resolve('extension') })
+  const { id } = await call('Extensions.loadUnpacked', { path: await bridgeWithAccess(['https://*/*']) })
   const subject = await newPage(pageUrl)
   await until(() => evaluate(subject, `location.hostname === new URL(${JSON.stringify(pageUrl)}).hostname &&
     document.readyState === 'complete' && document.images.length > 10`), 'O2 Oneplay live DOM')
@@ -1227,12 +1381,18 @@ async function checkLegacyVisibility() {
     select.dispatchEvent(new Event('change', { bubbles: true }))
   })()`)
   assert(await evaluate(app, 'document.querySelector("[role=tabpanel]:not([hidden]) article img").src.includes("variant=original")'))
-  console.log('Legacy bridge reports an unavailable visibility filter and still exposes the collected image in All.')
+  // A bridge older than site access has access to every site: AXO asks for nothing and says so in Settings.
+  assert(!(await evaluate(app, 'Boolean(document.querySelector("[data-access]"))')), 'no access request with a legacy bridge')
+  await openTool(app, 'Hledání')
+  assert(!(await evaluate(app, 'Boolean(document.querySelector("[data-access]"))')))
+  await evaluate(app, `document.querySelector('header a[href="#/settings"]').click()`)
+  await until(() => evaluate(app, 'document.querySelector("[aria-label=Settings]")?.textContent.includes("má přístup ke všem webům")'), 'legacy access explained')
+  console.log('Legacy bridge reports an unavailable visibility filter and still exposes the collected image in All; it needs no site access requests.')
 }
 
 async function run() {
   await call('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: join(profile, 'downloads') })
-  const { id } = await call('Extensions.loadUnpacked', { path: resolve('extension') })
+  const { id } = await call('Extensions.loadUnpacked', { path: await bridgeWithAccess() })
   assert.equal(id, 'hlcfcfhdndlpgikicmaanmjalmmekedd')
   const existing = await newPage(fixture + '/open?private=omit')
   await until(() => evaluate(existing, 'document.title.includes("Fixture /open")'), 'open fixture')
@@ -1526,6 +1686,7 @@ async function run() {
   await checkSiteSearch(app, click)
   await checkExtensionFoundation(app, id)
   await checkDomainIdentity(app)
+  await checkSiteAccessHeadless(app, id)
 }
 
 /** Page captures are stored as assets unique per domain, with every occurrence on every page. */
@@ -1860,7 +2021,7 @@ async function checkExtensionFoundation(app, extensionId) {
   const bridge = JSON.stringify(extensionId)
   const hello = await settle(app, `new Promise((resolve) => chrome.runtime.sendMessage(${bridge}, { type: 'AXO_HELLO' }, resolve))`)
   assert.deepEqual([hello.protocol, hello.version], [2, manifest.version])
-  assert.deepEqual(hello.capabilities, ['metadata', 'tabs', 'images', 'screenshots', 'color-picker', 'site-fetch', 'page-query', 'native-app'])
+  assert.deepEqual(hello.capabilities, ['metadata', 'tabs', 'images', 'screenshots', 'color-picker', 'site-fetch', 'page-query', 'native-app', 'site-access'])
   assert.equal(await settle(app, `new Promise((resolve) => chrome.runtime.sendMessage(${bridge}, { type: 'AXO_HELLO', extra: 1 }, resolve))`), undefined,
     'a hello in another shape gets no answer')
 
@@ -1903,6 +2064,116 @@ async function checkExtensionFoundation(app, extensionId) {
     pageUrl === fixture + '/nofollow' && channel === 'variant'), 'native asset evidence')
   await call('Target.closeTarget', { targetId: (await call('Target.getTargetInfo', {}, native)).targetInfo.targetId })
   console.log('Typed protocol: capabilities, strict validation and closed foreign ports; native AXO page connected, read a tab and stored evidence locally.')
+}
+
+/** Opens the extension's access page for the pending request. */
+async function accessPage(extensionId) {
+  let page
+  await until(async () => (page = (await call('Target.getTargets')).targetInfos
+    .find(({ url }) => url.startsWith(`chrome-extension://${extensionId}/access.html#`))), 'access page')
+  const { sessionId } = await call('Target.attachToTarget', { targetId: page.targetId, flatten: true })
+  await until(() => evaluate(sessionId, `document.querySelector('button[data-choice]')?.disabled === false`), 'access request loaded')
+  return { session: sessionId, targetId: page.targetId,
+    choose: (choice) => trustedClick(sessionId, `document.querySelector('button[data-choice=${choice}]')`) }
+}
+
+async function accessPageOpen(extensionId) {
+  return (await call('Target.getTargets')).targetInfos.some(({ url }) => url.startsWith(`chrome-extension://${extensionId}/access.html`))
+}
+
+/**
+ * Web access in the headless run: the bridge copy has access only to 127.0.0.1 (bridgeWithAccess).
+ * Other sites are reported as missing access, the access page records a refusal, and AXO offers the request.
+ */
+async function checkSiteAccessHeadless(app, extensionId) {
+  assert.equal(manifest.host_permissions, undefined, 'no access to any website by default')
+  assert.deepEqual(manifest.optional_host_permissions, ['http://*/*', 'https://*/*'])
+  assert.deepEqual(manifest.permissions, ['tabs', 'scripting', 'activeTab', 'clipboardWrite', 'storage'])
+  const other = `http://localhost:${new URL(fixture).port}`
+  const subject = await newPage(fixture + '/access-fixture')
+  await until(() => evaluate(subject, 'document.title === "Access fixture"'), 'access fixture')
+  const { targetInfo: { targetId: subjectTarget } } = await call('Target.getTargetInfo', {}, subject)
+
+  await evaluate(app, `(() => {
+    const port = chrome.runtime.connect(${JSON.stringify(extensionId)}, { name: 'AXO_DATA_V2' })
+    window.axoAccessTest = { port, messages: [] }
+    port.onMessage.addListener((message) => window.axoAccessTest.messages.push(message))
+  })()`)
+  const post = (message) => evaluate(app, `window.axoAccessTest.port.postMessage(${JSON.stringify(message)})`)
+  const reply = async (type, id) => {
+    let found
+    await until(async () => (found = await evaluate(app, `window.axoAccessTest.messages.find((message) =>
+      message.type === ${JSON.stringify(type)} && message.id === ${JSON.stringify(id)})`)), `${type} ${id}`)
+    return found
+  }
+  await until(() => evaluate(app, `window.axoAccessTest.messages.some(({ type }) => type === 'AXO_ACCESS')`), 'granted access listed')
+  assert.deepEqual(await evaluate(app, `window.axoAccessTest.messages.find(({ type }) => type === 'AXO_ACCESS').grants`),
+    [{ pattern: 'http://127.0.0.1/*', persistent: true }])
+
+  // A page of another site is not opened at all; the result names the site to ask for.
+  post({ type: 'AXO_METADATA', id: 41, source: { kind: 'url', url: other + '/open' } })
+  assert.deepEqual((await reply('AXO_RESULT', 41)).result, { error: 'AXO nemá přístup k webu ' + new URL(other).host + '.', access: other })
+  assert(!(await call('Target.getTargets')).targetInfos.some(({ url }) => url.startsWith(other)), 'no tab opened without access')
+
+  // Images: the own site loads, another site without CORS reports the missing access.
+  const tabId = await evaluate(app, `window.axoAccessTest.messages.findLast(({ type }) => type === 'AXO_TABS')
+    .tabs.find(({ url }) => url.endsWith('/access-fixture')).id`)
+  post({ type: 'AXO_METADATA', id: 42, source: { kind: 'tab', tabId } })
+  const capture = (await reply('AXO_RESULT', 42)).result
+  assert.deepEqual(capture.data.images.map(({ alt }) => alt), ['own', 'other'])
+  post({ type: 'AXO_IMAGE', id: 43, capture: capture.imageCapture, index: 0, mode: 'metadata' })
+  post({ type: 'AXO_IMAGE', id: 44, capture: capture.imageCapture, index: 1, mode: 'metadata' })
+  assert.equal((await reply('AXO_IMAGE_RESULT', 43)).image.format, 'image/png')
+  assert.equal((await reply('AXO_IMAGE_RESULT', 44)).access, other)
+
+  // Site search needs access to www.o2.cz; nothing is fetched without it. Other addresses stay blocked.
+  post({ type: 'AXO_SITE_FETCH', id: 45, url: 'https://www.o2.cz/robots.txt' })
+  post({ type: 'AXO_SITE_FETCH', id: 46, url: other + '/open' })
+  assert.deepEqual([(await reply('AXO_SITE_RESULT', 45)).kind, (await reply('AXO_SITE_RESULT', 45)).access], ['access', 'https://www.o2.cz'])
+  assert.deepEqual([(await reply('AXO_SITE_RESULT', 46)).kind, (await reply('AXO_SITE_RESULT', 46)).access], ['blocked', undefined])
+
+  // Requests: only bare origins are accepted; an existing grant needs no decision; the user can refuse or close.
+  post({ type: 'AXO_ACCESS_REQUEST', id: 47, origins: [other + '/path'] })
+  post({ type: 'AXO_ACCESS_REQUEST', id: 48, origins: ['https://127.0.0.1'.replace('https', 'http')] })
+  assert.equal((await reply('AXO_ACCESS_RESULT', 48)).granted, true)
+  assert(!(await accessPageOpen(extensionId)), 'no access page for a malformed or granted request')
+  post({ type: 'AXO_ACCESS_REQUEST', id: 49, origins: [other] })
+  const refusal = await accessPage(extensionId)
+  assert.equal(await evaluate(refusal.session, 'document.querySelector("#hosts").textContent'), 'http://' + new URL(other).hostname)
+  await refusal.choose('deny')
+  assert.equal((await reply('AXO_ACCESS_RESULT', 49)).granted, false)
+  await until(async () => !(await accessPageOpen(extensionId)), 'access page closed after refusal')
+  post({ type: 'AXO_ACCESS_REQUEST', id: 50, origins: [other] })
+  await call('Target.closeTarget', { targetId: (await accessPage(extensionId)).targetId })
+  assert.equal((await reply('AXO_ACCESS_RESULT', 50)).granted, false)
+  post({ type: 'AXO_ACCESS_REVOKE', pattern: 'not a pattern' })
+  await evaluate(app, 'window.axoAccessTest.port.disconnect()')
+
+  // AXO offers the request where access is missing and lists the granted sites with their removal.
+  await call('Page.bringToFront', {}, app)
+  await until(() => evaluate(app, `document.body.textContent.includes('Connected · v${manifest.version}')`), 'AXO connected in front')
+  await evaluate(app, 'document.querySelector(".url-trigger").click()')
+  await evaluate(app, `const input = document.querySelector('#manual-url')
+    input.value = ${JSON.stringify(other + '/open')}; input.form.requestSubmit()`)
+  await openTool(app, 'SEO/GEO')
+  await evaluate(app, `Array.from(document.querySelectorAll('[role=tab]')).find(tab => tab.textContent.trim() === 'Metadata').click()`)
+  await until(() => evaluate(app, `document.querySelector('[data-access=${JSON.stringify(other)}] button')?.textContent.includes('Povolit přístup')`),
+    'metadata offers access to the other site')
+  await evaluate(app, 'document.querySelector(".url-trigger").click()')
+  await until(() => evaluate(app, 'document.querySelector(".url-dialog")?.textContent.includes("Access fixture")'), 'access fixture in URL picker')
+  await evaluate(app, `Array.from(document.querySelectorAll('.url-dialog button')).find(button => button.textContent.includes('Access fixture')).click()`)
+  await openTool(app, 'Obrázky')
+  await evaluate(app, `Array.from(document.querySelectorAll('[role=tab]')).find(tab => tab.textContent.trim() === 'Obrázky z webu').click()`)
+  await until(() => evaluate(app, `Boolean(document.querySelector('[role=tabpanel]:not([hidden]) [data-access=${JSON.stringify(other)}]'))`),
+    'images name the site without access')
+  await openTool(app, 'Hledání')
+  await until(() => evaluate(app, `Boolean(document.querySelector('[aria-label="Hledání"] [data-access="https://www.o2.cz"]'))`), 'search asks for www.o2.cz')
+  assert(await evaluate(app, `Array.from(document.querySelectorAll('[aria-label="Hledání"] button'))
+    .find(button => button.textContent.trim() === 'Načíst URL ze sitemap').disabled`), 'collecting waits for access')
+  await evaluate(app, `document.querySelector('header a[href="#/settings"]').click()`)
+  await until(() => evaluate(app, `document.querySelector('[data-pattern="http://127.0.0.1/*"]')?.textContent.includes('trvale')`), 'settings list the granted site')
+  await call('Target.closeTarget', { targetId: subjectTarget })
+  console.log('Site access: no default access; missing access reported for pages, cross-origin images and site search; refusal and closed request; AXO offers access and lists grants.')
 }
 
 /**
@@ -2002,7 +2273,7 @@ async function checkPublicIdentifiers() {
 
 /** Only the shared data layer: asset evidence from page captures and migration of the local index. */
 async function checkDataOnly() {
-  const { id } = await call('Extensions.loadUnpacked', { path: resolve('extension') })
+  const { id } = await call('Extensions.loadUnpacked', { path: await bridgeWithAccess() })
   const existing = await newPage(fixture + '/open')
   await until(() => evaluate(existing, 'document.title.includes("Fixture /open")'), 'open fixture')
   const app = await newPage(appUrl, true)
@@ -2020,6 +2291,7 @@ async function checkDataOnly() {
   await checkSiteSearch(app, click)
   await checkExtensionFoundation(app, id)
   await checkDomainIdentity(app)
+  await checkSiteAccessHeadless(app, id)
 }
 
 const cutoff = setTimeout(() => browser.kill('SIGTERM'), 120000)
@@ -2031,6 +2303,7 @@ try {
     if (process.env.AXO_SCREENSHOT_ONLY) {
       await checkScreenshots()
       await checkColorPicker()
+      await checkSiteAccess()
       return checkColorPickerOnTab()
     }
     if (process.env.AXO_EDITOR_ONLY) return checkEditor()

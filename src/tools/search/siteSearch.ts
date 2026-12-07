@@ -314,7 +314,8 @@ export async function readSitemaps(port: BridgePort, signal: AbortSignal, progre
         if (eligible) urls.add(eligible)
       }
     } catch (error) {
-      if (error instanceof FetchError && error.kind === 'stopped') throw error
+      // Without access to the site no sitemap can be read; the reason is reported instead.
+      if (error instanceof FetchError && (error.kind === 'stopped' || error.kind === 'access')) throw error
       failed.push(sitemap)
     }
     progress(seen.size)

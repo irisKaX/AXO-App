@@ -1,4 +1,7 @@
-import { useEffect, useEffectEvent, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
+import { patternCovers } from '../../../extension/protocol.js'
+import { supports } from './capabilities'
+import type { AccessGrant, SiteAccess } from './siteAccess'
 import {
   connectToBridge, openBridge, post, type BridgeEvent, type BridgeStatus, type BrowserTab, type Capture,
   type PageSelection,
@@ -11,6 +14,16 @@ export function useBridge(selection: PageSelection | null) {
   const [result, setResult] = useState<{ selection: PageSelection; capture: Capture }>()
   const requestId = useRef(0)
   const pending = useRef<{ id: number; source: PageSelection } | null>(null)
+  const [grants, setGrants] = useState<AccessGrant[]>([])
+  const accessRequests = useRef(new Map<number, (granted: boolean) => void>())
+  const nextAccess = useRef(0)
+  const resultRef = useRef(result)
+  resultRef.current = result
+
+  function settleAccess() {
+    for (const resolve of accessRequests.current.values()) resolve(false)
+    accessRequests.current.clear()
+  }
 
   function request(channel: chrome.runtime.Port, source: PageSelection | null) {
     const id = ++requestId.current
@@ -33,6 +46,19 @@ export function useBridge(selection: PageSelection | null) {
     }
     if (message.type === 'AXO_TAB_CHANGED' && selection?.kind === 'tab' && selection.tabId === message.tabId) {
       request(channel, selection)
+    }
+    if (message.type === 'AXO_ACCESS') {
+      setGrants(message.grants)
+      // A page that failed for lack of access is read again once the user has granted it.
+      const failed = resultRef.current?.selection === selection ? resultRef.current?.capture : undefined
+      const missing = failed && 'access' in failed ? failed.access : undefined
+      if (missing && selection && message.grants.some(({ pattern }) => patternCovers(pattern, missing + '/'))) {
+        request(channel, selection)
+      }
+    }
+    if (message.type === 'AXO_ACCESS_RESULT') {
+      accessRequests.current.get(message.id)?.(message.granted)
+      accessRequests.current.delete(message.id)
     }
     if (message.type === 'AXO_RESULT' && selection && pending.current?.source === selection &&
         message.id === pending.current.id) {
@@ -68,6 +94,8 @@ export function useBridge(selection: PageSelection | null) {
           setResult(undefined)
           setPort(undefined)
           setTabs([])
+          setGrants([])
+          settleAccess()
           setStatus({ label: 'Not connected' })
         })
         setPort(active)
@@ -104,6 +132,26 @@ export function useBridge(selection: PageSelection | null) {
     if (port) request(port, selection)
   }, [port, selection])
 
+  const managed = supports(status, 'site-access')
+  const access = useMemo<SiteAccess>(() => ({
+    managed,
+    grants,
+    request: (origins) => new Promise<boolean>((resolve) => {
+      if (!port || !managed || !origins.length) return resolve(false)
+      const id = ++nextAccess.current
+      accessRequests.current.set(id, resolve)
+      try {
+        post(port, { type: 'AXO_ACCESS_REQUEST', id, origins })
+      } catch {
+        accessRequests.current.delete(id)
+        resolve(false)
+      }
+    }),
+    revoke: (pattern) => {
+      try { if (port && managed) post(port, { type: 'AXO_ACCESS_REVOKE', pattern }) } catch { /* The bridge disconnected. */ }
+    },
+  }), [port, managed, grants])
+
   const capture = result?.selection === selection ? result.capture : undefined
-  return { status, tabs, capture, port, reading: Boolean(port && selection && !capture) }
+  return { status, tabs, capture, port, access, reading: Boolean(port && selection && !capture) }
 }

@@ -3,7 +3,7 @@ import { post, type BridgePort } from './bridge'
 
 export type { FetchedPage }
 export class FetchError extends Error {
-  constructor(message: string, readonly kind: 'blocked' | 'error' | 'stopped', readonly status?: number) {
+  constructor(message: string, readonly kind: 'blocked' | 'error' | 'stopped' | 'access', readonly status?: number) {
     super(message)
   }
 }

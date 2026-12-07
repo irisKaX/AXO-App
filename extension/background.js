@@ -1,9 +1,10 @@
-import { attachColorPicker } from './colorPicker.js'
+import { attachColorPicker, grantColorPicker } from './colorPicker.js'
 import { collectMetadata } from './collect.js'
 import { attachScreenshots, grantScreenshot } from './screenshots.js'
 import { readImage } from './webImages.js'
-import { fetchSitePage, SiteError } from './sitePages.js'
+import { fetchSitePage, SiteError, siteOrigin } from './sitePages.js'
 import { CAPABILITIES, HOSTED_APP, NATIVE_APP, parseAppMessage, PORT_NAME, PROTOCOL } from './protocol.js'
+import { missingAccess, requestAccess, revokeAccess, watchAccess } from './siteAccess.js'
 
 const appUrl = new URL(HOSTED_APP)
 const nativeAppUrl = new URL(chrome.runtime.getURL(NATIVE_APP))
@@ -42,7 +43,7 @@ function openApp() {
 }
 
 chrome.action.onClicked.addListener((tab) => {
-  if (grantScreenshot(tab)) return
+  if (grantScreenshot(tab) || grantColorPicker(tab)) return
   void openApp().catch(() => console.error('AXO Web could not be opened.'))
 })
 
@@ -91,7 +92,16 @@ function availableTab(tab) {
   return { id: tab.id, title: tab.title?.slice(0, 512) ?? '', url: url.href }
 }
 
-class PageError extends Error {}
+class PageError extends Error {
+  /** @param {string} message @param {string} [access] the origin Data Bridge may not read */
+  constructor(message, access) {
+    super(message)
+    this.access = access
+  }
+}
+
+/** @param {string} origin */
+const noAccess = (origin) => new PageError(`AXO nemá přístup k webu ${new URL(origin).host}.`, origin)
 
 /** @param {number} tabId @param {AbortSignal} signal */
 async function readTab(tabId, signal, waitForNavigation = false) {
@@ -101,11 +111,18 @@ async function readTab(tabId, signal, waitForNavigation = false) {
     if (tab.incognito) throw new PageError('This tab is unavailable.')
     if (tab.status === 'complete' && !tab.pendingUrl && !(waitForNavigation && tab.url === 'about:blank')) {
       if (!tab.url || !pageUrl(tab.url)) throw new PageError('This page cannot be analyzed.')
-      const [injection] = await chrome.scripting.executeScript({
-        target: { tabId },
-        func: collectMetadata,
-        args: [tab.url],
-      })
+      let injection
+      try {
+        [injection] = await chrome.scripting.executeScript({
+          target: { tabId },
+          func: collectMetadata,
+          args: [tab.url],
+        })
+      } catch (error) {
+        // Without access to the site, the tab is readable only after the user clicks AXO on it (activeTab).
+        const origin = await missingAccess(tab.url)
+        throw origin ? noAccess(origin) : error
+      }
       signal.throwIfAborted()
       const current = await chrome.tabs.get(tabId)
       if (injection?.result?.url && current.url === tab.url && !current.pendingUrl) {
@@ -124,6 +141,9 @@ async function readSource(source, signal, windowId) {
     if (temporaryTabs.has(source.tabId)) throw new PageError('This tab is unavailable.')
     return readTab(source.tabId, signal)
   }
+  // A page opened from an address can only be read with access to its site.
+  const origin = await missingAccess(source.url)
+  if (origin) throw noAccess(origin)
 
   const tab = await chrome.tabs.create({ active: false, url: 'about:blank', windowId })
   if (tab.id === undefined) throw new PageError('Chrome could not open the URL.')
@@ -181,6 +201,7 @@ function serve(port) {
   /** @type {{kind: 'tab', tabId: number} | {kind: 'url', url: string} | undefined} */
   let selectedSource
   const cancelScreenshot = attachScreenshots(port, () => selectedSource, temporaryTabs)
+  const unwatchAccess = watchAccess((grants) => send({ type: 'AXO_ACCESS', grants }))
   /** @type {{ id: string, urls: string[], controller: AbortController, pending: number } | undefined} */
   let images
   /** Site search fetches share one controller so the app can stop a running collection. */
@@ -241,6 +262,7 @@ function serve(port) {
     analysis?.abort()
     clearImages()
     siteFetches.abort()
+    unwatchAccess()
     chrome.tabs.onCreated.removeListener(scheduleList)
     chrome.tabs.onUpdated.removeListener(onTabUpdated)
     chrome.tabs.onRemoved.removeListener(onTabRemoved)
@@ -261,22 +283,40 @@ function serve(port) {
       snapshot.pending++
       readImage(url, mode, snapshot.controller.signal).then(
         (image) => send({ type: 'AXO_IMAGE_RESULT', id, image }),
-        () => send({ type: 'AXO_IMAGE_RESULT', id, error: 'Obrázek se nepodařilo načíst.' }),
+        async () => {
+          // Images from a site without access only load when the site allows other origins (CORS).
+          const access = await missingAccess(url)
+          send({ type: 'AXO_IMAGE_RESULT', id, error: 'Obrázek se nepodařilo načíst.', ...(access ? { access } : {}) })
+        },
       ).finally(() => { snapshot.pending-- })
       return
     }
 
     if (message.type === 'AXO_SITE_FETCH') {
-      const { id } = message
-      fetchSitePage(message.url, siteFetches.signal).then(
-        (page) => send({ type: 'AXO_SITE_RESULT', id, page }),
-        (failure) => send({
-          type: 'AXO_SITE_RESULT', id,
-          error: failure instanceof SiteError ? failure.message : 'Sběr byl zastaven.',
-          kind: failure instanceof SiteError ? failure.kind : 'stopped',
-          status: failure instanceof SiteError ? failure.status : undefined,
-        }),
-      )
+      const { id, url } = message
+      const signal = siteFetches.signal
+      // Site search reads www.o2.cz from the service worker, which needs access to the site.
+      void missingAccess(url).then((access) => access && access === siteOrigin
+        ? send({ type: 'AXO_SITE_RESULT', id, error: `AXO nemá přístup k webu ${new URL(access).host}.`, kind: 'access', access })
+        : fetchSitePage(url, signal).then(
+          (page) => send({ type: 'AXO_SITE_RESULT', id, page }),
+          (failure) => send({
+            type: 'AXO_SITE_RESULT', id,
+            error: failure instanceof SiteError ? failure.message : 'Sběr byl zastaven.',
+            kind: failure instanceof SiteError ? failure.kind : 'stopped',
+            status: failure instanceof SiteError ? failure.status : undefined,
+          }),
+        ))
+      return
+    }
+    if (message.type === 'AXO_ACCESS_REQUEST') {
+      const { id, origins } = message
+      requestAccess(origins).then((granted) => send({ type: 'AXO_ACCESS_RESULT', id, granted }),
+        () => send({ type: 'AXO_ACCESS_RESULT', id, granted: false }))
+      return
+    }
+    if (message.type === 'AXO_ACCESS_REVOKE') {
+      void revokeAccess(message.pattern)
       return
     }
     if (message.type === 'AXO_SITE_CANCEL') {
@@ -330,7 +370,8 @@ function serve(port) {
       (failure) => {
         if (!signal.aborted) {
           const error = failure instanceof PageError ? failure.message : 'Chrome could not read this page.'
-          send({ type: 'AXO_RESULT', id, result: { error } })
+          const access = failure instanceof PageError ? failure.access : undefined
+          send({ type: 'AXO_RESULT', id, result: access ? { error, access } : { error } })
         }
       },
     ).finally(() => {
