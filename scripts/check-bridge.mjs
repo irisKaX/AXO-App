@@ -455,9 +455,10 @@ async function checkColorPickerOnTab() {
   const getWindow = async (session) => call('Browser.getWindowForTarget', { targetId: await targetId(session) })
   const { windowId, bounds } = await getWindow(app)
   assert.equal((await getWindow(target)).windowId, windowId, 'both tabs are in the same Chrome window')
-  const arm = () => trustedClick(app, 'document.querySelector("button[aria-label=\"Color Picker\"]")')
+  const trigger = "button[title=\"Color Picker\"]"
+  const arm = () => trustedClick(app, `document.querySelector(${JSON.stringify(trigger)})`)
   const dialog = 'dialog[data-axo-color-picker]'
-  const result = () => evaluate(app, 'document.querySelector(".color-picker-panel button[title=\"Zkopírovat hodnotu\"]")?.textContent')
+  const result = () => evaluate(app, `document.querySelector('.color-picker-panel button[title="Zkopírovat hodnotu"]')?.textContent`)
   const text = () => evaluate(app, 'document.querySelector(".color-picker-panel")?.textContent')
   async function focusApp() {
     await call('Page.bringToFront', {}, app)
@@ -481,7 +482,7 @@ async function checkColorPickerOnTab() {
   }
   const history = () => evaluate(app, 'JSON.parse(localStorage.getItem("axo.color-picker.history"))')
   await focusApp()
-  await until(() => evaluate(app, 'Boolean(document.querySelector("button[aria-label=\"Color Picker\"]"))'), 'AXO color trigger')
+  await until(() => evaluate(app, `Boolean(document.querySelector(${JSON.stringify(trigger)}))`), 'AXO color trigger')
   await until(() => evaluate(target, 'document.title === "Color fixture"'), 'same-window color fixture')
   await delay(400)
 
