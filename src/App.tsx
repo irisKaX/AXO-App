@@ -24,10 +24,11 @@ export function App() {
   const url = selection?.kind === 'url' ? selection.url : selectedTab?.url ?? ''
 
   const data = status.label === 'Connected' && capture && 'data' in capture ? capture.data : undefined
-  const noindex = data?.robots.some(({ name, content }) =>
-      /^(robots|googlebot)$/i.test(name.trim()) && /(?:^|[\s,])(?:noindex|none)(?=$|[\s,])/i.test(content))
-
-  const indexable = data && !data.truncated && (!data.canonical || data.canonical === data.url)
+  const directives = new Set(data?.robots.flatMap(({ name, content }) =>
+    /^(robots|googlebot)$/i.test(name.trim()) ? content.toLowerCase().split(/[\s,]+/) : []))
+  const noindex = directives.has('noindex') || directives.has('none')
+  const nofollow = directives.has('nofollow') || directives.has('none')
+  const robotsKnown = data && (!data.truncated || (noindex && nofollow))
 
   function navigate(next: Screen) {
     setSeoTab(null)
@@ -42,7 +43,7 @@ export function App() {
 
   return (
     <AppShell colorBridge={colorBridge} screen={screen} onNavigate={navigate} url={url} tabs={tabs} onSelectPage={selectPage}
-      indexStatus={reading ? 'Ověřování…' : noindex ? 'Noindex' : indexable ? 'Indexovatelné' : 'Neznámý stav'}>
+      indexStatus={robotsKnown ? `${noindex ? 'noindex' : 'index'}/${nofollow ? 'nofollow' : 'follow'}` : 'Neznámý stav'}>
       {screen === 'Settings' && <Settings />}
       {screen === 'Dashboard' && <Dashboard />}
       <PageDataView hidden={screen !== 'SEO/GEO'} active={seoTab} onSelect={setSeoTab} connection={status}

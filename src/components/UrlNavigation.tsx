@@ -2,7 +2,7 @@ import { useRef, useState, type FormEvent } from 'react'
 
 import type { BrowserTab, PageSelection } from '../lib/bridge'
 
-export type IndexStatus = 'Indexovatelné' | 'Noindex' | 'Neznámý stav' | 'Ověřování…'
+export type IndexStatus = `${'index' | 'noindex'}/${'follow' | 'nofollow'}` | 'Neznámý stav'
 
 export function UrlNavigation({ url, indexStatus, tabs, onSelectPage }: {
   url: string

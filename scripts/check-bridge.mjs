@@ -47,8 +47,10 @@ const server = createServer((request, response) => {
     }, 1000)
     return
   }
-  const robots = page === '/open' ? '<meta name="Googlebot" content="follow, NOINDEX">' :
+  const robots = page === '/open' ? '<meta name="robots" content="index, follow"><meta name="Googlebot" content="follow, NOINDEX">' :
     page === '/changed' ? '<meta name="robots" content="none">' :
+    page === '/nofollow' ? '<meta name="robots" content="nofollow, max-snippet:20"><meta name="googlebot" content="all">' :
+    page === '/manual' ? '' :
     '<meta name="bingbot" content="noindex"><meta name="robots" content="index, follow">'
   const canonical = page === '/canonical' ? '<link rel="canonical" href="/other">' : ''
   response.writeHead(200, { 'Content-Type': 'text/html' })
@@ -1076,7 +1078,7 @@ async function run() {
   assert(!(await hasText('Open Graph (')))
   assert(!(await hasText('Robots (')))
   assert(!(await hasText('Microdata and RDFa (')))
-  assert.equal(await indicator(), 'Noindex')
+  assert.equal(await indicator(), 'noindex/follow')
   assert(!(await hasText('Headings (')))
   assert(!(await hasText('Internal links (')))
   assert(!(await hasText('External links (')))
@@ -1200,7 +1202,7 @@ async function run() {
   assert.equal(await evaluate(app, 'document.querySelector(".url-trigger").title'), initialUrl)
   assert(await hasText('Metadata /open'))
   assert(!(await hasText('Obrázky (')))
-  assert.equal(await indicator(), 'Noindex')
+  assert.equal(await indicator(), 'noindex/follow')
   assert.equal(await indicatorColor(), 'rgb(185, 28, 28)')
   assert(!(await hasText('private=omit')))
   console.log('Tab selection used the rendered DOM through native extension messaging.')
@@ -1212,7 +1214,12 @@ async function run() {
   await navigate('Metadata')
   assert(await hasText('Metadata /changed'))
   assert(!(await hasText('Metadata /open')))
-  assert.equal(await indicator(), 'Noindex')
+  assert.equal(await indicator(), 'noindex/nofollow')
+  assert.equal(await indicatorColor(), 'rgb(185, 28, 28)')
+
+  await call('Page.navigate', { url: fixture + '/nofollow' }, existing)
+  await until(async () => await indicator() === 'index/nofollow', 'nofollow without an indexing restriction')
+  assert.equal(await indicatorColor(), 'rgb(21, 128, 61)')
 
   await navigate('OG')
   await call('Page.navigate', { url: fixture + '/canonical' }, existing)
@@ -1232,14 +1239,14 @@ async function run() {
   assert.notEqual((await call('Page.captureScreenshot', { fromSurface: true }, existing)).data, paintedFixture)
   await call('Page.bringToFront', {}, app)
 
-  assert.equal(await indicator(), 'Neznámý stav')
-  assert.equal(await indicatorColor(), 'rgb(115, 115, 115)')
+  assert.equal(await indicator(), 'index/follow')
+  assert.equal(await indicatorColor(), 'rgb(21, 128, 61)')
 
   await navigateToImages()
   await click('b.classList.contains("url-trigger")')
   await evaluate(app, `const input = document.querySelector('#manual-url')
     input.value = ${JSON.stringify(fixture + '/redirect')}; input.form.requestSubmit()`)
-  await until(async () => await indicator() === 'Ověřování…', 'index indicator reset while loading')
+  await until(async () => await indicator() === 'Neznámý stav', 'robots indicator reset while loading')
   assert(!(await hasText(fixture + '/image/canonical?variant=original')))
   assert.equal(await indicatorColor(), 'rgb(115, 115, 115)')
   await until(() => hasText(fixture + '/image/manual?variant=original'), 'updated images after changing the selected URL')
@@ -1254,7 +1261,7 @@ async function run() {
   await navigate('Metadata')
   assert(await hasText('Metadata /manual'))
   assert(!(await hasText('Metadata /canonical')))
-  assert.equal(await indicator(), 'Indexovatelné')
+  assert.equal(await indicator(), 'index/follow')
   assert.equal(await indicatorColor(), 'rgb(21, 128, 61)')
   assert(!(await hasText('private=omit')))
   const { targetInfos } = await call('Target.getTargets')

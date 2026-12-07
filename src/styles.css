@@ -179,11 +179,11 @@ button:focus-visible {
   background: #737373;
 }
 
-.index-dot[data-index-status="Noindex"] {
+.index-dot[data-index-status^="noindex/"] {
   background: #b91c1c;
 }
 
-.index-dot[data-index-status="Indexovatelné"] {
+.index-dot[data-index-status^="index/"] {
   background: #15803d;
 }
 
