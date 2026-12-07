@@ -4,7 +4,7 @@ Stav 7. 12. 2026. Skutečné dokončení pouze podle doložených výsledků.
 
 | Verze | Milník | Rozsah |
 |---|---|---|
-| 0.1 | Toolbox | Stabilní výchozí verze; konkrétní zálohu ověřit |
+| 0.1 | Toolbox | Stabilní výchozí verze; [tag axo-0.1-stable](https://github.com/irisKaX/AXO-App/tree/axo-0.1-stable) (9052770) |
 | 0.2 | Core Foundation | App shell, routing, Core/Tools, dashboard, data, Bridge, migrace utilit |
 | 0.3 | Vision | Side Panel, X-Ray, Preflight |
 | 0.4 | Web Brain | Index, fráze, assety, vztahy, Global Search |
@@ -16,3 +16,8 @@ Stav 7. 12. 2026. Skutečné dokončení pouze podle doložených výsledků.
 
 Aktuální úkoly: #1 (hlavní checklist), #2 Application Foundation, #3 Dashboard, #4 Data, #5 Extension, #6 Integration.
 Codex implementuje frontend a migraci; Claude technickou architekturu, data a Bridge. Design odložen. Pořadí upravovat podle schválených výsledků. Žádná automatická změna rozsahu.
+
+## Stav implementace – 7. 12. 2026
+
+- **#2 Application Foundation:** implementováno ve větvi [axo-0.2](https://github.com/irisKaX/AXO-App/tree/axo-0.2), commit [e3bb40a](https://github.com/irisKaX/AXO-App/commit/e3bb40a636b33adbf972543ef144d56033300847). Shell, hash routing, hlavní navigace, Core/Tools, přenesené nástroje a základ sdílených služeb. Build prošel; [integrační kontroly v Chromu a artefakt](https://github.com/irisKaX/AXO-App/actions/runs/47805483021) dosud nepotvrzeny. Bez přepnutí produkce.
+- **#3–#6:** navazující úkoly zůstávají otevřené; společná databáze, typovaný Bridge, doménové adaptéry a nové Core widgety nejsou tímto commitem dokončeny.
