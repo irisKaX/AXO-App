@@ -255,15 +255,28 @@ export type SearchResult = { page: StoredPage; count: number; hits: Hit[] }
 export type SearchReport = { results: SearchResult[]; searched: number; matchedPages: number; occurrences: number; skipped: number }
 
 /** Folds case and optionally diacritics, keeping one output character per input character so offsets stay valid. */
+/** Folds compatibility variants (O₂ → O2, ² → 2, ligatures, full-width forms), case and diacritics
+ * without changing character offsets, so matches map back onto the original text. */
+function foldCharacter(character: string, caseSensitive: boolean, diacritics: boolean) {
+  let folded = character.normalize('NFKC')
+  if (folded.length !== character.length) folded = character
+  if (!caseSensitive) {
+    const lower = folded.toLowerCase()
+    if (lower.length === folded.length) folded = lower
+  }
+  if (!diacritics) {
+    const plain = folded.normalize('NFD').replace(/\p{M}/gu, '')
+    if (plain.length === folded.length) folded = plain
+  }
+  return folded
+}
+
 function fold(value: string, caseSensitive: boolean, diacritics: boolean) {
-  let result = caseSensitive ? value : value.toLowerCase()
+  let result = value.normalize('NFKC')
+  if (!caseSensitive) result = result.toLowerCase()
   if (!diacritics) result = result.normalize('NFD').replace(/\p{M}/gu, '')
   if (result.length === value.length) return result
-  return Array.from(value, (character) => {
-    let folded = caseSensitive ? character : character.toLowerCase()
-    if (!diacritics) folded = folded.normalize('NFD').replace(/\p{M}/gu, '')
-    return folded.length === character.length ? folded : character
-  }).join('')
+  return Array.from(value, (character) => foldCharacter(character, caseSensitive, diacritics)).join('')
 }
 
 const wordCharacter = /[\p{L}\p{N}_]/u

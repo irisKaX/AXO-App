@@ -513,7 +513,20 @@ async function checkConverter() {
   assert.deepEqual(Object.keys(zip).sort(), ['druhy.webp', 'export.webp', 'pretazeny.webp'])
   assert.deepEqual(Buffer.from(zip['export.webp']), webp)
   for (const output of Object.values(zip)) assert.equal(Buffer.from(output).toString('ascii', 8, 12), 'WEBP')
-  console.log('Offline converter: selected and dropped files, verified WebP and ZIP downloads, resizing, rename, and isolated errors.')
+
+  // SVG files (common for icons on O2.cz) are rasterized; createImageBitmap alone cannot decode them.
+  await click('Odebrat vše')
+  await evaluate(app, `(() => {
+    const transfer = new DataTransfer()
+    transfer.items.add(new File(['<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20"><rect width="40" height="20" fill="#e00"/></svg>'], 'ikona.svg', { type: 'image/svg+xml' }))
+    transfer.items.add(new File(['<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><circle cx="5" cy="5" r="5"/></svg>'], 'bez-rozmeru.svg', { type: '' }))
+    document.querySelector('input[type=file]').parentElement.dispatchEvent(new DragEvent('drop', { dataTransfer: transfer, bubbles: true, cancelable: true }))
+  })()`)
+  await until(() => evaluate(app, 'document.querySelectorAll("article").length === 2 && document.body.textContent.includes("40 × 20 px") && document.body.textContent.includes("150 × 150 px")'), 'SVG files inspected')
+  await click('Převést vše')
+  await until(() => evaluate(app, 'Array.from(document.querySelectorAll("article [role=status]")).filter(item => item.textContent === "Převedeno").length === 2'), 'SVG files converted')
+  assert(await evaluate(app, 'document.querySelector("article").textContent.includes("image/webp · 6 × 3 px")'))
+  console.log('Offline converter: selected and dropped files, verified WebP and ZIP downloads, resizing, rename, SVG input, and isolated errors.')
 }
 
 async function checkEditor() {
@@ -1465,7 +1478,7 @@ async function checkSiteSearch(app, click, header) {
     alts: ['Rodinné sledování na TV'], structured: ['Product\u0000Rodinné sledování · 99'],
   }, {
     url: 'https://www.o2.cz/podpora/b', status: 'ok', origin: 'sitemap', source: 'html', fetchedAt, title: 'Stránka B',
-    sections: [{ heading: '', text: 'Nic tu není.' }], layout: '', meta: [], headings: [], alts: [], structured: [],
+    sections: [{ heading: '', text: 'Nic tu není, jen balíček O₂ Spolu.' }], layout: '', meta: [], headings: [], alts: [], structured: [],
   }, { url: 'https://www.o2.cz/c', status: 'pending', origin: 'custom' },
   { url: 'https://www.o2.cz/d', status: 'error', origin: 'sitemap', error: 'HTTP 404', httpStatus: 404, fetchedAt }]
   await evaluate(app, `new Promise((resolve, reject) => {
@@ -1515,6 +1528,9 @@ async function checkSiteSearch(app, click, header) {
   await toggle('Celá slova', true)
   assert.deepEqual(await find('rodinn'), ['2', '0', '0'])
   await toggle('Celá slova', false)
+  // O2 writes O₂; a typed O2 must find it and the highlight must cover the original characters.
+  assert.deepEqual(await find('o2 spolu'), ['2', '1', '1'])
+  assert.equal(await evaluate(app, `document.querySelector('${section} mark').textContent`), 'O₂ Spolu')
   for (const scope of ['Hlavička, menu a patička', 'Metadata', 'Nadpisy', 'ALT texty', 'Strukturovaná data']) await toggle(scope, true)
   assert.deepEqual(await find('rodinné sledování'), ['2', '1', '6'])
   assert.deepEqual(await find('rodinné sledování', '/podpora/'), ['1', '0', '0'])

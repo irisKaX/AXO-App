@@ -24,7 +24,13 @@ export function useBridge(selection: PageSelection | null) {
   }
 
   const onEvent = useEffectEvent((message: BridgeEvent, channel: chrome.runtime.Port) => {
-    if (message.type === 'AXO_TABS') setTabs(message.tabs)
+    if (message.type === 'AXO_TABS') {
+      // The bridge resends the list on every keep-alive; an unchanged list must not re-render the app.
+      setTabs((current) => current.length === message.tabs.length && current.every((tab, index) => {
+        const next = message.tabs[index]
+        return tab.id === next.id && tab.url === next.url && tab.title === next.title
+      }) ? current : message.tabs)
+    }
     if (message.type === 'AXO_TAB_CHANGED' && selection?.kind === 'tab' && selection.tabId === message.tabId) {
       request(channel, selection)
     }

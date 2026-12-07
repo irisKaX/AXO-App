@@ -45,9 +45,9 @@ V **Obrázky → Úpravy** otevřete místní soubor nebo použijte tlačítko p
 
 ## Indikátor indexovatelnosti
 
-Tečka vyhodnocuje dostupná data z vykreslené stránky. Direktiva `noindex` nebo `none` platná pro Googlebot má přednost. Úplná analýza bez takové direktivy a bez odkazu canonical na jinou adresu dostane stav **Indexovatelné**. Chybějící či zkrácená data a odlišná canonical vedou ke stavu **Neznámý stav**. Canonical se porovnává v podobě dodané rozšířením, tedy bez query a fragmentu.
+Tečka vedle URL ukazuje kombinaci direktiv `robots` a `googlebot` z meta značek vykreslené stránky: `index/follow`, `noindex/follow`, `index/nofollow` nebo `noindex/nofollow`. Direktiva `none` znamená `noindex` i `nofollow`. Bez dat nebo při zkrácených datech bez jednoznačné direktivy se zobrazí **Neznámý stav**.
 
-Data Bridge 0.4.1 vrací DOM, takže kontrola nezahrnuje HTTP stav, hlavičku `X-Robots-Tag` ani pravidla `robots.txt`. Zelená tečka vyjadřuje výsledek této technické kontroly. Skutečná indexace v Googlu vyžaduje samostatné ověření.
+Kontrola čte DOM, takže nezahrnuje HTTP stav (např. 404), hlavičku `X-Robots-Tag`, pravidla `robots.txt` ani odkaz canonical. Skutečná indexace v Googlu vyžaduje samostatné ověření.
 
 ## Protokol a vydávání
 

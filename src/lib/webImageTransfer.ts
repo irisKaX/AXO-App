@@ -1,7 +1,39 @@
 type ImageResponse = { format: string; bytes: number; base64?: string }
 let nextRequest = 0
 
-export function requestWebImage(port: chrome.runtime.Port, capture: string, index: number,
+// Data Bridge serves at most 8 image requests of one capture at a time and refuses the rest,
+// so requests wait here for a free slot instead of failing when many rows come into view.
+const maxActive = 6
+let active = 0
+const waiting: (() => void)[] = []
+
+function acquire(signal: AbortSignal) {
+  if (active < maxActive) {
+    active++
+    return Promise.resolve()
+  }
+  return new Promise<void>((resolve, reject) => {
+    function start() {
+      signal.removeEventListener('abort', abort)
+      active++
+      resolve()
+    }
+    function abort() {
+      const index = waiting.indexOf(start)
+      if (index >= 0) waiting.splice(index, 1)
+      reject(new Error('Obrázek není dostupný.'))
+    }
+    waiting.push(start)
+    signal.addEventListener('abort', abort, { once: true })
+  })
+}
+
+function release() {
+  active--
+  waiting.shift()?.()
+}
+
+function send(port: chrome.runtime.Port, capture: string, index: number,
   mode: 'metadata' | 'file', signal: AbortSignal): Promise<ImageResponse> {
   const id = ++nextRequest
   return new Promise((resolve, reject) => {
@@ -36,4 +68,15 @@ export function requestWebImage(port: chrome.runtime.Port, capture: string, inde
       cancel()
     }
   })
+}
+
+export async function requestWebImage(port: chrome.runtime.Port, capture: string, index: number,
+  mode: 'metadata' | 'file', signal: AbortSignal): Promise<ImageResponse> {
+  signal.throwIfAborted()
+  await acquire(signal)
+  try {
+    return await send(port, capture, index, mode, signal)
+  } finally {
+    release()
+  }
 }

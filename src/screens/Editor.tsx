@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type PointerEvent } from 'react'
 import { paintEdits, selection, type ImageEdit, type Point } from '../lib/imageEdits'
 import type { WorkspaceImage } from '../lib/imageWorkspace'
-import { downloadImage, safeFilename, webpName } from '../lib/webp'
+import { decodeImage, downloadImage, safeFilename, webpName } from '../lib/webp'
 
 const action = 'rounded border border-neutral-300 px-3 py-2 text-sm hover:bg-neutral-100 disabled:opacity-40'
 const field = 'rounded border border-neutral-300 bg-white px-2 py-1 text-sm'
@@ -59,9 +59,9 @@ export function Editor({ images, image, onOpen, onSelect, onRemove, onConvert }:
     async function decode() {
       if (!id || !original || !source) return
       try {
-        base = await createImageBitmap(original)
+        base = await decodeImage(original)
         if (cancelled) { base.close(); return }
-        working = source === original ? base : await createImageBitmap(source)
+        working = source === original ? base : await decodeImage(source)
         if (cancelled) { working.close(); return }
         setDecoded({ id, input: working, original: base })
       } catch {

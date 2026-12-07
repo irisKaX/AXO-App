@@ -13,6 +13,7 @@ const catalog = {
   screenshot: 'Screenshot',
   editor: 'Úpravy obrázků',
   qr: 'QR generátor',
+  search: 'Hledání',
 } as const
 
 type ToolId = keyof typeof catalog

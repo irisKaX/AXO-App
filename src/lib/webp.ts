@@ -8,8 +8,45 @@ export type ResizeOptions = {
   noUpscale: boolean
 }
 
+async function isSvg(file: Blob) {
+  if (/^image\/svg\+xml$/i.test(file.type)) return true
+  if (file.type && file.type !== 'application/octet-stream' && file.type !== 'text/xml' && file.type !== 'application/xml') return false
+  return /<svg[\s>]/i.test(await file.slice(0, 2048).text())
+}
+
+/** Decodes any image the browser can display. createImageBitmap cannot read SVG files, so they are
+ * rasterized through an image element at the size the browser gives them. */
+export async function decodeImage(file: Blob): Promise<ImageBitmap> {
+  try {
+    return await createImageBitmap(file)
+  } catch (error) {
+    if (!(await isSvg(file))) throw error
+  }
+  const url = URL.createObjectURL(new Blob([file], { type: 'image/svg+xml' }))
+  const canvas = document.createElement('canvas')
+  try {
+    const image = new Image()
+    image.src = url
+    await image.decode()
+    let width = image.naturalWidth || 300
+    let height = image.naturalHeight || 150
+    const scale = Math.min(1, 16384 / width, 16384 / height, Math.sqrt(32_000_000 / (width * height)))
+    width = Math.max(1, Math.round(width * scale))
+    height = Math.max(1, Math.round(height * scale))
+    canvas.width = width
+    canvas.height = height
+    const context = canvas.getContext('2d')
+    if (!context) throw new Error('Prohlížeč nemohl připravit obrázek.')
+    context.drawImage(image, 0, 0, width, height)
+    return await createImageBitmap(canvas)
+  } finally {
+    URL.revokeObjectURL(url)
+    canvas.width = canvas.height = 0
+  }
+}
+
 export async function inspectImage(file: File) {
-  const bitmap = await createImageBitmap(file)
+  const bitmap = await decodeImage(file)
   try {
     return { width: bitmap.width, height: bitmap.height }
   } finally {
@@ -18,7 +55,7 @@ export async function inspectImage(file: File) {
 }
 
 export async function convertWebp(file: Blob, quality: number, resize?: ResizeOptions) {
-  const bitmap = await createImageBitmap(file)
+  const bitmap = await decodeImage(file)
   const canvas = document.createElement('canvas')
   try {
     let { width, height } = bitmap
