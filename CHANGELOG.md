@@ -3,7 +3,10 @@
 ## Unreleased – 0.2
 - 7. 12. 2026: Schválena vize Web Editor OS a strategie Clean Core + Migration.
 - Založena projektová evidence v GitHub Issues (#1–#6).
-- Implementace Application Foundation zatím neověřena; žádné nové funkce se tímto zápisem neprohlašují za dokončené.
+- Application Foundation (#2): nová hlavní navigace Dashboard, Tools, Workspace a Settings s hlubokými odkazy. Stávající Dashboard zůstává funkční a dosavadní nástroje jsou dostupné v Tools.
+- Oddělené moduly, nástroje, klient Data Bridge a sdílený základ pro výběr stránky, lokální preference a práci s obrázky.
+- Stabilní verze označena tagem `axo-0.1-stable`. Vývoj 0.2 probíhá ve větvi `axo-0.2`, jejíž build je dostupný jako artefakt GitHub Actions.
+- Ověřen sestavitelný web, navigace a stávající nástroje v Chromu. Nativní rozšíření a nové analytické moduly zůstávají v dalších etapách.
 
 ## 0.1
 Stávající výchozí verze. Technický audit a opravy jsou popsány v ARCHITECTURE_DECISION.md; detaily vydání viz historie Git a Releases.

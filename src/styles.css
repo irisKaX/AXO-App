@@ -51,7 +51,7 @@
   color: #171717;
 }
 
-button:focus-visible {
+button:focus-visible, a:focus-visible {
   outline: 2px solid #171717;
   outline-offset: 3px;
 }
@@ -98,6 +98,11 @@ button:focus-visible {
 .main-content {
   display: grid;
   padding: clamp(16px, 3vh, 36px) var(--gutter);
+}
+
+.main-content:has(> .tools-navigation) {
+  align-content: start;
+  row-gap: 12px;
 }
 
 .app-shell:has(> .main-content > .dashboard) {

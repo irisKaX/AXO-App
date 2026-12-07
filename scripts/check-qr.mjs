@@ -3,7 +3,7 @@ import { mkdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import jsQR from 'jsqr'
 
-export async function checkQr({ appUrl, profile, newPage, evaluate, call, until, trustedClick }) {
+export async function checkQr({ appUrl, profile, newPage, evaluate, call, until, trustedClick, openTool }) {
   const app = await newPage(appUrl, true)
   const button = (label) => `[...document.querySelectorAll('button')]
     .find(button => button.getClientRects().length && button.textContent.trim() === ${JSON.stringify(label)})`
@@ -57,8 +57,8 @@ export async function checkQr({ appUrl, profile, newPage, evaluate, call, until,
   }
 
   await until(() => evaluate(app, 'Boolean(document.querySelector("main > .dashboard"))'), 'QR app loaded')
-  await click('QR')
-  assert.equal(await evaluate(app, `${button('QR')}.getAttribute('aria-current')`), 'page')
+  await openTool(app, 'QR')
+  assert.equal(await evaluate(app, `document.querySelector('main nav a[href="#/tools/qr"]').getAttribute('aria-current')`), 'page')
   const selectedTab = () => evaluate(app, 'document.querySelector(\'[aria-labelledby="qr-type-label"] [aria-selected="true"]\')?.textContent.trim()')
   assert.equal(await selectedTab(), 'URL')
   await evaluate(app, 'document.getElementById("qr-type-tab-0").focus()')
@@ -111,7 +111,7 @@ export async function checkQr({ appUrl, profile, newPage, evaluate, call, until,
   await evaluate(app, 'document.querySelector(".url-trigger").click()')
   await set('document.querySelector("#manual-url")', 'https://example.org/from-header')
   await click('Use URL')
-  assert.equal(await evaluate(app, `${button('QR')}.getAttribute('aria-current')`), 'page')
+  assert.equal(await evaluate(app, `document.querySelector('main nav a[href="#/tools/qr"]').getAttribute('aria-current')`), 'page')
   await click('Použít URL z lišty')
   const expected = 'https://example.org/from-header'
   await decode(expected)
@@ -173,7 +173,7 @@ export async function checkQr({ appUrl, profile, newPage, evaluate, call, until,
   assert.equal(await evaluate(app, `Boolean(${button('Otevřít v konvertoru')})`), false)
   await click('Otevřít v editoru')
   await until(() => evaluate(app, 'document.querySelector("[role=tabpanel]:not([hidden])")?.textContent.includes("qr-ověření.png · 640 × 480 px")'), 'QR delivered to editor')
-  await click('QR')
+  await openTool(app, 'QR')
   await click('Obnovit výchozí nastavení')
   assert.equal(await evaluate(app, `${field('Šířka')}.value`), '1024')
   assert.equal(await evaluate(app, `${button('Klasický')}.getAttribute('aria-pressed')`), 'true')

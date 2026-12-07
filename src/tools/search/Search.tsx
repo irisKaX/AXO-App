@@ -1,0 +1,370 @@
+import { useEffect, useRef, useState, type FormEvent } from 'react'
+import type { BridgePort, BridgeStatus } from '../../core/bridge/bridge'
+import { cancelSiteFetch, FetchError, requestSitePage } from '../../core/bridge/sitePages'
+import {
+  clearPages, eligibleUrl, loadPages, loadState, parsePage, readSitemaps, resultsCsv, saveState,
+  savePages, scopeLabels, search, type Hit, type Scope, type SearchOptions, type SearchReport, type SearchState, type StoredPage,
+} from './siteSearch'
+
+const action = 'rounded border border-neutral-300 px-3 py-1.5 text-sm hover:bg-neutral-100 disabled:opacity-40 disabled:hover:bg-transparent'
+const field = 'min-w-0 rounded border border-neutral-300 bg-white px-2 py-1.5 text-sm'
+const box = 'widget min-w-0 space-y-3'
+const requiredBridge = [0, 5, 0]
+const pageSize = 50
+
+function bridgeSupports(connection: BridgeStatus) {
+  if (connection.label !== 'Connected') return false
+  const parts = connection.version.split('.').map(Number)
+  for (let index = 0; index < 3; index++) {
+    if ((parts[index] ?? 0) !== requiredBridge[index]) return (parts[index] ?? 0) > requiredBridge[index]
+  }
+  return true
+}
+
+function formatTime(value?: number) {
+  return value ? new Date(value).toLocaleString('cs-CZ') : '–'
+}
+
+function Snippets({ hits }: { hits: Hit[] }) {
+  return (
+    <ul className="space-y-1.5 text-sm">
+      {hits.map((hit, index) => (
+        <li key={index}>
+          <span className="mr-2 rounded bg-neutral-100 px-1.5 py-0.5 text-xs text-neutral-700">{hit.location}</span>
+          <span className="[overflow-wrap:anywhere]">{hit.before}<mark className="rounded-sm bg-neutral-900 px-0.5 text-white">{hit.match}</mark>{hit.after}</span>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+type Progress = { label: string; done: number; total: number; ok: number; failed: number }
+
+export function Search({ hidden, port, connection }: {
+  hidden: boolean
+  port?: BridgePort
+  connection: BridgeStatus
+}) {
+  const [pages, setPages] = useState<StoredPage[]>([])
+  const [state, setState] = useState<SearchState>({})
+  const [loaded, setLoaded] = useState(false)
+  const [progress, setProgress] = useState<Progress>()
+  const [notice, setNotice] = useState('')
+  const [custom, setCustom] = useState('')
+  const [options, setOptions] = useState<SearchOptions>({
+    query: '', wholeWord: false, caseSensitive: false, diacritics: false, urlPart: '', scopes: ['text'],
+  })
+  const [report, setReport] = useState<{ options: SearchOptions; result: SearchReport }>()
+  const [shown, setShown] = useState(pageSize)
+  const [copied, setCopied] = useState('')
+  const controller = useRef<AbortController | undefined>(undefined)
+  const pagesRef = useRef(pages)
+  pagesRef.current = pages
+
+  useEffect(() => {
+    void Promise.all([loadPages(), loadState()]).then(([stored, saved]) => {
+      setPages(stored.sort((left, right) => left.url.localeCompare(right.url)))
+      setState(saved)
+      setLoaded(true)
+    }, () => {
+      setNotice('Lokální úložiště IndexedDB není dostupné.')
+      setLoaded(true)
+    })
+  }, [])
+
+  const ready = Boolean(port) && bridgeSupports(connection)
+  const running = Boolean(progress)
+  const counts = { ok: 0, error: 0, blocked: 0, pending: 0 }
+  for (const page of pages) counts[page.status]++
+  const fetchedTimes = pages.map(({ fetchedAt }) => fetchedAt).filter((value): value is number => Boolean(value))
+
+  function merge(urls: string[], origin: StoredPage['origin']) {
+    const known = new Map(pagesRef.current.map((page) => [page.url, page]))
+    const added: StoredPage[] = []
+    for (const url of urls) {
+      if (!known.has(url)) {
+        const page: StoredPage = { url, status: 'pending', origin }
+        known.set(url, page)
+        added.push(page)
+      }
+    }
+    setPages(Array.from(known.values()).sort((left, right) => left.url.localeCompare(right.url)))
+    return added
+  }
+
+  async function loadSitemaps() {
+    if (!port || running) return
+    const signal = (controller.current = new AbortController()).signal
+    setNotice('')
+    setProgress({ label: 'Čtu robots.txt a sitemapy', done: 0, total: 0, ok: 0, failed: 0 })
+    try {
+      const result = await readSitemaps(port, signal, (read) => setProgress({ label: 'Čtu sitemapy', done: read, total: 0, ok: 0, failed: 0 }))
+      const added = merge(result.urls, 'sitemap')
+      await savePages(added)
+      const next = { ...state, sitemapsReadAt: Date.now(), sitemaps: result.sitemaps }
+      await saveState(next)
+      setState(next)
+      setNotice(`Sitemapy: ${result.sitemaps.length} souborů, ${result.urls.length} URL, ${added.length} nových.` +
+        (result.failed.length ? ` Nepodařilo se načíst: ${result.failed.join(', ')}.` : ''))
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : 'Sitemapy se nepodařilo načíst.')
+    } finally {
+      setProgress(undefined)
+    }
+  }
+
+  async function addCustom(event: FormEvent) {
+    event.preventDefault()
+    const values = custom.split(/[\s,]+/).filter(Boolean)
+    const eligible = Array.from(new Set(values.map(eligibleUrl).filter((value): value is string => Boolean(value))))
+    const added = merge(eligible, 'custom')
+    await savePages(added)
+    setCustom('')
+    setNotice(`Přidáno ${added.length} URL.` + (eligible.length > added.length ? ` ${eligible.length - added.length} už v seznamu bylo.` : '') + (values.length > eligible.length
+      ? ` ${values.length - eligible.length} adres bylo vynecháno (jen veřejné stránky https://www.o2.cz).` : ''))
+  }
+
+  async function collect(mode: 'pending' | 'all') {
+    if (!port || running) return
+    // Own URL lists come first, then the sitemap pages.
+    const queue = pagesRef.current.filter((page) => mode === 'all' || page.status === 'pending')
+      .sort((left, right) => Number(left.origin === 'sitemap') - Number(right.origin === 'sitemap')).map(({ url }) => url)
+    if (!queue.length) return
+    const signal = (controller.current = new AbortController()).signal
+    const current = { label: mode === 'all' ? 'Aktualizuji uložený obsah' : 'Sbírám neprohledané stránky', done: 0, total: queue.length, ok: 0, failed: 0 }
+    setNotice('')
+    setProgress({ ...current })
+    let batch: StoredPage[] = []
+    let stopMessage = ''
+
+    const flush = async () => {
+      if (!batch.length) return
+      const saving = batch
+      batch = []
+      await savePages(saving)
+      const updates = new Map(saving.map((page) => [page.url, page]))
+      setPages((all) => all.map((page) => updates.get(page.url) ?? page))
+    }
+
+    const worker = async () => {
+      while (queue.length && !signal.aborted) {
+        const url = queue.shift()!
+        const previous = pagesRef.current.find((page) => page.url === url)
+        const origin = previous?.origin ?? 'custom'
+        let page: StoredPage
+        try {
+          const fetched = await requestSitePage(port, url, signal)
+          page = /html/.test(fetched.contentType)
+            ? { url, origin, status: 'ok', source: 'html', finalUrl: fetched.finalUrl, httpStatus: fetched.status, fetchedAt: Date.now(), ...parsePage(fetched.body, fetched.finalUrl) }
+            : { url, origin, status: 'error', httpStatus: fetched.status, fetchedAt: Date.now(), error: `Nejde o HTML stránku (${fetched.contentType}).` }
+        } catch (error) {
+          if (error instanceof FetchError && error.kind === 'stopped') return
+          const message = error instanceof Error ? error.message : 'Stránku se nepodařilo načíst.'
+          if (message.startsWith('robots.txt')) {
+            stopMessage = message
+            controller.current?.abort()
+            return
+          }
+          page = { url, origin, status: error instanceof FetchError && error.kind === 'blocked' ? 'blocked' : 'error',
+            httpStatus: error instanceof FetchError ? error.status : undefined, fetchedAt: Date.now(), error: message }
+        }
+        current.done++
+        if (page.status === 'ok') current.ok++
+        else current.failed++
+        batch.push(page)
+        if (batch.length >= 10) await flush()
+        setProgress({ ...current })
+      }
+    }
+
+    try {
+      await Promise.all([worker(), worker()])
+    } finally {
+      await flush()
+      const next = { ...state, updatedAt: Date.now() }
+      await saveState(next)
+      setState(next)
+      setProgress(undefined)
+      setNotice(stopMessage || (signal.aborted
+        ? `Sběr zastaven po ${current.done} z ${current.total} stránek.`
+        : `Hotovo: ${current.ok} načteno, ${current.failed} nedostupných.`))
+    }
+  }
+
+  function stop() {
+    controller.current?.abort()
+    cancelSiteFetch(port)
+  }
+
+  async function clear() {
+    if (running || !window.confirm('Smazat všechna uložená URL a obsah z tohoto prohlížeče?')) return
+    await clearPages()
+    setPages([])
+    setState({})
+    setReport(undefined)
+    setNotice('Uložená data byla smazána.')
+  }
+
+  function submit(event: FormEvent) {
+    event.preventDefault()
+    setShown(pageSize)
+    setReport({ options, result: search(pages, options) })
+  }
+
+  function exportCsv() {
+    if (!report) return
+    const url = URL.createObjectURL(new Blob([resultsCsv(report.result, report.options)], { type: 'text/csv;charset=utf-8' }))
+    const link = document.createElement('a')
+    link.href = url
+    link.download = `axo-hledani-${new Date().toISOString().slice(0, 10)}.csv`
+    link.click()
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+  }
+
+  function copy(url: string) {
+    void navigator.clipboard.writeText(url).then(() => {
+      setCopied(url)
+      window.setTimeout(() => setCopied((value) => value === url ? '' : value), 1500)
+    })
+  }
+
+  const setOption = <K extends keyof SearchOptions>(key: K, value: SearchOptions[K]) => setOptions((current) => ({ ...current, [key]: value }))
+  const toggleScope = (scope: Scope) => setOption('scopes', options.scopes.includes(scope)
+    ? options.scopes.filter((item) => item !== scope) : [...options.scopes, scope])
+  const result = report?.result
+  const incomplete = result && (result.skipped > 0 || !state.sitemapsReadAt)
+
+  return (
+    <section hidden={hidden} aria-label="Hledání" className="min-w-0 self-start space-y-4">
+      <div className={box}>
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <p role="status">AXO Data Bridge · {connection.label}{'version' in connection && ` · v${connection.version}`}
+            {connection.label === 'Connected' && !bridgeSupports(connection) && ' · sběr vyžaduje verzi 0.5.0 nebo novější'}</p>
+          <p className="text-sm text-neutral-600">Poslední aktualizace dat: {formatTime(state.updatedAt)}
+            {fetchedTimes.length > 0 && ` · nejstarší stránka ${formatTime(Math.min(...fetchedTimes))}`}</p>
+        </div>
+        <dl className="flex flex-wrap gap-x-5 gap-y-1 text-sm" aria-label="Stav uložených dat">
+          <div><dt className="inline text-neutral-600">URL celkem </dt><dd className="inline font-semibold" data-pages="total">{pages.length}</dd></div>
+          <div><dt className="inline text-neutral-600">Načteno </dt><dd className="inline font-semibold" data-pages="ok">{counts.ok}</dd></div>
+          <div><dt className="inline text-neutral-600">Nedostupné </dt><dd className="inline font-semibold" data-pages="error">{counts.error}</dd></div>
+          <div><dt className="inline text-neutral-600">Zakázané nebo mimo web </dt><dd className="inline font-semibold" data-pages="blocked">{counts.blocked}</dd></div>
+          <div><dt className="inline text-neutral-600">Neprohledané </dt><dd className="inline font-semibold" data-pages="pending">{counts.pending}</dd></div>
+        </dl>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" className={action} disabled={!ready || running} onClick={() => void loadSitemaps()}>Načíst URL ze sitemap</button>
+          <button type="button" className={action} disabled={!ready || running || !counts.pending} onClick={() => void collect('pending')}>
+            Sbírat neprohledané ({counts.pending})</button>
+          <button type="button" className={action} disabled={!ready || running || !pages.length} onClick={() => void collect('all')}>
+            Aktualizovat vše ({pages.length})</button>
+          <button type="button" className={action} disabled={!running} onClick={stop}>Zastavit</button>
+          <button type="button" className={`${action} ml-auto`} disabled={running || !pages.length} onClick={() => void clear()}>Smazat data</button>
+        </div>
+        {progress && (
+          <div role="status" className="space-y-1 text-sm">
+            <p>{progress.label}{progress.total ? ` · ${progress.done} / ${progress.total} · ${progress.ok} načteno · ${progress.failed} nedostupných` : ` · ${progress.done}`}</p>
+            {progress.total > 0 && (
+              <div className="h-1.5 overflow-hidden rounded bg-neutral-200">
+                <div className="h-full bg-neutral-900" style={{ width: `${(progress.done / progress.total) * 100}%` }} />
+              </div>
+            )}
+          </div>
+        )}
+        {notice && <p role="status" className="text-sm">{notice}</p>}
+        <details className="text-sm">
+          <summary className="cursor-pointer">Vlastní seznam URL</summary>
+          <form className="mt-2 space-y-2" onSubmit={(event) => void addCustom(event)}>
+            <textarea className={`${field} block h-24 w-full font-mono text-xs`} value={custom} onChange={(event) => setCustom(event.target.value)}
+              placeholder="https://www.o2.cz/osobni/oneplay" aria-label="Vlastní seznam URL" />
+            <button type="submit" className={action} disabled={!custom.trim()}>Přidat URL</button>
+          </form>
+        </details>
+        <p className="text-xs text-neutral-600">
+          Obsah se čte ze zdrojového HTML anonymně, bez otevírání karet: nejvýše 2 souběžné požadavky, s odstupem a podle robots.txt.
+          Přihlášené, objednávkové a neveřejné části se neprocházejí. HTML může obsahovat i obsah skrytý stylem (menu, záložky, okna)
+          a neobsahuje obsah doplněný až skriptem.
+        </p>
+      </div>
+
+      <form className={box} onSubmit={submit} role="search">
+        <div className="flex flex-wrap gap-2">
+          <input className={`${field} min-w-48 flex-1 text-base`} type="search" value={options.query} aria-label="Hledaná fráze"
+            placeholder="Hledaná fráze nebo slovo" onChange={(event) => setOption('query', event.target.value)} />
+          <input className={`${field} w-56`} value={options.urlPart} aria-label="Část URL" placeholder="Část URL, např. /podpora/"
+            onChange={(event) => setOption('urlPart', event.target.value)} />
+          <button type="submit" className={`${action} bg-neutral-900 text-white hover:bg-neutral-700`} disabled={!loaded || !options.query.trim() || !options.scopes.length}>Hledat</button>
+        </div>
+        <div className="flex flex-wrap gap-x-5 gap-y-2 text-sm">
+          <label className="flex items-center gap-1.5"><input type="checkbox" checked={options.wholeWord} onChange={(event) => setOption('wholeWord', event.target.checked)} />Celá slova</label>
+          <label className="flex items-center gap-1.5"><input type="checkbox" checked={options.caseSensitive} onChange={(event) => setOption('caseSensitive', event.target.checked)} />Rozlišovat velká a malá písmena</label>
+          <label className="flex items-center gap-1.5"><input type="checkbox" checked={options.diacritics} onChange={(event) => setOption('diacritics', event.target.checked)} />Rozlišovat diakritiku</label>
+        </div>
+        <fieldset className="flex flex-wrap gap-x-5 gap-y-2 text-sm">
+          <legend className="mb-1 text-xs text-neutral-600">Rozsah hledání</legend>
+          {(Object.keys(scopeLabels) as Scope[]).map((scope) => (
+            <label key={scope} className="flex items-center gap-1.5">
+              <input type="checkbox" checked={options.scopes.includes(scope)} onChange={() => toggleScope(scope)} />{scopeLabels[scope]}
+            </label>
+          ))}
+        </fieldset>
+      </form>
+
+      {result && report && (
+        <div className={box} aria-label="Výsledky hledání">
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm">
+            <p>Prohledáno URL <b data-result="searched">{result.searched}</b></p>
+            <p>URL s výskytem <b data-result="pages">{result.matchedPages}</b></p>
+            <p>Výskytů celkem <b data-result="occurrences">{result.occurrences}</b></p>
+            <button type="button" className={`${action} ml-auto`} disabled={!result.results.length} onClick={exportCsv}>Export CSV</button>
+          </div>
+          {incomplete && (
+            <p className="text-sm" role="note">
+              Výsledky nejsou úplné: {result.skipped > 0 && `${result.skipped} URL v rozsahu není načteno (neprohledané nebo nedostupné). `}
+              {!state.sitemapsReadAt && 'Seznam URL nepochází ze sitemap. '}
+              Prohledávají se jen uložené stránky, ne celý web.
+            </p>
+          )}
+          {!result.results.length && <p className="text-sm text-neutral-600">„{report.options.query}“ nebylo nalezeno.</p>}
+          <ol className="divide-y divide-neutral-200">
+            {result.results.slice(0, shown).map(({ page, count, hits }) => (
+              <li key={page.url} className="space-y-2 py-3" data-result-url={page.url}>
+                <div className="flex flex-wrap items-start gap-x-3 gap-y-1">
+                  <div className="min-w-0 flex-1">
+                    <p className="font-medium">{page.title || 'Bez title'}</p>
+                    <a className="text-sm text-neutral-600 underline [overflow-wrap:anywhere] hover:text-neutral-950" href={page.url}
+                      target="_blank" rel="noopener noreferrer">{page.url}</a>
+                  </div>
+                  <span className="text-sm"><b>{count}</b> {count === 1 ? 'výskyt' : count < 5 ? 'výskyty' : 'výskytů'}</span>
+                  <button type="button" className={`${action} px-2 py-1 text-xs`} onClick={() => copy(page.url)}>{copied === page.url ? 'Zkopírováno' : 'Kopírovat URL'}</button>
+                </div>
+                <Snippets hits={hits.slice(0, 5)} />
+                {hits.length > 5 && (
+                  <details className="text-sm">
+                    <summary className="cursor-pointer text-xs text-neutral-600">Další úryvky ({hits.length - 5})</summary>
+                    <div className="mt-1.5"><Snippets hits={hits.slice(5)} /></div>
+                  </details>
+                )}
+                {count > hits.length && <p className="text-xs text-neutral-600">Úryvky zobrazují prvních {hits.length} z {count} výskytů.</p>}
+                <p className="text-xs text-neutral-500">Zdroj: HTML · načteno {formatTime(page.fetchedAt)}</p>
+              </li>
+            ))}
+          </ol>
+          {result.results.length > shown && (
+            <button type="button" className={action} onClick={() => setShown(shown + pageSize)}>
+              Zobrazit další ({result.results.length - shown})</button>
+          )}
+        </div>
+      )}
+
+      {pages.some(({ status }) => status === 'error' || status === 'blocked') && (
+        <details className={box}>
+          <summary className="cursor-pointer text-sm">Nedostupné a vynechané stránky ({counts.error + counts.blocked})</summary>
+          <ul className="max-h-80 space-y-1 overflow-auto text-xs">
+            {pages.filter(({ status }) => status === 'error' || status === 'blocked').map((page) => (
+              <li key={page.url} className="[overflow-wrap:anywhere]"><span className="text-neutral-600">{page.error}</span> · {page.url}</li>
+            ))}
+          </ul>
+        </details>
+      )}
+    </section>
+  )
+}

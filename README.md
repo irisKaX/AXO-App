@@ -2,7 +2,11 @@
 
 [AXO Web](https://iriskax.github.io/AXO-App/) je aplikace na GitHub Pages. Dashboard, widgety, navigace a výběr URL fungují v běžné kartě. Sběr metadat používá volitelné rozšíření AXO Data Bridge pro Chrome a Edge 116+.
 
-## Vývoj a nasazení webu
+## AXO 0.2 Application Foundation
+
+Stabilní AXO 0.1 je označené tagem [`axo-0.1-stable`](https://github.com/irisKaX/AXO-App/tree/axo-0.1-stable). Vývoj AXO 0.2 probíhá na větvi [`axo-0.2`](https://github.com/irisKaX/AXO-App/tree/axo-0.2) podle [produktové vize](PRODUCT_VISION.md), [schválených rozhodnutí](DECISIONS.md) a strategie Clean Core + Migration z [architektonického podkladu](ARCHITECTURE_DECISION.md). GitHub Pages slouží jako dočasné vývojové prostředí. Cílem je samostatné rozšíření Chrome Manifest V3.
+
+### Vývoj a nasazení webu
 
 V CI používáme Node.js 24.
 
@@ -12,13 +16,41 @@ npm run dev
 npm run build
 ```
 
-Vite spouští aplikaci na portu 3000 pod cestou `/AXO-App/`. Build do `dist/` obsahuje pouze web. Zdroj GitHub Pages je nastavený na **GitHub Actions**. Push do `main` sestaví a nasadí web. Komunikace s rozšířením funguje na produkční adrese, kde lze ověřit celý postup.
+Vite spouští aplikaci na [http://localhost:3000/AXO-App/](http://localhost:3000/AXO-App/). Push do `main` nasazuje stabilní web na GitHub Pages. Push do `axo-0.2` spouští kontroly a zpřístupňuje sestavený web `dist/` v GitHub Actions jako artefakt **AXO-0.2-web**. Data Bridge povoluje kořenovou stránku AXO na GitHub Pages. Lokální vývojový server umožňuje používat nástroje nezávislé na rozšíření. Integrační test použije reálné rozšíření v Chromu a pod produkční adresu podloží lokální sestavení, takže ověří spojení bez zásahu do stabilního webu. Samostatné Pages nasazení na `/AXO-App/next/` v této etapě není nastavené.
+
+### Navigace a hluboké odkazy
+
+| Sekce | Cesta |
+| --- | --- |
+| Dashboard | `#/dashboard` |
+| Tools | `#/tools` |
+| SEO/GEO | `#/tools/seo`, dále `/metadata`, `/og`, `/headings`, `/links`, `/structured-data` |
+| Obrázky | `#/tools/images`, dále `/web`, `/converter`, `/screenshot`, `/editor` |
+| QR, Hledání, Color Picker | `#/tools/qr`, `#/tools/search`, `#/tools/color-picker` |
+| Workspace a Settings | `#/workspace`, `#/settings` |
+
+Fragment funguje při přímém otevření, obnovení i v historii prohlížeče. Hluboký odkaz určuje obrazovku a tab. Výběr prohlížené URL, výsledky a rozpracované obrázky zůstávají v otevřené relaci AXO a nejsou součástí odkazu. Dashboard dál používá existující místní konfiguraci. Workspace a Settings zatím poskytují navigační vstupy pro další etapu.
+
+### Struktura kódu
+
+- `src/app` obsahuje shell, router a propojení obrazovek včetně předání výsledku z QR do editoru.
+- `src/modules` odděluje Dashboard, Workspace a Settings od existujících nástrojů v `src/tools`.
+- `src/core/bridge` soustředí Chrome runtime messaging pro aktuální stránku, obrázky, screenshoty, pipetu a Hledání. `src/core/page` spravuje globální výběr stránky, zachycená data a odvozený stav robots.
+- `src/core/data` sdružuje sdílený model obrázků a přístup k lokálním preferencím. Dashboard a pipeta používají původní klíče a formáty. Hledání nadále používá svůj stávající IndexedDB.
+- `src/core/services` obsahuje společné zpracování a export obrázků. Při budoucí migraci se způsob připojení k prohlížeči řeší v Bridge vrstvě.
+
+```sh
+node scripts/check-bridge.mjs
+AXO_SCREENSHOT_ONLY=1 xvfb-run -a -s '-screen 0 1280x900x24' node scripts/check-bridge.mjs
+```
+
+První příkaz ověřuje routing i existující nástroje. Druhý vyžaduje Chrome, Xvfb a xdotool a ověřuje nativní snímání a pipetu.
 
 ## Instalace a sběr metadat
 
 1. Stáhněte ZIP z [GitHub Releases](https://github.com/irisKaX/AXO-App/releases) nebo jej vytvořte příkazem `npm run package`. Rozbalte ho. Při vývoji můžete použít přímo složku `extension/`.
 2. V `chrome://extensions` nebo `edge://extensions` zapněte režim pro vývojáře a načtěte složku s manifestem jako rozbalené rozšíření. Verze před 0.4.0 používaly ID závislé na instalační cestě. Při přechodu na Data Bridge starou instalaci nahraďte. Veřejný klíč v manifestu zachovává ID nových verzí. Při aktualizaci nahraďte soubory v instalační složce a rozšíření znovu načtěte.
-3. Kliknutím na ikonu otevřete nebo aktivujte AXO Web. V nabídce **Choose URL** vyberte otevřenou kartu nebo zadejte adresu. AXO rovnou zobrazí **SEO/GEO → Metadata**, včetně stavu připojení a verze rozšíření.
+3. Kliknutím na ikonu otevřete nebo aktivujte AXO Web. V nabídce **Choose URL** vyberte otevřenou kartu nebo zadejte adresu. V **Tools → SEO/GEO → Metadata** se zobrazí stav připojení, verze rozšíření a výsledky.
 4. Výsledky se načítají automaticky pro vybranou kartu a aktualizují se při její navigaci. Ručně zadaná adresa se vykreslí v dočasné neaktivní kartě, která se po zpracování, zrušení nebo vypršení limitu zavře. AXO zobrazí výslednou URL i po přesměrování.
 
 Data Bridge potřebuje přístup ke kartám a k HTTP(S) stránkám. Seznam vynechává interní a anonymní karty. DOM se čte jen z hlavního rámce stránky vybrané v AXO. U URL stránek a odkazů odstraňujeme uživatelské údaje, query a fragment. Při navigaci na ručně zadanou adresu zachováváme query a fragment, aby se otevřela správná stránka. Výsledky existují v paměti rozšíření během zpracování a v paměti otevřeného AXO Web. Žádné výsledky se neukládají ani neposílají na server.

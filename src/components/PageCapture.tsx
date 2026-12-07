@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import type { BridgeStatus, Capture, PageMetadata } from '../lib/bridge'
+import type { BridgeStatus, Capture, PageMetadata } from '../core/bridge/bridge'
 
 export type PageCaptureProps = {
   connection: BridgeStatus
