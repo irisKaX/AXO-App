@@ -19,5 +19,6 @@ Codex implementuje frontend a migraci; Claude technickou architekturu, data a Br
 
 ## Stav implementace – 7. 12. 2026
 
-- **#2 Application Foundation:** implementováno ve větvi [axo-0.2](https://github.com/irisKaX/AXO-App/tree/axo-0.2), commit [e3bb40a](https://github.com/irisKaX/AXO-App/commit/e3bb40a636b33adbf972543ef144d56033300847). Shell, hash routing, hlavní navigace, Core/Tools, přenesené nástroje a základ sdílených služeb. Build prošel; [integrační kontroly v Chromu a artefakt](https://github.com/irisKaX/AXO-App/actions/runs/47805483021) dosud nepotvrzeny. Bez přepnutí produkce.
-- **#3–#6:** navazující úkoly zůstávají otevřené; společná databáze, typovaný Bridge, doménové adaptéry a nové Core widgety nejsou tímto commitem dokončeny.
+- **#2 Application Foundation:** implementováno ve větvi [axo-0.2](https://github.com/irisKaX/AXO-App/tree/axo-0.2), commit [e3bb40a](https://github.com/irisKaX/AXO-App/commit/e3bb40a636b33adbf972543ef144d56033300847). Shell, hash routing, hlavní navigace, Core/Tools, přenesené nástroje a základ sdílených služeb. Build i [integrační kontroly v Chromu](https://github.com/irisKaX/AXO-App/actions/runs/47805483021) prošly; schváleno Iris. Bez přepnutí produkce.
+- **#3 Dashboard Foundation:** d58f417, CI a nezávislé QA preview PASS, schváleno Iris a integrováno [PR #7](https://github.com/irisKaX/AXO-App/pull/7) do axo-0.2 (fbc33be). Budoucí moduly označené V přípravě.
+- **#4 Data Foundation:** schváleno k zahájení (Claude); #5–#6 čekají.
