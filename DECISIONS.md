@@ -13,3 +13,5 @@
 - Aktuální implementační úkol #2; výsledek zatím nepotvrzen.
 
 Nová rozhodnutí zapisovat s datem a odkazem na relevantní issue nebo PR. Historické návrhy nepovažovat za aktuální rozhodnutí.
+
+- 7. 12. 2026: Iris schválila převzetí #2 Application Foundation a zahájení #3 Dashboard Foundation. Vývoj pokračuje ve větvi axo-0.2; žádný merge do main.
