@@ -110,8 +110,24 @@ button:focus-visible {
 }
 
 .dashboard {
+  position: relative;
   display: grid;
   grid-template-rows: minmax(0, 1fr);
+}
+
+.dashboard-edit-control {
+  inset-block-start: calc(-1 * clamp(16px, 3vh, 36px));
+}
+
+.widget-grid > .widget[data-move-source] {
+  outline: 1px dashed #737373;
+  outline-offset: -2px;
+}
+
+.widget-grid > .widget[data-drop-target] {
+  background: #f5f5f5;
+  outline: 2px solid #525252;
+  outline-offset: -2px;
 }
 
 .widget-grid {

@@ -1,18 +1,18 @@
-import { useId, type ReactNode } from 'react'
+import { useId, type ComponentPropsWithoutRef, type ReactNode } from 'react'
 
-interface WidgetProps {
+interface WidgetProps extends ComponentPropsWithoutRef<'section'> {
   title: string
   action?: ReactNode
   children?: ReactNode
 }
 
-export function Widget({ title, action, children }: WidgetProps) {
+export function Widget({ title, action, children, ...section }: WidgetProps) {
   const headingId = useId()
 
   return (
-    <section className="widget" aria-labelledby={headingId}>
+    <section {...section} className="widget relative min-w-0" aria-labelledby={headingId}>
       <div className="relative">
-        <h2 id={headingId} className="text-sm font-medium">{title}</h2>
+        <h2 id={headingId} title={title} className={`text-sm font-medium ${action ? 'truncate pe-8' : ''}`}>{title}</h2>
         {action}
       </div>
       {children}

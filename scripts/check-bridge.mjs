@@ -224,6 +224,73 @@ async function checkDashboard(app) {
   console.log('Verified Dashboard layout without scroll and inactive 28px tool buttons in widgets 02–06.')
 }
 
+async function checkDashboardPersonalization(app) {
+  const click = (label, scope = '.dashboard') => evaluate(app, `Array.from(document.querySelectorAll(${JSON.stringify(scope)} + ' button'))
+    .find(button => (button.getAttribute('aria-label') || button.textContent.trim()) === ${JSON.stringify(label)}).click()`)
+  const titles = () => evaluate(app, 'Array.from(document.querySelectorAll(".widget-grid > .widget h2"), heading => heading.textContent)')
+  const geometry = () => evaluate(app, `[
+    document.documentElement.scrollHeight,
+    ...Array.from(document.querySelectorAll('.widget-grid > .widget'), widget => {
+      const { x, y, width, height } = widget.getBoundingClientRect()
+      return [x, y, width, height]
+    })
+  ]`)
+  async function reload(expected) {
+    const timeOrigin = await evaluate(app, 'performance.timeOrigin')
+    await call('Page.reload', {}, app)
+    await until(async () => await evaluate(app, `performance.timeOrigin !== ${timeOrigin}`) &&
+      (await titles()).join() === expected.join(), 'Dashboard restored its saved layout after reload')
+  }
+  const original = await titles()
+  await call('Emulation.setDeviceMetricsOverride', { width: 360, height: 480, deviceScaleFactor: 1, mobile: false }, app)
+  const mobile = await geometry()
+  await click('Upravit dashboard')
+  assert.deepEqual(await geometry(), mobile)
+  await call('Emulation.clearDeviceMetricsOverride', {}, app)
+  const desktop = await geometry()
+  assert.equal(await evaluate(app, 'document.querySelector(".widget-grid > .widget:first-child button")'), null)
+  const handles = `document.querySelectorAll('.widget-grid button[aria-label^="Přesunout "]').length`
+  assert.equal(await evaluate(app, handles), 5)
+
+  await click('Změnit nástroj pro Widget 02')
+  await click('QR generátor', 'dialog[open]')
+  await click('Změnit nástroj pro Widget 04')
+  await click('Konvertor', 'dialog[open]')
+  assert.deepEqual((await titles()).slice(0, 4), ['Widget 01', 'QR generátor', 'Widget 03', 'Konvertor'])
+
+  const center = (selector) => evaluate(app, `(() => {
+    const box = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect()
+    return { x: box.x + box.width / 2, y: box.y + box.height / 2 }
+  })()`)
+  const handle = '[data-position="Widget 02"] button[aria-label^="Přesunout "]'
+  const from = await center(handle)
+  const to = await center('[data-position="Widget 04"]')
+  await call('Input.dispatchMouseEvent', { type: 'mousePressed', ...from, button: 'left', buttons: 1, clickCount: 1 }, app)
+  await until(() => evaluate(app, `document.querySelector('${handle}').hasPointerCapture(1)`), 'Dashboard grip captured the mouse')
+  await call('Input.dispatchMouseEvent', { type: 'mouseMoved', ...to, buttons: 1 }, app)
+  await until(() => evaluate(app, 'document.querySelector("[data-drop-target]")?.dataset.position === "Widget 04"'), 'Dashboard drag highlighted its drop target')
+  await call('Input.dispatchMouseEvent', { type: 'mouseReleased', ...to, button: 'left', clickCount: 1 }, app)
+  await until(async () => (await titles())[1] === 'Konvertor', 'Dashboard swapped widget contents by drag and drop')
+  assert.equal((await titles())[3], 'QR generátor')
+  assert.deepEqual(await geometry(), desktop)
+
+  await click('Změnit nástroj pro Widget 02')
+  await click('Prázdná pozice', 'dialog[open]')
+  await click('Přesunout Widget 04')
+  await click('Přesunout Widget 06')
+  assert.equal((await titles())[5], 'QR generátor')
+  assert.equal(await evaluate(app, 'localStorage.getItem("axo.dashboard.layout.v1")'), null)
+  await click('Uložit rozložení')
+  await reload([...original.slice(0, 5), 'QR generátor'])
+  assert.equal(await evaluate(app, handles), 0)
+  await click('Upravit dashboard')
+  await click('Obnovit výchozí rozložení')
+  assert.deepEqual(await titles(), original)
+  await click('Uložit rozložení')
+  await reload(original)
+  console.log('Verified Dashboard editing, locked Widget 01, catalog, pointer drag and drop, fixed geometry, local persistence and reset.')
+}
+
 async function checkHeaderClock() {
   const app = await newPage('about:blank', true)
   await call('Page.enable', {}, app)
@@ -263,7 +330,7 @@ async function checkHeaderClock() {
     const screenLayout = await evaluate(app, `(() => {
       const main = document.querySelector('main')
       const screen = main.querySelector(':scope > section:not([hidden])')
-      const content = screen.firstElementChild
+      const content = screen.querySelector('.widget-grid') ?? screen.firstElementChild
       const top = main.getBoundingClientRect().top + parseFloat(getComputedStyle(main).paddingTop)
       return [screen.getAttribute('aria-label'), Boolean(main.querySelector('h1')),
         content ? Math.abs(content.getBoundingClientRect().top - top) < 0.05 : true]
@@ -295,6 +362,7 @@ async function checkConverter() {
       .find(button => button.textContent.trim() === ${JSON.stringify(name)}).click()`)
   await until(() => evaluate(app, 'Boolean(document.querySelector("main > .dashboard"))'), 'converter app load')
   await checkDashboard(app)
+  await checkDashboardPersonalization(app)
   await click('Obrázky')
   await click('Konvertor')
   assert.equal(await evaluate(app, 'document.querySelector("input[type=range]").value'), '85')
