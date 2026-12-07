@@ -7,7 +7,7 @@ const catalog = {
   og: 'Open Graph',
   headings: 'Nadpisy',
   links: 'Odkazy',
-  jsonLd: 'JSON-LD',
+  jsonLd: 'Strukturovaná data',
   webImages: 'Obrázky z webu',
   converter: 'Konvertor',
   screenshot: 'Screenshot',

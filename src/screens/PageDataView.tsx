@@ -4,9 +4,9 @@ import { Metadata } from './Metadata'
 import { OpenGraph } from './OpenGraph'
 import { Headings } from './Headings'
 import { Links } from './Links'
-import { JsonLd } from './JsonLd'
+import { StructuredData } from './StructuredData'
 
-const seoScreens = ['Metadata', 'OG', 'Nadpisy', 'Odkazy', 'JSON-LD'] as const
+const seoScreens = ['Metadata', 'OG', 'Nadpisy', 'Odkazy', 'Strukturovaná data'] as const
 export type PageDataScreen = (typeof seoScreens)[number]
 
 const screens = {
@@ -14,7 +14,7 @@ const screens = {
   OG: OpenGraph,
   Nadpisy: Headings,
   Odkazy: Links,
-  'JSON-LD': JsonLd,
+  'Strukturovaná data': StructuredData,
 }
 
 export function PageDataView({ active, onSelect, hidden, ...page }: PageCaptureProps & {

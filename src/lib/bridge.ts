@@ -7,6 +7,17 @@ export type BridgeStatus =
 
 type Pair = { name: string; content: string }
 
+export type OfferCard = {
+  id: string
+  visible: boolean
+  title: string
+  subtitle: string
+  prices: { current: string; old: string; label: string }[]
+  priceNotes: string[]
+  features: { value: string; label: string; source: 'page' | 'html' | 'unavailable' }[]
+  lines: string[]
+}
+
 export type PageMetadata = {
   url: string
   title: string
@@ -30,6 +41,8 @@ export type PageMetadata = {
   }[]
   openGraph: Pair[]
   structured: string[]
+  /** Visible product and tariff cards; absent in Data Bridge 0.4.7 and older. */
+  offerCards?: OfferCard[]
   structuredMarkup: { type: string; property: string; value: string }[]
   truncated: boolean
 }

@@ -47,6 +47,11 @@ const server = createServer((request, response) => {
     }, 1000)
     return
   }
+  if (page === '/tariffs') {
+    response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' })
+    response.end(tariffFixture())
+    return
+  }
   const robots = page === '/open' ? '<meta name="robots" content="index, follow"><meta name="Googlebot" content="follow, NOINDEX">' :
     page === '/changed' ? '<meta name="robots" content="none">' :
     page === '/nofollow' ? '<meta name="robots" content="nofollow, max-snippet:20"><meta name="googlebot" content="all">' :
@@ -71,6 +76,43 @@ const server = createServer((request, response) => {
       document.body.append(background)
     }, 240)</script>`)
 })
+// O2-like tariff cards with JSON-LD: known matches, mismatches and an animated channel counter.
+function tariffFixture() {
+  const offer = (name, price, extra = {}) => ({ '@type': 'Offer', name, price, priceCurrency: 'CZK', availability: 'https://schema.org/InStock', ...extra })
+  const property = (name, value) => ({ '@type': 'PropertyValue', name, value })
+  const structured = [{
+    '@context': 'https://schema.org/', '@type': 'ProductGroup', name: 'Tarify fixture', description: 'Skupina tarifů.',
+    additionalProperty: [property('Zpětné přehrávání', 'Pořady lze sledovat až 7 dní zpětně.')],
+    hasVariant: [{
+      '@type': 'Product', name: 'Oneplay Komfort', description: 'Tarif Komfort se 66 kanály.',
+      additionalProperty: [property('Počet kanálů', 'Tarif zahrnuje 66 televizních kanálů.'), property('Současné sledování', 'Sledování na 1 zařízení.'),
+        property('Videotéka', 'Tarif obsahuje videotéku.')],
+      offers: [offer('Oneplay Komfort – běžná cena', '199')],
+    }, {
+      '@type': 'Product', name: 'Oneplay tarif Extra Zábava s HBO Max', description: 'Rozšířený tarif.',
+      additionalProperty: [property('Počet kanálů', 'Tarif zahrnuje 110 televizních kanálů.')],
+      offers: [offer('Extra Zábava s HBO Max – běžná cena', '599'),
+        offer('Extra Zábava s HBO Max – akční cena (sleva z běžné ceny 599 Kč)', '399', { validThrough: '2020-01-31' }),
+        offer('Extra Zábava s HBO Max – cena v rámci balíčku O2 Spolu', '549'),
+        offer('Extra Zábava s HBO Max – akční cena (sleva z běžné ceny O2 Spolu 549 Kč)', '349')],
+    }],
+  }, {
+    '@context': 'https://schema.org/', '@type': 'FAQPage',
+    mainEntity: [{ '@type': 'Question', name: 'Fixture otázka?', acceptedAnswer: { '@type': 'Answer', text: '<p>Fixture&nbsp;odpověď.</p>' } }],
+  }]
+  const price = (current, label, old = '') => `<div class="d3-tariff__price-comparison__box">${old ? `<s>${old}</s>` : ''}<strong>${current}</strong><div class="d3-text"><p>${label}</p></div></div>`
+  const card = (id, title, prices, features = '') => `<div class="d3-tariff" id="${id}"><div class="d3-tariff__row"><h3 class="d3-tariff__title">${title}</h3></div>
+    <div class="d3-tariff__price-comparison">${prices}</div>${features}</div>`
+  const channels = (count) => `<div class="d3-tariff__feature__item"><span class="d3-tariff__feature__item__number d3-show--number">${count}</span>
+    <span class="d3-tariff__feature__item__title">Televizních kanálů</span></div><div class="d3-text"><p>Sledování na 1 zařízení</p></div>`
+  return `<!doctype html><title>Fixture /tariffs</title>${structured.map((item) =>
+    `<script type="application/ld+json">${JSON.stringify(item)}</script>`).join('')}<body>
+    ${card('tariff-a1', 'Komfort', price('199&nbsp;Kč', 'samostatně') + price('Výhodněji', 'v O₂ Spolu'), channels(69))}
+    ${card('tariff-a2', 'Extra Zábava + HBO Max', price('399 Kč', 'samostatně', '599 Kč') + price('249 Kč', 'v O₂ Spolu', '549 Kč'), channels(110))}
+    ${card('tariff-a3', 'Oneplay na zkoušku', price('0 Kč', 'na 7 dní'))}
+    <script>document.querySelectorAll('.d3-show--number').forEach((counter) => { counter.textContent = '0' })</script>`
+}
+
 await new Promise((done) => server.listen(0, '127.0.0.1', done))
 const fixture = `http://127.0.0.1:${server.address().port}`
 const profile = await mkdtemp(join(tmpdir(), 'axo-browser-'))
@@ -1144,7 +1186,7 @@ async function run() {
   await click('b.textContent.includes("Fixture /open")')
   await assertNeutral('SEO/GEO')
   assert.deepEqual(await evaluate(app, `Array.from(document.querySelectorAll('${activeSection} [role=tab]'),
-    tab => tab.textContent.trim())`), ['Metadata', 'OG', 'Nadpisy', 'Odkazy', 'JSON-LD'])
+    tab => tab.textContent.trim())`), ['Metadata', 'OG', 'Nadpisy', 'Odkazy', 'Strukturovaná data'])
   assert(await evaluate(app, `Array.from(document.querySelectorAll('header nav button'), button => button.textContent.trim()).join('|') === 'Dashboard|SEO/GEO|Obrázky|QR'`))
   const keyboardTab = await evaluate(app, `(() => {
     const first = document.querySelector('${activeSection} [role=tab][tabindex="0"]')
@@ -1152,7 +1194,7 @@ async function run() {
     first.dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true }))
     return document.activeElement.textContent.trim()
   })()`)
-  assert.equal(keyboardTab, 'JSON-LD')
+  assert.equal(keyboardTab, 'Strukturovaná data')
   await assertNeutral('SEO/GEO')
   await selectTab('Metadata')
   await until(() => hasText('Metadata /open'), 'selected tab metadata')
@@ -1164,7 +1206,7 @@ async function run() {
   assert(!(await hasText('Headings (')))
   assert(!(await hasText('Internal links (')))
   assert(!(await hasText('External links (')))
-  assert(!(await hasText('JSON-LD (')))
+  assert(!(await hasText('Zdrojové JSON-LD bloky (')))
   const initialCapture = await captured()
   const initialUrl = await evaluate(app, 'document.querySelector(".url-trigger").title')
   await selectTab('OG')
@@ -1187,9 +1229,10 @@ async function run() {
   assert(await hasText('External links (1)'))
   assert(await hasText(fixture + '/internal/open'))
   assert(await hasText('https://example.test/external/open'))
-  await navigate('JSON-LD')
-  assert(await hasText('JSON-LD (1)'))
-  assert(await hasText('{"@type":"WebPage","name":"Structured fixture /open"}'))
+  await navigate('Strukturovaná data')
+  assert(await hasText('Zdrojové JSON-LD bloky (1)'))
+  assert(await hasText('Další strukturovaná data (1)'))
+  assert(await hasText('WebPageStructured fixture /open'))
   assert.equal(await captured(), initialCapture)
   assert.equal(await evaluate(app, 'document.querySelector(".url-trigger").title'), initialUrl)
   await navigateToImages()
@@ -1289,9 +1332,9 @@ async function run() {
   assert(!(await hasText('private=omit')))
   console.log('Tab selection used the rendered DOM through native extension messaging.')
 
-  await navigate('JSON-LD')
+  await navigate('Strukturovaná data')
   await call('Page.navigate', { url: fixture + '/changed' }, existing)
-  await until(() => hasText('{"@type":"WebPage","name":"Structured fixture /changed"}'), 'JSON-LD refresh after tab navigation')
+  await until(() => hasText('WebPageStructured fixture /changed'), 'JSON-LD refresh after tab navigation')
   assert(!(await hasText('Structured fixture /open')))
   await navigate('Metadata')
   assert(await hasText('Metadata /changed'))
@@ -1349,6 +1392,33 @@ async function run() {
   const { targetInfos } = await call('Target.getTargets')
   assert(!targetInfos.some((target) => target.url.startsWith(fixture + '/manual')))
   console.log('Navigation refreshed the result and manual URL analysis closed its background tab.')
+
+  await navigate('Strukturovaná data')
+  await click('b.classList.contains("url-trigger")')
+  await evaluate(app, `(() => { const input = document.querySelector('#manual-url')
+    input.value = ${JSON.stringify(fixture + '/tariffs')}; input.form.requestSubmit() })()`)
+  const panel = `${activeSection} [role=tabpanel]:not([hidden])`
+  const count = (status) => evaluate(app, `document.querySelector('${panel} [data-count=${status}]')?.textContent ?? null`)
+  const products = () => evaluate(app, `Array.from(document.querySelectorAll('${panel} article'), (card) => card.getAttribute('aria-label'))`)
+  await until(async () => (await products()).length === 2, 'structured data product cards')
+  assert.deepEqual(await products(), ['Oneplay Komfort', 'Oneplay tarif Extra Zábava s HBO Max'])
+  assert.deepEqual([await count('match'), await count('mismatch'), await count('warning'), await count('unknown')], ['19', '4', '1', '0'])
+  assert(await hasText('69 Televizních kanálů (animovaný čítač, hodnota ze zdrojového HTML)'))
+  assert(await hasText('Popis: Počet TV kanálů: web 69 · data 66'))
+  assert(await hasText('Počet TV kanálů: web 69 · data 66'))
+  assert(await hasText('Cena (O2 Spolu): web 249 Kč · aktuální · data 349 Kč'))
+  assert(await hasText('Platnost nabídky (validThrough): data 31. 1. 2020 – Platnost skončila'))
+  assert(await hasText('Karty na webu bez strukturovaných dat (1)'))
+  assert(await hasText('Oneplay na zkoušku'))
+  assert(await hasText('Fixture otázka?Fixture odpověď.'))
+  const offers = () => evaluate(app, `Array.from(document.querySelectorAll('${panel} [data-offer]'), (offer) => offer.dataset.offer)`)
+  assert.deepEqual(await offers(), ['match', 'match', 'mismatch', 'match', 'mismatch'])
+  await click('b.textContent.startsWith("Jen problémy")')
+  assert.deepEqual(await offers(), ['mismatch', 'mismatch'])
+  assert(!(await hasText('Další strukturovaná data')))
+  await click('b.textContent.startsWith("Jen problémy")')
+  assert.equal((await offers()).length, 5)
+  console.log('Structured data compared JSON-LD products, offers and properties with the visible tariff cards.')
 }
 
 const cutoff = setTimeout(() => browser.kill('SIGTERM'), 120000)

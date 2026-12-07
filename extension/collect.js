@@ -238,22 +238,101 @@ export async function collectMetadata(expectedUrl) {
   if (backgrounds.length > maxItems) truncated = true
   backgrounds.sort((left, right) => Number(right.visible) - Number(left.visible))
 
+  const secretName = /password|credential|secret|token|cookie|authorization|apikey|sessionid/i
+  /** Public JSON-LD keeps its query strings; only credentials and secret-looking parameters are removed. */
+  /** @param {string} value */
+  function structuredUrl(value) {
+    try {
+      const url = new URL(value, document.baseURI)
+      if (!['http:', 'https:'].includes(url.protocol)) return ''
+      url.username = ''
+      url.password = ''
+      for (const name of Array.from(url.searchParams.keys())) {
+        if (secretName.test(name)) url.searchParams.delete(name)
+      }
+      return url.href.length <= 2048 ? url.href : ''
+    } catch {
+      return ''
+    }
+  }
+
   const structured = collect('script[type="application/ld+json" i]', (element) => {
     const source = element.textContent ?? ''
-    if (source.length > 24000) {
+    if (source.length > 200000) {
       truncated = true
       return ''
     }
     try {
       const data = JSON.parse(source, (key, value) => {
-        if (/password|credential|secret|token|cookie|authorization|apikey|sessionid/i.test(key)) return undefined
-        return typeof value === 'string' && /^https?:\/\//i.test(value) ? httpUrl(value) : value
+        if (secretName.test(key)) return undefined
+        return typeof value === 'string' && /^https?:\/\//i.test(value) ? structuredUrl(value) : value
       })
       return JSON.stringify(data)
     } catch {
       return ''
     }
   }, 20).filter(Boolean)
+
+  // Visible product and tariff cards (O2 d3-tariff components) for comparison with JSON-LD.
+  const cardElements = Array.from(document.querySelectorAll('.d3-tariff')).slice(0, 60)
+  /** @type {Document | undefined} */
+  let sourceDocument
+  // Animated counters show 0 until they scroll into view; their target stays in the served HTML.
+  if (cardElements.some((card) => card.querySelector('.d3-show--number'))) {
+    try {
+      const response = await fetch(location.href, { credentials: 'same-origin' })
+      if (response.ok && /text\/html/i.test(response.headers.get('content-type') ?? '')) {
+        sourceDocument = new DOMParser().parseFromString(await response.text(), 'text/html')
+      }
+    } catch {
+      // The counters are reported as unavailable.
+    }
+    if (location.href !== expectedUrl) return null
+  }
+  const sourceCards = sourceDocument ? Array.from(sourceDocument.querySelectorAll('.d3-tariff')) : []
+
+  /** @param {Element | null | undefined} element */
+  function visibleText(element) {
+    if (!element) return ''
+    const value = element instanceof HTMLElement && element.isConnected ? element.innerText : element.textContent
+    return text(value?.replace(/\s+/g, ' '), 400)
+  }
+
+  const offerCards = cardElements.map((card, index) => {
+    const source = card.id
+      ? sourceCards.find((candidate) => candidate.id === card.id)
+      : sourceCards.length === cardElements.length ? sourceCards[index] : undefined
+    const title = card.querySelector('.d3-tariff__title')
+    const tooltips = new Set(Array.from(card.querySelectorAll('.d3-tooltip__tip'), (tip) => visibleText(tip)))
+    const lines = /** @type {HTMLElement} */ (card).innerText.split('\n').map((line) => text(line.replace(/\s+/g, ' '), 400))
+      .filter((line) => line && !tooltips.has(line)).slice(0, 120)
+    const numbers = Array.from(card.querySelectorAll('.d3-show--number'))
+    const sourceNumbers = source ? Array.from(source.querySelectorAll('.d3-show--number')) : []
+    return {
+      id: text(card.id, 200),
+      visible: card.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }),
+      title: visibleText(title),
+      subtitle: visibleText(title?.nextElementSibling?.matches('.d3-text') ? title.nextElementSibling.firstElementChild?.matches('p, ul, ol')
+        ? title.nextElementSibling.firstElementChild : title.nextElementSibling : undefined),
+      prices: Array.from(card.querySelectorAll('.d3-tariff__price-comparison__box, .d3-tariff__price-block'), (box) => {
+        const current = visibleText(box.querySelector(':scope > strong'))
+        const old = visibleText(box.querySelector(':scope > s'))
+        return { current, old, label: visibleText(box.querySelector(':scope > .d3-text')) }
+      }).slice(0, 12),
+      priceNotes: Array.from(card.querySelectorAll('.d3-tariff__price-comparison__legal'), visibleText).filter(Boolean).slice(0, 6),
+      features: Array.from(card.querySelectorAll('.d3-tariff__feature__item'), (item) => {
+        const number = item.querySelector('.d3-tariff__feature__item__number')
+        const animated = Boolean(number?.classList.contains('d3-show--number'))
+        const served = animated && sourceNumbers.length === numbers.length ? sourceNumbers[numbers.indexOf(/** @type {Element} */ (number))] : undefined
+        return {
+          value: animated ? (served ? text(served.textContent?.replace(/\s+/g, ' '), 100) : '') : visibleText(number),
+          label: visibleText(item.querySelector('.d3-tariff__feature__item__title')),
+          source: animated ? (served ? 'html' : 'unavailable') : 'page',
+        }
+      }).slice(0, 24),
+      lines,
+    }
+  })
 
   return {
     url: httpUrl(location.href),
@@ -277,6 +356,7 @@ export async function collectMetadata(expectedUrl) {
       return { name, content: /^https?:\/\//i.test(value) ? httpUrl(value) : text(value) }
     }),
     structured,
+    offerCards,
     structuredMarkup: collect('[itemscope], [itemprop], [typeof], [property]:not(meta)', (element) => ({
       type: text(element.getAttribute('itemtype') || element.getAttribute('typeof')),
       property: text(element.getAttribute('itemprop') || element.getAttribute('property')),
