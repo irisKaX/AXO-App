@@ -8,7 +8,7 @@ export async function checkQr({ appUrl, profile, newPage, evaluate, call, until,
   const button = (label) => `[...document.querySelectorAll('button')]
     .find(button => button.getClientRects().length && button.textContent.trim() === ${JSON.stringify(label)})`
   const click = (label) => evaluate(app, `${button(label)}.click()`)
-  const field = (label) => `[...document.querySelectorAll('label')]
+  const field = (label) => `[...document.querySelectorAll('[aria-labelledby="qr-title"] label')]
     .find(label => label.textContent.trim().startsWith(${JSON.stringify(label)}))?.control`
   const set = (expression, value) => evaluate(app, `(() => {
     const field = ${expression}
@@ -148,7 +148,8 @@ export async function checkQr({ appUrl, profile, newPage, evaluate, call, until,
   await call('Browser.grantPermissions', { origin: new URL(appUrl).origin, permissions: ['clipboardReadWrite', 'clipboardSanitizedWrite'] })
   await evaluate(app, `${button('Kopírovat obrázek')}.scrollIntoView()`)
   await trustedClick(app, button('Kopírovat obrázek'))
-  await until(() => evaluate(app, 'document.querySelector("main [role=status]")?.textContent.includes("zkopírován")'), 'real QR clipboard write')
+  await until(() => evaluate(app, `document.querySelector('[aria-labelledby="qr-title"] [role=status]')?.textContent.includes("zkopírován")`),
+    'real QR clipboard write')
   const clipboard = `URL.createObjectURL(await (await navigator.clipboard.read())[0].getType('image/png'))`
   assert.equal(await decode(expected, clipboard, [640, 480]), 0)
 
@@ -165,7 +166,7 @@ export async function checkQr({ appUrl, profile, newPage, evaluate, call, until,
   await call('Emulation.setDeviceMetricsOverride', {
     width: 360, height: 800, deviceScaleFactor: 1, mobile: false,
   }, app)
-  assert.equal(await evaluate(app, 'document.querySelector("main h1").textContent'), 'QR generátor')
+  assert.equal(await evaluate(app, 'document.querySelector("section:not([hidden]) > #qr-title")?.textContent'), 'QR generátor')
   const [pageWidth, viewportWidth] = await evaluate(app, '[document.documentElement.scrollWidth, innerWidth]')
   assert(pageWidth <= viewportWidth, `QR layout overflowed the mobile viewport (${pageWidth}px > ${viewportWidth}px)`)
   console.log('Decoded 25 QR type and style combinations, all downloads and clipboard PNG. Verified margins, custom logo, navigation and image tool transfers.')
