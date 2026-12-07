@@ -111,15 +111,7 @@ button:focus-visible {
 
 .dashboard {
   display: grid;
-  grid-template-rows: auto minmax(0, 1fr);
-  gap: var(--gap);
-}
-
-.screen-title {
-  font-size: clamp(22px, 2vw, 30px);
-  line-height: 1.2;
-  font-weight: 650;
-  letter-spacing: -0.03em;
+  grid-template-rows: minmax(0, 1fr);
 }
 
 .widget-grid {

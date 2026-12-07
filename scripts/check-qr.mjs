@@ -8,7 +8,7 @@ export async function checkQr({ appUrl, profile, newPage, evaluate, call, until,
   const button = (label) => `[...document.querySelectorAll('button')]
     .find(button => button.getClientRects().length && button.textContent.trim() === ${JSON.stringify(label)})`
   const click = (label) => evaluate(app, `${button(label)}.click()`)
-  const field = (label) => `[...document.querySelectorAll('[aria-labelledby="qr-title"] label')]
+  const field = (label) => `[...document.querySelectorAll('[aria-label="QR generátor"] label')]
     .find(label => label.textContent.trim().startsWith(${JSON.stringify(label)}))?.control`
   const set = (expression, value) => evaluate(app, `(() => {
     const field = ${expression}
@@ -56,7 +56,7 @@ export async function checkQr({ appUrl, profile, newPage, evaluate, call, until,
     return alpha
   }
 
-  await until(() => evaluate(app, 'document.querySelector("main h1")?.textContent === "Dashboard"'), 'QR app loaded')
+  await until(() => evaluate(app, 'Boolean(document.querySelector("main > .dashboard"))'), 'QR app loaded')
   await click('QR')
   assert.equal(await evaluate(app, `${button('QR')}.getAttribute('aria-current')`), 'page')
   const selectedTab = () => evaluate(app, 'document.querySelector(\'[aria-labelledby="qr-type-label"] [aria-selected="true"]\')?.textContent.trim()')
@@ -165,7 +165,7 @@ export async function checkQr({ appUrl, profile, newPage, evaluate, call, until,
   await call('Browser.grantPermissions', { origin: new URL(appUrl).origin, permissions: ['clipboardReadWrite', 'clipboardSanitizedWrite'] })
   await evaluate(app, `${button('Kopírovat obrázek')}.scrollIntoView()`)
   await trustedClick(app, button('Kopírovat obrázek'))
-  await until(() => evaluate(app, `document.querySelector('[aria-labelledby="qr-title"] [role=status]')?.textContent.includes("zkopírován")`),
+  await until(() => evaluate(app, `document.querySelector('[aria-label="QR generátor"] [role=status]')?.textContent.includes("zkopírován")`),
     'real QR clipboard write')
   const clipboard = `URL.createObjectURL(await (await navigator.clipboard.read())[0].getType('image/png'))`
   assert.equal(await decode(expected, clipboard, [640, 480]), 0)
@@ -181,7 +181,7 @@ export async function checkQr({ appUrl, profile, newPage, evaluate, call, until,
   await call('Emulation.setDeviceMetricsOverride', {
     width: 360, height: 800, deviceScaleFactor: 1, mobile: false,
   }, app)
-  assert.equal(await evaluate(app, 'document.querySelector("section:not([hidden]) > #qr-title")?.textContent'), 'QR generátor')
+  assert.equal(await evaluate(app, `document.querySelector('main > section:not([hidden])')?.getAttribute('aria-label')`), 'QR generátor')
   const [pageWidth, viewportWidth] = await evaluate(app, '[document.documentElement.scrollWidth, innerWidth]')
   assert(pageWidth <= viewportWidth, `QR layout overflowed the mobile viewport (${pageWidth}px > ${viewportWidth}px)`)
   const tabs = await evaluate(app, `[...document.querySelectorAll('[aria-labelledby="qr-type-label"] [role=tab]')].map(tab => {

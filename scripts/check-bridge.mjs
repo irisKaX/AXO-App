@@ -219,7 +219,7 @@ async function checkDashboard(app) {
   await call('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y }, app)
   await until(async () => await background() !== restingBackground, 'widget tool button hover')
   await trustedClick(app, `document.querySelector('${toolButton}')`)
-  assert.equal(await evaluate(app, 'document.getElementById("dashboard-title").textContent'), 'Dashboard')
+  assert.equal(await evaluate(app, 'document.querySelector("main > .dashboard").getAttribute("aria-label")'), 'Dashboard')
   await call('Emulation.clearDeviceMetricsOverride', {}, app)
   console.log('Verified Dashboard layout without scroll and inactive 28px tool buttons in widgets 02–06.')
 }
@@ -260,6 +260,15 @@ async function checkHeaderClock() {
     await evaluate(app, `Array.from(document.querySelectorAll('header button'))
       .find(button => (button.getAttribute('aria-label') || button.textContent.trim()) === ${JSON.stringify(screen)}).click()`)
     assert.deepEqual(await parts(), ['00:00', 'Út, 8. 12. 2026'])
+    const screenLayout = await evaluate(app, `(() => {
+      const main = document.querySelector('main')
+      const screen = main.querySelector(':scope > section:not([hidden])')
+      const content = screen.firstElementChild
+      const top = main.getBoundingClientRect().top + parseFloat(getComputedStyle(main).paddingTop)
+      return [screen.getAttribute('aria-label'), Boolean(main.querySelector('h1')),
+        content ? Math.abs(content.getBoundingClientRect().top - top) < 0.05 : true]
+    })()`)
+    assert.deepEqual(screenLayout, [screen === 'QR' ? 'QR generátor' : screen, false, true])
   }
   for (const [width, heightLimit] of [[360, 178], [480, 97], [540, 97], [541, 60], [1280, 60]]) {
     await call('Emulation.setDeviceMetricsOverride', { width, height: 800, deviceScaleFactor: 1, mobile: false }, app)
@@ -284,7 +293,7 @@ async function checkConverter() {
   const click = (name, within = 'body') => evaluate(app,
     `Array.from(document.querySelector(${JSON.stringify(within)}).querySelectorAll('button'))
       .find(button => button.textContent.trim() === ${JSON.stringify(name)}).click()`)
-  await until(() => evaluate(app, 'document.querySelector("main h1")?.textContent === "Dashboard"'), 'converter app load')
+  await until(() => evaluate(app, 'Boolean(document.querySelector("main > .dashboard"))'), 'converter app load')
   await checkDashboard(app)
   await click('Obrázky')
   await click('Konvertor')
@@ -398,7 +407,7 @@ async function checkEditor() {
     await call('Input.dispatchMouseEvent', { type: 'mouseMoved', x: left + x2 * sx, y: top + y2 * sy, buttons: 1 }, app)
     await call('Input.dispatchMouseEvent', { type: 'mouseReleased', x: left + x2 * sx, y: top + y2 * sy, button: 'left', clickCount: 1 }, app)
   }
-  await until(() => evaluate(app, 'document.querySelector("main h1")?.textContent === "Dashboard"'), 'editor app load')
+  await until(() => evaluate(app, 'Boolean(document.querySelector("main > .dashboard"))'), 'editor app load')
   await click('Obrázky')
   await click('Úpravy')
   const png = await evaluate(app, `(() => {
@@ -523,14 +532,14 @@ async function checkColorPicker() {
   const app = await newPage(appUrl, true)
   const { targetInfo: { targetId: appTarget } } = await call('Target.getTargetInfo', {}, app)
   const { windowId: appWindow } = await call('Browser.getWindowForTarget', { targetId: appTarget })
-  await until(() => evaluate(app, 'document.querySelector("main h1")?.textContent === "Dashboard"'), 'color picker app')
+  await until(() => evaluate(app, 'Boolean(document.querySelector("main > .dashboard"))'), 'color picker app')
   const historyKey = 'axo.color-picker.history'
   const seed = Array.from({ length: 10 }, (_, index) => '#' + String(index + 11).repeat(3))
   await evaluate(app, `localStorage.setItem(${JSON.stringify(historyKey)}, ${JSON.stringify(JSON.stringify(seed))})`)
   await call('Page.reload', {}, app)
-  await until(() => evaluate(app, 'document.querySelector("main h1")?.textContent === "Dashboard"'), 'color history restored')
+  await until(() => evaluate(app, 'Boolean(document.querySelector("main > .dashboard"))'), 'color history restored')
   await evaluate(app, 'document.querySelector("button[aria-label=Settings]").click()')
-  assert.equal(await evaluate(app, 'document.querySelector("main h1").textContent'), 'Settings')
+  assert.equal(await evaluate(app, 'document.querySelector("main > section:not([hidden])").getAttribute("aria-label")'), 'Settings')
   assert.equal(await evaluate(app, 'document.querySelector(".url-trigger").textContent.trim()'), 'Choose URL')
 
   await call('Browser.setWindowBounds', { windowId: appWindow, bounds: { left: 0, top: 0, width: 650, height: 700 } })
@@ -722,7 +731,7 @@ async function checkColorPickerOnTab() {
   assert.deepEqual(await history(), before)
   assert.equal(await clipboard(), '#447711')
   await call('Page.reload', {}, app)
-  await until(() => evaluate(app, 'document.querySelector("main h1")?.textContent === "Dashboard"'), 'AXO reload')
+  await until(() => evaluate(app, 'Boolean(document.querySelector("main > .dashboard"))'), 'AXO reload')
   assert.deepEqual(await history(), before)
   console.log('Verified actual pixels on another tab in the same window, native shortcut, clipboard, history and Escape.')
 }
@@ -1029,7 +1038,7 @@ async function run() {
   const currentCategory = () => evaluate(app, 'document.querySelector("nav [aria-current=page]")?.textContent.trim()')
   const header = (label) => click(`b.closest('header nav') && b.textContent.trim() === ${JSON.stringify(label)}`)
   async function assertNeutral(title) {
-    assert.equal(await evaluate(app, `document.querySelector('${activeSection} > h1').textContent`), title)
+    assert.equal(await evaluate(app, `document.querySelector('${activeSection}').getAttribute('aria-label')`), title)
     assert.equal(await currentCategory(), title)
     assert.equal(await activeTab(), null)
     assert.equal(await evaluate(app, `Boolean(document.querySelector('${activeSection} [role=tabpanel]:not([hidden])'))`), false)
@@ -1054,7 +1063,7 @@ async function run() {
     .find(p => p.textContent.startsWith("Captured "))?.textContent`)
   const indicator = () => evaluate(app, 'document.querySelector(".index-dot")?.title')
   const indicatorColor = () => evaluate(app, 'getComputedStyle(document.querySelector(".index-dot")).backgroundColor')
-  await until(() => hasText('Dashboard'), 'dashboard')
+  await until(() => evaluate(app, 'Boolean(document.querySelector("main > .dashboard"))'), 'dashboard')
   assert.equal(await indicator(), 'Neznámý stav')
   assert.equal(await indicatorColor(), 'rgb(115, 115, 115)')
   assert(await evaluate(app, `(() => {
@@ -1255,7 +1264,7 @@ async function run() {
   assert(!(await hasText(fixture + '/image/canonical?variant=original')))
   assert.equal(await indicatorColor(), 'rgb(115, 115, 115)')
   await until(() => hasText(fixture + '/image/manual?variant=original'), 'updated images after changing the selected URL')
-  assert.equal(await evaluate(app, `document.querySelector('${activeSection} > h1').textContent`), 'Obrázky')
+  assert.equal(await evaluate(app, `document.querySelector('${activeSection}').getAttribute('aria-label')`), 'Obrázky')
   await navigate('OG')
   assert(await hasText('og:title: Social title /manual'))
   assert(!(await hasText('og:title: Social title /canonical')))

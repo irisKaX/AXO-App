@@ -26,9 +26,8 @@ export function CategoryTabs<T extends string>({ title, tabs, active, onSelect, 
   }
 
   return (
-    <section hidden={hidden} aria-labelledby={`${id}-title`} className="min-w-0 self-start space-y-4">
-      <h1 id={`${id}-title`} className="screen-title">{title}</h1>
-      <div role="tablist" aria-labelledby={`${id}-title`} className="flex gap-1 overflow-x-auto pb-2">
+    <section hidden={hidden} aria-label={title} className="min-w-0 self-start space-y-4">
+      <div role="tablist" aria-label={title} className="flex gap-1 overflow-x-auto pb-2">
         {tabs.map((tab, index) => (
           <button key={tab} ref={(button) => { buttons.current[index] = button }}
             className="nav-item shrink-0 whitespace-nowrap aria-selected:bg-neutral-200 aria-selected:text-neutral-950"

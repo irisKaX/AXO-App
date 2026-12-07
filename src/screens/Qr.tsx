@@ -193,8 +193,7 @@ export function Qr({ hidden, url, onEdit }: {
   }
 
   return (
-    <section hidden={hidden} aria-labelledby="qr-title" className="min-w-0 self-start space-y-4">
-      <h1 id="qr-title" className="screen-title">QR generátor</h1>
+    <section hidden={hidden} aria-label="QR generátor" className="min-w-0 self-start">
       <div className="grid items-start gap-4 lg:grid-cols-2">
         <div className="widget min-w-0 space-y-5">
           <div className="space-y-1">
