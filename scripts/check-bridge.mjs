@@ -907,6 +907,13 @@ async function checkScreenshots() {
     await call('Input.dispatchMouseEvent', { type, x, y, button, clickCount: button === 'left' ? 1 : 0 }, subject)
   }
   async function colorAt(x, y) {
+    // The image element can report its size before its pixels are decoded, which reads as transparent
+    // black; every screenshot pixel checked here is opaque, so keep reading until it is.
+    let color
+    await until(async () => (color = await readColor(x, y))[3] === 255, `decoded screenshot pixel at ${x}, ${y}`)
+    return color
+  }
+  function readColor(x, y) {
     return evaluate(app, `(() => {
       const image = document.querySelector('${activePanel} article img')
       const canvas = document.createElement('canvas')
