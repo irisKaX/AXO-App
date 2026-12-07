@@ -42,7 +42,8 @@ const server = createServer((request, response) => {
   const canonical = page === '/canonical' ? '<link rel="canonical" href="/other">' : ''
   response.writeHead(200, { 'Content-Type': 'text/html' })
   response.end(`<!doctype html><title>Fixture ${page}</title>
-    <meta name="description" content="Metadata ${page}">${robots}${canonical}<body>
+    <meta name="description" content="Metadata ${page}">${robots}${canonical}
+    <script type="application/ld+json">${JSON.stringify({ '@type': 'WebPage', name: `Structured fixture ${page}` })}</script><body>
     <script>document.body.innerHTML = '<h1>Rendered heading ${page}</h1>' +
       '<a href="/internal${page}">Internal fixture</a><a href="https://example.test/external${page}">External fixture</a>' +
       '<picture><source media="(max-width:0px)" srcset="/image${page}?variant=alternative"><source srcset="/image${page}?variant=original"><img src="/image${page}?variant=fallback" width="6" height="4" alt="Fixture ${page}"></picture>' +
@@ -690,7 +691,8 @@ async function run() {
   assert(!(await hasText('External links (')))
   assert(await evaluate(app, `document.querySelector('.seo-geo-trigger').parentElement.nextElementSibling.textContent.trim() === 'Obrázky'`))
   assert.deepEqual(await evaluate(app, `Array.from(document.querySelectorAll('.seo-geo-dropdown button'),
-    button => button.textContent.trim())`), ['Metadata', 'Nadpisy', 'Odkazy'])
+    button => button.textContent.trim())`), ['Metadata', 'Nadpisy', 'Odkazy', 'JSON-LD'])
+  assert(!(await hasText('JSON-LD (')))
   const initialCapture = await captured()
   const initialUrl = await evaluate(app, 'document.querySelector(".url-trigger").title')
   await delay(1100)
@@ -701,6 +703,11 @@ async function run() {
   assert(await hasText('External links (1)'))
   assert(await hasText(fixture + '/internal/open'))
   assert(await hasText('https://example.test/external/open'))
+  await navigate('JSON-LD')
+  assert(await hasText('JSON-LD (1)'))
+  assert(await hasText('{"@type":"WebPage","name":"Structured fixture /open"}'))
+  assert.equal(await captured(), initialCapture)
+  assert.equal(await evaluate(app, 'document.querySelector(".url-trigger").title'), initialUrl)
   await navigateToImages()
   assert.deepEqual(await evaluate(app, `Array.from(document.querySelectorAll('[role=tab]'),
     tab => tab.textContent.trim())`), ['Obrázky z webu', 'Konvertor', 'Screenshot', 'Úpravy'])
@@ -798,8 +805,12 @@ async function run() {
   assert(!(await hasText('private=omit')))
   console.log('Tab selection used the rendered DOM through native extension messaging.')
 
+  await navigate('JSON-LD')
   await call('Page.navigate', { url: fixture + '/changed' }, existing)
-  await until(() => hasText('Metadata /changed'), 'automatic refresh after tab navigation')
+  await until(() => hasText('{"@type":"WebPage","name":"Structured fixture /changed"}'), 'JSON-LD refresh after tab navigation')
+  assert(!(await hasText('Structured fixture /open')))
+  await navigate('Metadata')
+  assert(await hasText('Metadata /changed'))
   assert(!(await hasText('Metadata /open')))
   assert.equal(await indicator(), 'Noindex')
 
