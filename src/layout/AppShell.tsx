@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import type { Screen } from '../App'
 import type { BrowserTab, PageSelection } from '../lib/bridge'
+import { ColorPicker } from '../components/ColorPicker'
 import { SeoGeoNavigation } from '../components/SeoGeoNavigation'
 import { UrlNavigation, type IndexStatus } from '../components/UrlNavigation'
 
@@ -33,15 +34,18 @@ export function AppShell({ screen, onNavigate, url, indexStatus, tabs, onSelectP
           </button>
         </nav>
         <UrlNavigation url={url} indexStatus={indexStatus} tabs={tabs} onSelectPage={onSelectPage} />
-        <button type="button" className="nav-item settings-button" aria-label="Settings"
-          title="Settings" aria-current={screen === 'Settings' ? 'page' : undefined}
-          onClick={() => onNavigate('Settings')}>
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-            strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <path d="M10 3h4l.6 2.6 1.5.9 2.6-.8 2 3.5-2 1.8v2l2 1.8-2 3.5-2.6-.8-1.5.9L14 21h-4l-.6-2.6-1.5-.9-2.6.8-2-3.5 2-1.8v-2l-2-1.8 2-3.5 2.6.8 1.5-.9L10 3Z" />
-            <circle cx="12" cy="12" r="3" />
-          </svg>
-        </button>
+        <div className="header-actions">
+          <ColorPicker />
+          <button type="button" className="nav-item header-icon-button" aria-label="Settings"
+            title="Settings" aria-current={screen === 'Settings' ? 'page' : undefined}
+            onClick={() => onNavigate('Settings')}>
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+              strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M10 3h4l.6 2.6 1.5.9 2.6-.8 2 3.5-2 1.8v2l2 1.8-2 3.5-2.6-.8-1.5.9L14 21h-4l-.6-2.6-1.5-.9-2.6.8-2-3.5 2-1.8v-2l-2-1.8 2-3.5 2.6.8 1.5-.9L10 3Z" />
+              <circle cx="12" cy="12" r="3" />
+            </svg>
+          </button>
+        </div>
       </header>
       <main className="main-content">{children}</main>
     </div>

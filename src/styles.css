@@ -55,10 +55,24 @@ button:focus-visible {
   outline-offset: 3px;
 }
 
-.settings-button {
+.header-actions {
+  position: relative;
+  display: flex;
+  gap: 4px;
   margin-inline-start: auto;
+}
+
+.header-icon-button {
   min-width: 36px;
   padding-inline: 0;
+}
+
+.color-picker-panel {
+  position: absolute;
+  z-index: 3;
+  inset-block-start: calc(100% + 4px);
+  inset-inline-end: 0;
+  width: min(18rem, calc(100vw - 2 * var(--gutter)));
 }
 
 .main-content {

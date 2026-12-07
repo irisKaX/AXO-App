@@ -20,6 +20,11 @@ const server = createServer((request, response) => {
     response.end(ok ? fixturePng : undefined)
     return
   }
+  if (page === '/color-fixture') {
+    response.writeHead(200, { 'Content-Type': 'text/html' })
+    response.end('<!doctype html><title>Color fixture</title><style>body{background:#336699}</style>')
+    return
+  }
   if (page === '/screenshot-fixture') {
     response.writeHead(200, { 'Content-Type': 'text/html' })
     response.end(`<!doctype html><title>Screenshot fixture</title><style>
@@ -360,6 +365,80 @@ async function checkEditor() {
   await until(sizeIs(80, 60), 'local file selection works')
   assert.equal(await evaluate(app, `document.querySelector('${panel} select').options.length`), 3)
   console.log('Verified actual pixels, tool history, edited PNG download, and round-trip converter input with the original intact.')
+}
+
+async function checkColorPicker() {
+  const app = await newPage(appUrl, true)
+  const { targetInfo: { targetId: appTarget } } = await call('Target.getTargetInfo', {}, app)
+  const { windowId: appWindow } = await call('Browser.getWindowForTarget', { targetId: appTarget })
+  await until(() => evaluate(app, 'document.querySelector("main h1")?.textContent === "Dashboard"'), 'color picker app')
+  const historyKey = 'axo.color-picker.history'
+  const seed = Array.from({ length: 10 }, (_, index) => '#' + String(index + 11).repeat(3))
+  await evaluate(app, `localStorage.setItem(${JSON.stringify(historyKey)}, ${JSON.stringify(JSON.stringify(seed))})`)
+  await call('Page.reload', {}, app)
+  await until(() => evaluate(app, 'document.querySelector("main h1")?.textContent === "Dashboard"'), 'color history restored')
+  await evaluate(app, 'document.querySelector("button[aria-label=Settings]").click()')
+  assert.equal(await evaluate(app, 'document.querySelector("main h1").textContent'), 'Settings')
+  assert.equal(await evaluate(app, 'document.querySelector(".url-trigger").textContent.trim()'), 'Choose URL')
+
+  await call('Browser.setWindowBounds', { windowId: appWindow, bounds: { left: 0, top: 0, width: 650, height: 700 } })
+  const { targetId: sampleTarget } = await call('Target.createTarget', { url: fixture + '/color-fixture', newWindow: true })
+  const { sessionId: sample } = await call('Target.attachToTarget', { targetId: sampleTarget, flatten: true })
+  const { windowId: sampleWindow } = await call('Browser.getWindowForTarget', { targetId: sampleTarget })
+  await call('Browser.setWindowBounds', { windowId: sampleWindow, bounds: { left: 660, top: 0, width: 600, height: 700 } })
+  await until(() => evaluate(sample, 'document.title === "Color fixture" && getComputedStyle(document.body).backgroundColor === "rgb(51, 102, 153)"'), 'native pixel source')
+
+  await call('Page.bringToFront', {}, app)
+  execFileSync('xdotool', ['search', '--onlyvisible', '--name', '^AXO', 'windowfocus'])
+  await call('Browser.grantPermissions', { origin: new URL(appUrl).origin, permissions: ['clipboardReadWrite', 'clipboardSanitizedWrite'] })
+  const trigger = 'button[aria-label="Color Picker"]'
+  const panel = '.color-picker-panel'
+  const value = () => evaluate(app, `document.querySelector('${panel} button[title="Zkopírovat hodnotu"]')?.textContent`)
+  async function start() {
+    const { x, y } = await evaluate(app, `(() => {
+      const box = document.querySelector('${trigger}').getBoundingClientRect()
+      return { x: box.x + box.width / 2, y: box.y + box.height / 2 }
+    })()`)
+    for (const type of ['mousePressed', 'mouseReleased']) {
+      await call('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 }, app)
+    }
+    await until(() => evaluate(app, `!document.querySelector('${panel}').hidden &&
+      document.querySelector('${panel}').textContent.includes('Vyberte barvu na obrazovce')`), 'native eyedropper running')
+  }
+  async function clipboard() {
+    const result = await call('Runtime.evaluate', {
+      expression: 'navigator.clipboard.readText()', awaitPromise: true, returnByValue: true,
+    }, app)
+    return result.result.value
+  }
+
+  await start()
+  execFileSync('xdotool', ['mousemove', '1000', '400'])
+  await delay(800)
+  execFileSync('xdotool', ['click', '1'])
+  await until(async () => await value() === '#336699', 'native pixel picked from the other browser window')
+  await call('Page.bringToFront', {}, app)
+  execFileSync('xdotool', ['search', '--onlyvisible', '--name', '^AXO', 'windowfocus'])
+  assert.equal(await clipboard(), '#336699')
+  assert.equal(await evaluate(app, `getComputedStyle(document.querySelector('${panel} [role=img]')).backgroundColor`), 'rgb(51, 102, 153)')
+  const stored = JSON.parse(await evaluate(app, `localStorage.getItem(${JSON.stringify(historyKey)})`))
+  assert.deepEqual(stored, ['#336699', ...seed.slice(0, 9)])
+
+  await evaluate(app, `Array.from(document.querySelectorAll('${panel} [aria-pressed]')).find(b => b.textContent === 'RGB').click()`)
+  assert.equal(await value(), 'rgb(51, 102, 153)')
+  await evaluate(app, `Array.from(document.querySelectorAll('${panel} [aria-pressed]')).find(b => b.textContent === 'HSL').click()`)
+  assert.equal(await value(), 'hsl(210, 50%, 40%)')
+  await evaluate(app, `document.querySelector('${panel} button[title="Zkopírovat hodnotu"]').click()`)
+  await until(async () => await clipboard() === 'hsl(210, 50%, 40%)', 'manual format copied')
+  await evaluate(app, `Array.from(document.querySelectorAll('${panel} [aria-pressed]')).find(b => b.textContent === 'HEX').click()`)
+  await evaluate(app, `document.querySelector('${panel} button[title="#111111"]').click()`)
+  await until(async () => await clipboard() === '#111111', 'history color copied')
+
+  await start()
+  execFileSync('xdotool', ['key', 'Escape'])
+  await until(async () => await value() === '#111111', 'Escape canceled color selection')
+  assert.deepEqual(JSON.parse(await evaluate(app, `localStorage.getItem(${JSON.stringify(historyKey)})`)), stored)
+  console.log('Verified native screen sampling across Chrome windows, formats, automatic and manual clipboard, history and Escape.')
 }
 
 async function checkScreenshots() {
@@ -860,7 +939,10 @@ try {
   const checks = async () => {
     if (process.env.AXO_LEGACY_BRIDGE) return checkLegacyVisibility()
     if (process.env.AXO_PUBLIC_IMAGES) return checkPublicImages()
-    if (process.env.AXO_SCREENSHOT_ONLY) return checkScreenshots()
+    if (process.env.AXO_SCREENSHOT_ONLY) {
+      await checkScreenshots()
+      return checkColorPicker()
+    }
     if (process.env.AXO_EDITOR_ONLY) return checkEditor()
     await checkConverter()
     if (!process.env.AXO_CONVERTER_ONLY) {
