@@ -14,6 +14,14 @@ npm run build
 
 Vite spouští aplikaci na portu 3000 pod cestou `/AXO-App/`. Build do `dist/` obsahuje pouze web. Zdroj GitHub Pages je nastavený na **GitHub Actions**. Push do `main` sestaví a nasadí web. Komunikace s rozšířením funguje na produkční adrese, kde lze ověřit celý postup.
 
+### Vývojové preview AXO 0.2
+
+[Stabilní AXO 0.1](https://iriskax.github.io/AXO-App/) a [preview AXO 0.2](https://iriskax.github.io/AXO-App/next/) publikuje jeden workflow GitHub Pages. Kořen se sestavuje z `main`, zatímco `/next/` z celého schváleného SHA v [`.github/axo-preview-ref`](.github/axo-preview-ref). [Revize živého preview](https://iriskax.github.io/AXO-App/next/preview-revision.json) ukazuje přesný nasazený commit.
+
+Pro další etapu změňte v tomto souboru jediný řádek na celé SHA schváleného commitu z tohoto repozitáře. Push změny konfigurace do `main` sestaví obě verze, publikuje je společně a porovná veřejné soubory s buildy. Návrat náhledu provedete obnovením předchozího SHA. Běžné push do `main` zachovávají zvolenou revizi preview.
+
+Preview slouží k práci s rozhraním a lokálními nástroji. Stávající Data Bridge povoluje jen stabilní adresu. Obě URL mají stejný origin, takže pro izolaci lokálních dat při QA použijte zvláštní profil prohlížeče.
+
 ## Instalace a sběr metadat
 
 1. Stáhněte ZIP z [GitHub Releases](https://github.com/irisKaX/AXO-App/releases) nebo jej vytvořte příkazem `npm run package`. Rozbalte ho. Při vývoji můžete použít přímo složku `extension/`.
