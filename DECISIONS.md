@@ -1,0 +1,15 @@
+# AXO – schválená produktová rozhodnutí
+
+## 7. 12. 2026
+- Nová identita: Web Editor Operating System, ne katalog utilit.
+- Clean Core + Migration ve stávajícím repozitáři. Zachovat funkční logiku a stabilní 0.1.
+- Finální produkt je nativní Chrome extension; GitHub Pages jen dočasné preview. Toto upřesnění má přednost před starší hostovanou architekturou v ARCHITECTURE_DECISION.md.
+- Zachovat současný základní černobílý design. Shadcn preset b6nBthJajI vybraný pro pozdější redesign, nikoli aktuální implementaci.
+- AXO Playground vyřazen; Time Machine a Visual Diff zachovány.
+- Dashboard / Tools / Workspace / Settings; Core moduly mají prioritu na dashboardu.
+- Claude: technická architektura, složité problémy, review. Codex: implementace, frontend, migrace. Iris: schválení a priority. ChatGPT: koordinace, evidence a produktový dohled.
+- GitHub jediným místem pro evidenci; bez Linearu.
+- Neprovádět další plošný audit před první implementací. Postupovat po malých ověřených krocích.
+- Aktuální implementační úkol #2; výsledek zatím nepotvrzen.
+
+Nová rozhodnutí zapisovat s datem a odkazem na relevantní issue nebo PR. Historické návrhy nepovažovat za aktuální rozhodnutí.
