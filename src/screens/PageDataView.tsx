@@ -1,15 +1,17 @@
 import { PageCapture, type PageCaptureProps } from '../components/PageCapture'
 import { CategoryTabs } from '../components/CategoryTabs'
 import { Metadata } from './Metadata'
+import { OpenGraph } from './OpenGraph'
 import { Headings } from './Headings'
 import { Links } from './Links'
 import { JsonLd } from './JsonLd'
 
-const seoScreens = ['Metadata', 'Nadpisy', 'Odkazy', 'JSON-LD'] as const
+const seoScreens = ['Metadata', 'OG', 'Nadpisy', 'Odkazy', 'JSON-LD'] as const
 export type PageDataScreen = (typeof seoScreens)[number]
 
 const screens = {
   Metadata,
+  OG: OpenGraph,
   Nadpisy: Headings,
   Odkazy: Links,
   'JSON-LD': JsonLd,

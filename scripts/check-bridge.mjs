@@ -54,6 +54,8 @@ const server = createServer((request, response) => {
   response.writeHead(200, { 'Content-Type': 'text/html' })
   response.end(`<!doctype html><title>Fixture ${page}</title>
     <meta name="description" content="Metadata ${page}">${robots}${canonical}
+    <meta property="og:title" content="Social title ${page}">
+    <meta name="og:description" content="Social description ${page}">
     <script type="application/ld+json">${JSON.stringify({ '@type': 'WebPage', name: `Structured fixture ${page}` })}</script><body>
     <script>document.body.innerHTML = '<h1>Rendered heading ${page}</h1>' +
       '<a href="/internal${page}">Internal fixture</a><a href="https://example.test/external${page}">External fixture</a>' +
@@ -942,7 +944,7 @@ async function run() {
   await click('b.textContent.includes("Fixture /open")')
   await assertNeutral('SEO/GEO')
   assert.deepEqual(await evaluate(app, `Array.from(document.querySelectorAll('${activeSection} [role=tab]'),
-    tab => tab.textContent.trim())`), ['Metadata', 'Nadpisy', 'Odkazy', 'JSON-LD'])
+    tab => tab.textContent.trim())`), ['Metadata', 'OG', 'Nadpisy', 'Odkazy', 'JSON-LD'])
   assert(await evaluate(app, `Array.from(document.querySelectorAll('header nav button'), button => button.textContent.trim()).join('|') === 'Dashboard|SEO/GEO|Obrázky|QR'`))
   const keyboardTab = await evaluate(app, `(() => {
     const first = document.querySelector('${activeSection} [role=tab][tabindex="0"]')
@@ -955,6 +957,9 @@ async function run() {
   await selectTab('Metadata')
   await until(() => hasText('Metadata /open'), 'selected tab metadata')
   assert(await hasText(`Connected · v${manifest.version}`))
+  assert(!(await hasText('Open Graph (')))
+  assert(await hasText('Robots ('))
+  assert(await hasText('Microdata and RDFa ('))
   assert(!(await hasText('Headings (')))
   assert(!(await hasText('Internal links (')))
   assert(!(await hasText('External links (')))
@@ -967,6 +972,12 @@ async function run() {
   await selectTab('Metadata')
   assert.equal(await evaluate(app, `document.querySelector('${activeSection} [role=tabpanel]:not([hidden]) details').open`), true)
   await delay(1100)
+  await navigate('OG')
+  assert(await hasText('Open Graph (2)'))
+  assert(await hasText('og:title: Social title /open'))
+  assert(await hasText('og:description: Social description /open'))
+  assert(!(await hasText('Microdata and RDFa (')))
+  assert.equal(await captured(), initialCapture)
   await navigate('Nadpisy')
   assert(await hasText('H1: Rendered heading /open'))
   await navigate('Odkazy')
@@ -1085,7 +1096,11 @@ async function run() {
   assert(!(await hasText('Metadata /open')))
   assert.equal(await indicator(), 'Noindex')
 
+  await navigate('OG')
   await call('Page.navigate', { url: fixture + '/canonical' }, existing)
+  await until(() => hasText('og:title: Social title /canonical'), 'Open Graph refresh on the active OG tab')
+  assert(!(await hasText('og:title: Social title /changed')))
+  await navigate('Metadata')
   await until(() => hasText('Metadata /canonical'), 'canonical metadata')
   await navigateToImages()
   assert(await hasText(fixture + '/css-photo'))
@@ -1111,6 +1126,9 @@ async function run() {
   assert.equal(await indicatorColor(), 'rgb(115, 115, 115)')
   await until(() => hasText(fixture + '/image/manual?variant=original'), 'updated images after changing the selected URL')
   assert.equal(await evaluate(app, `document.querySelector('${activeSection} > h1').textContent`), 'Obrázky')
+  await navigate('OG')
+  assert(await hasText('og:title: Social title /manual'))
+  assert(!(await hasText('og:title: Social title /canonical')))
   await navigate('Odkazy')
   assert(await hasText(fixture + '/internal/manual'))
   await navigate('Nadpisy')
