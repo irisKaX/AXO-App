@@ -1542,7 +1542,8 @@ async function checkAssetEvidence(app) {
   // The same file on one page: one asset, two occurrences told apart by their position.
   const pictureKey = pageOf('/image/open?variant=original')
   const picture = assets.find(({ key }) => key === pictureKey)
-  const onOpen = occurrences.filter(({ assetId, pageUrl }) => assetId === picture?.id && pageUrl === pageOf('/open'))
+  const openChannel = occurrences.find(({ pageUrl }) => pageUrl === pageOf('/open'))?.channel
+  const onOpen = occurrences.filter(({ assetId, pageUrl, channel }) => assetId === picture?.id && pageUrl === pageOf('/open') && channel === openChannel)
   assert.equal(onOpen.length, 2)
   assert.notEqual(onOpen[0].position, onOpen[1].position)
   assert.deepEqual(onOpen.map(({ visible }) => visible).sort(), [false, true])
@@ -1551,14 +1552,15 @@ async function checkAssetEvidence(app) {
   assert.equal(shared.length, 1)
   const pages = new Set(occurrences.filter(({ assetId }) => assetId === shared[0].id).map(({ pageUrl }) => pageUrl))
   assert(pages.size >= 3, `shared asset seen on ${pages.size} pages`)
-  // The collector says whether the page address had a query, without its value.
+  // The collector says whether the page address had a query, without its value: /changed has none.
   const { captures } = await readDatabase(app, 'axo', ['captures'])
-  assert.equal(captures.find(({ pageUrl }) => pageUrl === pageOf('/changed'))?.mode, 'replaced')
+  assert(captures.some(({ pageUrl }) => pageUrl === pageOf('/changed')))
+  assert(occurrences.filter(({ pageUrl }) => pageUrl === pageOf('/changed')).every(({ channel }) => channel === 'page'))
   assert(!JSON.stringify(stored).includes('private=omit'), 'the page query is not stored')
   // An element without a source never turns the page address into an asset.
   assert(!assets.some(({ key }) => ['/open', '/changed', '/manual'].some((path) => key === pageOf(path))))
   // A repeated capture of a page replaces its occurrences instead of adding duplicates.
-  const perPage = occurrences.filter(({ pageUrl }) => pageUrl === pageOf('/open')).map(({ position }) => position)
+  const perPage = occurrences.filter(({ pageUrl, channel }) => pageUrl === pageOf('/open') && channel === openChannel).map(({ position }) => position)
   assert.equal(new Set(perPage).size, perPage.length)
   console.log(`Stored ${assets.length} domain-unique assets with ${occurrences.length} occurrences, including repeated use on one page and across pages.`)
 }
@@ -1725,78 +1727,108 @@ async function dataModule() {
   return [output].flat()[0].output[0].code
 }
 
-/** Regression cases from the #4 review: incomplete, late, query-ambiguous and empty-source captures. */
+/**
+ * Occurrence rules (src/core/data/assets.ts) under every delivery order: incomplete, late, empty and
+ * equal-time captures, clean and query/unknown addresses sharing a page key, shared assets, empty
+ * sources and secret URL parameters. Every order of a scenario must give the same, expected state.
+ */
 async function checkOccurrenceWrites(app) {
   await evaluate(app, await dataModule())
-  const record = (data, at) => settle(app, `axoData.recordPageAssets(${JSON.stringify({
-    title: '', metaTitle: '', description: '', canonical: '', robots: [], headings: [], links: [], openGraph: [],
-    structured: [], structuredMarkup: [], truncated: false, hasQuery: false, ...data,
-  })}, ${at}).then((result) => result.status)`)
-  const image = (url, extra = {}) => ({ url, alt: null, kind: 'image', visible: true, ...extra })
-  const state = async (domain) => {
-    const { assets, occurrences, captures } = await readDatabase(app, 'axo', ['assets', 'occurrences', 'captures'])
-    const keyOf = (id) => assets.find((asset) => asset.id === id)?.key
-    return {
-      assets: assets.filter((asset) => asset.domain === domain),
-      links: occurrences.filter((entry) => entry.domain === domain).map((entry) => `${new URL(entry.pageUrl).pathname} ${keyOf(entry.assetId)} #${entry.ordinal}`).sort(),
-      captures: captures.filter(({ pageUrl }) => new URL(pageUrl).hostname === domain),
+  const image = (url) => ({ url, alt: null, kind: 'image', visible: true })
+  // P: clean address, V: address with a query, U: older Data Bridge without hasQuery; T: truncated.
+  const capture = (type, at, urls, base) => ({ at, data: {
+    url: `${base}/PAGE`, images: urls.map((name) => image(name.includes(':') || !name.trim() ? name : `${base}/${name}.png`)),
+    truncated: type.includes('T'), ...(type.startsWith('U') ? {} : { hasQuery: type.startsWith('V') }),
+    title: '', metaTitle: '', description: '', canonical: '', robots: [], headings: [], links: [], openGraph: [], structured: [], structuredMarkup: [],
+  } })
+  const scenario = async (name, base, captures, expected) => {
+    const orders = await settle(app, `(async () => {
+      const captures = ${JSON.stringify(captures)}
+      const permutations = (list) => list.length < 2 ? [list] : list.flatMap((item, index) =>
+        permutations([...list.slice(0, index), ...list.slice(index + 1)]).map((rest) => [item, ...rest]))
+      const orders = permutations(captures.map((_, index) => index))
+      for (const [order, indexes] of orders.entries()) {
+        for (const index of indexes) {
+          const { data, at } = captures[index]
+          await axoData.recordPageAssets({ ...data, url: data.url.replace('/PAGE', '/order-' + order) }, at)
+        }
+      }
+      return orders.length
+    })()`)
+    const host = new URL(base).hostname
+    const { assets, occurrences } = await readDatabase(app, 'axo', ['assets', 'occurrences'])
+    const keys = new Map(assets.map(({ id, key }) => [id, key.replace(base + '/', '').replace(/\.png/, '')]))
+    for (let order = 0; order < orders; order++) {
+      const state = occurrences.filter(({ pageUrl }) => pageUrl === `${base}/order-${order}`)
+        .map(({ channel, assetId, ordinal, seenAt }) => `${channel} ${keys.get(assetId)}#${ordinal}@${seenAt}`).sort()
+      assert.deepEqual(state, [...expected.occurrences].sort(), `${name}: delivery order ${order}`)
     }
+    const domainAssets = assets.filter(({ domain }) => domain === host)
+    assert.deepEqual(domainAssets.map(({ id }) => keys.get(id)).sort(), [...expected.assets].sort(), `${name}: assets`)
+    for (const { id } of domainAssets) assert(occurrences.some(({ assetId }) => assetId === id), `${name}: no asset without occurrence`)
+    return orders
   }
 
-  // An incomplete capture adds evidence but never removes an occurrence it may simply not contain.
-  const cut = 'https://truncated.test'
-  assert.equal(await record({ url: cut + '/page', images: [image(cut + '/original.png')] }, 100), 'replaced')
-  const many = Array.from({ length: 250 }, (_, index) => image(`${cut}/inserted-${index}.png`))
-  assert.equal(await record({ url: cut + '/page', images: many, truncated: true }, 200), 'merged')
-  let current = await state('truncated.test')
-  assert(current.links.includes(`/page ${cut}/original.png #0`), 'a truncated capture keeps the earlier occurrence')
-  assert.equal(current.links.length, 251)
+  let orders = 0
+  // Incomplete, late and empty captures of the clean address together with query and unknown variants
+  // that share the page key and an asset (x). A later complete capture supersedes older clean evidence
+  // only; variant evidence is never removed or outdated.
+  const mixed = 'https://mixed.test'
+  orders += await scenario('mixed', mixed, [
+    capture('P', 100, ['a', 'x'], mixed), capture('P', 300, ['x', 'x'], mixed), capture('PT', 200, ['b'], mixed),
+    capture('V', 150, ['v1', 'x'], mixed), capture('U', 250, ['v2'], mixed), capture('VT', 50, ['x'], mixed),
+  ], { occurrences: ['page x#0@300', 'page x#1@300', 'variant v1#0@150', 'variant x#0@150', 'variant v2#0@250'], assets: ['x', 'v1', 'v2'] })
 
-  // A capture older than the last one applied to the page is ignored, also after a complete empty one.
+  // The review case: the same image on the clean address and on a variant, then an empty complete capture.
+  const shared = 'https://shared.test'
+  orders += await scenario('shared asset and empty capture', shared, [
+    capture('V', 100, ['x'], shared), capture('P', 100, ['x'], shared), capture('P', 200, [], shared), capture('U', 150, ['x'], shared),
+  ], { occurrences: ['variant x#0@150'], assets: ['x'] })
+
+  // A late variant keeps its own occurrence; a late clean capture does not restore superseded evidence.
   const late = 'https://late.test'
-  assert.equal(await record({ url: late + '/page', images: [image(late + '/new.png')] }, 300), 'replaced')
-  assert.equal(await record({ url: late + '/page', images: [image(late + '/old.png')] }, 100), 'stale')
-  assert.deepEqual((await state('late.test')).links, [`/page ${late}/new.png #0`])
-  assert.equal(await record({ url: late + '/page', images: [] }, 400), 'replaced')
-  assert.equal(await record({ url: late + '/page', images: [image(late + '/new.png')] }, 350), 'stale')
-  current = await state('late.test')
-  assert.deepEqual(current.links, [])
-  assert.deepEqual(current.assets, [], 'an asset without any occurrence is removed')
-  assert.equal(current.captures[0].capturedAt, 400)
+  orders += await scenario('late captures', late, [
+    capture('V', 200, ['b'], late), capture('V', 100, ['a'], late), capture('P', 300, ['c'], late), capture('P', 150, ['old'], late),
+  ], { occurrences: ['variant b#0@200', 'variant a#0@100', 'page c#0@300'], assets: ['a', 'b', 'c'] })
 
-  // Pages that differ only by their query share a key; their captures must not remove each other.
-  const shared = 'https://query.test'
-  assert.equal(await record({ url: shared + '/catalog', hasQuery: true, images: [image(shared + '/view-1.png')] }, 100), 'merged')
-  assert.equal(await record({ url: shared + '/catalog', hasQuery: true, images: [image(shared + '/view-2.png')] }, 200), 'merged')
-  // An older Data Bridge does not say whether there was a query: also merged.
-  assert.equal(await record({ url: shared + '/catalog', hasQuery: undefined, images: [image(shared + '/view-3.png')] }, 250), 'merged')
-  assert.equal(await record({ url: shared + '/catalog', images: [image(shared + '/plain.png')] }, 300), 'replaced')
-  assert.equal(await record({ url: shared + '/catalog', images: [] }, 400), 'replaced')
-  assert.deepEqual((await state('query.test')).links,
-    ['view-1', 'view-2', 'view-3'].map((name) => `/catalog ${shared}/${name}.png #0`), 'query views survive captures of the plain address')
+  // Equal capture times: neither capture supersedes the other, so the result is their union.
+  const tie = 'https://tie.test'
+  orders += await scenario('equal times', tie, [
+    capture('P', 100, ['old'], tie), capture('P', 400, [], tie), capture('P', 400, ['x'], tie), capture('P', 400, ['y', 'x'], tie),
+  ], { occurrences: ['page x#0@400', 'page y#0@400'], assets: ['x', 'y'] })
+
+  // A truncated capture after the original image was pushed beyond the 250-image limit.
+  const cut = 'https://truncated.test'
+  const inserted = Array.from({ length: 250 }, (_, index) => `inserted-${index}`)
+  orders += await scenario('truncated', cut, [capture('P', 100, ['original'], cut), capture('PT', 200, inserted, cut)], {
+    occurrences: ['page original#0@100', ...inserted.map((name) => `page ${name}#0@200`)], assets: ['original', ...inserted],
+  })
+
+  // Rotating signatures and tokens are not part of the identity; harmless variant parameters are.
+  const signed = 'https://signed.test'
+  orders += await scenario('rotating signatures', signed, [
+    capture('P', 100, [`${signed}/photo.png?w=200&hdnts=exp~1~hmac=canary1`], signed),
+    capture('P', 200, [`${signed}/photo.png?hdnts=exp~2~hmac=canary2&w=200`], signed),
+    capture('V', 150, [`${signed}/photo.png?w=400&__token__=canary3`, `${signed}/photo.png?w=400&s=canary4`], signed),
+  ], { occurrences: ['page photo?w=200#0@200', 'variant photo?w=400#0@150', 'variant photo?w=400#1@150'], assets: ['photo?w=200', 'photo?w=400'] })
+
+  // No secret value or unknown parameter is stored, in any table.
+  const secret = 'https://secret.test'
+  await settle(app, `axoData.recordPageAssets(${JSON.stringify(capture('P', 100, [
+    `${secret}/a.png?token=canary5&w=10`, `${secret}/a.png?X-Amz-Signature=canary6&X-Amz-Credential=canary7&w=10`,
+    `https://user:canary8@secret.test/a.png?sig=canary9&se=2026-01-01&sp=r&w=10`, `${secret}/a.png?api_key=canary10&w=10`,
+    `${secret}/a.png?Expires=1&Signature=canary11&Key-Pair-Id=canary12&w=10`, `${secret}/b.png?unknown=canary13&w=${'9'.repeat(40)}`,
+    `${secret}/b.png?w=%3Cscript%3E`,
+  ], secret).data)}, 100)`)
+  const stored = await readDatabase(app, 'axo', ['assets', 'occurrences'])
+  assert(!JSON.stringify(stored).includes('canary'), 'no secret value is stored')
+  assert.deepEqual(stored.assets.filter(({ domain }) => domain === 'secret.test').map(({ key }) => key).sort(), [`${secret}/a.png?w=10`, `${secret}/b.png`])
 
   // Elements without a source create no asset; an empty address must not become the page itself.
   const empty = 'https://empty.test'
-  assert.equal(await record({ url: empty + '/page', images: [image(''), image('   '), image(empty + '/real.png'), image('data:image/png;base64,AA==')] }, 100), 'replaced')
-  current = await state('empty.test')
-  assert.deepEqual(current.assets.map(({ key }) => key), [empty + '/real.png'])
-  assert.deepEqual(current.links.map((link) => link.split(' ')[2]), ['#0'])
-
-  // Secret parameters are not stored; rotating signatures stay one asset; ordinary parameters stay.
-  const signed = 'https://signed.test'
-  await record({ url: signed + '/page', images: [
-    image(signed + '/photo.png?w=200&token=synthetic-secret'),
-    image(signed + '/photo.png?w=200&X-Amz-Signature=synthetic1&X-Amz-Credential=synthetic&X-Amz-Date=20260101T000000Z&X-Amz-Expires=60'),
-    image(signed + '/photo.png?w=200&X-Amz-Signature=synthetic2&X-Amz-Credential=synthetic&X-Amz-Date=20260102T000000Z&X-Amz-Expires=60'),
-    image('https://user:synthetic-password@signed.test/photo.png?w=200&sig=synthetic3&se=2026-01-01&sp=r&sv=2024'),
-    image(signed + '/article.png?author=jana&api_key=synthetic4&access_token=synthetic5'),
-  ] }, 100)
-  current = await state('signed.test')
-  assert.deepEqual(current.assets.map(({ key }) => key).sort(), [signed + '/article.png?author=jana', signed + '/photo.png?w=200'])
-  assert.equal(current.links.length, 5)
-  const stored = JSON.stringify(await readDatabase(app, 'axo', ['assets', 'occurrences']))
-  assert(!/synthetic/.test(stored), 'no secret value is stored')
-  console.log('Occurrence writes kept evidence of truncated, late and query-ambiguous captures, skipped empty sources and stored no secret URL parameters.')
+  orders += await scenario('empty sources', empty, [capture('P', 100, ['', '   ', 'real', 'data:image/png;base64,AA=='], empty)],
+    { occurrences: ['page real#0@100'], assets: ['real'] })
+  console.log(`Occurrence rules held in all ${orders} delivery orders: incomplete, late, empty and equal-time captures, clean and query variants, shared assets, empty sources and rotating signatures; no secret parameter was stored.`)
 }
 
 /** Only the shared data layer: asset evidence from page captures and migration of the local index. */

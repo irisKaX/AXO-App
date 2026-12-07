@@ -47,17 +47,24 @@ export type AssetRecord = {
 }
 
 /**
+ * Where a capture comes from. `page`: the page address without a query, as Data Bridge reports it.
+ * `variant`: an address with a query, or an older Data Bridge that does not say. Variants share the
+ * page key (the query is never stored), so they cannot be told apart and are kept as separate evidence.
+ */
+export type Channel = 'page' | 'variant'
+
+/**
  * One place where an asset appears. A page may hold the same asset several times; `ordinal` counts
- * the uses of one asset on one page (0, 1, …), so a shift of other images does not change the key.
+ * the uses of one asset on one page within one channel (0, 1, …), so a shift of other images does
+ * not change the key. The two channels never change or remove each other's occurrences.
  */
 export type OccurrenceRecord = {
   pageUrl: string
+  channel: Channel
   assetId: string
   ordinal: number
   /** Order of the element in the capture it was last seen in. */
   position: number
-  /** Seen on an address with a query (or with an older Data Bridge that does not say). */
-  fromQuery: boolean
   domain: string
   kind: 'image' | 'background'
   alt: string | null
@@ -67,16 +74,15 @@ export type OccurrenceRecord = {
   renderedWidth?: number
   renderedHeight?: number
   loading?: 'lazy' | 'eager'
+  /** Capture time (Data Bridge clock) of the latest capture that contained this occurrence. */
   seenAt: number
   source: 'dom'
 }
 
-/** The latest page capture applied to the occurrences of a page; older captures are ignored. */
+/** State of the `page` channel of a page: time of the latest complete capture applied to it. */
 export type CaptureRecord = {
   pageUrl: string
-  capturedAt: number
-  /** Whether that capture replaced the occurrences of the page or only added to them. */
-  mode: 'replaced' | 'merged'
+  replacedAt: number
 }
 
 export type MetaRecord = { key: string; value: unknown }
@@ -86,7 +92,7 @@ export const databaseName = 'axo'
 export class AxoDatabase extends Dexie {
   pages!: EntityTable<StoredPage, 'url'>
   assets!: EntityTable<AssetRecord, 'id'>
-  occurrences!: Table<OccurrenceRecord, [string, string, number]>
+  occurrences!: Table<OccurrenceRecord, [string, Channel, string, number]>
   captures!: EntityTable<CaptureRecord, 'pageUrl'>
   meta!: EntityTable<MetaRecord, 'key'>
 
@@ -95,7 +101,7 @@ export class AxoDatabase extends Dexie {
     this.version(1).stores({
       pages: 'url',
       assets: 'id, domain',
-      occurrences: '[pageUrl+assetId+ordinal], pageUrl, assetId',
+      occurrences: '[pageUrl+channel+assetId+ordinal], [pageUrl+channel], assetId',
       captures: 'pageUrl',
       meta: 'key',
     })
