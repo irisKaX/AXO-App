@@ -3,6 +3,7 @@ import type { Screen } from '../App'
 import type { BrowserTab, PageSelection } from '../lib/bridge'
 import type { ColorBridge } from '../lib/colorBridge'
 import { ColorPicker } from '../components/ColorPicker'
+import { HeaderClock } from '../components/HeaderClock'
 import { UrlNavigation, type IndexStatus } from '../components/UrlNavigation'
 
 interface AppShellProps {
@@ -53,6 +54,7 @@ export function AppShell({ colorBridge, screen, onNavigate, url, indexStatus, ta
               <circle cx="12" cy="12" r="3" />
             </svg>
           </button>
+          <HeaderClock />
         </div>
       </header>
       <main className="main-content">{children}</main>

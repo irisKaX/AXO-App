@@ -157,6 +157,55 @@ async function until(check, label) {
   throw new Error(`Timed out: ${label}`)
 }
 
+async function checkHeaderClock() {
+  const app = await newPage('about:blank', true)
+  await call('Page.enable', {}, app)
+  await call('Emulation.setTimezoneOverride', { timezoneId: 'America/St_Johns' }, app)
+  await call('Page.addScriptToEvaluateOnNewDocument', {
+    source: `(() => {
+      const RealDate = Date
+      const midnight = RealDate.parse('2026-12-08T00:00:00-03:30')
+      const startsAt = performance.now()
+      window.Date = class HeaderTestDate extends RealDate {
+        constructor(...args) { super(...(args.length ? args : [Date.now()])) }
+        static now() { return Math.floor(midnight - 5000 + performance.now() - startsAt) }
+      }
+    })()`,
+  }, app)
+  await call('Page.navigate', { url: appUrl }, app)
+  const clock = 'header .header-clock'
+  const parts = () => evaluate(app, `Array.from(document.querySelectorAll('${clock} span'), span => span.textContent)`)
+  await until(async () => (await parts()).length === 2, 'header clock loaded')
+  assert.equal(await evaluate(app, 'Date.name'), 'HeaderTestDate')
+  assert.deepEqual(await parts(), ['23:59', 'Po, 7. 12. 2026'])
+  assert.equal(await evaluate(app, `document.querySelector('${clock}').previousElementSibling.getAttribute('aria-label')`), 'Settings')
+  const clockBox = () => evaluate(app, `(() => {
+    const node = document.querySelector('${clock}')
+    return [node.offsetLeft, node.offsetWidth, getComputedStyle(node).fontVariantNumeric]
+  })()`)
+  const before = await clockBox()
+  assert.equal(before[2], 'tabular-nums')
+  await until(async () => (await parts())[0] === '00:00', 'clock updated across local midnight without a reload')
+  assert.deepEqual(await parts(), ['00:00', 'Út, 8. 12. 2026'])
+  assert.deepEqual(await clockBox(), before)
+
+  for (const screen of ['SEO/GEO', 'Obrázky', 'QR', 'Settings', 'Dashboard']) {
+    await evaluate(app, `Array.from(document.querySelectorAll('header button'))
+      .find(button => (button.getAttribute('aria-label') || button.textContent.trim()) === ${JSON.stringify(screen)}).click()`)
+    assert.deepEqual(await parts(), ['00:00', 'Út, 8. 12. 2026'])
+  }
+  for (const [width, heightLimit] of [[360, 178], [480, 97], [540, 97], [541, 60], [1280, 60]]) {
+    await call('Emulation.setDeviceMetricsOverride', { width, height: 800, deviceScaleFactor: 1, mobile: false }, app)
+    const [height, right] = await evaluate(app, `[
+      document.querySelector('.app-header').getBoundingClientRect().height,
+      document.querySelector('${clock}').getBoundingClientRect().right
+    ]`)
+    assert(height <= heightLimit, `header grew at ${width}px (${height}px)`)
+    assert(right <= width, `clock overflowed the header at ${width}px`)
+  }
+  console.log('Verified Czech device-local date and time, automatic midnight rollover, header sizing and clock visibility across screens.')
+}
+
 async function checkConverter() {
   const app = await newPage(appUrl, true)
   const click = (name, within = 'body') => evaluate(app,
@@ -1160,6 +1209,7 @@ try {
     if (process.env.AXO_QR_ONLY) return checkQr({ appUrl, profile, newPage, evaluate, call, until, trustedClick })
     await checkConverter()
     if (!process.env.AXO_CONVERTER_ONLY) {
+      await checkHeaderClock()
       await checkQr({ appUrl, profile, newPage, evaluate, call, until, trustedClick })
       await checkEditor()
       await run()
