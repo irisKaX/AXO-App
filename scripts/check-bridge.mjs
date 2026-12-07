@@ -196,12 +196,18 @@ async function checkHeaderClock() {
   }
   for (const [width, heightLimit] of [[360, 178], [480, 97], [540, 97], [541, 60], [1280, 60]]) {
     await call('Emulation.setDeviceMetricsOverride', { width, height: 800, deviceScaleFactor: 1, mobile: false }, app)
-    const [height, right] = await evaluate(app, `[
-      document.querySelector('.app-header').getBoundingClientRect().height,
-      document.querySelector('${clock}').getBoundingClientRect().right
-    ]`)
+    const [height, right, overlap] = await evaluate(app, `(() => {
+      const actions = document.querySelector('.header-actions').getBoundingClientRect()
+      const lastTab = document.querySelector('header nav button:last-child').getBoundingClientRect()
+      return [
+        document.querySelector('.app-header').getBoundingClientRect().height,
+        document.querySelector('${clock}').getBoundingClientRect().right,
+        lastTab.top < actions.bottom && lastTab.bottom > actions.top && lastTab.right > actions.left,
+      ]
+    })()`)
     assert(height <= heightLimit, `header grew at ${width}px (${height}px)`)
     assert(right <= width, `clock overflowed the header at ${width}px`)
+    assert(!overlap, `navigation overlapped the header actions at ${width}px`)
   }
   console.log('Verified Czech device-local date and time, automatic midnight rollover, header sizing and clock visibility across screens.')
 }

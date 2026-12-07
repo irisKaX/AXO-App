@@ -249,6 +249,8 @@ button:focus-visible {
 
 @media (min-width: 470px) and (max-width: 540px) {
   .app-header {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
     column-gap: 4px;
   }
 
@@ -257,7 +259,12 @@ button:focus-visible {
   }
 
   .app-header nav .nav-item {
-    padding-inline: clamp(1px, calc(13vw - 60px), 10px);
+    padding-inline: clamp(1px, calc(10vw - 46px), 7px);
+    font-size: clamp(12px, calc(3vw - 2px), 14px);
+  }
+
+  .url-navigation {
+    grid-column: 1 / -1;
   }
 }
 
