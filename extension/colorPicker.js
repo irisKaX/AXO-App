@@ -98,6 +98,8 @@ async function sampleInPage(expectedUrl, id, mode) {
         dialog.dataset.axoColorPicker = id
         dialog.setAttribute('aria-label', 'AXO Color Picker')
         dialog.style.cssText = 'background:#fff;color:#171717;border:1px solid #ccc;border-radius:8px;padding:12px;box-shadow:0 6px 20px #0002;'
+        const style = document.createElement('style')
+        style.textContent = 'dialog[data-axo-color-picker]::backdrop { background: transparent !important; }'
         const button = document.createElement('button')
         button.type = 'button'
         button.textContent = 'Spustit pipetu AXO'
@@ -105,14 +107,18 @@ async function sampleInPage(expectedUrl, id, mode) {
         button.addEventListener('click', (event) => {
           if (!event.isTrusted || signal.aborted) return
           dialog?.remove()
-          eyeDropper.open({ signal }).then(resolve, reject)
+          // Let Chrome paint the page without the dialog before the pipette
+          // takes its first screen sample. The trusted click is still active.
+          requestAnimationFrame(() => requestAnimationFrame(() => {
+            if (!signal.aborted) eyeDropper.open({ signal }).then(resolve, reject)
+          }))
         })
         dialog.addEventListener('cancel', (event) => {
           event.preventDefault()
           controller.abort()
         })
         signal.addEventListener('abort', () => reject(signal.reason), { once: true })
-        dialog.append(button)
+        dialog.append(style, button)
         document.documentElement.append(dialog)
         dialog.showModal()
       })

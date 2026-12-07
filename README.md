@@ -31,7 +31,7 @@ Od verze 0.4.4 se obrázky dají filtrovat podle viditelnosti v analyzovaném DO
 
 ## Color Picker
 
-S Data Bridge 0.4.6 klikněte na pipetu v liště AXO, přepněte na cílovou kartu ve stejném okně a na stránce potvrďte **Spustit pipetu AXO**. Chrome tím získá uživatelské gesto pro nativní odběr. Na běžné webové stránce lze odběr vyvolat i klávesami **Alt + Shift + C**, pokud je zkratka přiřazená v nastavení rozšíření. Když Chrome vyžaduje potvrzení, objeví se stejné tlačítko. **Esc** výběr zruší. HEX se kopíruje automaticky a barva se přidá do místní historie AXO. Odběr v samotném AXO zůstává dostupný přes **Vybrat v AXO**.
+S Data Bridge 0.4.6 klikněte na pipetu v liště AXO, přepněte na cílovou kartu ve stejném okně a na stránce potvrďte **Spustit pipetu AXO**. Chrome tím získá uživatelské gesto pro nativní odběr. Odběr lze vyvolat i klávesami **Alt + Shift + C**, pokud je zkratka přiřazená. Některé verze Chromu ji standardně používají pro skupiny karet. Pro AXO ji lze přiřadit na `chrome://extensions/shortcuts` u příkazu **Pick a screen color with AXO**. Když Chrome vyžaduje potvrzení, objeví se stejné tlačítko. **Esc** výběr zruší. HEX se kopíruje automaticky a barva se přidá do místní historie AXO. Odběr v samotném AXO zůstává dostupný přes **Vybrat v AXO**. Nativní pipeta vyžaduje kartu s dostupným EyeDropper API, typicky stránku na HTTPS.
 
 ## Screenshot
 

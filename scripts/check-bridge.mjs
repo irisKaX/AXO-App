@@ -449,9 +449,31 @@ async function checkColorPicker() {
 }
 
 async function checkColorPickerOnTab() {
+  const shortcut = manifest.commands['pick-color'].suggested_key.default
+  assert.equal(shortcut, 'Alt+Shift+C')
+  const settings = await newPage('chrome://extensions/shortcuts')
+  await until(() => evaluate(settings, 'typeof chrome.developerPrivate?.getExtensionsInfo === "function"'), 'Chrome shortcut settings')
+  // Some Chrome versions reserve Alt+Shift+C by default. Assign it in the
+  // test profile just as a user would in the extension shortcut settings.
+  const { result: binding } = await call('Runtime.evaluate', {
+    expression: `(async () => {
+      const extensions = await chrome.developerPrivate.getExtensionsInfo({ includeDisabled: true })
+      const bridge = extensions.find(extension => extension.name === 'AXO Data Bridge')
+      const command = bridge.commands.find(command => command.name === 'pick-color')
+      if (!command.keybinding) await chrome.developerPrivate.updateExtensionCommand({
+        extensionId: bridge.id, commandName: command.name, keybinding: ${JSON.stringify(shortcut)},
+      })
+      return (await chrome.developerPrivate.getExtensionsInfo({ includeDisabled: true }))
+        .find(extension => extension.id === bridge.id).commands.find(item => item.name === command.name).keybinding
+    })()`,
+    awaitPromise: true, returnByValue: true,
+  }, settings)
+  assert.equal(binding.value, shortcut)
+  const targetId = async (session) => (await call('Target.getTargetInfo', {}, session)).targetInfo.targetId
+  await call('Target.closeTarget', { targetId: await targetId(settings) })
+
   const app = await newPage(appUrl, true)
   const target = await newPage(fixture + '/color-fixture?color=114477')
-  const targetId = async (session) => (await call('Target.getTargetInfo', {}, session)).targetInfo.targetId
   const getWindow = async (session) => call('Browser.getWindowForTarget', { targetId: await targetId(session) })
   const { windowId, bounds } = await getWindow(app)
   assert.equal((await getWindow(target)).windowId, windowId, 'both tabs are in the same Chrome window')
@@ -470,8 +492,11 @@ async function checkColorPickerOnTab() {
   }
   async function sample() {
     const x = String(Math.round((bounds.left ?? 0) + (bounds.width ?? 650) / 2))
-    const y = String(Math.round((bounds.top ?? 0) + (bounds.height ?? 700) * 0.6))
-    execFileSync('xdotool', ['mousemove', x, y])
+    const y = Math.round((bounds.top ?? 0) + (bounds.height ?? 700) * 0.75)
+    await delay(500)
+    execFileSync('xdotool', ['mousemove', x, String(y - 20)])
+    await delay(300)
+    execFileSync('xdotool', ['mousemove', x, String(y)])
     await delay(800)
     execFileSync('xdotool', ['click', '1'])
   }
@@ -516,6 +541,7 @@ async function checkColorPickerOnTab() {
   await switchTab()
   await until(() => evaluate(target, `Boolean(document.querySelector('${dialog}[open]'))`), 'target confirmation before Escape')
   await trustedClick(target, `document.querySelector('${dialog} button')`)
+  await delay(400)
   execFileSync('xdotool', ['key', 'Escape'])
   await until(async () => (await text()).includes('Výběr barvy byl zrušen.'), 'native Escape canceled on the target tab')
   await focusApp()
