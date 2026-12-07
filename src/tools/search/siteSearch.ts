@@ -1,31 +1,13 @@
 import type { BridgePort } from '../../core/bridge/bridge'
 import { FetchError, requestSitePage } from '../../core/bridge/sitePages'
+import type { Section, StoredPage } from '../../core/data/pages'
 
-/** Local full-text search over pages fetched by Data Bridge and stored in IndexedDB. */
+/** Local full-text search over pages fetched by Data Bridge and stored in the shared AXO database. */
 
 export const allowedHost = 'www.o2.cz'
 
-export type PageStatus = 'ok' | 'error' | 'blocked' | 'pending'
-export type Section = { heading: string; level?: number; text: string }
-
-export type StoredPage = {
-  url: string
-  status: PageStatus
-  origin: 'sitemap' | 'custom'
-  finalUrl?: string
-  httpStatus?: number
-  error?: string
-  fetchedAt?: number
-  title?: string
-  /** Content parsed from the served HTML, not from the rendered page. */
-  source?: 'html'
-  sections?: Section[]
-  layout?: string
-  meta?: { name: string; value: string }[]
-  headings?: { level: number; text: string }[]
-  alts?: string[]
-  structured?: string[]
-}
+export type { PageStatus, Section, StoredPage } from '../../core/data/pages'
+export { clearPages, loadPages, loadState, savePages, saveState, type SearchState } from '../../core/data/pages'
 
 export type Scope = 'text' | 'layout' | 'meta' | 'headings' | 'alts' | 'structured'
 export const scopeLabels: Record<Scope, string> = {
@@ -174,77 +156,11 @@ export function parseSitemap(xml: string) {
   return { sitemaps: locs('sitemap'), urls: locs('url') }
 }
 
-// --- IndexedDB --------------------------------------------------------------------------------------------
-
-const database = 'axo-site-search'
-let opening: Promise<IDBDatabase> | undefined
-
-function open() {
-  opening ??= new Promise((resolve, reject) => {
-    const request = indexedDB.open(database, 1)
-    request.onupgradeneeded = () => {
-      request.result.createObjectStore('pages', { keyPath: 'url' })
-      request.result.createObjectStore('state')
-    }
-    request.onsuccess = () => resolve(request.result)
-    request.onerror = () => reject(request.error)
-  })
-  return opening
-}
-
-function done(transaction: IDBTransaction) {
-  return new Promise<void>((resolve, reject) => {
-    transaction.oncomplete = () => resolve()
-    transaction.onerror = () => reject(transaction.error)
-    transaction.onabort = () => reject(transaction.error)
-  })
-}
-
-export async function loadPages(): Promise<StoredPage[]> {
-  const db = await open()
-  return new Promise((resolve, reject) => {
-    const request = db.transaction('pages').objectStore('pages').getAll()
-    request.onsuccess = () => resolve(request.result as StoredPage[])
-    request.onerror = () => reject(request.error)
-  })
-}
-
-export async function savePages(pages: StoredPage[]) {
-  const db = await open()
-  const transaction = db.transaction('pages', 'readwrite')
-  for (const page of pages) transaction.objectStore('pages').put(page)
-  await done(transaction)
-}
-
-export async function clearPages() {
-  const db = await open()
-  const transaction = db.transaction(['pages', 'state'], 'readwrite')
-  transaction.objectStore('pages').clear()
-  transaction.objectStore('state').clear()
-  await done(transaction)
-}
+// --- Local index (stored in the shared AXO database, src/core/data) -----------------------------------
 
 export type SearchIndex =
   | { status: 'loading' | 'unavailable' }
   | { status: 'available'; indexed: number; total: number }
-
-export type SearchState = { sitemapsReadAt?: number; sitemaps?: string[]; updatedAt?: number }
-
-export async function loadState(): Promise<SearchState> {
-  const db = await open()
-  return new Promise((resolve, reject) => {
-    const request = db.transaction('state').objectStore('state').get('state')
-    request.onsuccess = () => resolve((request.result as SearchState | undefined) ?? {})
-    request.onerror = () => reject(request.error)
-  })
-}
-
-export async function saveState(state: SearchState) {
-  const db = await open()
-  const transaction = db.transaction('state', 'readwrite')
-  transaction.objectStore('state').put(state, 'state')
-  await done(transaction)
-}
 
 // --- Search -----------------------------------------------------------------------------------------------
 

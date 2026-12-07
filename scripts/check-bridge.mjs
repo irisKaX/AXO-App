@@ -192,6 +192,32 @@ async function evaluate(sessionId, expression) {
   return result.value
 }
 
+/** Like evaluate, but waits for a promise returned by the expression. */
+async function settle(sessionId, expression) {
+  const { result, exceptionDetails } = await call('Runtime.evaluate',
+    { expression, returnByValue: true, awaitPromise: true }, sessionId)
+  if (exceptionDetails) throw new Error(exceptionDetails.exception?.description ?? exceptionDetails.text)
+  return result.value
+}
+
+/** Reads whole object stores of a local IndexedDB database in the page, without upgrading or creating it. */
+function readDatabase(session, name, stores) {
+  return settle(session, `new Promise((resolve, reject) => {
+    const request = indexedDB.open(${JSON.stringify(name)})
+    request.onupgradeneeded = () => request.transaction.abort()
+    request.onerror = () => resolve(null)
+    request.onsuccess = () => {
+      const db = request.result
+      const stores = ${JSON.stringify(stores)}.filter((store) => db.objectStoreNames.contains(store))
+      if (!stores.length) { db.close(); resolve({}); return }
+      const transaction = db.transaction(stores)
+      const reads = stores.map((store) => transaction.objectStore(store).getAll())
+      transaction.oncomplete = () => { db.close(); resolve(Object.fromEntries(stores.map((store, index) => [store, reads[index].result]))) }
+      transaction.onerror = () => reject(transaction.error)
+    }
+  })`)
+}
+
 async function until(check, label) {
   const end = Date.now() + 20000
   while (Date.now() < end) {
@@ -1495,7 +1521,48 @@ async function run() {
   assert.equal((await offers()).length, 5)
   console.log('Structured data compared JSON-LD products, offers and properties with the visible tariff cards.')
 
+  await checkAssetEvidence(app)
+  await checkOccurrenceWrites(app)
   await checkSiteSearch(app, click)
+}
+
+/** Page captures are stored as assets unique per domain, with every occurrence on every page. */
+async function checkAssetEvidence(app) {
+  const host = new URL(fixture).hostname
+  const pageOf = (path) => fixture + path
+  let stored
+  await until(async () => {
+    stored = await readDatabase(app, 'axo', ['assets', 'occurrences'])
+    return ['/open', '/changed', '/manual'].every((path) => stored?.occurrences?.some(({ pageUrl }) => pageUrl === pageOf(path)))
+  }, 'captured pages stored as asset occurrences')
+  const { assets, occurrences } = stored
+  assert(assets.length && assets.every(({ domain, source }) => domain === host && source === 'dom'))
+  assert.equal(new Set(assets.map(({ key }) => key)).size, assets.length, 'one asset per address within the domain')
+  for (const { assetId } of occurrences) assert(assets.some(({ id }) => id === assetId), 'every occurrence points to a stored asset')
+  // The same file on one page: one asset, two occurrences told apart by their position.
+  const pictureKey = pageOf('/image/open?variant=original')
+  const picture = assets.find(({ key }) => key === pictureKey)
+  const openChannel = occurrences.find(({ pageUrl }) => pageUrl === pageOf('/open'))?.channel
+  const onOpen = occurrences.filter(({ assetId, pageUrl, channel }) => assetId === picture?.id && pageUrl === pageOf('/open') && channel === openChannel)
+  assert.equal(onOpen.length, 2)
+  assert.notEqual(onOpen[0].position, onOpen[1].position)
+  assert.deepEqual(onOpen.map(({ visible }) => visible).sort(), [false, true])
+  // The same file on several pages of the domain: still one asset.
+  const shared = assets.filter(({ key }) => key === pageOf('/missing'))
+  assert.equal(shared.length, 1)
+  const pages = new Set(occurrences.filter(({ assetId }) => assetId === shared[0].id).map(({ pageUrl }) => pageUrl))
+  assert(pages.size >= 3, `shared asset seen on ${pages.size} pages`)
+  // The collector says whether the page address had a query, without its value: /changed has none.
+  const { captures } = await readDatabase(app, 'axo', ['captures'])
+  assert(captures.some(({ pageUrl }) => pageUrl === pageOf('/changed')))
+  assert(occurrences.filter(({ pageUrl }) => pageUrl === pageOf('/changed')).every(({ channel }) => channel === 'page'))
+  assert(!JSON.stringify(stored).includes('private=omit'), 'the page query is not stored')
+  // An element without a source never turns the page address into an asset.
+  assert(!assets.some(({ key }) => ['/open', '/changed', '/manual'].some((path) => key === pageOf(path))))
+  // A repeated capture of a page replaces its occurrences instead of adding duplicates.
+  const perPage = occurrences.filter(({ pageUrl, channel }) => pageUrl === pageOf('/open') && channel === openChannel).map(({ position }) => position)
+  assert.equal(new Set(perPage).size, perPage.length)
+  console.log(`Stored ${assets.length} domain-unique assets with ${occurrences.length} occurrences, including repeated use on one page and across pages.`)
 }
 
 // Site search over pages stored in IndexedDB; fetching live www.o2.cz pages is checked manually.
@@ -1512,15 +1579,29 @@ async function checkSiteSearch(app, click) {
     sections: [{ heading: '', text: 'Nic tu není, jen balíček O₂ Spolu.' }], layout: '', meta: [], headings: [], alts: [], structured: [],
   }, { url: 'https://www.o2.cz/c', status: 'pending', origin: 'custom' },
   { url: 'https://www.o2.cz/d', status: 'error', origin: 'sitemap', error: 'HTTP 404', httpStatus: 404, fetchedAt }]
-  await evaluate(app, `new Promise((resolve, reject) => {
-    const request = indexedDB.open('axo-site-search', 1)
-    request.onsuccess = () => {
-      const transaction = request.result.transaction('pages', 'readwrite')
-      for (const page of ${JSON.stringify(seed)}) transaction.objectStore('pages').put(page)
-      transaction.oncomplete = () => { request.result.close(); resolve(true) }
-      transaction.onerror = () => reject(transaction.error)
+  // The pages are stored the way AXO 0.1 stored them; the new shared database is removed first, so the
+  // reload has to migrate them.
+  const sitemapState = { sitemapsReadAt: fetchedAt, sitemaps: ['https://www.o2.cz/sitemap.xml'], updatedAt: fetchedAt }
+  // Without an AXO 0.1 database nothing is marked, so data stored by 0.1 later is still imported.
+  assert.equal((await readDatabase(app, 'axo', ['meta'])).meta.some(({ key }) => key === 'migration.axo-site-search'), false)
+  await settle(app, `new Promise((resolve, reject) => {
+    const removal = indexedDB.deleteDatabase('axo')
+    removal.onerror = () => reject(removal.error)
+    removal.onsuccess = () => {
+      const request = indexedDB.open('axo-site-search', 1)
+      request.onupgradeneeded = () => {
+        request.result.createObjectStore('pages', { keyPath: 'url' })
+        request.result.createObjectStore('state')
+      }
+      request.onsuccess = () => {
+        const transaction = request.result.transaction(['pages', 'state'], 'readwrite')
+        for (const page of ${JSON.stringify(seed)}) transaction.objectStore('pages').put(page)
+        transaction.objectStore('state').put(${JSON.stringify(sitemapState)}, 'state')
+        transaction.oncomplete = () => { request.result.close(); resolve(true) }
+        transaction.onerror = () => reject(transaction.error)
+      }
+      request.onerror = () => reject(request.error)
     }
-    request.onerror = () => reject(request.error)
   })`)
   await call('Page.reload', {}, app)
   await until(() => evaluate(app, 'Boolean(document.querySelector("header nav"))'), 'reloaded AXO')
@@ -1589,6 +1670,185 @@ async function checkSiteSearch(app, click) {
   assert(csv.includes('URL,Title,Počet výskytů,Umístění,Úryvek,Načteno,Zdroj obsahu'))
   assert.equal(csv.split('\r\n').filter((line) => line.startsWith('https://www.o2.cz/a,')).length, 6)
   console.log('Site search found phrases in stored pages with case, diacritics, whole-word, scope and URL filters, and exported CSV.')
+  await checkMigration(app, seed, sitemapState)
+}
+
+/** The AXO 0.1 index is copied once, completely, without changing the old database or newer data. */
+async function checkMigration(app, seed, sitemapState) {
+  const byUrl = (pages) => [...pages].sort((left, right) => left.url.localeCompare(right.url))
+  const current = await readDatabase(app, 'axo', ['pages', 'meta'])
+  assert.deepEqual(byUrl(current.pages), byUrl(seed), 'every page migrated unchanged')
+  const marker = current.meta.find(({ key }) => key === 'migration.axo-site-search')?.value
+  assert.deepEqual([marker?.found, marker?.added, marker?.kept, marker?.source], [4, 4, 0, 'axo-site-search'])
+  assert.deepEqual(current.meta.find(({ key }) => key === 'search.state')?.value, sitemapState)
+  const legacy = await readDatabase(app, 'axo-site-search', ['pages', 'state'])
+  assert.deepEqual(byUrl(legacy.pages), byUrl(seed), 'the AXO 0.1 database is left unchanged')
+  assert.deepEqual(legacy.state, [sitemapState])
+
+  // Reloading does not migrate again.
+  await call('Page.reload', {}, app)
+  const stored = (status) => evaluate(app, `document.querySelector('main section[aria-label="Hledání"] [data-pages=${status}]')?.textContent ?? null`)
+  await until(async () => await stored('total') === '4' && await stored('ok') === '2', 'index after second start')
+  const again = await readDatabase(app, 'axo', ['meta'])
+  assert.deepEqual(again.meta.find(({ key }) => key === 'migration.axo-site-search')?.value, marker)
+
+  // An interrupted migration is repeated, and a page saved in the new database meanwhile is kept.
+  const { error: _, ...previous } = seed[3]
+  const newer = { ...previous, status: 'ok', title: 'Novější stránka D', fetchedAt: seed[3].fetchedAt + 1, sections: [], httpStatus: 200 }
+  await settle(app, `new Promise((resolve, reject) => {
+    const request = indexedDB.open('axo')
+    request.onsuccess = () => {
+      const transaction = request.result.transaction(['pages', 'meta'], 'readwrite')
+      transaction.objectStore('meta').delete('migration.axo-site-search')
+      transaction.objectStore('pages').put(${JSON.stringify(newer)})
+      transaction.objectStore('pages').delete(${JSON.stringify(seed[0].url)})
+      transaction.oncomplete = () => { request.result.close(); resolve(true) }
+      transaction.onerror = () => reject(transaction.error)
+    }
+    request.onerror = () => reject(request.error)
+  })`)
+  await call('Page.reload', {}, app)
+  await until(async () => await stored('total') === '4' && await stored('ok') === '3', 'index after repeated migration')
+  const repeated = await readDatabase(app, 'axo', ['pages', 'meta'])
+  const second = repeated.meta.find(({ key }) => key === 'migration.axo-site-search')?.value
+  assert.deepEqual([second?.found, second?.added, second?.kept], [4, 1, 3])
+  assert.deepEqual(repeated.pages.find(({ url }) => url === newer.url), newer, 'newer data is not overwritten by the old copy')
+  assert.deepEqual(repeated.pages.find(({ url }) => url === seed[0].url), seed[0], 'a page missing in the new database is restored')
+  console.log('Migrated the AXO 0.1 search index once and completely, kept the old database and newer pages, and repeated an interrupted migration.')
+}
+
+/** Bundles the real data-layer module with the project's Vite, for scenarios that the UI cannot time. */
+async function dataModule() {
+  const { build } = await import('vite')
+  const output = await build({
+    configFile: false, logLevel: 'silent',
+    build: { write: false, minify: false, lib: { entry: resolve('src/core/data/assets.ts'), name: 'axoData', formats: ['iife'] } },
+  })
+  return [output].flat()[0].output[0].code
+}
+
+/**
+ * Occurrence rules (src/core/data/assets.ts) under every delivery order: incomplete, late, empty and
+ * equal-time captures, clean and query/unknown addresses sharing a page key, shared assets, empty
+ * sources and secret URL parameters. Every order of a scenario must give the same, expected state.
+ */
+async function checkOccurrenceWrites(app) {
+  await evaluate(app, await dataModule())
+  const image = (url) => ({ url, alt: null, kind: 'image', visible: true })
+  // P: clean address, V: address with a query, U: older Data Bridge without hasQuery; T: truncated.
+  const capture = (type, at, urls, base) => ({ at, data: {
+    url: `${base}/PAGE`, images: urls.map((name) => image(name.includes(':') || !name.trim() ? name : `${base}/${name}.png`)),
+    truncated: type.includes('T'), ...(type.startsWith('U') ? {} : { hasQuery: type.startsWith('V') }),
+    title: '', metaTitle: '', description: '', canonical: '', robots: [], headings: [], links: [], openGraph: [], structured: [], structuredMarkup: [],
+  } })
+  const scenario = async (name, base, captures, expected) => {
+    const orders = await settle(app, `(async () => {
+      const captures = ${JSON.stringify(captures)}
+      const permutations = (list) => list.length < 2 ? [list] : list.flatMap((item, index) =>
+        permutations([...list.slice(0, index), ...list.slice(index + 1)]).map((rest) => [item, ...rest]))
+      const orders = permutations(captures.map((_, index) => index))
+      for (const [order, indexes] of orders.entries()) {
+        for (const index of indexes) {
+          const { data, at } = captures[index]
+          await axoData.recordPageAssets({ ...data, url: data.url.replace('/PAGE', '/order-' + order) }, at)
+        }
+      }
+      return orders.length
+    })()`)
+    const host = new URL(base).hostname
+    const { assets, occurrences } = await readDatabase(app, 'axo', ['assets', 'occurrences'])
+    const keys = new Map(assets.map(({ id, key }) => [id, key.replace(base + '/', '').replace(/\.png/, '')]))
+    for (let order = 0; order < orders; order++) {
+      const state = occurrences.filter(({ pageUrl }) => pageUrl === `${base}/order-${order}`)
+        .map(({ channel, assetId, ordinal, seenAt }) => `${channel} ${keys.get(assetId)}#${ordinal}@${seenAt}`).sort()
+      assert.deepEqual(state, [...expected.occurrences].sort(), `${name}: delivery order ${order}`)
+    }
+    const domainAssets = assets.filter(({ domain }) => domain === host)
+    assert.deepEqual(domainAssets.map(({ id }) => keys.get(id)).sort(), [...expected.assets].sort(), `${name}: assets`)
+    for (const { id } of domainAssets) assert(occurrences.some(({ assetId }) => assetId === id), `${name}: no asset without occurrence`)
+    return orders
+  }
+
+  let orders = 0
+  // Incomplete, late and empty captures of the clean address together with query and unknown variants
+  // that share the page key and an asset (x). A later complete capture supersedes older clean evidence
+  // only; variant evidence is never removed or outdated.
+  const mixed = 'https://mixed.test'
+  orders += await scenario('mixed', mixed, [
+    capture('P', 100, ['a', 'x'], mixed), capture('P', 300, ['x', 'x'], mixed), capture('PT', 200, ['b'], mixed),
+    capture('V', 150, ['v1', 'x'], mixed), capture('U', 250, ['v2'], mixed), capture('VT', 50, ['x'], mixed),
+  ], { occurrences: ['page x#0@300', 'page x#1@300', 'variant v1#0@150', 'variant x#0@150', 'variant v2#0@250'], assets: ['x', 'v1', 'v2'] })
+
+  // The review case: the same image on the clean address and on a variant, then an empty complete capture.
+  const shared = 'https://shared.test'
+  orders += await scenario('shared asset and empty capture', shared, [
+    capture('V', 100, ['x'], shared), capture('P', 100, ['x'], shared), capture('P', 200, [], shared), capture('U', 150, ['x'], shared),
+  ], { occurrences: ['variant x#0@150'], assets: ['x'] })
+
+  // A late variant keeps its own occurrence; a late clean capture does not restore superseded evidence.
+  const late = 'https://late.test'
+  orders += await scenario('late captures', late, [
+    capture('V', 200, ['b'], late), capture('V', 100, ['a'], late), capture('P', 300, ['c'], late), capture('P', 150, ['old'], late),
+  ], { occurrences: ['variant b#0@200', 'variant a#0@100', 'page c#0@300'], assets: ['a', 'b', 'c'] })
+
+  // Equal capture times: neither capture supersedes the other, so the result is their union.
+  const tie = 'https://tie.test'
+  orders += await scenario('equal times', tie, [
+    capture('P', 100, ['old'], tie), capture('P', 400, [], tie), capture('P', 400, ['x'], tie), capture('P', 400, ['y', 'x'], tie),
+  ], { occurrences: ['page x#0@400', 'page y#0@400'], assets: ['x', 'y'] })
+
+  // A truncated capture after the original image was pushed beyond the 250-image limit.
+  const cut = 'https://truncated.test'
+  const inserted = Array.from({ length: 250 }, (_, index) => `inserted-${index}`)
+  orders += await scenario('truncated', cut, [capture('P', 100, ['original'], cut), capture('PT', 200, inserted, cut)], {
+    occurrences: ['page original#0@100', ...inserted.map((name) => `page ${name}#0@200`)], assets: ['original', ...inserted],
+  })
+
+  // Rotating signatures and tokens are not part of the identity; harmless variant parameters are.
+  const signed = 'https://signed.test'
+  orders += await scenario('rotating signatures', signed, [
+    capture('P', 100, [`${signed}/photo.png?w=200&hdnts=exp~1~hmac=canary1`], signed),
+    capture('P', 200, [`${signed}/photo.png?hdnts=exp~2~hmac=canary2&w=200`], signed),
+    capture('V', 150, [`${signed}/photo.png?w=400&__token__=canary3`, `${signed}/photo.png?w=400&s=canary4`], signed),
+  ], { occurrences: ['page photo?w=200#0@200', 'variant photo?w=400#0@150', 'variant photo?w=400#1@150'], assets: ['photo?w=200', 'photo?w=400'] })
+
+  // No secret value or unknown parameter is stored, in any table.
+  const secret = 'https://secret.test'
+  await settle(app, `axoData.recordPageAssets(${JSON.stringify(capture('P', 100, [
+    `${secret}/a.png?token=canary5&w=10`, `${secret}/a.png?X-Amz-Signature=canary6&X-Amz-Credential=canary7&w=10`,
+    `https://user:canary8@secret.test/a.png?sig=canary9&se=2026-01-01&sp=r&w=10`, `${secret}/a.png?api_key=canary10&w=10`,
+    `${secret}/a.png?Expires=1&Signature=canary11&Key-Pair-Id=canary12&w=10`, `${secret}/b.png?unknown=canary13&w=${'9'.repeat(40)}`,
+    `${secret}/b.png?w=%3Cscript%3E`,
+  ], secret).data)}, 100)`)
+  const stored = await readDatabase(app, 'axo', ['assets', 'occurrences'])
+  assert(!JSON.stringify(stored).includes('canary'), 'no secret value is stored')
+  assert.deepEqual(stored.assets.filter(({ domain }) => domain === 'secret.test').map(({ key }) => key).sort(), [`${secret}/a.png?w=10`, `${secret}/b.png`])
+
+  // Elements without a source create no asset; an empty address must not become the page itself.
+  const empty = 'https://empty.test'
+  orders += await scenario('empty sources', empty, [capture('P', 100, ['', '   ', 'real', 'data:image/png;base64,AA=='], empty)],
+    { occurrences: ['page real#0@100'], assets: ['real'] })
+  console.log(`Occurrence rules held in all ${orders} delivery orders: incomplete, late, empty and equal-time captures, clean and query variants, shared assets, empty sources and rotating signatures; no secret parameter was stored.`)
+}
+
+/** Only the shared data layer: asset evidence from page captures and migration of the local index. */
+async function checkDataOnly() {
+  await call('Extensions.loadUnpacked', { path: resolve('extension') })
+  const existing = await newPage(fixture + '/open')
+  await until(() => evaluate(existing, 'document.title.includes("Fixture /open")'), 'open fixture')
+  const app = await newPage(appUrl, true)
+  const click = (predicate) => evaluate(app, `Array.from(document.querySelectorAll('button')).find(b => ${predicate}).click()`)
+  await until(() => evaluate(app, 'Boolean(document.querySelector("main > .dashboard"))'), 'dashboard')
+  await click('b.textContent.trim() === "Choose URL"')
+  await until(() => evaluate(app, 'document.body.textContent.includes("Fixture /open")'), 'tab list')
+  await click('b.textContent.includes("Fixture /open")')
+  for (const path of ['/open', '/changed', '/manual']) {
+    if (path !== '/open') await call('Page.navigate', { url: fixture + path }, existing)
+    await until(async () => (await readDatabase(app, 'axo', ['occurrences']))?.occurrences?.some(({ pageUrl }) => pageUrl === fixture + path), 'stored ' + path)
+  }
+  await checkAssetEvidence(app)
+  await checkOccurrenceWrites(app)
+  await checkSiteSearch(app, click)
 }
 
 const cutoff = setTimeout(() => browser.kill('SIGTERM'), 120000)
@@ -1602,6 +1862,7 @@ try {
       return checkColorPickerOnTab()
     }
     if (process.env.AXO_EDITOR_ONLY) return checkEditor()
+    if (process.env.AXO_DATA_ONLY) return checkDataOnly()
     if (process.env.AXO_QR_ONLY) return checkQr({ appUrl, profile, newPage, evaluate, call, until, trustedClick, openTool })
     await checkConverter()
     if (!process.env.AXO_CONVERTER_ONLY) {

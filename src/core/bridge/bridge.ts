@@ -21,7 +21,10 @@ export type OfferCard = {
 }
 
 export type PageMetadata = {
+  /** Page address without its query and fragment. */
   url: string
+  /** Whether the page address had a query; absent in Data Bridge 0.5.0 and older. */
+  hasQuery?: boolean
   title: string
   metaTitle: string
   description: string
