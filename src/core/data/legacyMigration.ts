@@ -10,6 +10,12 @@ import type { AxoDatabase, StoredPage } from './database'
  * - Everything is written in one transaction together with the completion marker. If anything
  *   fails, nothing is written and the migration runs again on the next start.
  * - After writing, every old URL is read back; a missing one aborts the transaction.
+ * - Without an old database nothing is marked, so data that AXO 0.1 stores later is still copied.
+ *
+ * Scope: this is the import for the time both versions run side by side. Changes AXO 0.1 makes
+ * after the copy are not carried over. The final switch from 0.1 (stop its writes, final export
+ * including the sitemap state, conflict and deletion handling, verified rollback, and the transfer
+ * from the Pages origin to the extension origin) is a condition of #6, not a repetition of this copy.
  */
 
 export const legacySearchDatabase = 'axo-site-search'
@@ -61,13 +67,14 @@ export async function migrateLegacySearch(db: AxoDatabase): Promise<LegacyMigrat
   const done = await db.meta.get(legacySearchMarker)
   if (done) return done.value as LegacyMigration
   const legacy = await readLegacy()
+  if (!legacy) return { at: Date.now(), found: 0, added: 0, kept: 0, source: null }
 
   return db.transaction('rw', db.pages, db.meta, async () => {
     // Another tab may have finished the migration in the meantime.
     const finished = await db.meta.get(legacySearchMarker)
     if (finished) return finished.value as LegacyMigration
 
-    const pages = legacy?.pages ?? []
+    const pages = legacy.pages
     const urls = pages.map(({ url }) => url)
     const existing = await db.pages.bulkGet(urls)
     const missing = pages.filter((_, index) => !existing[index])
@@ -75,7 +82,7 @@ export async function migrateLegacySearch(db: AxoDatabase): Promise<LegacyMigrat
     if ((await db.pages.bulkGet(urls)).some((page) => !page)) {
       throw new Error('Migrace lokálního indexu neověřila všechna URL.')
     }
-    if (legacy?.state && typeof legacy.state === 'object' && !(await db.meta.get(searchStateKey))) {
+    if (legacy.state && typeof legacy.state === 'object' && !(await db.meta.get(searchStateKey))) {
       await db.meta.add({ key: searchStateKey, value: legacy.state })
     }
     const result: LegacyMigration = {
@@ -83,7 +90,7 @@ export async function migrateLegacySearch(db: AxoDatabase): Promise<LegacyMigrat
       found: pages.length,
       added: missing.length,
       kept: pages.length - missing.length,
-      source: legacy ? legacySearchDatabase : null,
+      source: legacySearchDatabase,
     }
     await db.meta.put({ key: legacySearchMarker, value: result })
     return result

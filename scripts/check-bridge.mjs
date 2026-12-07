@@ -1522,6 +1522,7 @@ async function run() {
   console.log('Structured data compared JSON-LD products, offers and properties with the visible tariff cards.')
 
   await checkAssetEvidence(app)
+  await checkOccurrenceWrites(app)
   await checkSiteSearch(app, click)
 }
 
@@ -1550,6 +1551,12 @@ async function checkAssetEvidence(app) {
   assert.equal(shared.length, 1)
   const pages = new Set(occurrences.filter(({ assetId }) => assetId === shared[0].id).map(({ pageUrl }) => pageUrl))
   assert(pages.size >= 3, `shared asset seen on ${pages.size} pages`)
+  // The collector says whether the page address had a query, without its value.
+  const { captures } = await readDatabase(app, 'axo', ['captures'])
+  assert.equal(captures.find(({ pageUrl }) => pageUrl === pageOf('/changed'))?.mode, 'replaced')
+  assert(!JSON.stringify(stored).includes('private=omit'), 'the page query is not stored')
+  // An element without a source never turns the page address into an asset.
+  assert(!assets.some(({ key }) => ['/open', '/changed', '/manual'].some((path) => key === pageOf(path))))
   // A repeated capture of a page replaces its occurrences instead of adding duplicates.
   const perPage = occurrences.filter(({ pageUrl }) => pageUrl === pageOf('/open')).map(({ position }) => position)
   assert.equal(new Set(perPage).size, perPage.length)
@@ -1573,6 +1580,8 @@ async function checkSiteSearch(app, click) {
   // The pages are stored the way AXO 0.1 stored them; the new shared database is removed first, so the
   // reload has to migrate them.
   const sitemapState = { sitemapsReadAt: fetchedAt, sitemaps: ['https://www.o2.cz/sitemap.xml'], updatedAt: fetchedAt }
+  // Without an AXO 0.1 database nothing is marked, so data stored by 0.1 later is still imported.
+  assert.equal((await readDatabase(app, 'axo', ['meta'])).meta.some(({ key }) => key === 'migration.axo-site-search'), false)
   await settle(app, `new Promise((resolve, reject) => {
     const removal = indexedDB.deleteDatabase('axo')
     removal.onerror = () => reject(removal.error)
@@ -1706,6 +1715,90 @@ async function checkMigration(app, seed, sitemapState) {
   console.log('Migrated the AXO 0.1 search index once and completely, kept the old database and newer pages, and repeated an interrupted migration.')
 }
 
+/** Bundles the real data-layer module with the project's Vite, for scenarios that the UI cannot time. */
+async function dataModule() {
+  const { build } = await import('vite')
+  const output = await build({
+    configFile: false, logLevel: 'silent',
+    build: { write: false, minify: false, lib: { entry: resolve('src/core/data/assets.ts'), name: 'axoData', formats: ['iife'] } },
+  })
+  return [output].flat()[0].output[0].code
+}
+
+/** Regression cases from the #4 review: incomplete, late, query-ambiguous and empty-source captures. */
+async function checkOccurrenceWrites(app) {
+  await evaluate(app, await dataModule())
+  const record = (data, at) => settle(app, `axoData.recordPageAssets(${JSON.stringify({
+    title: '', metaTitle: '', description: '', canonical: '', robots: [], headings: [], links: [], openGraph: [],
+    structured: [], structuredMarkup: [], truncated: false, hasQuery: false, ...data,
+  })}, ${at}).then((result) => result.status)`)
+  const image = (url, extra = {}) => ({ url, alt: null, kind: 'image', visible: true, ...extra })
+  const state = async (domain) => {
+    const { assets, occurrences, captures } = await readDatabase(app, 'axo', ['assets', 'occurrences', 'captures'])
+    const keyOf = (id) => assets.find((asset) => asset.id === id)?.key
+    return {
+      assets: assets.filter((asset) => asset.domain === domain),
+      links: occurrences.filter((entry) => entry.domain === domain).map((entry) => `${new URL(entry.pageUrl).pathname} ${keyOf(entry.assetId)} #${entry.ordinal}`).sort(),
+      captures: captures.filter(({ pageUrl }) => new URL(pageUrl).hostname === domain),
+    }
+  }
+
+  // An incomplete capture adds evidence but never removes an occurrence it may simply not contain.
+  const cut = 'https://truncated.test'
+  assert.equal(await record({ url: cut + '/page', images: [image(cut + '/original.png')] }, 100), 'replaced')
+  const many = Array.from({ length: 250 }, (_, index) => image(`${cut}/inserted-${index}.png`))
+  assert.equal(await record({ url: cut + '/page', images: many, truncated: true }, 200), 'merged')
+  let current = await state('truncated.test')
+  assert(current.links.includes(`/page ${cut}/original.png #0`), 'a truncated capture keeps the earlier occurrence')
+  assert.equal(current.links.length, 251)
+
+  // A capture older than the last one applied to the page is ignored, also after a complete empty one.
+  const late = 'https://late.test'
+  assert.equal(await record({ url: late + '/page', images: [image(late + '/new.png')] }, 300), 'replaced')
+  assert.equal(await record({ url: late + '/page', images: [image(late + '/old.png')] }, 100), 'stale')
+  assert.deepEqual((await state('late.test')).links, [`/page ${late}/new.png #0`])
+  assert.equal(await record({ url: late + '/page', images: [] }, 400), 'replaced')
+  assert.equal(await record({ url: late + '/page', images: [image(late + '/new.png')] }, 350), 'stale')
+  current = await state('late.test')
+  assert.deepEqual(current.links, [])
+  assert.deepEqual(current.assets, [], 'an asset without any occurrence is removed')
+  assert.equal(current.captures[0].capturedAt, 400)
+
+  // Pages that differ only by their query share a key; their captures must not remove each other.
+  const shared = 'https://query.test'
+  assert.equal(await record({ url: shared + '/catalog', hasQuery: true, images: [image(shared + '/view-1.png')] }, 100), 'merged')
+  assert.equal(await record({ url: shared + '/catalog', hasQuery: true, images: [image(shared + '/view-2.png')] }, 200), 'merged')
+  // An older Data Bridge does not say whether there was a query: also merged.
+  assert.equal(await record({ url: shared + '/catalog', hasQuery: undefined, images: [image(shared + '/view-3.png')] }, 250), 'merged')
+  assert.equal(await record({ url: shared + '/catalog', images: [image(shared + '/plain.png')] }, 300), 'replaced')
+  assert.equal(await record({ url: shared + '/catalog', images: [] }, 400), 'replaced')
+  assert.deepEqual((await state('query.test')).links,
+    ['view-1', 'view-2', 'view-3'].map((name) => `/catalog ${shared}/${name}.png #0`), 'query views survive captures of the plain address')
+
+  // Elements without a source create no asset; an empty address must not become the page itself.
+  const empty = 'https://empty.test'
+  assert.equal(await record({ url: empty + '/page', images: [image(''), image('   '), image(empty + '/real.png'), image('data:image/png;base64,AA==')] }, 100), 'replaced')
+  current = await state('empty.test')
+  assert.deepEqual(current.assets.map(({ key }) => key), [empty + '/real.png'])
+  assert.deepEqual(current.links.map((link) => link.split(' ')[2]), ['#0'])
+
+  // Secret parameters are not stored; rotating signatures stay one asset; ordinary parameters stay.
+  const signed = 'https://signed.test'
+  await record({ url: signed + '/page', images: [
+    image(signed + '/photo.png?w=200&token=synthetic-secret'),
+    image(signed + '/photo.png?w=200&X-Amz-Signature=synthetic1&X-Amz-Credential=synthetic&X-Amz-Date=20260101T000000Z&X-Amz-Expires=60'),
+    image(signed + '/photo.png?w=200&X-Amz-Signature=synthetic2&X-Amz-Credential=synthetic&X-Amz-Date=20260102T000000Z&X-Amz-Expires=60'),
+    image('https://user:synthetic-password@signed.test/photo.png?w=200&sig=synthetic3&se=2026-01-01&sp=r&sv=2024'),
+    image(signed + '/article.png?author=jana&api_key=synthetic4&access_token=synthetic5'),
+  ] }, 100)
+  current = await state('signed.test')
+  assert.deepEqual(current.assets.map(({ key }) => key).sort(), [signed + '/article.png?author=jana', signed + '/photo.png?w=200'])
+  assert.equal(current.links.length, 5)
+  const stored = JSON.stringify(await readDatabase(app, 'axo', ['assets', 'occurrences']))
+  assert(!/synthetic/.test(stored), 'no secret value is stored')
+  console.log('Occurrence writes kept evidence of truncated, late and query-ambiguous captures, skipped empty sources and stored no secret URL parameters.')
+}
+
 /** Only the shared data layer: asset evidence from page captures and migration of the local index. */
 async function checkDataOnly() {
   await call('Extensions.loadUnpacked', { path: resolve('extension') })
@@ -1722,6 +1815,7 @@ async function checkDataOnly() {
     await until(async () => (await readDatabase(app, 'axo', ['occurrences']))?.occurrences?.some(({ pageUrl }) => pageUrl === fixture + path), 'stored ' + path)
   }
   await checkAssetEvidence(app)
+  await checkOccurrenceWrites(app)
   await checkSiteSearch(app, click)
 }
 

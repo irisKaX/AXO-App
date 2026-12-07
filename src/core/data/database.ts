@@ -46,12 +46,18 @@ export type AssetRecord = {
   source: 'dom'
 }
 
-/** One place where an asset appears; a page may hold the same asset several times. */
+/**
+ * One place where an asset appears. A page may hold the same asset several times; `ordinal` counts
+ * the uses of one asset on one page (0, 1, …), so a shift of other images does not change the key.
+ */
 export type OccurrenceRecord = {
   pageUrl: string
-  /** Order of the element in the page capture; distinguishes repeated uses on one page. */
-  position: number
   assetId: string
+  ordinal: number
+  /** Order of the element in the capture it was last seen in. */
+  position: number
+  /** Seen on an address with a query (or with an older Data Bridge that does not say). */
+  fromQuery: boolean
   domain: string
   kind: 'image' | 'background'
   alt: string | null
@@ -65,6 +71,14 @@ export type OccurrenceRecord = {
   source: 'dom'
 }
 
+/** The latest page capture applied to the occurrences of a page; older captures are ignored. */
+export type CaptureRecord = {
+  pageUrl: string
+  capturedAt: number
+  /** Whether that capture replaced the occurrences of the page or only added to them. */
+  mode: 'replaced' | 'merged'
+}
+
 export type MetaRecord = { key: string; value: unknown }
 
 export const databaseName = 'axo'
@@ -72,7 +86,8 @@ export const databaseName = 'axo'
 export class AxoDatabase extends Dexie {
   pages!: EntityTable<StoredPage, 'url'>
   assets!: EntityTable<AssetRecord, 'id'>
-  occurrences!: Table<OccurrenceRecord, [string, number]>
+  occurrences!: Table<OccurrenceRecord, [string, string, number]>
+  captures!: EntityTable<CaptureRecord, 'pageUrl'>
   meta!: EntityTable<MetaRecord, 'key'>
 
   constructor() {
@@ -80,7 +95,8 @@ export class AxoDatabase extends Dexie {
     this.version(1).stores({
       pages: 'url',
       assets: 'id, domain',
-      occurrences: '[pageUrl+position], assetId, pageUrl',
+      occurrences: '[pageUrl+assetId+ordinal], pageUrl, assetId',
+      captures: 'pageUrl',
       meta: 'key',
     })
   }

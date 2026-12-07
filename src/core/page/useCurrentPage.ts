@@ -11,9 +11,12 @@ export function useCurrentPage() {
 
   const data = status.label === 'Connected' && capture && 'data' in capture ? capture.data : undefined
   // Each capture is recorded in the shared database as domain assets and their occurrences.
+  const capturedAt = data && capture && 'capturedAt' in capture ? capture.capturedAt : undefined
   useEffect(() => {
-    if (data) recordPageAssets(data).catch((error: unknown) => console.warn('AXO: assets were not stored', error))
-  }, [data])
+    if (data && capturedAt !== undefined) {
+      recordPageAssets(data, capturedAt).catch((error: unknown) => console.warn('AXO: assets were not stored', error))
+    }
+  }, [data, capturedAt])
 
   const directives = new Set(data?.robots.flatMap(({ name, content }) =>
     /^(robots|googlebot)$/i.test(name.trim()) ? content.toLowerCase().split(/[\s,]+/) : []))

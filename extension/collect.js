@@ -336,6 +336,9 @@ export async function collectMetadata(expectedUrl) {
 
   return {
     url: httpUrl(location.href),
+    // The query is removed from url; this only says whether one existed, so pages that differ only by
+    // their query are known to share one url without revealing the query itself.
+    hasQuery: location.search.length > 1,
     title: text(document.title),
     metaTitle: meta('title') || text(document.title),
     description: meta('description'),

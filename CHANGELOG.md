@@ -9,7 +9,7 @@
 - Ověřen sestavitelný web, navigace a stávající nástroje v Chromu. Nativní rozšíření a nové analytické moduly zůstávají v dalších etapách.
 
 - Dashboard Foundation (#3): AXO Office, Global Search nad uloženými stránkami, stav lokálního indexu ve Web Brain, přizpůsobitelné Core widgety a Quick Tools. Připravenost modulů je uvedena přímo na jejich kartách.
-- Data Foundation (#4): společná lokální databáze `axo` (IndexedDB přes Dexie, verzované schéma) se stránkami indexu, doménově unikátními assety a jednotlivými výskyty na stránkách. Lokální index AXO 0.1 (`axo-site-search`) se při prvním spuštění jednorázově a ověřeně zkopíruje; původní databáze zůstává beze změny. Preference v `localStorage` se zatím nemění.
+- Data Foundation (#4): společná lokální databáze `axo` (IndexedDB přes Dexie, verzované schéma) se stránkami indexu, doménově unikátními assety a jednotlivými výskyty na stránkách. Lokální index AXO 0.1 (`axo-site-search`) se při prvním spuštění jednorázově a ověřeně zkopíruje; původní databáze zůstává beze změny. Výskyty nahrazuje jen úplný a jednoznačný novější snímek stránky, ostatní snímky evidenci pouze doplňují. Citlivé parametry URL (tokeny, podpisy) se neukládají. Preference v `localStorage` se zatím nemění.
 
 ## 0.1
 Stávající výchozí verze. Technický audit a opravy jsou popsány v ARCHITECTURE_DECISION.md; detaily vydání viz historie Git a Releases.
