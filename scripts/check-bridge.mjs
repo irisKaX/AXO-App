@@ -212,68 +212,54 @@ async function setViewport(app, size) {
 }
 
 async function checkDashboard(app) {
-  for (const [width, height] of [[1280, 900], [1024, 600], [568, 320], [360, 480]]) {
+  for (const [width, height] of [[1366, 768], [1366, 657], [1280, 800], [1920, 1080], [360, 480]]) {
     await setViewport(app, { width, height })
     const layout = await evaluate(app, `(() => {
-      const grid = document.querySelector('.widget-grid')
+      const dashboard = document.querySelector('.dashboard')
       return {
         scrollHeight: document.documentElement.scrollHeight,
-        viewportHeight: innerHeight,
-        gridBottom: grid.getBoundingClientRect().bottom,
-        padding: parseFloat(getComputedStyle(document.querySelector('.main-content')).paddingBottom),
-        widgets: Array.from(grid.children, widget => {
-          const { top, left, width, height } = widget.getBoundingClientRect()
-          const heading = widget.querySelector('h2')
-          const button = widget.querySelector('button')
-          const box = button?.getBoundingClientRect()
-          const labelBox = heading.getBoundingClientRect()
+        scrollWidth: document.documentElement.scrollWidth,
+        clientWidth: document.documentElement.clientWidth,
+        quickBottom: dashboard.querySelector('.dashboard-quick-tools').getBoundingClientRect().bottom,
+        cards: [...dashboard.querySelectorAll('.widget-grid .widget')].map(card => {
+          const { bottom, top, height } = card.getBoundingClientRect()
           return {
-            title: heading.textContent, children: widget.children.length, top, left, width, height,
-            action: button && {
-              title: button.title, width: box.width, height: box.height,
-              disabled: button.getAttribute('aria-disabled') === 'true',
-              aligned: box.right === labelBox.right && box.top + box.height / 2 === labelBox.top + labelBox.height / 2,
-            },
+            title: card.querySelector('h2').textContent,
+            links: card.querySelectorAll('a').length,
+            unavailable: card.textContent.includes('V přípravě'),
+            top, bottom, height,
           }
         }),
+        quickLinks: [...dashboard.querySelectorAll('nav[aria-label="Quick Tools"] a')].map(link => link.hash),
+        office: dashboard.querySelector('.dashboard-office h2').textContent,
       }
     })()`)
-    assert.deepEqual(layout.widgets.map(({ title }) => title),
-      ['Widget 01', 'Widget 02', 'Widget 03', 'Widget 04', 'Widget 05', 'Widget 06'])
-    assert(layout.widgets.every(({ children }) => children === 1), 'widgets have no content below their headings')
-    assert.equal(layout.widgets[0].action, null, 'Widget 01 has no action')
-    for (const { action } of layout.widgets.slice(1)) {
-      assert.deepEqual(action, { title: 'Otevřít nástroj', width: 28, height: 28, disabled: true, aligned: true })
+    assert.equal(layout.office, 'AXO Office')
+    assert.deepEqual(layout.cards.map(({ title }) => title),
+      ['Web Brain', 'X-Ray', 'Content Radar', 'Impact', 'SEO Intelligence', 'Preflight'])
+    assert.equal(layout.cards[0].links, 1)
+    assert(layout.cards.slice(1).every(card => card.unavailable && !card.links))
+    assert.deepEqual(layout.quickLinks, [
+      '#/tools/images/web', '#/tools/images/converter', '#/tools/images/screenshot',
+      '#/tools/images/editor', '#/tools/qr', '#/tools/color-picker',
+    ])
+    assert(layout.cards.every(card => card.height > 70))
+    assert.equal(layout.scrollWidth, layout.clientWidth, "Dashboard has no horizontal scroll")
+    if (width > 720) {
+      assert.equal(layout.scrollHeight, height, `Dashboard has no vertical scroll at ${width} × ${height}`)
+      assert(layout.cards.every(card => card.bottom < layout.quickBottom))
+      assert(layout.quickBottom < height, 'Quick Tools are visible without scrolling')
+      await evaluate(app, `document.querySelector('[aria-label="Upravit dashboard"]').click()`)
+      assert.equal(await evaluate(app, 'document.documentElement.scrollHeight'), height, 'Editing adds no scroll')
+      await evaluate(app, `document.querySelector('[aria-label="Uložit rozložení"]').click(); localStorage.removeItem("axo.dashboard.layout.v2")`)
     }
-    const [w01, w02, w03, w04, w05, w06] = layout.widgets
-    const near = (a, b) => Math.abs(a - b) < 0.05
-    const half = w01.width
-    const bottom = widget => widget.top + widget.height
-    assert(
-      [w02, w03, w05].every(widget => near(widget.width, half)) &&
-      near(w01.top, w02.top) && near(w01.height, w02.height) &&
-      near(w03.left, w01.left) && near(w05.left, w01.left) && near(w03.height, w05.height) &&
-      w01.height > w03.height &&
-      near(w04.left, w02.left) && near(w06.left + w06.width, w02.left + w02.width) &&
-      near(w04.width, w06.width) && w04.width < half / 2 &&
-      [w04, w06].every(widget => near(widget.top, w03.top) && near(bottom(widget), bottom(w05))),
-      `Dashboard keeps 01, 02, 03 and 05 at half width with 04 and 06 as equal tall widgets at ${width} × ${height}`)
-    assert.equal(layout.scrollHeight, layout.viewportHeight, `Dashboard fits without vertical scroll at ${width} × ${height}`)
-    assert(Math.abs(layout.gridBottom + layout.padding - height) < 0.05, 'Dashboard fills the available height')
   }
-  const toolButton = '.widget-grid button'
-  const background = () => evaluate(app, `getComputedStyle(document.querySelector('${toolButton}')).backgroundColor`)
-  const restingBackground = await background()
-  const { x, y } = await evaluate(app, `(() => {
-    const box = document.querySelector('${toolButton}').getBoundingClientRect()
-    return { x: box.left + box.width / 2, y: box.top + box.height / 2 }
-  })()`)
-  await call('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y }, app)
-  await until(async () => await background() !== restingBackground, 'widget tool button hover')
-  await trustedClick(app, `document.querySelector('${toolButton}')`)
-  assert.equal(await evaluate(app, 'document.querySelector("main > .dashboard").getAttribute("aria-label")'), 'Dashboard')
   await setViewport(app)
-  console.log('Verified Dashboard layout without scroll and inactive 28px tool buttons in widgets 02–06.')
+  await evaluate(app, `document.querySelector('.dashboard-quick-tools a[href="#/tools/qr"]').click()`)
+  await until(() => evaluate(app, `Boolean(document.querySelector('main section[aria-label="QR generátor"]:not([hidden])'))`), 'Quick Tools opens QR')
+  await evaluate(app, `document.querySelector('header a[href="#/dashboard"]').click()`)
+  await until(() => evaluate(app, 'Boolean(document.querySelector("main > .dashboard"))'), 'return from Quick Tools')
+  console.log('Verified Dashboard Core availability, Quick Tools route and no vertical scroll at all four reference desktop sizes.')
 }
 
 async function checkDashboardPersonalization(app) {
@@ -300,15 +286,15 @@ async function checkDashboardPersonalization(app) {
   assert.deepEqual(await geometry(), mobile)
   await setViewport(app)
   const desktop = await geometry()
-  assert.equal(await evaluate(app, 'document.querySelector(".widget-grid > .widget:first-child button")'), null)
+  assert.equal(await evaluate(app, 'document.querySelector(".dashboard-office button")'), null)
   const handles = `document.querySelectorAll('.widget-grid button[aria-label^="Přesunout "]').length`
-  assert.equal(await evaluate(app, handles), 5)
+  assert.equal(await evaluate(app, handles), 6)
 
-  await click('Změnit nástroj pro Widget 02')
+  await click('Změnit widget pro Widget 02')
   await click('QR generátor', 'dialog[open]')
-  await click('Změnit nástroj pro Widget 04')
+  await click('Změnit widget pro Widget 04')
   await click('Konvertor', 'dialog[open]')
-  assert.deepEqual((await titles()).slice(0, 4), ['Widget 01', 'QR generátor', 'Widget 03', 'Konvertor'])
+  assert.deepEqual((await titles()).slice(0, 4), ['QR generátor', 'X-Ray', 'Konvertor', 'Impact'])
 
   const center = (selector) => evaluate(app, `(() => {
     const box = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect()
@@ -336,25 +322,36 @@ async function checkDashboardPersonalization(app) {
   }
   assert(dragging, 'Dashboard drag highlighted its drop target')
   await call('Input.dispatchMouseEvent', { type: 'mouseReleased', ...to, button: 'left', clickCount: 1 }, app)
-  await until(async () => (await titles())[1] === 'Konvertor', 'Dashboard swapped widget contents by drag and drop')
-  assert.equal((await titles())[3], 'QR generátor')
+  await until(async () => (await titles())[0] === 'Konvertor', 'Dashboard swapped widget contents by drag and drop')
+  assert.equal((await titles())[2], 'QR generátor')
   assert.deepEqual(await geometry(), desktop)
 
-  await click('Změnit nástroj pro Widget 02')
+  await click('Změnit widget pro Widget 02')
   await click('Prázdná pozice', 'dialog[open]')
-  await click('Přesunout Widget 04')
-  await click('Přesunout Widget 06')
-  assert.equal((await titles())[5], 'QR generátor')
-  assert.equal(await evaluate(app, 'localStorage.getItem("axo.dashboard.layout.v1")'), null)
+  for (const position of ['Widget 04', 'Widget 06']) {
+    await evaluate(app, `document.querySelector('[aria-label="Přesunout ${position}"]').focus()`)
+    await call('Input.dispatchKeyEvent', { type: 'keyDown', key: ' ', code: 'Space', text: ' ', windowsVirtualKeyCode: 32 }, app)
+    await call('Input.dispatchKeyEvent', { type: 'keyUp', key: ' ', code: 'Space', windowsVirtualKeyCode: 32 }, app)
+    if (position === 'Widget 04') {
+      await until(() => evaluate(app, `document.activeElement?.getAttribute('aria-pressed') === 'true'`), 'keyboard selected source widget')
+    }
+  }
+  await until(async () => (await titles())[4] === 'QR generátor', 'Dashboard swapped widgets using the keyboard')
+  assert.equal(await evaluate(app, 'localStorage.getItem("axo.dashboard.layout.v2")'), null)
   await click('Uložit rozložení')
-  await reload([...original.slice(0, 5), 'QR generátor'])
+  await reload(['Prázdná pozice', 'X-Ray', 'SEO Intelligence', 'Impact', 'QR generátor', 'Preflight'])
   assert.equal(await evaluate(app, handles), 0)
   await click('Upravit dashboard')
   await click('Obnovit výchozí rozložení')
   assert.deepEqual(await titles(), original)
   await click('Uložit rozložení')
   await reload(original)
-  console.log('Verified Dashboard editing, locked Widget 01, catalog, pointer drag and drop, fixed geometry, local persistence and reset.')
+  await evaluate(app, `localStorage.removeItem('axo.dashboard.layout.v2')
+    localStorage.setItem('axo.dashboard.layout.v1', JSON.stringify(['qr', null, 'converter', 'search', 'editor']))`)
+  await reload(['QR generátor', 'Prázdná pozice', 'Konvertor', 'Hledání', 'Úpravy obrázků', 'Preflight'])
+  await evaluate(app, 'localStorage.removeItem("axo.dashboard.layout.v1")')
+  await reload(original)
+  console.log('Verified Dashboard editing, fixed Office, pointer and keyboard moves, persistence, reset and migration from the old layout.')
 }
 
 async function openTool(app, label) {
@@ -1498,11 +1495,11 @@ async function run() {
   assert.equal((await offers()).length, 5)
   console.log('Structured data compared JSON-LD products, offers and properties with the visible tariff cards.')
 
-  await checkSiteSearch(app, click, header)
+  await checkSiteSearch(app, click)
 }
 
 // Site search over pages stored in IndexedDB; fetching live www.o2.cz pages is checked manually.
-async function checkSiteSearch(app, click, header) {
+async function checkSiteSearch(app, click) {
   const fetchedAt = Date.UTC(2026, 0, 2)
   const seed = [{
     url: 'https://www.o2.cz/a', status: 'ok', origin: 'sitemap', source: 'html', fetchedAt, title: 'Stránka A',
@@ -1527,7 +1524,16 @@ async function checkSiteSearch(app, click, header) {
   })`)
   await call('Page.reload', {}, app)
   await until(() => evaluate(app, 'Boolean(document.querySelector("header nav"))'), 'reloaded AXO')
-  await header('Hledání')
+  await evaluate(app, `document.querySelector('header a[href="#/dashboard"]').click()`)
+  await until(() => evaluate(app, 'document.querySelector(".widget-grid [aria-live]")?.textContent.includes("2 z 4 URL")'), 'real Web Brain status on Dashboard')
+  await evaluate(app, `(() => {
+    const input = document.querySelector('.dashboard-global-search input')
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, 'rodinné sledování')
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+  })()`)
+  await evaluate(app, 'document.querySelector(".dashboard-global-search form").requestSubmit()')
+  await until(() => evaluate(app, 'location.hash === "#/tools/search" && document.querySelector("[data-result=occurrences]")?.textContent === "3"'),
+    'Dashboard Global Search shows real results from the local index')
   const section = 'main section[aria-label="Hledání"]'
   const stat = (name) => evaluate(app, `document.querySelector('${section} [data-pages=${name}]')?.textContent ?? null`)
   await until(async () => await stat('total') === '4', 'stored pages loaded')

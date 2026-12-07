@@ -3,16 +3,19 @@ import { useRef, type RefCallback } from 'react'
 import type { PageCaptureProps } from '../components/PageCapture'
 import { ImageWorkspace, type ImageWorkspaceHandle } from '../tools/images/ImageWorkspace'
 import { Qr } from '../tools/qr/Qr'
+import type { SearchIndex } from '../tools/search/siteSearch'
 import { Search } from '../tools/search/Search'
 import { PageDataView } from '../tools/seo/PageDataView'
 import { linkTo, selectImageTab, selectSeoTab, tools, type Route } from './routes'
 
-export function ToolScreens({ route, page, url, port, colorAction }: {
+export function ToolScreens({ route, page, url, port, colorAction, dashboardSearch, onIndexChange }: {
   route: Route
   page: PageCaptureProps
   url: string
   port?: BridgePort
   colorAction: RefCallback<HTMLDivElement>
+  dashboardSearch?: { query: string }
+  onIndexChange: (index: SearchIndex) => void
 }) {
   const imageWorkspace = useRef<ImageWorkspaceHandle>(null)
 
@@ -30,7 +33,8 @@ export function ToolScreens({ route, page, url, port, colorAction }: {
       <ImageWorkspace {...page} ref={imageWorkspace} url={url} port={port} hidden={route.tool !== '/tools/images'}
         active={route.imageTab} onSelect={selectImageTab} />
       <Qr url={url} hidden={route.tool !== '/tools/qr'} onEdit={(image) => imageWorkspace.current?.openEditor(image)} />
-      <Search hidden={route.tool !== '/tools/search'} port={port} connection={page.connection} />
+      <Search hidden={route.tool !== '/tools/search'} port={port} connection={page.connection}
+        dashboardSearch={dashboardSearch} onIndexChange={onIndexChange} />
       {route.tool === '/tools/color-picker' && (
         <section aria-label="Color Picker" className="self-start">
           <div className="flex" ref={colorAction} />

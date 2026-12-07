@@ -1,36 +1,49 @@
 import { useRef, useState, type PointerEvent } from 'react'
+import { linkTo, type AppPath } from '../../app/routes'
+import type { BridgeStatus } from '../../core/bridge/bridge'
 import { readPreference, savePreference } from '../../core/data/preferences'
+import type { SearchIndex } from '../../tools/search/siteSearch'
+import { GlobalSearch, Office, QuickTools, quickTools, searchIndexSummary } from './DashboardPanels'
 import { Widget } from './Widget'
 import { WidgetToolButton } from './WidgetToolButton'
 
+type DashboardWidget = { title: string; path?: AppPath; action?: string; detail?: string }
+
 const catalog = {
-  metadata: 'Metadata',
-  og: 'Open Graph',
-  headings: 'Nadpisy',
-  links: 'Odkazy',
-  jsonLd: 'Strukturovaná data',
-  webImages: 'Obrázky z webu',
-  converter: 'Konvertor',
-  screenshot: 'Screenshot',
-  editor: 'Úpravy obrázků',
-  qr: 'QR generátor',
-  search: 'Hledání',
-} as const
+  webBrain: { title: 'Web Brain', path: '/tools/search', action: 'Otevřít lokální index' },
+  xray: { title: 'X-Ray', detail: 'Inspekce prvků stránky' },
+  radar: { title: 'Content Radar', detail: 'Kontrola problémů v obsahu' },
+  impact: { title: 'Impact', detail: 'Dopady změn na webu' },
+  intelligence: { title: 'SEO Intelligence', detail: 'Analýza výkonu ve vyhledávání' },
+  preflight: { title: 'Preflight', detail: 'Předpublikační kontrola' },
+  metadata: { title: 'Metadata', path: '/tools/seo/metadata' },
+  og: { title: 'Open Graph', path: '/tools/seo/og' },
+  headings: { title: 'Nadpisy', path: '/tools/seo/headings' },
+  links: { title: 'Odkazy', path: '/tools/seo/links' },
+  jsonLd: { title: 'Strukturovaná data', path: '/tools/seo/structured-data' },
+  ...quickTools,
+  search: { title: 'Hledání', path: '/tools/search' },
+} satisfies Record<string, DashboardWidget>
 
 type ToolId = keyof typeof catalog
 type Assignment = ToolId | null
 
-const positions = ['Widget 02', 'Widget 03', 'Widget 04', 'Widget 05', 'Widget 06']
-const defaultLayout: Assignment[] = positions.map(() => null)
-const storageKey = 'axo.dashboard.layout.v1'
+const positions = ['Widget 02', 'Widget 03', 'Widget 04', 'Widget 05', 'Widget 06', 'Widget 07']
+const defaultLayout: Assignment[] = ['webBrain', 'xray', 'radar', 'impact', 'intelligence', 'preflight']
+const storageKey = 'axo.dashboard.layout.v2'
 const iconButton = 'grid size-6 shrink-0 place-items-center rounded-md text-neutral-700 hover:bg-neutral-100 hover:text-neutral-950'
 
 function readLayout(): Assignment[] {
   const saved = readPreference(storageKey)
-  if (Array.isArray(saved) && saved.length === positions.length) {
-    return Array.from(saved, (value) => typeof value === 'string' && Object.hasOwn(catalog, value) ? value as ToolId : null)
-  }
-  return defaultLayout
+  const legacy = Array.isArray(saved) && saved.length === positions.length
+    ? saved : readPreference('axo.dashboard.layout.v1')
+  if (!Array.isArray(legacy) || ![positions.length, positions.length - 1].includes(legacy.length)) return defaultLayout
+
+  return defaultLayout.map((fallback, index) => {
+    if (index >= legacy.length) return fallback
+    const id: unknown = legacy[index]
+    return typeof id === 'string' && Object.hasOwn(catalog, id) ? id as ToolId : null
+  })
 }
 
 function Icon({ path }: { path: string }) {
@@ -42,7 +55,11 @@ function Icon({ path }: { path: string }) {
   )
 }
 
-export function Dashboard() {
+export function Dashboard({ connection, searchIndex, onSearch }: {
+  connection: BridgeStatus
+  searchIndex: SearchIndex
+  onSearch: (query: string) => void
+}) {
   const [layout, setLayout] = useState(readLayout)
   const [editing, setEditing] = useState(false)
   const [moving, setMoving] = useState<number | null>(null)
@@ -151,15 +168,35 @@ export function Dashboard() {
       {saveError && <p role="alert" className="dashboard-edit-control absolute end-14 bg-neutral-50 text-xs">
         Rozložení se nepodařilo uložit.
       </p>}
+      <div className="dashboard-top">
+        <Office connection={connection} />
+        <GlobalSearch onSearch={onSearch} />
+      </div>
       <div className="widget-grid">
-        <Widget title="Widget 01" />
         {positions.map((position, index) => {
-          const tool = layout[index]
+          const id = layout[index]
+          const tool: DashboardWidget | undefined = id ? catalog[id] : undefined
+          const action = tool?.path
+            ? <WidgetToolButton href={linkTo(tool.path)}
+                label={tool.action ?? `Otevřít ${tool.title}`} />
+            : undefined
           return (
-            <Widget key={position} title={tool ? catalog[tool] : position} action={<WidgetToolButton />}
+            <Widget key={position} title={tool?.title ?? 'Prázdná pozice'} action={action}
               data-position={position}
               data-move-source={moving === index || drag?.from === index ? '' : undefined}
               data-drop-target={drag?.over === index && drag.from !== index ? '' : undefined}>
+              {id === 'webBrain' && (
+                <div className="dashboard-detail space-y-1">
+                  <p aria-live="polite">{searchIndexSummary(searchIndex)}</p>
+                  <p>Rozšířený index je v přípravě.</p>
+                </div>
+              )}
+              {tool?.detail && (
+                <div className="dashboard-detail space-y-1">
+                  <p>{tool.detail}</p>
+                  <p className="font-medium">V přípravě</p>
+                </div>
+              )}
               {editing && (
                 <div className="absolute end-1 bottom-1 flex gap-1">
                   <button type="button" aria-pressed={moving === index}
@@ -170,7 +207,7 @@ export function Dashboard() {
                     <Icon path="M9 5h.01M15 5h.01M9 12h.01M15 12h.01M9 19h.01M15 19h.01" />
                   </button>
                   <button type="button" className={iconButton}
-                    aria-label={`Změnit nástroj pro ${position}`} title="Změnit nástroj" onClick={() => openCatalog(index)}>
+                    aria-label={`Změnit widget pro ${position}`} title="Změnit widget" onClick={() => openCatalog(index)}>
                     <Icon path="M4 7h15m-4-4 4 4-4 4M20 17H5m4-4-4 4 4 4" />
                   </button>
                 </div>
@@ -179,19 +216,20 @@ export function Dashboard() {
           )
         })}
       </div>
+      <QuickTools />
       {editing && (
         <dialog ref={dialog} aria-labelledby="dashboard-catalog-title"
           className="m-auto max-h-[85dvh] w-[min(24rem,calc(100%-2rem))] overflow-auto rounded-lg border border-neutral-200 bg-white p-4 text-sm backdrop:bg-black/25">
-          <h2 id="dashboard-catalog-title" className="mb-2 font-semibold">Změnit nástroj</h2>
+          <h2 id="dashboard-catalog-title" className="mb-2 font-semibold">Změnit widget</h2>
           <div className="grid gap-1">
             <button type="button" className="nav-item justify-items-start aria-pressed:bg-neutral-200"
               aria-pressed={catalogPosition !== null && layout[catalogPosition] === null} onClick={() => assign(null)}>
               Prázdná pozice
             </button>
-            {Object.entries(catalog).map(([id, label]) => (
+            {Object.entries(catalog).map(([id, { title }]) => (
               <button key={id} type="button" className="nav-item justify-items-start aria-pressed:bg-neutral-200"
                 aria-pressed={catalogPosition !== null && layout[catalogPosition] === id}
-                onClick={() => assign(id as ToolId)}>{label}</button>
+                onClick={() => assign(id as ToolId)}>{title}</button>
             ))}
           </div>
           <button type="button" className="nav-item mt-3" onClick={() => dialog.current?.close()}>Zrušit</button>

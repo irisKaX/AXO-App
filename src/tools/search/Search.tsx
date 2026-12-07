@@ -3,7 +3,7 @@ import type { BridgePort, BridgeStatus } from '../../core/bridge/bridge'
 import { cancelSiteFetch, FetchError, requestSitePage } from '../../core/bridge/sitePages'
 import {
   clearPages, eligibleUrl, loadPages, loadState, parsePage, readSitemaps, resultsCsv, saveState,
-  savePages, scopeLabels, search, type Hit, type Scope, type SearchOptions, type SearchReport, type SearchState, type StoredPage,
+  savePages, scopeLabels, search, type Hit, type Scope, type SearchIndex, type SearchOptions, type SearchReport, type SearchState, type StoredPage,
 } from './siteSearch'
 
 const action = 'rounded border border-neutral-300 px-3 py-1.5 text-sm hover:bg-neutral-100 disabled:opacity-40 disabled:hover:bg-transparent'
@@ -11,6 +11,9 @@ const field = 'min-w-0 rounded border border-neutral-300 bg-white px-2 py-1.5 te
 const box = 'widget min-w-0 space-y-3'
 const requiredBridge = [0, 5, 0]
 const pageSize = 50
+const defaultOptions: SearchOptions = {
+  query: '', wholeWord: false, caseSensitive: false, diacritics: false, urlPart: '', scopes: ['text'],
+}
 
 function bridgeSupports(connection: BridgeStatus) {
   if (connection.label !== 'Connected') return false
@@ -40,20 +43,22 @@ function Snippets({ hits }: { hits: Hit[] }) {
 
 type Progress = { label: string; done: number; total: number; ok: number; failed: number }
 
-export function Search({ hidden, port, connection }: {
+export function Search({ hidden, port, connection, dashboardSearch, onIndexChange }: {
   hidden: boolean
   port?: BridgePort
   connection: BridgeStatus
+  dashboardSearch?: { query: string }
+  onIndexChange: (index: SearchIndex) => void
 }) {
   const [pages, setPages] = useState<StoredPage[]>([])
   const [state, setState] = useState<SearchState>({})
-  const [loaded, setLoaded] = useState(false)
+  const [indexStatus, setIndexStatus] = useState<SearchIndex['status']>('loading')
+  const loaded = indexStatus !== 'loading'
   const [progress, setProgress] = useState<Progress>()
   const [notice, setNotice] = useState('')
   const [custom, setCustom] = useState('')
-  const [options, setOptions] = useState<SearchOptions>({
-    query: '', wholeWord: false, caseSensitive: false, diacritics: false, urlPart: '', scopes: ['text'],
-  })
+  const [options, setOptions] = useState(defaultOptions)
+  const appliedSearch = useRef<typeof dashboardSearch>(undefined)
   const [report, setReport] = useState<{ options: SearchOptions; result: SearchReport }>()
   const [shown, setShown] = useState(pageSize)
   const [copied, setCopied] = useState('')
@@ -65,10 +70,10 @@ export function Search({ hidden, port, connection }: {
     void Promise.all([loadPages(), loadState()]).then(([stored, saved]) => {
       setPages(stored.sort((left, right) => left.url.localeCompare(right.url)))
       setState(saved)
-      setLoaded(true)
+      setIndexStatus('available')
     }, () => {
       setNotice('Lokální úložiště IndexedDB není dostupné.')
-      setLoaded(true)
+      setIndexStatus('unavailable')
     })
   }, [])
 
@@ -77,6 +82,19 @@ export function Search({ hidden, port, connection }: {
   const counts = { ok: 0, error: 0, blocked: 0, pending: 0 }
   for (const page of pages) counts[page.status]++
   const fetchedTimes = pages.map(({ fetchedAt }) => fetchedAt).filter((value): value is number => Boolean(value))
+
+  useEffect(() => {
+    onIndexChange(indexStatus === 'available' ? { status: indexStatus, indexed: counts.ok, total: pages.length } : { status: indexStatus })
+  }, [indexStatus, counts.ok, pages.length, onIndexChange])
+
+  useEffect(() => {
+    if (!loaded || !dashboardSearch || dashboardSearch === appliedSearch.current) return
+    appliedSearch.current = dashboardSearch
+    const nextOptions = { ...defaultOptions, query: dashboardSearch.query }
+    setOptions(nextOptions)
+    setShown(pageSize)
+    setReport({ options: nextOptions, result: search(pages, nextOptions) })
+  }, [dashboardSearch, loaded, pages])
 
   function merge(urls: string[], origin: StoredPage['origin']) {
     const known = new Map(pagesRef.current.map((page) => [page.url, page]))

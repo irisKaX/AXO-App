@@ -224,6 +224,10 @@ export async function clearPages() {
   await done(transaction)
 }
 
+export type SearchIndex =
+  | { status: 'loading' | 'unavailable' }
+  | { status: 'available'; indexed: number; total: number }
+
 export type SearchState = { sitemapsReadAt?: number; sitemaps?: string[]; updatedAt?: number }
 
 export async function loadState(): Promise<SearchState> {

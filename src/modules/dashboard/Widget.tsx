@@ -6,11 +6,11 @@ interface WidgetProps extends ComponentPropsWithoutRef<'section'> {
   children?: ReactNode
 }
 
-export function Widget({ title, action, children, ...section }: WidgetProps) {
+export function Widget({ title, action, children, className = '', ...section }: WidgetProps) {
   const headingId = useId()
 
   return (
-    <section {...section} className="widget relative min-w-0" aria-labelledby={headingId}>
+    <section {...section} className={`widget relative min-w-0 ${className}`} aria-labelledby={headingId}>
       <div className="relative">
         <h2 id={headingId} title={title} className={`text-sm font-medium ${action ? 'truncate pe-8' : ''}`}>{title}</h2>
         {action}
