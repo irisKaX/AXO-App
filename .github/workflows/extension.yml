@@ -1,15 +1,30 @@
 name: Publish AXO Data Bridge
 
+# Releases start either from the Actions tab (Run workflow on main, with the version from
+# extension/manifest.json) or from pushing a tag such as v0.5.0. A run from the Actions tab
+# creates the tag together with the release.
 on:
   push:
     tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version to release, e.g. 0.5.0 (must match extension/manifest.json)'
+        required: true
+        type: string
 
 permissions:
   contents: read
 
+concurrency:
+  group: publish-axo-data-bridge
+  cancel-in-progress: false
+
 jobs:
   package:
     runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.verify.outputs.tag }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -17,21 +32,71 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: 24
-      - name: Verify the tag and extension changes
+      - name: Verify the version and extension changes
+        id: verify
+        env:
+          EVENT: ${{ github.event_name }}
+          INPUT_VERSION: ${{ inputs.version }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
           version=$(node -p "require('./extension/manifest.json').version")
-          test "$GITHUB_REF_NAME" = "v$version"
-          git merge-base --is-ancestor HEAD origin/main
-          previous=$(git describe --tags --match 'v[0-9]*' --abbrev=0 HEAD^ 2>/dev/null || true)
-          if [ -n "$previous" ] && git diff --quiet "$previous" HEAD -- extension/; then
-            echo "The extension directory is identical to $previous."
+          if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::The version in extension/manifest.json ($version) is not in the form 1.2.3."
             exit 1
           fi
+          if [ "$EVENT" = workflow_dispatch ]; then
+            if [ "$GITHUB_REF" != refs/heads/main ]; then
+              echo "::error::Run the workflow on the main branch (Use workflow from: main)."
+              exit 1
+            fi
+            requested=${INPUT_VERSION//[[:space:]]/}
+            requested=${requested#v}
+            if [ "$requested" != "$version" ]; then
+              echo "::error::Requested version $requested does not match extension/manifest.json ($version)."
+              exit 1
+            fi
+            tag="v$version"
+            if git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
+              echo "::error::Tag $tag already exists. Raise the version in extension/manifest.json first."
+              exit 1
+            fi
+            if gh release view "$tag" >/dev/null 2>&1; then
+              echo "::error::Release $tag already exists."
+              exit 1
+            fi
+          else
+            tag="$GITHUB_REF_NAME"
+            if [ "$tag" != "v$version" ]; then
+              echo "::error::Tag $tag does not match extension/manifest.json (v$version)."
+              exit 1
+            fi
+          fi
+          git merge-base --is-ancestor HEAD origin/main
+          previous=$(git describe --tags --match 'v[0-9]*' --exclude "$tag" --abbrev=0 HEAD 2>/dev/null || true)
+          if [ -n "$previous" ]; then
+            if [ "$(printf '%s\n%s\n' "${previous#v}" "$version" | sort -V | tail -1)" != "$version" ]; then
+              echo "::error::Version $version is not newer than the previous release $previous."
+              exit 1
+            fi
+            if git diff --quiet "$previous" HEAD -- extension/; then
+              echo "::error::The extension directory is identical to $previous."
+              exit 1
+            fi
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "Releasing $tag from $(git rev-parse --short HEAD); previous release: ${previous:-none}."
       - run: npm run package
+      - name: Check the archive
+        env:
+          TAG: ${{ steps.verify.outputs.tag }}
+        run: |
+          unzip -l "AXO-Extension-${TAG}.zip"
+          unzip -p "AXO-Extension-${TAG}.zip" manifest.json | node -e "const m = JSON.parse(require('fs').readFileSync(0, 'utf8')); if ('v' + m.version !== process.env.TAG) process.exit(1)"
       - uses: actions/upload-artifact@v6
         with:
           name: AXO-Data-Bridge
-          path: AXO-Extension-v*.zip
+          path: AXO-Extension-${{ steps.verify.outputs.tag }}.zip
           if-no-files-found: error
 
   release:
@@ -43,9 +108,17 @@ jobs:
       - uses: actions/download-artifact@v6
         with:
           name: AXO-Data-Bridge
-      - name: Publish extension ZIP
+      - name: Create the tag and publish the extension ZIP
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          TAG: ${{ github.ref_name }}
-        run: gh release create "$TAG" "AXO-Extension-${TAG}.zip" --verify-tag --title "AXO Data Bridge $TAG" --generate-notes
+          TAG: ${{ needs.package.outputs.tag }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          if [ "$EVENT" = workflow_dispatch ]; then
+            # Creates the tag on the exact commit that was verified and packaged.
+            gh release create "$TAG" "AXO-Extension-${TAG}.zip" --target "$GITHUB_SHA" --title "AXO Data Bridge $TAG" --generate-notes
+          else
+            gh release create "$TAG" "AXO-Extension-${TAG}.zip" --verify-tag --title "AXO Data Bridge $TAG" --generate-notes
+          fi
+          gh release view "$TAG" --json tagName,url,assets --jq '"\(.tagName) \(.url) \([.assets[].name] | join(", "))"'
