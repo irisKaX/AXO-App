@@ -1,6 +1,7 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { PageSelection } from '../bridge/bridge'
 import { useBridge } from '../bridge/useBridge'
+import { recordPageAssets } from '../data/assets'
 
 export function useCurrentPage() {
   const [selection, selectPage] = useState<PageSelection | null>(null)
@@ -9,6 +10,11 @@ export function useCurrentPage() {
   const url = selection?.kind === 'url' ? selection.url : selectedTab?.url ?? ''
 
   const data = status.label === 'Connected' && capture && 'data' in capture ? capture.data : undefined
+  // Each capture is recorded in the shared database as domain assets and their occurrences.
+  useEffect(() => {
+    if (data) recordPageAssets(data).catch((error: unknown) => console.warn('AXO: assets were not stored', error))
+  }, [data])
+
   const directives = new Set(data?.robots.flatMap(({ name, content }) =>
     /^(robots|googlebot)$/i.test(name.trim()) ? content.toLowerCase().split(/[\s,]+/) : []))
   const noindex = directives.has('noindex') || directives.has('none')

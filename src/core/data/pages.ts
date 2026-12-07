@@ -1,0 +1,32 @@
+import { database, type StoredPage } from './database'
+import { searchStateKey } from './legacyMigration'
+
+export type { PageStatus, Section, StoredPage } from './database'
+
+export type SearchState = { sitemapsReadAt?: number; sitemaps?: string[]; updatedAt?: number }
+
+export async function loadPages(): Promise<StoredPage[]> {
+  return (await database()).pages.toArray()
+}
+
+export async function savePages(pages: StoredPage[]) {
+  await (await database()).pages.bulkPut(pages)
+}
+
+/** Removes stored pages and the sitemap state. Assets, occurrences and migration records stay. */
+export async function clearPages() {
+  const db = await database()
+  await db.transaction('rw', db.pages, db.meta, async () => {
+    await db.pages.clear()
+    await db.meta.delete(searchStateKey)
+  })
+}
+
+export async function loadState(): Promise<SearchState> {
+  const record = await (await database()).meta.get(searchStateKey)
+  return (record?.value as SearchState | undefined) ?? {}
+}
+
+export async function saveState(state: SearchState) {
+  await (await database()).meta.put({ key: searchStateKey, value: state })
+}
