@@ -126,12 +126,24 @@ button:focus-visible {
   /* Keep the original row minimums unless the available height is smaller. */
   --row-space: max(0px, calc(100% - 2 * var(--gap)));
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  /* Four equal tracks: spans of two keep widgets 01, 02, 03 and 05 at half width. */
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   grid-template-rows:
     minmax(min(110px, calc(var(--row-space) * 110 / 280)), 1.25fr)
     repeat(2, minmax(min(85px, calc(var(--row-space) * 85 / 280)), 1fr));
+  grid-template-areas:
+    "w01 w01 w02 w02"
+    "w03 w03 w04 w06"
+    "w05 w05 w04 w06";
   gap: var(--gap);
 }
+
+.widget-grid > .widget:nth-child(1) { grid-area: w01; }
+.widget-grid > .widget:nth-child(2) { grid-area: w02; }
+.widget-grid > .widget:nth-child(3) { grid-area: w03; }
+.widget-grid > .widget:nth-child(4) { grid-area: w04; }
+.widget-grid > .widget:nth-child(5) { grid-area: w05; }
+.widget-grid > .widget:nth-child(6) { grid-area: w06; }
 
 .widget {
   padding: clamp(12px, 1.5vw, 20px);
