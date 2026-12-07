@@ -15,3 +15,4 @@
 Nová rozhodnutí zapisovat s datem a odkazem na relevantní issue nebo PR. Historické návrhy nepovažovat za aktuální rozhodnutí.
 
 - 7. 12. 2026: Iris schválila převzetí #2 Application Foundation a zahájení #3 Dashboard Foundation. Vývoj pokračuje ve větvi axo-0.2; žádný merge do main.
+- 7. 12. 2026: Iris schválila samostatné opakovaně použitelné vývojové preview AXO 0.2 na GitHub Pages pod `/next/` pro QA a produktové převzetí. Stabilní 0.1 zůstává na stávající URL; preview nenahrazuje nativní Chrome extension ani její testy. První nasazení z PR #7, bez merge PR nebo aplikačních změn do main. Viz [#3](https://github.com/irisKaX/AXO-App/issues/3).
