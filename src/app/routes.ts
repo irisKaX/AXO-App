@@ -34,7 +34,7 @@ const imagePaths = {
 
 type SectionPath = (typeof sections)[number]['path']
 export type ToolPath = (typeof tools)[number]['path']
-type Path = SectionPath | ToolPath | (typeof seoPaths)[PageDataScreen] | (typeof imagePaths)[ImageTab]
+export type AppPath = SectionPath | ToolPath | (typeof seoPaths)[PageDataScreen] | (typeof imagePaths)[ImageTab]
 
 const paths = new Set<string>([
   ...sections.map(({ path }) => path),
@@ -52,11 +52,11 @@ function currentHash() {
   return window.location.hash
 }
 
-export function linkTo(path: Path) {
+export function linkTo(path: AppPath) {
   return `#${path}`
 }
 
-export function navigate(path: Path) {
+export function navigate(path: AppPath) {
   window.location.hash = linkTo(path)
 }
 
@@ -68,14 +68,14 @@ export function selectImageTab(tab: ImageTab) {
   navigate(imagePaths[tab])
 }
 
-function activeTab<T extends string>(tabs: Record<T, string>, path: Path): T | null {
+function activeTab<T extends string>(tabs: Record<T, string>, path: AppPath): T | null {
   return (Object.keys(tabs) as T[]).find((tab) => tabs[tab] === path) ?? null
 }
 
 export function useRoute() {
   const hash = useSyncExternalStore(subscribe, currentHash)
   const candidate = hash.slice(1).replace(/\/$/, '')
-  const path = paths.has(candidate) ? candidate as Path : '/dashboard'
+  const path = paths.has(candidate) ? candidate as AppPath : '/dashboard'
   const tool = tools.find((entry) => path === entry.path || path.startsWith(entry.path + '/'))?.path
   const section: SectionPath = tool ? '/tools' : path as SectionPath
 

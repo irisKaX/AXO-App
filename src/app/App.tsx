@@ -5,6 +5,7 @@ import { useCurrentPage } from '../core/page/useCurrentPage'
 import { Dashboard } from '../modules/dashboard/Dashboard'
 import { Settings } from '../modules/settings/Settings'
 import { Workspace } from '../modules/workspace/Workspace'
+import type { SearchIndex } from '../tools/search/siteSearch'
 import { AppShell } from './AppShell'
 import { ToolScreens } from './ToolScreens'
 import { navigate, useRoute } from './routes'
@@ -14,6 +15,13 @@ export function App() {
   const { selectPage, tabs, port, url, indexStatus, page } = useCurrentPage()
   const colorBridge = useColorBridge(port)
   const [colorAction, setColorAction] = useState<HTMLDivElement | null>(null)
+  const [dashboardSearch, setDashboardSearch] = useState<{ query: string }>()
+  const [searchIndex, setSearchIndex] = useState<SearchIndex>({ status: 'loading' })
+
+  function searchFromDashboard(query: string) {
+    setDashboardSearch({ query })
+    navigate('/tools/search')
+  }
 
   function onSelectPage(source: PageSelection) {
     selectPage(source)
@@ -23,10 +31,11 @@ export function App() {
   return (
     <AppShell colorBridge={colorBridge} colorAction={colorAction} section={route.section} url={url} tabs={tabs}
       onSelectPage={onSelectPage} indexStatus={indexStatus}>
-      {route.section === '/dashboard' && <Dashboard />}
+      {route.section === '/dashboard' && <Dashboard connection={page.connection} searchIndex={searchIndex} onSearch={searchFromDashboard} />}
       {route.section === '/workspace' && <Workspace />}
       {route.section === '/settings' && <Settings />}
-      <ToolScreens route={route} page={page} url={url} port={port} colorAction={setColorAction} />
+      <ToolScreens route={route} page={page} url={url} port={port} colorAction={setColorAction}
+        dashboardSearch={dashboardSearch} onIndexChange={setSearchIndex} />
     </AppShell>
   )
 }
