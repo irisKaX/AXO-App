@@ -169,13 +169,28 @@ async function checkDashboard(app) {
         padding: parseFloat(getComputedStyle(document.querySelector('.main-content')).paddingBottom),
         widgets: Array.from(grid.children, widget => {
           const { top, left, width, height } = widget.getBoundingClientRect()
-          return { title: widget.firstElementChild.textContent, children: widget.children.length, top, left, width, height }
+          const heading = widget.querySelector('h2')
+          const button = widget.querySelector('button')
+          const box = button?.getBoundingClientRect()
+          const labelBox = heading.getBoundingClientRect()
+          return {
+            title: heading.textContent, children: widget.children.length, top, left, width, height,
+            action: button && {
+              title: button.title, width: box.width, height: box.height,
+              disabled: button.getAttribute('aria-disabled') === 'true',
+              aligned: box.right === labelBox.right && box.top + box.height / 2 === labelBox.top + labelBox.height / 2,
+            },
+          }
         }),
       }
     })()`)
     assert.deepEqual(layout.widgets.map(({ title }) => title),
       ['Widget 01', 'Widget 02', 'Widget 03', 'Widget 04', 'Widget 05', 'Widget 06'])
-    assert(layout.widgets.every(({ children }) => children === 1), 'widgets contain only their labels')
+    assert(layout.widgets.every(({ children }) => children === 1), 'widgets have no content below their headings')
+    assert.equal(layout.widgets[0].action, null, 'Widget 01 has no action')
+    for (const { action } of layout.widgets.slice(1)) {
+      assert.deepEqual(action, { title: 'Otevřít nástroj', width: 28, height: 28, disabled: true, aligned: true })
+    }
     assert(layout.widgets.every((widget, index) => {
       const column = layout.widgets[index % 2]
       const row = layout.widgets[index - index % 2]
@@ -187,8 +202,19 @@ async function checkDashboard(app) {
     assert.equal(layout.scrollHeight, layout.viewportHeight, `Dashboard fits without vertical scroll at ${width} × ${height}`)
     assert(Math.abs(layout.gridBottom + layout.padding - height) < 0.05, 'Dashboard fills the available height')
   }
+  const toolButton = '.widget-grid button'
+  const background = () => evaluate(app, `getComputedStyle(document.querySelector('${toolButton}')).backgroundColor`)
+  const restingBackground = await background()
+  const { x, y } = await evaluate(app, `(() => {
+    const box = document.querySelector('${toolButton}').getBoundingClientRect()
+    return { x: box.left + box.width / 2, y: box.top + box.height / 2 }
+  })()`)
+  await call('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y }, app)
+  await until(async () => await background() !== restingBackground, 'widget tool button hover')
+  await trustedClick(app, `document.querySelector('${toolButton}')`)
+  assert.equal(await evaluate(app, 'document.getElementById("dashboard-title").textContent'), 'Dashboard')
   await call('Emulation.clearDeviceMetricsOverride', {}, app)
-  console.log('Verified six empty Dashboard widgets, three rows, equal columns and no vertical scroll in desktop, mobile and landscape viewports.')
+  console.log('Verified Dashboard layout without scroll and inactive 28px tool buttons in widgets 02–06.')
 }
 
 async function checkHeaderClock() {

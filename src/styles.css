@@ -140,6 +140,11 @@ button:focus-visible {
   background: #fff;
 }
 
+.widget-tool-button:hover {
+  background: #f5f5f5;
+  color: #171717;
+}
+
 .qr-transparent {
   background: repeating-conic-gradient(#eee 0% 25%, #fff 0% 50%) 0 0 / 16px 16px;
 }
