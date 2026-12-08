@@ -2,7 +2,7 @@
 GitHub is the canonical shared memory. Work from Mac, work PC or phone whenever convenient. No daily start time, shift or fixed sequence of clock hours.
 
 ## Roles
-Iris approves scope, product decisions and acceptance. Codex implements. Claude handles difficult architecture and targeted review. ChatGPT coordinates and maintains main documentation. Dot performs independent QA/research when its access and browser capabilities permit; never duplicates the hourly tracker.
+Iris approves scope, product decisions and user acceptance. Codex implements and runs relevant automated checks. Claude handles difficult architecture and targeted independent review where warranted by risk. ChatGPT coordinates, monitors and maintains main documentation. Dot is optional for supplementary QA/research only; its report or automatic activation is never a mandatory acceptance or release gate. Do not duplicate the hourly tracker or wait for Dot. Required functional, security and data-integrity verification remains unchanged.
 
 ## Task lifecycle
 1. Read PROJECT_STATE.md on main and live issue. Confirm branch, dependency and owner.
