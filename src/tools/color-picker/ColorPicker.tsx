@@ -196,7 +196,7 @@ export function ColorPicker({ bridge, actionHost }: { bridge: ColorBridge, actio
         {picking && <p role="status" className="text-sm">Vyberte barvu na obrazovce. Esc výběr zruší.</p>}
         {bridge.armed && (
           <div className="space-y-2 text-sm">
-            <p role="status">Přepněte na cílovou kartu a potvrďte pipetu na stránce.</p>
+            <p role="status">{bridge.message ?? 'Přepněte na cílovou kartu a potvrďte pipetu na stránce.'}</p>
             <div className="flex flex-wrap gap-1">
               <button type="button" className="nav-item" onClick={() => { bridge.cancel(); void pickHere() }}>Vybrat v AXO</button>
               <button type="button" className="nav-item" onClick={() => { bridge.cancel(); setOpen(false) }}>Zrušit</button>

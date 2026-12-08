@@ -1,11 +1,14 @@
-import { attachColorPicker } from './colorPicker.js'
+import { attachColorPicker, grantColorPicker } from './colorPicker.js'
 import { collectMetadata } from './collect.js'
 import { attachScreenshots, grantScreenshot } from './screenshots.js'
 import { readImage } from './webImages.js'
-import { fetchSitePage, SiteError } from './sitePages.js'
+import { fetchSitePage, SiteError, siteOrigin } from './sitePages.js'
+import { CAPABILITIES, HOSTED_APP, NATIVE_APP, parseAppMessage, PORT_NAME, PROTOCOL } from './protocol.js'
+import { accessLost, accessState, missingAccess, onAccessRemoved, requestAccess, revokeAccess, watchAccess } from './siteAccess.js'
+import { patternCovers } from './protocol.js'
 
-const appUrl = new URL('https://iriskax.github.io/AXO-App/')
-const protocol = 2
+const appUrl = new URL(HOSTED_APP)
+const nativeAppUrl = new URL(chrome.runtime.getURL(NATIVE_APP))
 const version = chrome.runtime.getManifest().version
 let pendingOpen = Promise.resolve()
 const temporaryTabs = new Set()
@@ -41,7 +44,7 @@ function openApp() {
 }
 
 chrome.action.onClicked.addListener((tab) => {
-  if (grantScreenshot(tab)) return
+  if (grantScreenshot(tab) || grantColorPicker(tab)) return
   void openApp().catch(() => console.error('AXO Web could not be opened.'))
 })
 
@@ -62,6 +65,24 @@ function isAppSender(sender) {
   return sender?.frameId === 0 && !sender.tab?.incognito && sender.origin === appUrl.origin && isAppPage(sender.url)
 }
 
+/** AXO packaged in this extension, in the top frame of a normal tab. @param {chrome.runtime.MessageSender | undefined} sender */
+function isNativeAppSender(sender) {
+  if (sender?.id !== chrome.runtime.id || sender.frameId !== 0 || !sender.tab || sender.tab.incognito || !sender.url) return false
+  try {
+    const url = new URL(sender.url)
+    return url.origin === nativeAppUrl.origin && url.pathname === nativeAppUrl.pathname
+  } catch {
+    return false
+  }
+}
+
+/** @type {import('./protocol.js').Hello} */
+const hello = { protocol: PROTOCOL, version, capabilities: [...CAPABILITIES] }
+
+/** @param {unknown} message */
+const isHello = (message) => Boolean(message) && typeof message === 'object' &&
+  /** @type {{ type?: unknown }} */ (message).type === 'AXO_HELLO' && Object.keys(/** @type {object} */ (message)).length === 1
+
 /** @param {chrome.tabs.Tab} tab */
 function availableTab(tab) {
   if (tab.id === undefined || tab.incognito || temporaryTabs.has(tab.id)) return
@@ -72,7 +93,16 @@ function availableTab(tab) {
   return { id: tab.id, title: tab.title?.slice(0, 512) ?? '', url: url.href }
 }
 
-class PageError extends Error {}
+class PageError extends Error {
+  /** @param {string} message @param {string} [access] the origin Data Bridge may not read */
+  constructor(message, access) {
+    super(message)
+    this.access = access
+  }
+}
+
+/** @param {string} origin */
+const noAccess = (origin) => new PageError(`AXO nemá přístup k webu ${new URL(origin).host}.`, origin)
 
 /** @param {number} tabId @param {AbortSignal} signal */
 async function readTab(tabId, signal, waitForNavigation = false) {
@@ -82,15 +112,26 @@ async function readTab(tabId, signal, waitForNavigation = false) {
     if (tab.incognito) throw new PageError('This tab is unavailable.')
     if (tab.status === 'complete' && !tab.pendingUrl && !(waitForNavigation && tab.url === 'about:blank')) {
       if (!tab.url || !pageUrl(tab.url)) throw new PageError('This page cannot be analyzed.')
-      const [injection] = await chrome.scripting.executeScript({
-        target: { tabId },
-        func: collectMetadata,
-        args: [tab.url],
-      })
+      // Read with the site's access (not only the user's click on the tab): delivery checks it again.
+      // Access AXO ended but Chrome still holds is never used, not even after a click on the tab.
+      const access = await accessState(tab.url)
+      if (access.blocked && access.origin) throw noAccess(access.origin)
+      let injection
+      try {
+        [injection] = await chrome.scripting.executeScript({
+          target: { tabId },
+          func: collectMetadata,
+          args: [tab.url],
+        })
+      } catch (error) {
+        // Without access to the site, the tab is readable only after the user clicks AXO on it (activeTab).
+        const origin = await missingAccess(tab.url)
+        throw origin ? noAccess(origin) : error
+      }
       signal.throwIfAborted()
       const current = await chrome.tabs.get(tabId)
       if (injection?.result?.url && current.url === tab.url && !current.pendingUrl) {
-        return { data: injection.result, capturedAt: Date.now() }
+        return { data: injection.result, capturedAt: Date.now(), access: [access] }
       }
       throw new PageError('The page changed while it was being read.')
     }
@@ -105,6 +146,10 @@ async function readSource(source, signal, windowId) {
     if (temporaryTabs.has(source.tabId)) throw new PageError('This tab is unavailable.')
     return readTab(source.tabId, signal)
   }
+  // A page opened from an address can only be read with access to its site; delivery checks that this
+  // access was not removed while the page loaded.
+  const started = await accessState(source.url)
+  if (!started.granted) throw noAccess(started.origin ?? source.url)
 
   const tab = await chrome.tabs.create({ active: false, url: 'about:blank', windowId })
   if (tab.id === undefined) throw new PageError('Chrome could not open the URL.')
@@ -127,25 +172,32 @@ async function readSource(source, signal, windowId) {
   try {
     signal.throwIfAborted()
     await chrome.tabs.update(tabId, { url: source.url })
-    return await readTab(tabId, signal, true)
+    const read = await readTab(tabId, signal, true)
+    return { ...read, access: [started, ...read.access] }
   } finally {
     signal.removeEventListener('abort', cancel)
     await close()
   }
 }
 
+// The hosted preview connects from its web origin; the packaged app from this extension.
 chrome.runtime.onMessageExternal.addListener((message, sender, reply) => {
-  if (isAppSender(sender) && message?.type === 'AXO_HELLO' && Object.keys(message).length === 1) {
-    reply({ protocol, version })
-  }
+  if (isAppSender(sender) && isHello(message)) reply(hello)
+})
+chrome.runtime.onMessage.addListener((message, sender, reply) => {
+  if (isNativeAppSender(sender) && isHello(message)) reply(hello)
+})
+chrome.runtime.onConnectExternal.addListener((port) => {
+  if (port.name !== PORT_NAME || !isAppSender(port.sender)) port.disconnect()
+  else serve(port)
+})
+chrome.runtime.onConnect.addListener((port) => {
+  if (port.name !== PORT_NAME || !isNativeAppSender(port.sender)) port.disconnect()
+  else serve(port)
 })
 
-chrome.runtime.onConnectExternal.addListener((port) => {
-  if (port.name !== 'AXO_DATA_V2' || !isAppSender(port.sender)) {
-    port.disconnect()
-    return
-  }
-
+/** @param {chrome.runtime.Port} port */
+function serve(port) {
   attachColorPicker(port)
 
   let connected = true
@@ -156,6 +208,12 @@ chrome.runtime.onConnectExternal.addListener((port) => {
   /** @type {{kind: 'tab', tabId: number} | {kind: 'url', url: string} | undefined} */
   let selectedSource
   const cancelScreenshot = attachScreenshots(port, () => selectedSource, temporaryTabs)
+  const unwatchAccess = watchAccess((grants) => send({ type: 'AXO_ACCESS', grants }))
+  const unwatchRemoval = onAccessRemoved((patterns) => {
+    if (!patterns.some((pattern) => patternCovers(pattern, siteOrigin + '/'))) return
+    siteFetches.abort()
+    siteFetches = new AbortController()
+  })
   /** @type {{ id: string, urls: string[], controller: AbortController, pending: number } | undefined} */
   let images
   /** Site search fetches share one controller so the app can stop a running collection. */
@@ -166,7 +224,7 @@ chrome.runtime.onConnectExternal.addListener((port) => {
     images = undefined
   }
 
-  /** @param {object} message */
+  /** @param {import('./protocol.js').BridgeMessage} message */
   function send(message) {
     if (!connected) return
     try {
@@ -183,7 +241,7 @@ chrome.runtime.onConnectExternal.addListener((port) => {
       try {
         const tabs = await chrome.tabs.query({})
         if (revision === listRevision) {
-          send({ type: 'AXO_TABS', tabs: tabs.map(availableTab).filter(Boolean) })
+          send({ type: 'AXO_TABS', tabs: tabs.map(availableTab).filter((tab) => tab !== undefined) })
         }
       } catch {
         if (revision === listRevision) send({ type: 'AXO_TABS', tabs: [] })
@@ -216,57 +274,89 @@ chrome.runtime.onConnectExternal.addListener((port) => {
     analysis?.abort()
     clearImages()
     siteFetches.abort()
+    unwatchAccess()
+    unwatchRemoval()
     chrome.tabs.onCreated.removeListener(scheduleList)
     chrome.tabs.onUpdated.removeListener(onTabUpdated)
     chrome.tabs.onRemoved.removeListener(onTabRemoved)
   })
   scheduleList()
 
-  port.onMessage.addListener((message) => {
-    if (!message || typeof message !== 'object' || Array.isArray(message)) return
-    if (message.type === 'AXO_IMAGE' && Object.keys(message).length === 5 &&
-        Number.isSafeInteger(message.id) && message.id > 0) {
+  port.onMessage.addListener((/** @type {unknown} */ received) => {
+    const message = parseAppMessage(received)
+    if (!message) return
+    if (message.type === 'AXO_IMAGE') {
       const snapshot = images
       const { id, index, mode } = message
-      const url = snapshot && Number.isSafeInteger(index) && index >= 0 ? snapshot.urls[index] : undefined
-      if (!snapshot || snapshot.id !== message.capture || !url || snapshot.pending >= 8 ||
-          (mode !== 'metadata' && mode !== 'file')) {
+      const url = snapshot && index >= 0 ? snapshot.urls[index] : undefined
+      if (!snapshot || snapshot.id !== message.capture || !url || snapshot.pending >= 8) {
         send({ type: 'AXO_IMAGE_RESULT', id, error: 'Obrázek není dostupný.' })
         return
       }
       snapshot.pending++
-      readImage(url, mode, snapshot.controller.signal).then(
-        (image) => send({ type: 'AXO_IMAGE_RESULT', id, image }),
-        () => send({ type: 'AXO_IMAGE_RESULT', id, error: 'Obrázek se nepodařilo načíst.' }),
-      ).finally(() => { snapshot.pending-- })
+      accessState(url).then((start) => start.blocked
+        ? send({ type: 'AXO_IMAGE_RESULT', id, error: 'Obrázek se nepodařilo načíst.', access: start.origin })
+        : readImage(url, mode, snapshot.controller.signal).then(
+        async (image) => {
+          // Access removed while the image loaded (also when granted again since): the file is not delivered.
+          const access = await accessLost(start)
+          send(access ? { type: 'AXO_IMAGE_RESULT', id, error: 'Obrázek se nepodařilo načíst.', access } : { type: 'AXO_IMAGE_RESULT', id, image })
+        },
+        async () => {
+          // Images from a site without access only load when the site allows other origins (CORS).
+          const access = await missingAccess(url)
+          send({ type: 'AXO_IMAGE_RESULT', id, error: 'Obrázek se nepodařilo načíst.', ...(access ? { access } : {}) })
+        },
+      )).finally(() => { snapshot.pending-- })
       return
     }
 
-    if (message.type === 'AXO_SITE_FETCH' && Object.keys(message).length === 3 &&
-        Number.isSafeInteger(message.id) && message.id > 0 && typeof message.url === 'string') {
-      const { id } = message
-      fetchSitePage(message.url, siteFetches.signal).then(
-        (page) => send({ type: 'AXO_SITE_RESULT', id, page }),
-        (failure) => send({
-          type: 'AXO_SITE_RESULT', id,
-          error: failure instanceof SiteError ? failure.message : 'Sběr byl zastaven.',
-          kind: failure instanceof SiteError ? failure.kind : 'stopped',
-          status: failure instanceof SiteError ? failure.status : undefined,
-        }),
-      )
+    if (message.type === 'AXO_SITE_FETCH') {
+      const { id, url } = message
+      const signal = siteFetches.signal
+      // Site search reads www.o2.cz from the service worker, which needs access to the site. Access removed
+      // while a page loads stops the collection (onAccessRemoved) and is reported instead of the page.
+      const noSiteAccess = async () => {
+        const access = await missingAccess(url)
+        if (access !== siteOrigin) return false
+        send({ type: 'AXO_SITE_RESULT', id, error: `AXO nemá přístup k webu ${new URL(access).host}.`, kind: 'access', access })
+        return true
+      }
+      void noSiteAccess().then((blocked) => blocked ? undefined : fetchSitePage(url, signal).then(
+        async (page) => { if (!(await noSiteAccess())) send({ type: 'AXO_SITE_RESULT', id, page }) },
+        async (failure) => {
+          if (await noSiteAccess()) return
+          send({
+            type: 'AXO_SITE_RESULT', id,
+            error: failure instanceof SiteError ? failure.message : 'Sběr byl zastaven.',
+            kind: failure instanceof SiteError ? failure.kind : 'stopped',
+            status: failure instanceof SiteError ? failure.status : undefined,
+          })
+        },
+      ))
       return
     }
-    if (message.type === 'AXO_SITE_CANCEL' && Object.keys(message).length === 1) {
+    if (message.type === 'AXO_ACCESS_REQUEST') {
+      const { id, origins } = message
+      requestAccess(origins).then((granted) => send({ type: 'AXO_ACCESS_RESULT', id, granted }),
+        () => send({ type: 'AXO_ACCESS_RESULT', id, granted: false }))
+      return
+    }
+    if (message.type === 'AXO_ACCESS_REVOKE') {
+      void revokeAccess(message.pattern)
+      return
+    }
+    if (message.type === 'AXO_SITE_CANCEL') {
       siteFetches.abort()
       siteFetches = new AbortController()
       return
     }
 
-    if (message.type === 'AXO_SYNC' && Object.keys(message).length === 1) {
+    if (message.type === 'AXO_SYNC') {
       scheduleList()
       return
     }
-    if (message.type === 'AXO_CANCEL' && Object.keys(message).length === 1) {
+    if (message.type === 'AXO_CANCEL') {
       analysis?.abort()
       selectedSource = undefined
       cancelScreenshot()
@@ -274,13 +364,9 @@ chrome.runtime.onConnectExternal.addListener((port) => {
       return
     }
 
-    if (message.type !== 'AXO_METADATA' || Object.keys(message).length !== 3 ||
-        !Number.isSafeInteger(message.id) || message.id < 1) return
-    const source = message.source
-    if (!source || typeof source !== 'object' || Array.isArray(source) || Object.keys(source).length !== 2) return
-    const validTab = source.kind === 'tab' && Number.isSafeInteger(source.tabId) && source.tabId >= 0
-    const validUrl = source.kind === 'url' && pageUrl(source.url)
-    if (!validTab && !validUrl) return
+    if (message.type !== 'AXO_METADATA') return
+    const { source } = message
+    if (source.kind === 'url' && !pageUrl(source.url)) return
 
     analysis?.abort()
     if (JSON.stringify(selectedSource) !== JSON.stringify(source)) cancelScreenshot()
@@ -298,8 +384,15 @@ chrome.runtime.onConnectExternal.addListener((port) => {
     signal.addEventListener('abort', () => clearTimeout(timer), { once: true })
 
     readSource(source, signal, port.sender?.tab?.windowId).then(
-      (result) => {
+      async ({ access: start, ...result }) => {
+        // Access removed during the read (also when granted again since): the page is not delivered.
+        let access
+        for (const state of start) access ??= await accessLost(state)
         if (signal.aborted) return
+        if (access) {
+          send({ type: 'AXO_RESULT', id, result: { error: noAccess(access).message, access } })
+          return
+        }
         images = {
           id: crypto.randomUUID(),
           urls: result.data.images.map(({ url }) => url),
@@ -311,7 +404,8 @@ chrome.runtime.onConnectExternal.addListener((port) => {
       (failure) => {
         if (!signal.aborted) {
           const error = failure instanceof PageError ? failure.message : 'Chrome could not read this page.'
-          send({ type: 'AXO_RESULT', id, result: { error } })
+          const access = failure instanceof PageError ? failure.access : undefined
+          send({ type: 'AXO_RESULT', id, result: access ? { error, access } : { error } })
         }
       },
     ).finally(() => {
@@ -319,4 +413,4 @@ chrome.runtime.onConnectExternal.addListener((port) => {
       if (analysis === controller) analysis = undefined
     })
   })
-})
+}

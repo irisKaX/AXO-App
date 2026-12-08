@@ -1,4 +1,6 @@
-type ImageResponse = { format: string; bytes: number; base64?: string }
+import type { ImageResponse } from '../../../extension/protocol.js'
+import { post } from './bridge'
+
 let nextRequest = 0
 
 // Data Bridge serves at most 8 image requests of one capture at a time and refuses the rest,
@@ -63,7 +65,7 @@ function send(port: chrome.runtime.Port, capture: string, index: number,
     port.onDisconnect.addListener(cancel)
     signal.addEventListener('abort', cancel, { once: true })
     try {
-      port.postMessage({ type: 'AXO_IMAGE', id, capture, index, mode })
+      post(port, { type: 'AXO_IMAGE', id, capture, index, mode })
     } catch {
       cancel()
     }

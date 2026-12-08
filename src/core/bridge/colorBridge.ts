@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
+import type { BridgeMessage, ColorRecord } from '../../../extension/protocol.js'
+import { post } from './bridge'
 
-export type ColorRecord = { id: string; hex: string; at: number; copied?: boolean }
+export type { ColorRecord }
 
 export function isColorRecord(value: unknown): value is ColorRecord {
   if (!value || typeof value !== 'object') return false
@@ -11,9 +13,7 @@ export function isColorRecord(value: unknown): value is ColorRecord {
     (copied === undefined || typeof copied === 'boolean')
 }
 
-type ColorEvent =
-  | { type: 'AXO_COLOR_HISTORY'; colors: ColorRecord[] }
-  | { type: 'AXO_COLOR_STATE'; state: 'armed' | 'idle'; message?: string }
+type ColorEvent = Extract<BridgeMessage, { type: 'AXO_COLOR_HISTORY' | 'AXO_COLOR_STATE' }>
 
 export function useColorBridge(port?: chrome.runtime.Port) {
   const [availablePort, setAvailablePort] = useState<chrome.runtime.Port>()
@@ -28,7 +28,7 @@ export function useColorBridge(port?: chrome.runtime.Port) {
     const current = port
 
     function sync() {
-      try { current.postMessage({ type: 'AXO_COLOR_SYNC' }) } catch { /* The bridge disconnected. */ }
+      try { post(current, { type: 'AXO_COLOR_SYNC' }) } catch { /* The bridge disconnected. */ }
     }
 
     function onEvent(event: ColorEvent) {
@@ -59,7 +59,7 @@ export function useColorBridge(port?: chrome.runtime.Port) {
   function arm() {
     if (!port || port !== availablePort) return false
     try {
-      port.postMessage({ type: 'AXO_COLOR_ARM' })
+      post(port, { type: 'AXO_COLOR_ARM' })
       intent.current = port
       setArmedPort(port)
       setMessage(undefined)
@@ -73,7 +73,7 @@ export function useColorBridge(port?: chrome.runtime.Port) {
     if (!port || intent.current !== port) return
     intent.current = undefined
     setArmedPort(undefined)
-    try { port.postMessage({ type: 'AXO_COLOR_CANCEL' }) } catch { /* The bridge disconnected. */ }
+    try { post(port, { type: 'AXO_COLOR_CANCEL' }) } catch { /* The bridge disconnected. */ }
   }
 
   return { arm, cancel, armed, colors, message: message?.port === port ? message?.text : undefined }

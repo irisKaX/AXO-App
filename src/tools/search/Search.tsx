@@ -1,5 +1,9 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import type { BridgePort, BridgeStatus } from '../../core/bridge/bridge'
+import { supports } from '../../core/bridge/capabilities'
+import { missingOrigins, type SiteAccess } from '../../core/bridge/siteAccess'
+import { AccessNotice } from '../../components/AccessNotice'
+import { o2 } from '../../core/domains/o2'
 import { cancelSiteFetch, FetchError, requestSitePage } from '../../core/bridge/sitePages'
 import {
   clearPages, eligibleUrl, loadPages, loadState, parsePage, readSitemaps, resultsCsv, saveState,
@@ -9,19 +13,15 @@ import {
 const action = 'rounded border border-neutral-300 px-3 py-1.5 text-sm hover:bg-neutral-100 disabled:opacity-40 disabled:hover:bg-transparent'
 const field = 'min-w-0 rounded border border-neutral-300 bg-white px-2 py-1.5 text-sm'
 const box = 'widget min-w-0 space-y-3'
-const requiredBridge = [0, 5, 0]
 const pageSize = 50
 const defaultOptions: SearchOptions = {
   query: '', wholeWord: false, caseSensitive: false, diacritics: false, urlPart: '', scopes: ['text'],
 }
 
+const o2Site = `https://${o2.hosts[0]}/`
+
 function bridgeSupports(connection: BridgeStatus) {
-  if (connection.label !== 'Connected') return false
-  const parts = connection.version.split('.').map(Number)
-  for (let index = 0; index < 3; index++) {
-    if ((parts[index] ?? 0) !== requiredBridge[index]) return (parts[index] ?? 0) > requiredBridge[index]
-  }
-  return true
+  return supports(connection, 'site-fetch')
 }
 
 function formatTime(value?: number) {
@@ -43,10 +43,11 @@ function Snippets({ hits }: { hits: Hit[] }) {
 
 type Progress = { label: string; done: number; total: number; ok: number; failed: number }
 
-export function Search({ hidden, port, connection, dashboardSearch, onIndexChange }: {
+export function Search({ hidden, port, connection, access, dashboardSearch, onIndexChange }: {
   hidden: boolean
   port?: BridgePort
   connection: BridgeStatus
+  access: SiteAccess
   dashboardSearch?: { query: string }
   onIndexChange: (index: SearchIndex) => void
 }) {
@@ -63,6 +64,7 @@ export function Search({ hidden, port, connection, dashboardSearch, onIndexChang
   const [shown, setShown] = useState(pageSize)
   const [copied, setCopied] = useState('')
   const controller = useRef<AbortController | undefined>(undefined)
+  const accessStop = useRef<(message: string) => void>(() => {})
   const pagesRef = useRef(pages)
   pagesRef.current = pages
 
@@ -77,8 +79,17 @@ export function Search({ hidden, port, connection, dashboardSearch, onIndexChang
     })
   }, [])
 
-  const ready = Boolean(port) && bridgeSupports(connection)
+  // Data Bridge reads www.o2.cz itself, so collecting needs access to the site.
+  const blocked = missingOrigins(access, [o2Site])
+  const ready = Boolean(port) && bridgeSupports(connection) && blocked.length === 0
   const running = Boolean(progress)
+  // Access removed during a collection stops it; Data Bridge does not deliver pages read after that.
+  const lostAccess = blocked.length > 0
+  useEffect(() => {
+    if (!lostAccess || !running || !controller.current || controller.current.signal.aborted) return
+    accessStop.current('Sběr zastaven: AXO už nemá přístup k webu www.o2.cz.')
+    controller.current.abort()
+  }, [lostAccess, running])
   const counts = { ok: 0, error: 0, blocked: 0, pending: 0 }
   for (const page of pages) counts[page.status]++
   const fetchedTimes = pages.map(({ fetchedAt }) => fetchedAt).filter((value): value is number => Boolean(value))
@@ -154,6 +165,7 @@ export function Search({ hidden, port, connection, dashboardSearch, onIndexChang
     setProgress({ ...current })
     let batch: StoredPage[] = []
     let stopMessage = ''
+    accessStop.current = (message) => { stopMessage = message }
 
     const flush = async () => {
       if (!batch.length) return
@@ -178,7 +190,7 @@ export function Search({ hidden, port, connection, dashboardSearch, onIndexChang
         } catch (error) {
           if (error instanceof FetchError && error.kind === 'stopped') return
           const message = error instanceof Error ? error.message : 'Stránku se nepodařilo načíst.'
-          if (message.startsWith('robots.txt')) {
+          if (message.startsWith('robots.txt') || error instanceof FetchError && error.kind === 'access') {
             stopMessage = message
             controller.current?.abort()
             return
@@ -268,6 +280,7 @@ export function Search({ hidden, port, connection, dashboardSearch, onIndexChang
           <div><dt className="inline text-neutral-600">Zakázané nebo mimo web </dt><dd className="inline font-semibold" data-pages="blocked">{counts.blocked}</dd></div>
           <div><dt className="inline text-neutral-600">Neprohledané </dt><dd className="inline font-semibold" data-pages="pending">{counts.pending}</dd></div>
         </dl>
+        <AccessNotice access={access} origins={blocked}>Sběr stránek potřebuje přístup k webu</AccessNotice>
         <div className="flex flex-wrap gap-2">
           <button type="button" className={action} disabled={!ready || running} onClick={() => void loadSitemaps()}>Načíst URL ze sitemap</button>
           <button type="button" className={action} disabled={!ready || running || !counts.pending} onClick={() => void collect('pending')}>

@@ -1,69 +1,33 @@
+import { PORT_NAME, PROTOCOL, type AppMessage, type Hello } from '../../../extension/protocol.js'
+import { capabilitiesOf, type Capability } from './capabilities'
+
 const extensionId = 'hlcfcfhdndlpgikicmaanmjalmmekedd'
-const protocol = 2
 
 export type BridgePort = chrome.runtime.Port
 
+export type {
+  BridgeMessage as BridgeEvent, BrowserTab, Capture, OfferCard, PageMetadata, PageSelection,
+} from '../../../extension/protocol.js'
+
 export type BridgeStatus =
   | { label: 'Not connected' }
-  | { label: 'Connected' | 'Update required'; version: string }
+  | { label: 'Connected' | 'Update required'; version: string; capabilities: Capability[] }
 
-type Pair = { name: string; content: string }
+/** AXO packaged inside the extension talks to its own service worker; the hosted preview addresses it by ID. */
+export const nativeApp = typeof location !== 'undefined' && location.protocol === 'chrome-extension:'
 
-export type OfferCard = {
-  id: string
-  visible: boolean
-  title: string
-  subtitle: string
-  prices: { current: string; old: string; label: string }[]
-  priceNotes: string[]
-  features: { value: string; label: string; source: 'page' | 'html' | 'unavailable' }[]
-  lines: string[]
-}
-
-export type PageMetadata = {
-  /** Page address without its query and fragment. */
-  url: string
-  /** Whether the page address had a query; absent in Data Bridge 0.5.0 and older. */
-  hasQuery?: boolean
-  title: string
-  metaTitle: string
-  description: string
-  canonical: string
-  robots: Pair[]
-  headings: { level: number; text: string }[]
-  links: string[]
-  imageVisibility?: true
-  images: {
-    url: string
-    alt: string | null
-    visible?: boolean
-    kind?: 'image' | 'background'
-    width?: number
-    height?: number
-    renderedWidth?: number
-    renderedHeight?: number
-    loading?: 'lazy' | 'eager'
-  }[]
-  openGraph: Pair[]
-  structured: string[]
-  /** Visible product and tariff cards; absent in Data Bridge 0.4.7 and older. */
-  offerCards?: OfferCard[]
-  structuredMarkup: { type: string; property: string; value: string }[]
-  truncated: boolean
-}
-
-export type Capture = { data: PageMetadata; capturedAt: number; imageCapture?: string } | { error: string }
-
-function send<T>(message: object): Promise<T | undefined> {
+function send<T>(message: { type: 'AXO_HELLO' }): Promise<T | undefined> {
   const runtime = globalThis.chrome?.runtime
   if (!runtime?.sendMessage) return Promise.resolve(undefined)
   return new Promise((resolve) => {
     const timeout = window.setTimeout(() => resolve(undefined), 3000)
     try {
-      runtime.sendMessage(extensionId, message, (response: T) => {
+      const done = (response: T) => {
         window.clearTimeout(timeout)
         resolve(runtime.lastError ? undefined : response)
-      })
+      }
+      if (nativeApp) runtime.sendMessage(message, done)
+      else runtime.sendMessage(extensionId, message, done)
     } catch {
       window.clearTimeout(timeout)
       resolve(undefined)
@@ -72,28 +36,27 @@ function send<T>(message: object): Promise<T | undefined> {
 }
 
 export async function connectToBridge(): Promise<BridgeStatus> {
-  const hello = await send<{ protocol: number; version: string }>({ type: 'AXO_HELLO' })
+  const hello = await send<Hello>({ type: 'AXO_HELLO' })
   if (!hello || typeof hello.version !== 'string' || !/^\d+(\.\d+){1,3}$/.test(hello.version)) {
     return { label: 'Not connected' }
   }
-  return { label: hello.protocol === protocol ? 'Connected' : 'Update required', version: hello.version }
+  return {
+    label: hello.protocol === PROTOCOL ? 'Connected' : 'Update required',
+    version: hello.version,
+    capabilities: capabilitiesOf(hello.version, hello.capabilities),
+  }
 }
-
-export type BrowserTab = { id: number; title: string; url: string }
-
-export type PageSelection =
-  | { kind: 'tab'; tabId: number }
-  | { kind: 'url'; url: string }
-
-export type BridgeEvent =
-  | { type: 'AXO_TABS'; tabs: BrowserTab[] }
-  | { type: 'AXO_TAB_CHANGED'; tabId: number }
-  | { type: 'AXO_RESULT'; id: number; result: Capture }
 
 export function openBridge(): BridgePort | undefined {
   try {
-    return globalThis.chrome?.runtime?.connect(extensionId, { name: 'AXO_DATA_V2' })
+    const runtime = globalThis.chrome?.runtime
+    return nativeApp ? runtime?.connect({ name: PORT_NAME }) : runtime?.connect(extensionId, { name: PORT_NAME })
   } catch {
     return undefined
   }
+}
+
+/** Sends a protocol message; the type checks its shape against extension/protocol.js. */
+export function post(port: BridgePort, message: AppMessage) {
+  port.postMessage(message)
 }

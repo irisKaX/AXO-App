@@ -5,7 +5,7 @@ import { recordPageAssets } from '../data/assets'
 
 export function useCurrentPage() {
   const [selection, selectPage] = useState<PageSelection | null>(null)
-  const { status, tabs, capture, port, reading } = useBridge(selection)
+  const { status, tabs, capture, port, access, reading } = useBridge(selection)
   const selectedTab = selection?.kind === 'tab' ? tabs.find((tab) => tab.id === selection.tabId) : undefined
   const url = selection?.kind === 'url' ? selection.url : selectedTab?.url ?? ''
 
@@ -27,5 +27,5 @@ export function useCurrentPage() {
     ? `${noindex ? 'noindex' : 'index'}/${nofollow ? 'nofollow' : 'follow'}` as const
     : 'Neznámý stav' as const
 
-  return { selectPage, tabs, port, url, indexStatus, page: { connection: status, selected: Boolean(selection), reading, capture } }
+  return { selectPage, tabs, port, url, indexStatus, access, page: { connection: status, access, selected: Boolean(selection), reading, capture } }
 }

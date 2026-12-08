@@ -154,7 +154,7 @@ export async function collectMetadata(expectedUrl) {
   const imageElements = Array.from(document.images)
   if (imageElements.length > maxItems) truncated = true
   const candidates = imageElements.slice(0, maxItems).map((image) => ({
-    image, visible: isVisible(image), loading: image.loading === 'lazy' ? 'lazy' : 'eager',
+    image, visible: isVisible(image), loading: /** @type {'lazy' | 'eager'} */ (image.loading === 'lazy' ? 'lazy' : 'eager'),
   }))
 
   // Resolve native lazy candidates below the fold without scrolling the page.
@@ -327,7 +327,7 @@ export async function collectMetadata(expectedUrl) {
         return {
           value: animated ? (served ? text(served.textContent?.replace(/\s+/g, ' '), 100) : '') : visibleText(number),
           label: visibleText(item.querySelector('.d3-tariff__feature__item__title')),
-          source: animated ? (served ? 'html' : 'unavailable') : 'page',
+          source: /** @type {'page' | 'html' | 'unavailable'} */ (animated ? (served ? 'html' : 'unavailable') : 'page'),
         }
       }).slice(0, 24),
       lines,

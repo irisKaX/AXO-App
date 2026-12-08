@@ -33,7 +33,7 @@ export function ToolScreens({ route, page, url, port, colorAction, dashboardSear
       <ImageWorkspace {...page} ref={imageWorkspace} url={url} port={port} hidden={route.tool !== '/tools/images'}
         active={route.imageTab} onSelect={selectImageTab} />
       <Qr url={url} hidden={route.tool !== '/tools/qr'} onEdit={(image) => imageWorkspace.current?.openEditor(image)} />
-      <Search hidden={route.tool !== '/tools/search'} port={port} connection={page.connection}
+      <Search hidden={route.tool !== '/tools/search'} port={port} connection={page.connection} access={page.access}
         dashboardSearch={dashboardSearch} onIndexChange={onIndexChange} />
       {route.tool === '/tools/color-picker' && (
         <section aria-label="Color Picker" className="self-start">

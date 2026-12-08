@@ -1,23 +1,8 @@
-export type ScreenshotMode = 'full' | 'viewport' | 'element' | 'area'
+import type { BridgeMessage, ScreenshotMode, ScreenshotRegion as Region } from '../../../extension/protocol.js'
+import { post } from './bridge'
 
-type Region = {
-  width: number
-  height: number
-  viewportWidth: number
-  viewportHeight: number
-  sourceX: number
-  sourceY: number
-  x: number
-  y: number
-  clipWidth: number
-  clipHeight: number
-}
-
-type ScreenshotEvent =
-  | { type: 'AXO_SCREENSHOT_STATUS'; id: number; message: string }
-  | { type: 'AXO_SCREENSHOT_FRAME'; id: number; png: string; region?: Region }
-  | { type: 'AXO_SCREENSHOT_DONE'; id: number }
-  | { type: 'AXO_SCREENSHOT_ERROR'; id: number; error: string }
+export type { ScreenshotMode }
+type ScreenshotEvent = Extract<BridgeMessage, { type: `AXO_SCREENSHOT_${string}` }>
 
 let nextId = 0
 
@@ -48,7 +33,7 @@ export function takeScreenshot(port: chrome.runtime.Port, mode: ScreenshotMode, 
     }
 
     function cancel() {
-      try { port.postMessage({ type: 'AXO_SCREENSHOT_CANCEL' }) } catch { /* Port already closed. */ }
+      try { post(port, { type: 'AXO_SCREENSHOT_CANCEL' }) } catch { /* Port already closed. */ }
       fail(new Error('Snímání bylo zrušeno.'))
     }
 
@@ -116,7 +101,7 @@ export function takeScreenshot(port: chrome.runtime.Port, mode: ScreenshotMode, 
       if (message.type === 'AXO_SCREENSHOT_ERROR') fail(new Error(message.error))
       if (message.type === 'AXO_SCREENSHOT_FRAME') {
         queue = queue.then(() => addFrame(message.png, message.region)).catch((error) => {
-          try { port.postMessage({ type: 'AXO_SCREENSHOT_CANCEL' }) } catch { /* Port already closed. */ }
+          try { post(port, { type: 'AXO_SCREENSHOT_CANCEL' }) } catch { /* Port already closed. */ }
           fail(error)
         })
       }
@@ -126,13 +111,13 @@ export function takeScreenshot(port: chrome.runtime.Port, mode: ScreenshotMode, 
     const timer = window.setTimeout(cancel, 125000)
     const keepAlive = window.setInterval(() => {
       // The AXO tab is in the background while the selection is on the page.
-      try { port.postMessage({ type: 'AXO_SCREENSHOT_PING' }) } catch { disconnect() }
+      try { post(port, { type: 'AXO_SCREENSHOT_PING' }) } catch { disconnect() }
     }, 10000)
     port.onMessage.addListener(onMessage)
     port.onDisconnect.addListener(disconnect)
     signal.addEventListener('abort', cancel, { once: true })
     try {
-      port.postMessage({ type: 'AXO_SCREENSHOT', id, mode, selector })
+      post(port, { type: 'AXO_SCREENSHOT', id, mode, selector })
     } catch {
       disconnect()
     }

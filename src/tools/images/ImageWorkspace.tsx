@@ -1,4 +1,7 @@
 import type { BridgePort } from '../../core/bridge/bridge'
+import { supports } from '../../core/bridge/capabilities'
+import { missingOrigins } from '../../core/bridge/siteAccess'
+import { AccessNotice } from '../../components/AccessNotice'
 import { useImperativeHandle, useMemo, useState, type Ref } from 'react'
 import { CategoryTabs } from '../../components/CategoryTabs'
 import { PageCapture, type PageCaptureProps } from '../../components/PageCapture'
@@ -27,12 +30,13 @@ export function ImageWorkspace({ hidden, port, url, ref, active, onSelect, ...pa
 }) {
   const data = page.capture && 'data' in page.capture ? page.capture.data : undefined
   const images = useMemo(() => data ? webWorkspaceImages(data) : [], [data])
+  // Image files are read by Data Bridge; without access to their site they load only if the site allows it.
+  const blocked = useMemo(() => missingOrigins(page.access, data?.images.map(({ url }) => url) ?? []), [page.access, data])
 
   const [editorImages, setEditorImages] = useState<WorkspaceImage[]>([])
   const [editorId, setEditorId] = useState<string>()
   const [screenshots, setScreenshots] = useState<WorkspaceImage[]>([])
-  const screenshotPort = page.connection.label === 'Connected' &&
-    page.connection.version.localeCompare('0.4.3', undefined, { numeric: true }) >= 0 ? port : undefined
+  const screenshotPort = supports(page.connection, 'screenshots') ? port : undefined
   const [converterImages, setConverterImages] = useState<WorkspaceImage[]>([])
   const imageVisibility = Boolean(data && (data.images.length > 0
     ? data.images.some(({ visible }) => typeof visible === 'boolean')
@@ -68,8 +72,12 @@ export function ImageWorkspace({ hidden, port, url, ref, active, onSelect, ...pa
       renderPanel={(tab) => {
         switch (tab) {
           case 'Obrázky z webu':
-            return <PageCapture {...page}>{() => <Images key={imageCapture ?? data?.url} images={images} visibilityAvailable={imageVisibility}
-              request={request} onImport={importImages} onEdit={openEditor} />}</PageCapture>
+            return <PageCapture {...page}>{() => <>
+              <AccessNotice access={page.access} origins={blocked}>Obrázky se bez přístupu načtou, jen pokud to jejich web dovolí. Bez přístupu:</AccessNotice>
+              {/* A change of access loads the previews and file details again. */}
+              <Images key={`${imageCapture ?? data?.url} ${blocked.join(' ')}`} images={images} visibilityAvailable={imageVisibility}
+                request={request} onImport={importImages} onEdit={openEditor} />
+            </>}</PageCapture>
           case 'Konvertor':
             return <Converter images={converterImages} setImages={setConverterImages} onEdit={openEditor} />
           case 'Screenshot':

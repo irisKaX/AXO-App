@@ -1,0 +1,221 @@
+// AXO Data Bridge protocol: the single definition of the messages between AXO and the extension.
+// The service worker validates every message from the app with parseAppMessage; AXO imports the
+// same types (TypeScript reads this JSDoc), so both sides change together. No Chrome APIs here.
+
+export const PROTOCOL = 2
+export const PORT_NAME = 'AXO_DATA_V2'
+/** Hosted preview of AXO (GitHub Pages). */
+export const HOSTED_APP = 'https://iriskax.github.io/AXO-App/'
+/** AXO packaged inside the extension (the native target); path relative to the extension root. */
+export const NATIVE_APP = 'app/index.html'
+
+/**
+ * What this Data Bridge can do. AXO checks capabilities instead of comparing version numbers.
+ * Older bridges do not send them; AXO then derives them from the version (src/core/bridge/capabilities.ts).
+ * @typedef {'metadata' | 'tabs' | 'images' | 'screenshots' | 'color-picker' | 'site-fetch' | 'page-query' | 'native-app' | 'site-access'} Capability
+ */
+/** @type {readonly Capability[]} */
+export const CAPABILITIES = Object.freeze(['metadata', 'tabs', 'images', 'screenshots', 'color-picker', 'site-fetch', 'page-query', 'native-app', 'site-access'])
+
+/** @typedef {{ protocol: number, version: string, capabilities?: Capability[] }} Hello */
+
+// --- Data ------------------------------------------------------------------------------------------------
+
+/** @typedef {{ name: string, content: string }} Pair */
+/**
+ * @typedef {{
+ *   id: string, visible: boolean, title: string, subtitle: string,
+ *   prices: { current: string, old: string, label: string }[], priceNotes: string[],
+ *   features: { value: string, label: string, source: 'page' | 'html' | 'unavailable' }[], lines: string[],
+ * }} OfferCard
+ */
+/**
+ * @typedef {{
+ *   url: string, alt: string | null, visible?: boolean, kind?: 'image' | 'background',
+ *   width?: number, height?: number, renderedWidth?: number, renderedHeight?: number, loading?: 'lazy' | 'eager',
+ * }} PageImage
+ */
+/**
+ * Page data read by collect.js.
+ * @typedef {{
+ *   url: string,
+ *   hasQuery?: boolean,
+ *   title: string, metaTitle: string, description: string, canonical: string,
+ *   robots: Pair[], headings: { level: number, text: string }[], links: string[],
+ *   imageVisibility?: true, images: PageImage[], openGraph: Pair[], structured: string[],
+ *   offerCards?: OfferCard[], structuredMarkup: { type: string, property: string, value: string }[],
+ *   truncated: boolean,
+ * }} PageMetadata
+ * `url` has no query or fragment; `hasQuery` (Data Bridge 0.5.1 and newer) says whether the page had a query.
+ * `offerCards` is absent in Data Bridge 0.4.7 and older.
+ */
+/**
+ * `access` (Data Bridge with `site-access`) names the origin, e.g. `https://example.com`, that the bridge
+ * may not read; AXO then offers to request access to it.
+ * @typedef {{ data: PageMetadata, capturedAt: number, imageCapture?: string } | { error: string, access?: string }} Capture
+ */
+/** @typedef {{ id: number, title: string, url: string }} BrowserTab */
+/** @typedef {{ kind: 'tab', tabId: number } | { kind: 'url', url: string }} PageSelection */
+/** @typedef {'full' | 'viewport' | 'element' | 'area'} ScreenshotMode */
+/**
+ * @typedef {{ width: number, height: number, viewportWidth: number, viewportHeight: number,
+ *   sourceX: number, sourceY: number, x: number, y: number, clipWidth: number, clipHeight: number }} ScreenshotRegion
+ */
+/** @typedef {{ id: string, hex: string, at: number, copied?: boolean }} ColorRecord */
+/** @typedef {{ finalUrl: string, status: number, contentType: string, body: string }} FetchedPage */
+/** @typedef {{ format: string, bytes: number, base64?: string }} ImageResponse */
+/**
+ * Web access granted to Data Bridge. `pattern` is a Chrome match pattern such as `https://example.com/*`;
+ * `persistent` is false for access granted only until the browser restarts.
+ * @typedef {{ pattern: string, persistent: boolean }} AccessGrant
+ */
+
+// --- App → Data Bridge -----------------------------------------------------------------------------------
+
+/**
+ * @typedef {{ type: 'AXO_METADATA', id: number, source: PageSelection }
+ *   | { type: 'AXO_CANCEL' } | { type: 'AXO_SYNC' }
+ *   | { type: 'AXO_IMAGE', id: number, capture: string, index: number, mode: 'metadata' | 'file' }
+ *   | { type: 'AXO_SITE_FETCH', id: number, url: string } | { type: 'AXO_SITE_CANCEL' }
+ *   | { type: 'AXO_SCREENSHOT', id: number, mode: ScreenshotMode, selector: string }
+ *   | { type: 'AXO_SCREENSHOT_CANCEL' } | { type: 'AXO_SCREENSHOT_PING' }
+ *   | { type: 'AXO_COLOR_SYNC' } | { type: 'AXO_COLOR_ARM' } | { type: 'AXO_COLOR_CANCEL' }
+ *   | { type: 'AXO_ACCESS_REQUEST', id: number, origins: string[] } | { type: 'AXO_ACCESS_REVOKE', pattern: string }} AppMessage
+ */
+
+// --- Data Bridge → app -----------------------------------------------------------------------------------
+
+/**
+ * @typedef {{ type: 'AXO_TABS', tabs: BrowserTab[] } | { type: 'AXO_TAB_CHANGED', tabId: number }
+ *   | { type: 'AXO_RESULT', id: number, result: Capture }
+ *   | { type: 'AXO_IMAGE_RESULT', id: number, image?: ImageResponse, error?: string, access?: string }
+ *   | { type: 'AXO_SITE_RESULT', id: number, page?: FetchedPage, error?: string, kind?: 'blocked' | 'error' | 'stopped' | 'access', status?: number, access?: string }
+ *   | { type: 'AXO_SCREENSHOT_STATUS', id: number, message: string }
+ *   | { type: 'AXO_SCREENSHOT_FRAME', id: number, png: string, region?: ScreenshotRegion }
+ *   | { type: 'AXO_SCREENSHOT_DONE', id: number } | { type: 'AXO_SCREENSHOT_ERROR', id: number, error: string }
+ *   | { type: 'AXO_COLOR_HISTORY', colors: ColorRecord[] }
+ *   | { type: 'AXO_COLOR_STATE', state: 'armed' | 'idle', message?: string }
+ *   | { type: 'AXO_ACCESS', grants: AccessGrant[] } | { type: 'AXO_ACCESS_RESULT', id: number, granted: boolean }} BridgeMessage
+ */
+
+// --- Web access --------------------------------------------------------------------------------------------
+
+/** Most origins in one access request; AXO asks for more in further requests. */
+export const ACCESS_BATCH = 20
+
+// One concrete host: DNS labels, IPv4 or bracketed IPv6. Wildcards (`*`) never reach a request.
+const singleHost = /^(?:[a-z0-9_](?:[a-z0-9_-]*[a-z0-9_])?(?:\.[a-z0-9_](?:[a-z0-9_-]*[a-z0-9_])?)*\.?|\[[0-9a-f:.]+\])$/i
+
+/**
+ * The origin of a web address (`https://example.com`), or undefined for anything that is not http(s)
+ * on one concrete host.
+ * @param {unknown} value
+ */
+export function webOrigin(value) {
+  if (typeof value !== 'string' || value.length > 8192) return undefined
+  try {
+    const url = new URL(value)
+    if ((url.protocol !== 'https:' && url.protocol !== 'http:') || url.username || url.password || !singleHost.test(url.hostname)) return undefined
+    return url.origin
+  } catch {
+    return undefined
+  }
+}
+
+/** The match pattern Data Bridge requests for an origin: every path and port of its host. @param {string} origin */
+export function originPattern(origin) {
+  const url = new URL(origin)
+  if (!singleHost.test(url.hostname)) throw new Error('Access is requested for single hosts only.')
+  return `${url.protocol}//${url.hostname}/*`
+}
+
+/**
+ * Whether a granted match pattern covers an address. Handles the patterns Chrome reports for web access:
+ * scheme `*`, `http` or `https`; host `*`, `*.example.com` or exact; any path (AXO only grants `/*`).
+ * @param {string} pattern @param {string} address
+ */
+export function patternCovers(pattern, address) {
+  const match = /^(\*|https?):\/\/(\*|(?:\*\.)?[^/*]+)(\/.*)$/.exec(pattern)
+  let url
+  try { url = new URL(address) } catch { return false }
+  if (!match || (url.protocol !== 'https:' && url.protocol !== 'http:')) return false
+  const [, scheme, host, path] = match
+  if (scheme !== '*' && scheme + ':' !== url.protocol) return false
+  const hostname = url.hostname
+  if (host !== '*' && host !== hostname && !(host.startsWith('*.') &&
+      (hostname === host.slice(2) || hostname.endsWith(host.slice(1))))) return false
+  const glob = new RegExp('^' + path.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*') + '$')
+  return glob.test(url.pathname + url.search)
+}
+
+// --- Validation of app messages --------------------------------------------------------------------------
+
+/** @param {unknown} value */
+const positiveId = (value) => Number.isSafeInteger(value) && /** @type {number} */ (value) > 0
+
+/** @param {unknown} value @returns {value is Record<string, unknown>} */
+const record = (value) => Boolean(value) && typeof value === 'object' && !Array.isArray(value)
+
+const bare = new Set(['AXO_CANCEL', 'AXO_SYNC', 'AXO_SITE_CANCEL', 'AXO_SCREENSHOT_PING', 'AXO_COLOR_SYNC', 'AXO_COLOR_ARM', 'AXO_COLOR_CANCEL'])
+
+/**
+ * Accepts a message from AXO only in its exact shape; anything else is undefined and ignored.
+ * Addresses are checked further by the service worker (pageUrl, fetch rules).
+ * @param {unknown} message
+ * @returns {AppMessage | undefined}
+ */
+export function parseAppMessage(message) {
+  if (!record(message) || typeof message.type !== 'string') return undefined
+  const size = Object.keys(message).length
+  const { type } = message
+  if (bare.has(type)) return size === 1 ? /** @type {AppMessage} */ ({ type }) : undefined
+  // Older AXO versions sent extra fields with a screenshot cancel; it is accepted in any shape.
+  if (type === 'AXO_SCREENSHOT_CANCEL') return { type }
+  if (type === 'AXO_METADATA') {
+    const { id, source } = message
+    if (size !== 3 || !positiveId(id) || !record(source) || Object.keys(source).length !== 2) return undefined
+    if (source.kind === 'tab' && Number.isSafeInteger(source.tabId) && /** @type {number} */ (source.tabId) >= 0) {
+      return { type, id: /** @type {number} */ (id), source: { kind: 'tab', tabId: /** @type {number} */ (source.tabId) } }
+    }
+    if (source.kind === 'url' && typeof source.url === 'string') {
+      return { type, id: /** @type {number} */ (id), source: { kind: 'url', url: source.url } }
+    }
+    return undefined
+  }
+  if (type === 'AXO_IMAGE') {
+    const { id, capture, index, mode } = message
+    if (size !== 5 || !positiveId(id)) return undefined
+    // A request with an identifiable id is always answered; invalid fields can never match a capture.
+    const valid = typeof capture === 'string' && Number.isSafeInteger(index) && /** @type {number} */ (index) >= 0 &&
+      (mode === 'metadata' || mode === 'file')
+    return valid
+      ? { type, id: /** @type {number} */ (id), capture, index: /** @type {number} */ (index), mode }
+      : { type, id: /** @type {number} */ (id), capture: '', index: -1, mode: 'metadata' }
+  }
+  if (type === 'AXO_SITE_FETCH') {
+    const { id, url } = message
+    if (size !== 3 || !positiveId(id) || typeof url !== 'string') return undefined
+    return { type, id: /** @type {number} */ (id), url }
+  }
+  if (type === 'AXO_ACCESS_REQUEST') {
+    const { id, origins } = message
+    if (size !== 3 || !positiveId(id)) return undefined
+    // Only bare origins of single hosts, at most ACCESS_BATCH: the user is asked for exactly these hosts.
+    // Any other request with a usable id is answered as not granted (no origins).
+    const valid = Array.isArray(origins) && origins.length >= 1 && origins.length <= ACCESS_BATCH &&
+      origins.every((origin) => typeof origin === 'string' && webOrigin(origin) === origin)
+    return { type, id: /** @type {number} */ (id), origins: valid ? Array.from(new Set(/** @type {string[]} */ (origins))) : [] }
+  }
+  if (type === 'AXO_ACCESS_REVOKE') {
+    const { pattern } = message
+    if (size !== 2 || typeof pattern !== 'string' || pattern.length > 300 || !/^(\*|https?):\/\//.test(pattern)) return undefined
+    return { type, pattern }
+  }
+  if (type === 'AXO_SCREENSHOT') {
+    const { id, mode, selector } = message
+    if (size !== 4 || !positiveId(id) || (mode !== 'viewport' && mode !== 'full' && mode !== 'element' && mode !== 'area') ||
+        typeof selector !== 'string' || selector.length > 2000 || (selector && mode !== 'element')) return undefined
+    return { type, id: /** @type {number} */ (id), mode, selector }
+  }
+  return undefined
+}
