@@ -55,11 +55,11 @@ První příkaz ověřuje routing i existující nástroje. Druhý vyžaduje Chr
 
 ### Vývojové preview AXO 0.2
 
-[Stabilní AXO 0.1](https://iriskax.github.io/AXO-App/) a [preview AXO 0.2](https://iriskax.github.io/AXO-App/next/) publikuje jeden workflow GitHub Pages. Kořen se sestavuje z `main`, zatímco `/next/` z celého schváleného SHA v [`.github/axo-preview-ref`](.github/axo-preview-ref). [Revize živého preview](https://iriskax.github.io/AXO-App/next/preview-revision.json) ukazuje přesný nasazený commit.
+[Stabilní AXO 0.1](https://iriskax.github.io/AXO-App/) a [preview AXO 0.2](https://iriskax.github.io/AXO-App/next/) publikuje jeden workflow GitHub Pages. Kořen se sestavuje z připnutého zdroje AXO 0.1 (`248b0fa`), zatímco `/next/` z celého schváleného SHA v [`.github/axo-preview-ref`](.github/axo-preview-ref). [Revize živého preview](https://iriskax.github.io/AXO-App/next/preview-revision.json) ukazuje přesný nasazený commit.
 
 Pro další etapu změňte v tomto souboru jediný řádek na celé SHA schváleného commitu z tohoto repozitáře. Push změny konfigurace do `main` sestaví obě verze, publikuje je společně a porovná veřejné soubory s buildy. Návrat náhledu provedete obnovením předchozího SHA. Běžné push do `main` zachovávají zvolenou revizi preview.
 
-Preview slouží k práci s rozhraním a lokálními nástroji. Stávající Data Bridge povoluje jen stabilní adresu. Obě URL mají stejný origin, takže pro izolaci lokálních dat při QA použijte zvláštní profil prohlížeče.
+Preview slouží k práci s rozhraním a lokálními nástroji. Bridge 0.6.0 podporuje také adresu preview. Obě URL mají stejný origin, takže pro izolaci lokálních dat při QA použijte zvláštní profil prohlížeče.
 
 ## Instalace a sběr metadat
 
@@ -100,7 +100,7 @@ Kontrola čte DOM, takže nezahrnuje HTTP stav (např. 404), hlavičku `X-Robots
 
 Data Bridge přijímá zprávy z hlavního rámce podporovaných vstupních stránek AXO. `AXO_HELLO` vrací verzi protokolu a rozšíření. Web následně otevírá port `AXO_DATA_V2`, který poskytuje seznam karet a oznámení o jejich navigaci. `AXO_METADATA` požaduje jeden snímek vykreslené stránky podle ID karty nebo URL, `AXO_RESULT` vrací odpovídající výsledek nebo chybu. Každý požadavek má korelační ID. Nový požadavek, `AXO_CANCEL` nebo odpojení portu ruší rozpracovanou analýzu. Vyhodnocení a prezentace probíhají ve webu.
 
-Příkaz `npm run package` sestaví aktuální zdroje a přibalí aplikaci do `app/` v ZIPu. Vydávací workflow sleduje i změny samotné aplikace, statických souborů, konfigurace buildu a závislostí. Po schváleném pushi do `main` zvolí novější verzi z manifestu nebo zvýší poslední patch. Otestuje balíček před vytvořením GitHub Release. Instalace rozbaleného ZIPu se aktualizuje ručně ve stejné složce se zachováním ID.
+Příkaz `npm run package` sestaví aktuální zdroje a přibalí aplikaci do `app/` v ZIPu. První nativní vydání spustí Iris po schváleném merge přes Actions → Publish AXO Data Bridge → Run workflow na větvi `main`. Pro budoucí vydání workflow sleduje i změny samotné aplikace, statických souborů, konfigurace buildu a závislostí. Po schváleném pushi do `main` zvolí novější verzi z manifestu nebo zvýší poslední patch. Otestuje balíček před vytvořením GitHub Release. Instalace rozbaleného ZIPu se aktualizuje ručně ve stejné složce se zachováním ID.
 
 ### Volitelný přenos existujících dat (mimo čistou instalaci)
 
