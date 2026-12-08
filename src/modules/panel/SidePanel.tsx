@@ -6,6 +6,8 @@ import { post, type BridgeEvent } from '../../core/bridge/bridge'
 import { covers } from '../../core/bridge/siteAccess'
 import { useBridge } from '../../core/bridge/useBridge'
 import { collectRendered, readPage, recordFailure, type PageEvidence } from '../../core/collector/collector'
+import { database } from '../../core/data/database'
+import { finishPreferences } from '../../core/data/transfer'
 import { pageAddress } from '../../core/data/identity'
 import { isHostedApp } from '../../../extension/protocol.js'
 import '../../styles.css'
@@ -138,6 +140,7 @@ function Evidence({ subject, port, valid }: { subject: Subject; port: chrome.run
         <h2 className="font-bold">Overview · {record.method === 'rendered-dom' ? 'DOM' : 'HTML'}</h2>
         <p>{record.current ? 'Poslední úspěšný sběr' : 'Starší evidence'} · {new Date(d.collectedAt).toLocaleString()}
           {d.reliability === 'partial' && ' · částečná data'}</p>
+        {!record.current && <p>Poslední pokus · {record.attempt.outcome === 'failed' ? 'sběr selhal' : 'částečná data'}</p>}
         <p>{d.title}</p>
         <details><summary>SEO</summary><dl>{[['Meta title', d.metaTitle], ['Description', d.description], ['Canonical', d.canonical],
           ...d.robots.map(r => [r.name, r.content]), ...d.headings.map(h => ['H' + h.level, h.text])].map(([label, value], i) =>
@@ -152,4 +155,7 @@ function Evidence({ subject, port, valid }: { subject: Subject; port: chrome.run
   </>
 }
 
-createRoot(document.getElementById('root')!).render(<Panel />)
+const root = createRoot(document.getElementById('root')!)
+root.render(<p role="status">Načítání panelu…</p>)
+database().then(finishPreferences).then(() => root.render(<Panel />)).catch(() =>
+  root.render(<p role="alert">Lokální data AXO nelze otevřít.</p>))
