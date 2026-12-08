@@ -67,8 +67,9 @@ export const secretParameter = /password|credential|secret|token|cookie|authoriz
 
 /**
  * A canonical address as it may be stored: no user info or fragment, no secret-looking parameter, and no query
- * that only repeats the query of the final address (a relative canonical resolved against a redirect). The
- * page's own SEO parameters (e.g. `?page=2`) stay.
+ * that only repeats the query of a stored final address. Only rows written before #14 keep such a final address:
+ * their canonical was resolved against the redirect, so the origin of an equal query is unknown and it is
+ * dropped. New writes store a clean final address, so the page's own SEO parameters (e.g. `?page=2`) stay.
  */
 function storableCanonical(value: string, finalUrl?: string) {
   let url: URL

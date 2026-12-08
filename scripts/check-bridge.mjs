@@ -2256,6 +2256,12 @@ async function checkCollector(app) {
     assert.deepEqual([row.finalUrl, row.meta.find(({ name }) => name === 'canonical').value], [address, 'https://www.o2.cz' + expected], `canonical ${href}`)
     assert(!/synthetic1[67]/.test(JSON.stringify(await run(`return c.readPage(${JSON.stringify(address)})`))), 'no token in the evidence')
   }
+  // An explicit `?page=2` equal to the final address's query is the page's own declaration, not a redirect leftover.
+  const paged = 'https://www.o2.cz/collector-page2'
+  await run(`return c.collectServed(${JSON.stringify(paged)}, 'custom', { page: { finalUrl: ${JSON.stringify(paged + '?page=2')}, status: 200,
+    contentType: 'text/html', body: '<link rel="canonical" href="?page=2"><title>T</title>' } }, 100)`)
+  const pagedRow = await indexed(paged)
+  assert.deepEqual([pagedRow.finalUrl, pagedRow.meta.find(({ name }) => name === 'canonical').value], [paged, paged + '?page=2'], 'explicit canonical pagination')
   assert(!/canary14|synthetic14|private/.test(JSON.stringify(record)), 'no secret or query stored in the evidence')
 
   // A failed fetch keeps the page's content in Hledání and marks the evidence as not current.
@@ -2869,11 +2875,14 @@ async function checkTransfer() {
   const dest = await newPage(nativeUrl + '?transfer')
   const page = (url, title) => ({ url: 'https://example.test/' + url, title, status: 'ok', origin: 'custom' })
   // A redirect token stored by earlier versions in `finalUrl` never leaves or re-enters a database.
-  const shared = { ...page('a', 'core'), finalUrl: 'https://example.test/a?token=synthetic15#part',
-    meta: [{ name: 'canonical', value: 'https://example.test/a?token=synthetic15#part' }] }
-  const sharedClean = { ...shared, finalUrl: 'https://example.test/a', meta: [{ name: 'canonical', value: 'https://example.test/a' }] }
+  const raw = 'https://example.test/a?token=synthetic15#part'
+  const legacy = { ...page('a', 'legacy'), finalUrl: raw, meta: [{ name: 'canonical', value: raw }] }
+  // A current row keeps its explicitly declared pagination; only the secret parameter goes.
+  const shared = { ...page('a', 'core'), finalUrl: 'https://example.test/a',
+    meta: [{ name: 'canonical', value: 'https://example.test/a?page=2&token=synthetic15#part' }] }
+  const sharedClean = { ...shared, meta: [{ name: 'canonical', value: 'https://example.test/a?page=2' }] }
   const oldOnly = page('b', 'removed in core'), coreOnly = page('c', 'removed in legacy')
-  const old = [{ ...shared, title: 'legacy' }, oldOnly]
+  const old = [legacy, oldOnly]
   const state = { sitemaps: ['https://example.test/map.xml'], updatedAt: 12 }
   const button = (app, label) => evaluate(app, `[...document.querySelectorAll('button')].find(b => b.textContent === ${JSON.stringify(label)}).click()`)
   await until(() => evaluate(source, 'Boolean(document.querySelector("fieldset button"))'), 'Pages transfer')
@@ -2947,7 +2956,7 @@ async function checkTransfer() {
   assert.equal(envelope.format, 'axo-transfer-2')
   const { tables: { collections: _evidence, ...v1Tables }, ...v1Rest } = JSON.parse(envelope.data)
   // An old archive may still hold the token; it is removed on import, after the checksum check.
-  v1Tables.pages = v1Tables.pages.map((row) => row.url === shared.url ? { ...row, finalUrl: shared.finalUrl } : row)
+  v1Tables.pages = v1Tables.pages.map((row) => row.url === shared.url ? { ...row, finalUrl: raw } : row)
   const v1Data = JSON.stringify({ tables: v1Tables, ...v1Rest })
   const v1File = join(profile, 'axo-transfer-v1.json')
   await writeFile(v1File, JSON.stringify({ format: 'axo-transfer-1', sha256: createHash('sha256').update(v1Data).digest('hex'), data: v1Data }))

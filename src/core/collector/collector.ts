@@ -169,7 +169,9 @@ export async function collectServed(url: string, origin: StoredPage['origin'], o
     // Relative addresses (canonical) resolve against the page address, never against a redirect's query.
     const parsed = parsePage(document, pageAddress(finalUrl)?.href ?? finalUrl)
     const components = componentsOf(document, new URL(finalUrl).hostname)
-    fresh = storablePage({ url, origin, status: 'ok', source: 'html', finalUrl, httpStatus: status, fetchedAt: at, ...parsed })
+    // The canonical was resolved against the page address, so its query is the page's own declaration (e.g.
+    // `?page=2`): with the final address already clean, storablePage keeps it and drops only secret parameters.
+    fresh = storablePage({ url, origin, status: 'ok', source: 'html', finalUrl: pageAddress(finalUrl)?.href ?? finalUrl, httpStatus: status, fetchedAt: at, ...parsed })
     collection = {
       url: '', method: 'served-html', channel: 'page', collectedAt: at, reliability: truncated ? 'partial' : 'complete',
       scope: ['metadata', 'headings', 'links', 'openGraph', 'structured', 'alts', ...(components.length ? ['components' as const] : [])],
