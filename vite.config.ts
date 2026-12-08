@@ -1,7 +1,13 @@
 import tailwindcss from '@tailwindcss/vite'
 import { defineConfig } from 'vite'
 
-export default defineConfig({
+// `vite build` builds the hosted preview (GitHub Pages). `vite build --mode extension` builds the same
+// app into extension/app, the native AXO page packaged with the extension (manifest V3 CSP: no inline scripts).
+export default defineConfig(({ mode }) => mode === 'extension' ? {
+  base: './',
+  plugins: [tailwindcss()],
+  build: { outDir: 'extension/app', emptyOutDir: true, modulePreload: false },
+} : {
   base: '/AXO-App/',
   plugins: [tailwindcss()],
 })

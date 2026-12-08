@@ -1,8 +1,19 @@
-# AXO-App
+# AXO 0.2 pro Chrome
 
-[AXO Web](https://iriskax.github.io/AXO-App/) je aplikace na GitHub Pages. Dashboard, widgety, navigace a výběr URL fungují v běžné kartě. Sběr metadat používá volitelné rozšíření AXO Data Bridge pro Chrome a Edge 116+.
+AXO 0.2 je nativní aplikace v rozšíření **AXO Data Bridge 0.6.0**. Kliknutí na ikonu AXO otevře aplikaci v samostatné kartě. Pro vydání 0.2 je zvolen první start s čistou databází.
 
-## Vývoj a nasazení webu
+### Instalace po vydání
+
+1. V Chromu vytvořte nový místní profil bez synchronizace. Původní profil s AXO 0.1 si ponechte.
+2. Z [vydání na GitHubu](https://github.com/irisKaX/AXO-App/releases) stáhněte přílohu **AXO-Extension-v0.6.0.zip** a rozbalte ji do trvalé složky, například `AXO-native`.
+3. Otevřete `chrome://extensions`, zapněte **Režim pro vývojáře**, zvolte **Načíst rozbalené** a vyberte složku přímo obsahující `manifest.json`.
+4. V nabídce rozšíření klikněte na **AXO Data Bridge**. Nativní AXO začne s prázdným úložištěm. Přístup k webu potvrďte, až ho příslušný nástroj potřebuje.
+
+**Další aktualizace.** Dokončete rozpracovanou práci, zavřete kartu AXO a rozbalte další oficiální ZIP. Nahraďte obsah stejné instalační složky celým novým balíčkem. Na `chrome://extensions` klikněte u AXO na **Znovu načíst**. Zachovejte instalaci i profil; stejný klíč v manifestu zachovává ID a přístup k místním datům. Rozbalená instalace se aktualizuje ručně.
+
+**Návrat k 0.1.** Otevřete původní profil a [AXO 0.1 na Pages](https://iriskax.github.io/AXO-App/). Původní instalace Bridge v něm zůstává k dispozici. Pro obnovu Bridge je dostupný [balíček v0.5.0](https://github.com/irisKaX/AXO-App/releases/tag/v0.5.0). Nová práce z nativního profilu zůstává v AXO 0.2.
+
+### Vývoj a nasazení webu
 
 V CI používáme Node.js 24.
 
@@ -12,21 +23,49 @@ npm run dev
 npm run build
 ```
 
-Vite spouští aplikaci na portu 3000 pod cestou `/AXO-App/`. Build do `dist/` obsahuje pouze web. Zdroj GitHub Pages je nastavený na **GitHub Actions**. Push do `main` sestaví a nasadí web. Komunikace s rozšířením funguje na produkční adrese, kde lze ověřit celý postup.
+Vite spouští vývojový web na [localhostu](http://localhost:3000/AXO-App/). Nativní aplikace i vývojové Pages preview používají stejné nástroje. Data Bridge přijímá spojení z nativní stránky a ze vstupních stránek AXO na Pages v kořeni a v `/AXO-App/next/`. Vývojová větev publikuje sestavení webu jako artefakt **AXO-0.2-web**. Nasazení preview a vydání rozšíření se řídí schválením na hlavní větvi.
+
+### Navigace a hluboké odkazy
+
+| Sekce | Cesta |
+| --- | --- |
+| Dashboard | `#/dashboard` |
+| Tools | `#/tools` |
+| SEO/GEO | `#/tools/seo`, dále `/metadata`, `/og`, `/headings`, `/links`, `/structured-data` |
+| Obrázky | `#/tools/images`, dále `/web`, `/converter`, `/screenshot`, `/editor` |
+| QR, Hledání, Color Picker | `#/tools/qr`, `#/tools/search`, `#/tools/color-picker` |
+| Workspace a Settings | `#/workspace`, `#/settings` |
+
+Fragment funguje při přímém otevření, obnovení i v historii prohlížeče. Hluboký odkaz určuje obrazovku a tab. Výběr prohlížené URL, výsledky a rozpracované obrázky zůstávají v otevřené relaci AXO a nejsou součástí odkazu. Dashboard dál používá existující místní konfiguraci. Workspace a Settings zatím poskytují navigační vstupy pro další etapu.
+
+### Struktura kódu
+
+- `src/app` obsahuje shell, router a propojení obrazovek včetně předání výsledku z QR do editoru.
+- `src/modules` odděluje Dashboard, Workspace a Settings od existujících nástrojů v `src/tools`.
+- `src/core/bridge` soustředí Chrome runtime messaging pro aktuální stránku, obrázky, screenshoty, pipetu a Hledání. `src/core/page` spravuje globální výběr stránky, zachycená data a odvozený stav robots.
+- `src/core/data` sdružuje sdílený model obrázků a přístup k lokálním preferencím. Dashboard a pipeta používají původní klíče a formáty. Hledání nadále používá svůj stávající IndexedDB.
+- `src/core/services` obsahuje společné zpracování a export obrázků. Při budoucí migraci se způsob připojení k prohlížeči řeší v Bridge vrstvě.
+
+```sh
+node scripts/check-bridge.mjs
+AXO_SCREENSHOT_ONLY=1 xvfb-run -a -s '-screen 0 1280x900x24' node scripts/check-bridge.mjs
+```
+
+První příkaz ověřuje routing i existující nástroje. Druhý vyžaduje Chrome, Xvfb a xdotool a ověřuje nativní snímání a pipetu.
 
 ### Vývojové preview AXO 0.2
 
-[Stabilní AXO 0.1](https://iriskax.github.io/AXO-App/) a [preview AXO 0.2](https://iriskax.github.io/AXO-App/next/) publikuje jeden workflow GitHub Pages. Kořen se sestavuje z `main`, zatímco `/next/` z celého schváleného SHA v [`.github/axo-preview-ref`](.github/axo-preview-ref). [Revize živého preview](https://iriskax.github.io/AXO-App/next/preview-revision.json) ukazuje přesný nasazený commit.
+[Stabilní AXO 0.1](https://iriskax.github.io/AXO-App/) a [preview AXO 0.2](https://iriskax.github.io/AXO-App/next/) publikuje jeden workflow GitHub Pages. Kořen se sestavuje z připnutého zdroje AXO 0.1 (`248b0fa`), zatímco `/next/` z celého schváleného SHA v [`.github/axo-preview-ref`](.github/axo-preview-ref). [Revize živého preview](https://iriskax.github.io/AXO-App/next/preview-revision.json) ukazuje přesný nasazený commit.
 
 Pro další etapu změňte v tomto souboru jediný řádek na celé SHA schváleného commitu z tohoto repozitáře. Push změny konfigurace do `main` sestaví obě verze, publikuje je společně a porovná veřejné soubory s buildy. Návrat náhledu provedete obnovením předchozího SHA. Běžné push do `main` zachovávají zvolenou revizi preview.
 
-Preview slouží k práci s rozhraním a lokálními nástroji. Stávající Data Bridge povoluje jen stabilní adresu. Obě URL mají stejný origin, takže pro izolaci lokálních dat při QA použijte zvláštní profil prohlížeče.
+Preview slouží k práci s rozhraním a lokálními nástroji. Bridge 0.6.0 podporuje také adresu preview. Obě URL mají stejný origin, takže pro izolaci lokálních dat při QA použijte zvláštní profil prohlížeče.
 
 ## Instalace a sběr metadat
 
 1. Stáhněte ZIP z [GitHub Releases](https://github.com/irisKaX/AXO-App/releases) nebo jej vytvořte příkazem `npm run package`. Rozbalte ho. Při vývoji můžete použít přímo složku `extension/`.
 2. V `chrome://extensions` nebo `edge://extensions` zapněte režim pro vývojáře a načtěte složku s manifestem jako rozbalené rozšíření. Verze před 0.4.0 používaly ID závislé na instalační cestě. Při přechodu na Data Bridge starou instalaci nahraďte. Veřejný klíč v manifestu zachovává ID nových verzí. Při aktualizaci nahraďte soubory v instalační složce a rozšíření znovu načtěte.
-3. Kliknutím na ikonu otevřete nebo aktivujte AXO Web. V nabídce **Choose URL** vyberte otevřenou kartu nebo zadejte adresu. AXO rovnou zobrazí **SEO/GEO → Metadata**, včetně stavu připojení a verze rozšíření.
+3. Kliknutím na ikonu otevřete nebo aktivujte samostatnou kartu nativního AXO. V nabídce **Choose URL** vyberte otevřenou kartu nebo zadejte adresu. V **Tools → SEO/GEO → Metadata** se zobrazí stav připojení, verze rozšíření a výsledky.
 4. Výsledky se načítají automaticky pro vybranou kartu a aktualizují se při její navigaci. Ručně zadaná adresa se vykreslí v dočasné neaktivní kartě, která se po zpracování, zrušení nebo vypršení limitu zavře. AXO zobrazí výslednou URL i po přesměrování.
 
 Data Bridge potřebuje přístup ke kartám a k HTTP(S) stránkám. Seznam vynechává interní a anonymní karty. DOM se čte jen z hlavního rámce stránky vybrané v AXO. U URL stránek a odkazů odstraňujeme uživatelské údaje, query a fragment. Při navigaci na ručně zadanou adresu zachováváme query a fragment, aby se otevřela správná stránka. Výsledky existují v paměti rozšíření během zpracování a v paměti otevřeného AXO Web. Žádné výsledky se neukládají ani neposílají na server.
@@ -59,6 +98,14 @@ Kontrola čte DOM, takže nezahrnuje HTTP stav (např. 404), hlavičku `X-Robots
 
 ## Protokol a vydávání
 
-Data Bridge přijímá zprávy pouze z hlavního rámce produkčního AXO Web. `AXO_HELLO` vrací verzi protokolu a rozšíření. Web následně otevírá port `AXO_DATA_V2`, který poskytuje seznam karet a oznámení o jejich navigaci. `AXO_METADATA` požaduje jeden snímek vykreslené stránky podle ID karty nebo URL, `AXO_RESULT` vrací odpovídající výsledek nebo chybu. Každý požadavek má korelační ID. Nový požadavek, `AXO_CANCEL` nebo odpojení portu ruší rozpracovanou analýzu. Vyhodnocení a prezentace probíhají ve webu.
+Data Bridge přijímá zprávy z hlavního rámce podporovaných vstupních stránek AXO. `AXO_HELLO` vrací verzi protokolu a rozšíření. Web následně otevírá port `AXO_DATA_V2`, který poskytuje seznam karet a oznámení o jejich navigaci. `AXO_METADATA` požaduje jeden snímek vykreslené stránky podle ID karty nebo URL, `AXO_RESULT` vrací odpovídající výsledek nebo chybu. Každý požadavek má korelační ID. Nový požadavek, `AXO_CANCEL` nebo odpojení portu ruší rozpracovanou analýzu. Vyhodnocení a prezentace probíhají ve webu.
 
-ZIP obsahuje pouze soubory rozšíření. Změny webu se nasazují samostatně. Rozšíření se vydává automaticky: každý push do `main`, který změní `extension/`, spustí workflow Publish AXO Data Bridge. To zvolí verzi (verzi z `extension/manifest.json`, pokud je vyšší než poslední vydání, jinak zvýší poslední patch o 1), zapíše ji do manifestu v balíčku, sestaví web, otestuje rozšíření v Chromu a teprve poté vytvoří značku `vX.Y.Z` a GitHub Release se ZIP. Změny samotného webu vydání nespouštějí. Commit, který už vydaný je, ani nezměněné `extension/` nové vydání nevytvoří. Vydání lze vynutit i odesláním značky `vX.Y.Z` nebo tlačítkem Run workflow. Na Linuxu nebo macOS používá balení `zip`, ve Windows PowerShell.
+Příkaz `npm run package` sestaví aktuální zdroje a přibalí aplikaci do `app/` v ZIPu. První nativní vydání spustí Iris po schváleném merge přes Actions → Publish AXO Data Bridge → Run workflow na větvi `main`. Pro budoucí vydání workflow sleduje i změny samotné aplikace, statických souborů, konfigurace buildu a závislostí. Po schváleném pushi do `main` zvolí novější verzi z manifestu nebo zvýší poslední patch. Otestuje balíček před vytvořením GitHub Release. Instalace rozbaleného ZIPu se aktualizuje ručně ve stejné složce se zachováním ID.
+
+### Volitelný přenos existujících dat (mimo čistou instalaci)
+
+1. Až po schválení zpřístupněte toto sestavení jako preview na **stejném Pages originu**, kde jsou data. Dokončete nebo uložte práci v otevřených nástrojích a zastavte indexování. Ukončete všechny procesy Chrome pro zdrojový profil. Pořiďte soukromou studenou zálohu profilu a samostatnou pracovní kopii. Původní profil ponechte ukončený až do rozhodnutí o přechodu.
+2. V pracovní kopii otevřete přímo `/AXO-App/next/?transfer` bez dalších karet AXO. Stránka nespouští běžné nástroje ani průběžnou migraci. Porovnejte index 0.1 s databází 0.2. U každého rozdílu zvolte požadovaný obsah, včetně chybějícího záznamu při smazání a stavu sitemap. Zkontrolujte i případné hromadné volby. Export znovu zkontroluje zdroj a vytvoří lokální soubor `axo-transfer.json`. Obsahuje také assety, výskyty, snímky stránek, metadata a uložené preference. Soubor i profil patří do chráněného místního úložiště.
+3. Jako cílový profil můžete použít pracovní kopii původního profilu, pokud má prázdné nativní úložiště AXO. Tím si zachováte i dosavadní konfiguraci Data Bridge v Chromu. Při použití nového profilu znovu udělte potřebná oprávnění. Zavřete exportní kartu a v cíli nainstalujte ověřený ZIP se stejným ID rozšíření. V **Settings → Přenos dat AXO** vyberte vlastní export. Ponechte otevřenou jen přenosovou kartu. Import zkontroluje SHA-256, v jedné transakci načte tabulky zpět a ověří každý záznam. Uložení předvoleb může po přerušení dokončit další spuštění. Odlišná data v cíli vyžadují samostatný čistý profil. Pokud existuje další uživatelský index, který je třeba zachovat a sloučit, přechod pozastavte.
+4. Před povolením běžných zápisů ověřte hlášení **Přenos ověřen**, počty, zvolené rozdíly, hledání, nastavení a otevření nativní karty ikonou. Přenos se týká uložených dat AXO; soubory rozpracované v paměti dokončete před ukončením původního profilu.
+5. Pro rollback během ověřování zavřete cílový profil a vraťte se k původnímu profilu s původní verzí rozšíření a Pages. Ověřte starý index, stav sitemap a předvolby před obnovením zápisů. Objeví-li se po schválení nové produkční zápisy v cíli, nejprve zastavte zápisy a zálohujte oba profily. Návrat v této fázi vyžaduje samostatné vypořádání změn.

@@ -2,6 +2,7 @@
 // Requests are anonymous (no cookies), limited in rate and concurrency, and honor robots.txt.
 
 const allowedHost = 'www.o2.cz'
+export const siteOrigin = `https://${allowedHost}`
 const maxBytes = 5 * 1024 * 1024
 const maxConcurrent = 2
 const minInterval = 600

@@ -1,15 +1,18 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { setTimeout as delay } from 'node:timers/promises'
 
 import { unzipSync } from 'fflate'
 import { checkQr } from './check-qr.mjs'
 
 const appUrl = 'https://iriskax.github.io/AXO-App/'
+const bridgeId = 'hlcfcfhdndlpgikicmaanmjalmmekedd'
+const nativeUrl = `chrome-extension://${bridgeId}/app/index.html`
 const manifest = JSON.parse(await readFile('extension/manifest.json', 'utf8'))
 const fixturePng = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAwAAAAICAIAAABChommAAAAEUlEQVR4nGNQcukgiBhGFQEAduVZQWv1vNAAAAAASUVORK5CYII=', 'base64')
 const server = createServer((request, response) => {
@@ -38,6 +41,41 @@ const server = createServer((request, response) => {
       body { height: 1600px; background: linear-gradient(#224488 0 50%, #882244 50%) }
       #target { position:absolute; left:40px; top:80px; width:180px; height:120px; background:#22aa44 }
     </style><div id="target"></div>`)
+    return
+  }
+  if (page === '/access-fixture') {
+    // One image from the page's own site and one from another site (localhost), without CORS headers.
+    const port = request.headers.host.split(':')[1]
+    response.writeHead(200, { 'Content-Type': 'text/html' })
+    response.end(`<!doctype html><title>Access fixture</title><img src="/image/own.png?variant=original" alt="own">
+      <img src="http://localhost:${port}/image/other.png?variant=original" alt="other">`)
+    return
+  }
+  if (page === '/many-hosts') {
+    // Images from 21 hosts: more than one access request (ACCESS_BATCH) covers.
+    const port = request.headers.host.split(':')[1]
+    response.writeHead(200, { 'Content-Type': 'text/html' })
+    response.end(`<!doctype html><title>Many hosts</title>${Array.from({ length: 21 }, (_, index) =>
+      `<img src="http://h${index + 1}.localhost:${port}/image/${index}.png?variant=original" alt="h${index + 1}">`).join('')}`)
+    return
+  }
+  if (page === '/slow-access') {
+    response.writeHead(200, { 'Content-Type': 'text/html' })
+    response.end('<!doctype html><title>Slow access</title><img src="/slow-image" alt="slow">')
+    return
+  }
+  if (page === '/slow-page') {
+    setTimeout(() => {
+      response.writeHead(200, { 'Content-Type': 'text/html' })
+      response.end('<!doctype html><title>Slow page</title>')
+    }, 8000)
+    return
+  }
+  if (page === '/slow-image') {
+    setTimeout(() => {
+      response.writeHead(200, { 'Content-Type': 'image/png' })
+      response.end(fixturePng)
+    }, 8000)
     return
   }
   if (page === '/redirect') {
@@ -162,7 +200,7 @@ browser.stdio[4].setEncoding('utf8').on('data', (chunk) => {
 async function serveApp({ params, sessionId }) {
   const url = new URL(params.request.url)
   assert(url.href.startsWith(appUrl))
-  const filename = url.pathname.substring('/AXO-App/'.length) || 'index.html'
+  const filename = url.pathname.replace(/^\/AXO-App\/(?:next\/)?/, '') || 'index.html'
   const body = await readFile(join('dist', filename))
   const mime = filename.endsWith('.js') ? 'text/javascript' :
     filename.endsWith('.css') ? 'text/css' :
@@ -173,6 +211,20 @@ async function serveApp({ params, sessionId }) {
     responseHeaders: [{ name: 'Content-Type', value: mime }],
     body: body.toString('base64'),
   }, sessionId)
+}
+
+/**
+ * Data Bridge starts without access to any website and asks the user per site. Without a display Chrome
+ * cannot confirm its permission dialog, so the headless checks load a copy with access to the test sites
+ * granted in advance, as after the user allowed them persistently. The dialog itself, refusal, session and
+ * persistent access and removal are checked with the real manifest under Xvfb (checkSiteAccess).
+ */
+let bridgeCopies = 0
+async function bridgeWithAccess(patterns = ['http://127.0.0.1/*']) {
+  const copy = join(profile, `bridge-${++bridgeCopies}`)
+  await cp(resolve('extension'), copy, { recursive: true })
+  await writeFile(join(copy, 'manifest.json'), JSON.stringify({ ...manifest, host_permissions: patterns }))
+  return copy
 }
 
 async function newPage(url, intercept = false) {
@@ -190,6 +242,32 @@ async function evaluate(sessionId, expression) {
     { expression, returnByValue: true }, sessionId)
   if (exceptionDetails) throw new Error(exceptionDetails.exception?.description ?? exceptionDetails.text)
   return result.value
+}
+
+/** Like evaluate, but waits for a promise returned by the expression. */
+async function settle(sessionId, expression) {
+  const { result, exceptionDetails } = await call('Runtime.evaluate',
+    { expression, returnByValue: true, awaitPromise: true }, sessionId)
+  if (exceptionDetails) throw new Error(exceptionDetails.exception?.description ?? exceptionDetails.text)
+  return result.value
+}
+
+/** Reads whole object stores of a local IndexedDB database in the page, without upgrading or creating it. */
+function readDatabase(session, name, stores) {
+  return settle(session, `new Promise((resolve, reject) => {
+    const request = indexedDB.open(${JSON.stringify(name)})
+    request.onupgradeneeded = () => request.transaction.abort()
+    request.onerror = () => resolve(null)
+    request.onsuccess = () => {
+      const db = request.result
+      const stores = ${JSON.stringify(stores)}.filter((store) => db.objectStoreNames.contains(store))
+      if (!stores.length) { db.close(); resolve({}); return }
+      const transaction = db.transaction(stores)
+      const reads = stores.map((store) => transaction.objectStore(store).getAll())
+      transaction.oncomplete = () => { db.close(); resolve(Object.fromEntries(stores.map((store, index) => [store, reads[index].result]))) }
+      transaction.onerror = () => reject(transaction.error)
+    }
+  })`)
 }
 
 async function until(check, label) {
@@ -212,68 +290,54 @@ async function setViewport(app, size) {
 }
 
 async function checkDashboard(app) {
-  for (const [width, height] of [[1280, 900], [1024, 600], [568, 320], [360, 480]]) {
+  for (const [width, height] of [[1366, 768], [1366, 657], [1280, 800], [1920, 1080], [360, 480]]) {
     await setViewport(app, { width, height })
     const layout = await evaluate(app, `(() => {
-      const grid = document.querySelector('.widget-grid')
+      const dashboard = document.querySelector('.dashboard')
       return {
         scrollHeight: document.documentElement.scrollHeight,
-        viewportHeight: innerHeight,
-        gridBottom: grid.getBoundingClientRect().bottom,
-        padding: parseFloat(getComputedStyle(document.querySelector('.main-content')).paddingBottom),
-        widgets: Array.from(grid.children, widget => {
-          const { top, left, width, height } = widget.getBoundingClientRect()
-          const heading = widget.querySelector('h2')
-          const button = widget.querySelector('button')
-          const box = button?.getBoundingClientRect()
-          const labelBox = heading.getBoundingClientRect()
+        scrollWidth: document.documentElement.scrollWidth,
+        clientWidth: document.documentElement.clientWidth,
+        quickBottom: dashboard.querySelector('.dashboard-quick-tools').getBoundingClientRect().bottom,
+        cards: [...dashboard.querySelectorAll('.widget-grid .widget')].map(card => {
+          const { bottom, top, height } = card.getBoundingClientRect()
           return {
-            title: heading.textContent, children: widget.children.length, top, left, width, height,
-            action: button && {
-              title: button.title, width: box.width, height: box.height,
-              disabled: button.getAttribute('aria-disabled') === 'true',
-              aligned: box.right === labelBox.right && box.top + box.height / 2 === labelBox.top + labelBox.height / 2,
-            },
+            title: card.querySelector('h2').textContent,
+            links: card.querySelectorAll('a').length,
+            unavailable: card.textContent.includes('V přípravě'),
+            top, bottom, height,
           }
         }),
+        quickLinks: [...dashboard.querySelectorAll('nav[aria-label="Quick Tools"] a')].map(link => link.hash),
+        office: dashboard.querySelector('.dashboard-office h2').textContent,
       }
     })()`)
-    assert.deepEqual(layout.widgets.map(({ title }) => title),
-      ['Widget 01', 'Widget 02', 'Widget 03', 'Widget 04', 'Widget 05', 'Widget 06'])
-    assert(layout.widgets.every(({ children }) => children === 1), 'widgets have no content below their headings')
-    assert.equal(layout.widgets[0].action, null, 'Widget 01 has no action')
-    for (const { action } of layout.widgets.slice(1)) {
-      assert.deepEqual(action, { title: 'Otevřít nástroj', width: 28, height: 28, disabled: true, aligned: true })
+    assert.equal(layout.office, 'AXO Office')
+    assert.deepEqual(layout.cards.map(({ title }) => title),
+      ['Web Brain', 'X-Ray', 'Content Radar', 'Impact', 'SEO Intelligence', 'Preflight'])
+    assert.equal(layout.cards[0].links, 1)
+    assert(layout.cards.slice(1).every(card => card.unavailable && !card.links))
+    assert.deepEqual(layout.quickLinks, [
+      '#/tools/images/web', '#/tools/images/converter', '#/tools/images/screenshot',
+      '#/tools/images/editor', '#/tools/qr', '#/tools/color-picker',
+    ])
+    assert(layout.cards.every(card => card.height > 70))
+    assert.equal(layout.scrollWidth, layout.clientWidth, "Dashboard has no horizontal scroll")
+    if (width > 720) {
+      assert.equal(layout.scrollHeight, height, `Dashboard has no vertical scroll at ${width} × ${height}`)
+      assert(layout.cards.every(card => card.bottom < layout.quickBottom))
+      assert(layout.quickBottom < height, 'Quick Tools are visible without scrolling')
+      await evaluate(app, `document.querySelector('[aria-label="Upravit dashboard"]').click()`)
+      assert.equal(await evaluate(app, 'document.documentElement.scrollHeight'), height, 'Editing adds no scroll')
+      await evaluate(app, `document.querySelector('[aria-label="Uložit rozložení"]').click(); localStorage.removeItem("axo.dashboard.layout.v2")`)
     }
-    const [w01, w02, w03, w04, w05, w06] = layout.widgets
-    const near = (a, b) => Math.abs(a - b) < 0.05
-    const half = w01.width
-    const bottom = widget => widget.top + widget.height
-    assert(
-      [w02, w03, w05].every(widget => near(widget.width, half)) &&
-      near(w01.top, w02.top) && near(w01.height, w02.height) &&
-      near(w03.left, w01.left) && near(w05.left, w01.left) && near(w03.height, w05.height) &&
-      w01.height > w03.height &&
-      near(w04.left, w02.left) && near(w06.left + w06.width, w02.left + w02.width) &&
-      near(w04.width, w06.width) && w04.width < half / 2 &&
-      [w04, w06].every(widget => near(widget.top, w03.top) && near(bottom(widget), bottom(w05))),
-      `Dashboard keeps 01, 02, 03 and 05 at half width with 04 and 06 as equal tall widgets at ${width} × ${height}`)
-    assert.equal(layout.scrollHeight, layout.viewportHeight, `Dashboard fits without vertical scroll at ${width} × ${height}`)
-    assert(Math.abs(layout.gridBottom + layout.padding - height) < 0.05, 'Dashboard fills the available height')
   }
-  const toolButton = '.widget-grid button'
-  const background = () => evaluate(app, `getComputedStyle(document.querySelector('${toolButton}')).backgroundColor`)
-  const restingBackground = await background()
-  const { x, y } = await evaluate(app, `(() => {
-    const box = document.querySelector('${toolButton}').getBoundingClientRect()
-    return { x: box.left + box.width / 2, y: box.top + box.height / 2 }
-  })()`)
-  await call('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y }, app)
-  await until(async () => await background() !== restingBackground, 'widget tool button hover')
-  await trustedClick(app, `document.querySelector('${toolButton}')`)
-  assert.equal(await evaluate(app, 'document.querySelector("main > .dashboard").getAttribute("aria-label")'), 'Dashboard')
   await setViewport(app)
-  console.log('Verified Dashboard layout without scroll and inactive 28px tool buttons in widgets 02–06.')
+  await evaluate(app, `document.querySelector('.dashboard-quick-tools a[href="#/tools/qr"]').click()`)
+  await until(() => evaluate(app, `Boolean(document.querySelector('main section[aria-label="QR generátor"]:not([hidden])'))`), 'Quick Tools opens QR')
+  await evaluate(app, `document.querySelector('header a[href="#/dashboard"]').click()`)
+  await until(() => evaluate(app, 'Boolean(document.querySelector("main > .dashboard"))'), 'return from Quick Tools')
+  console.log('Verified Dashboard Core availability, Quick Tools route and no vertical scroll at all four reference desktop sizes.')
 }
 
 async function checkDashboardPersonalization(app) {
@@ -300,15 +364,15 @@ async function checkDashboardPersonalization(app) {
   assert.deepEqual(await geometry(), mobile)
   await setViewport(app)
   const desktop = await geometry()
-  assert.equal(await evaluate(app, 'document.querySelector(".widget-grid > .widget:first-child button")'), null)
+  assert.equal(await evaluate(app, 'document.querySelector(".dashboard-office button")'), null)
   const handles = `document.querySelectorAll('.widget-grid button[aria-label^="Přesunout "]').length`
-  assert.equal(await evaluate(app, handles), 5)
+  assert.equal(await evaluate(app, handles), 6)
 
-  await click('Změnit nástroj pro Widget 02')
+  await click('Změnit widget pro Widget 02')
   await click('QR generátor', 'dialog[open]')
-  await click('Změnit nástroj pro Widget 04')
+  await click('Změnit widget pro Widget 04')
   await click('Konvertor', 'dialog[open]')
-  assert.deepEqual((await titles()).slice(0, 4), ['Widget 01', 'QR generátor', 'Widget 03', 'Konvertor'])
+  assert.deepEqual((await titles()).slice(0, 4), ['QR generátor', 'X-Ray', 'Konvertor', 'Impact'])
 
   const center = (selector) => evaluate(app, `(() => {
     const box = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect()
@@ -336,25 +400,74 @@ async function checkDashboardPersonalization(app) {
   }
   assert(dragging, 'Dashboard drag highlighted its drop target')
   await call('Input.dispatchMouseEvent', { type: 'mouseReleased', ...to, button: 'left', clickCount: 1 }, app)
-  await until(async () => (await titles())[1] === 'Konvertor', 'Dashboard swapped widget contents by drag and drop')
-  assert.equal((await titles())[3], 'QR generátor')
+  await until(async () => (await titles())[0] === 'Konvertor', 'Dashboard swapped widget contents by drag and drop')
+  assert.equal((await titles())[2], 'QR generátor')
   assert.deepEqual(await geometry(), desktop)
 
-  await click('Změnit nástroj pro Widget 02')
+  await click('Změnit widget pro Widget 02')
   await click('Prázdná pozice', 'dialog[open]')
-  await click('Přesunout Widget 04')
-  await click('Přesunout Widget 06')
-  assert.equal((await titles())[5], 'QR generátor')
-  assert.equal(await evaluate(app, 'localStorage.getItem("axo.dashboard.layout.v1")'), null)
+  for (const position of ['Widget 04', 'Widget 06']) {
+    await evaluate(app, `document.querySelector('[aria-label="Přesunout ${position}"]').focus()`)
+    await call('Input.dispatchKeyEvent', { type: 'keyDown', key: ' ', code: 'Space', text: ' ', windowsVirtualKeyCode: 32 }, app)
+    await call('Input.dispatchKeyEvent', { type: 'keyUp', key: ' ', code: 'Space', windowsVirtualKeyCode: 32 }, app)
+    if (position === 'Widget 04') {
+      await until(() => evaluate(app, `document.activeElement?.getAttribute('aria-pressed') === 'true'`), 'keyboard selected source widget')
+    }
+  }
+  await until(async () => (await titles())[4] === 'QR generátor', 'Dashboard swapped widgets using the keyboard')
+  assert.equal(await evaluate(app, 'localStorage.getItem("axo.dashboard.layout.v2")'), null)
   await click('Uložit rozložení')
-  await reload([...original.slice(0, 5), 'QR generátor'])
+  await reload(['Prázdná pozice', 'X-Ray', 'SEO Intelligence', 'Impact', 'QR generátor', 'Preflight'])
   assert.equal(await evaluate(app, handles), 0)
   await click('Upravit dashboard')
   await click('Obnovit výchozí rozložení')
   assert.deepEqual(await titles(), original)
   await click('Uložit rozložení')
   await reload(original)
-  console.log('Verified Dashboard editing, locked Widget 01, catalog, pointer drag and drop, fixed geometry, local persistence and reset.')
+  await evaluate(app, `localStorage.removeItem('axo.dashboard.layout.v2')
+    localStorage.setItem('axo.dashboard.layout.v1', JSON.stringify(['qr', null, 'converter', 'search', 'editor']))`)
+  await reload(['QR generátor', 'Prázdná pozice', 'Konvertor', 'Hledání', 'Úpravy obrázků', 'Preflight'])
+  await evaluate(app, 'localStorage.removeItem("axo.dashboard.layout.v1")')
+  await reload(original)
+  console.log('Verified Dashboard editing, fixed Office, pointer and keyboard moves, persistence, reset and migration from the old layout.')
+}
+
+async function openTool(app, label) {
+  const selector = 'main > nav[aria-label="Tools"]'
+  if (!(await evaluate(app, `Boolean(document.querySelector(${JSON.stringify(selector)}))`))) {
+    await evaluate(app, `document.querySelector('header a[href="#/tools"]').click()`)
+    await until(() => evaluate(app, `Boolean(document.querySelector(${JSON.stringify(selector)}))`), 'Tools menu')
+  }
+  const link = `[...document.querySelector(${JSON.stringify(selector)}).querySelectorAll('a')]
+    .find(link => link.textContent.trim() === ${JSON.stringify(label)})`
+  await evaluate(app, `${link}.click()`)
+  await until(() => evaluate(app, `${link}.getAttribute('aria-current') === 'page' &&
+    location.hash === ${link}.getAttribute('href')`), `open ${label}`)
+}
+
+async function checkRoutes() {
+  const path = '/tools/seo/og'
+  const app = await newPage(appUrl + '#' + path, true)
+  const active = (label) => until(() => evaluate(app,
+    `document.querySelector('main > section:not([hidden]) [role=tab][aria-selected=true]')?.textContent.trim() === ${JSON.stringify(label)}`),
+  `active route for ${label}`)
+  await active('OG')
+  await call('Page.reload', {}, app)
+  await active('OG')
+  await openTool(app, 'Obrázky')
+  await evaluate(app, `[...document.querySelectorAll('main > section[aria-label="Obrázky"] [role=tab]')]
+    .find(tab => tab.textContent === 'Konvertor').click()`)
+  await active('Konvertor')
+  assert.equal(await evaluate(app, 'location.hash'), '#/tools/images/converter')
+  await evaluate(app, 'history.back()')
+  await until(() => evaluate(app, 'location.hash === "#/tools/images" && !document.querySelector("main > section:not([hidden]) [aria-selected=true]")'), 'Back to neutral Images')
+  await evaluate(app, 'history.forward()')
+  await active('Konvertor')
+  await openTool(app, 'Color Picker')
+  assert(await evaluate(app, `Boolean(document.querySelector('main section[aria-label="Color Picker"] button[aria-controls]'))`))
+  await evaluate(app, 'location.hash = "#/missing"')
+  await until(() => evaluate(app, 'Boolean(document.querySelector("main > .dashboard"))'), 'unknown route fallback')
+  console.log('Routes opened on direct load and reload, Back and Forward restored tabs, and Tools and unknown paths resolved.')
 }
 
 async function checkHeaderClock() {
@@ -378,7 +491,6 @@ async function checkHeaderClock() {
   await until(async () => (await parts()).length === 2, 'header clock loaded')
   assert.equal(await evaluate(app, 'Date.name'), 'HeaderTestDate')
   assert.deepEqual(await parts(), ['23:59', 'Po, 7. 12. 2026'])
-  assert.equal(await evaluate(app, `document.querySelector('${clock}').previousElementSibling.getAttribute('aria-label')`), 'Settings')
   const clockBox = () => evaluate(app, `(() => {
     const node = document.querySelector('${clock}')
     return [node.offsetLeft, node.offsetWidth, getComputedStyle(node).fontVariantNumeric]
@@ -389,25 +501,22 @@ async function checkHeaderClock() {
   assert.deepEqual(await parts(), ['00:00', 'Út, 8. 12. 2026'])
   assert.deepEqual(await clockBox(), before)
 
-  for (const screen of ['SEO/GEO', 'Obrázky', 'QR', 'Hledání', 'Settings', 'Dashboard']) {
-    await evaluate(app, `Array.from(document.querySelectorAll('header button'))
-      .find(button => (button.getAttribute('aria-label') || button.textContent.trim()) === ${JSON.stringify(screen)}).click()`)
+  for (const screen of ['SEO/GEO', 'Obrázky', 'QR', 'Hledání', 'Workspace', 'Settings', 'Dashboard']) {
+    const section = screen === 'QR' ? 'QR generátor' : screen
+    if (['Workspace', 'Settings', 'Dashboard'].includes(screen)) {
+      await evaluate(app, `Array.from(document.querySelectorAll('header nav a'))
+        .find(link => link.textContent.trim() === ${JSON.stringify(screen)}).click()`)
+    } else await openTool(app, screen)
+    await until(() => evaluate(app, `document.querySelector('main > section:not([hidden])')?.getAttribute('aria-label') === ${JSON.stringify(section)}`),
+      `visible ${screen}`)
     assert.deepEqual(await parts(), ['00:00', 'Út, 8. 12. 2026'])
-    const screenLayout = await evaluate(app, `(() => {
-      const main = document.querySelector('main')
-      const screen = main.querySelector(':scope > section:not([hidden])')
-      const content = screen.querySelector('.widget-grid') ?? screen.firstElementChild
-      const top = main.getBoundingClientRect().top + parseFloat(getComputedStyle(main).paddingTop)
-      return [screen.getAttribute('aria-label'), Boolean(main.querySelector('h1')),
-        content ? Math.abs(content.getBoundingClientRect().top - top) < 0.05 : true]
-    })()`)
-    assert.deepEqual(screenLayout, [screen === 'QR' ? 'QR generátor' : screen, false, true])
+    assert.equal(await evaluate(app, 'Boolean(document.querySelector("main h1"))'), false)
   }
   for (const [width, heightLimit] of [[360, 178], [480, 97], [540, 97], [541, 60], [1280, 60]]) {
     await call('Emulation.setDeviceMetricsOverride', { width, height: 800, deviceScaleFactor: 1, mobile: false }, app)
     const [height, right, overlap] = await evaluate(app, `(() => {
       const actions = document.querySelector('.header-actions').getBoundingClientRect()
-      const lastTab = document.querySelector('header nav button:last-child').getBoundingClientRect()
+      const lastTab = document.querySelector('header nav a:last-child').getBoundingClientRect()
       return [
         document.querySelector('.app-header').getBoundingClientRect().height,
         document.querySelector('${clock}').getBoundingClientRect().right,
@@ -421,15 +530,15 @@ async function checkHeaderClock() {
   console.log('Verified Czech device-local date and time, automatic midnight rollover, header sizing and clock visibility across screens.')
 }
 
-async function checkConverter() {
-  const app = await newPage(appUrl, true)
+async function checkConverter(url = appUrl) {
+  const app = await newPage(url, url === appUrl)
   const click = (name, within = 'body') => evaluate(app,
     `Array.from(document.querySelector(${JSON.stringify(within)}).querySelectorAll('button'))
       .find(button => button.textContent.trim() === ${JSON.stringify(name)}).click()`)
   await until(() => evaluate(app, 'Boolean(document.querySelector("main > .dashboard"))'), 'converter app load')
   await checkDashboard(app)
   await checkDashboardPersonalization(app)
-  await click('Obrázky')
+  await openTool(app, 'Obrázky')
   await click('Konvertor')
   assert.equal(await evaluate(app, 'document.querySelector("input[type=range]").value'), '85')
   assert.equal(await evaluate(app, 'document.querySelector(".url-trigger").textContent.trim()'), 'Choose URL')
@@ -477,10 +586,10 @@ async function checkConverter() {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, '6')
     input.dispatchEvent(new InputEvent('input', { bubbles: true }))
   })()`)
-  await click('Obrázky')
+  await openTool(app, 'Obrázky')
   assert.equal(await evaluate(app, 'document.querySelector("main section:not([hidden]) [role=tabpanel]:not([hidden])")'), null)
-  await click('SEO/GEO')
-  await click('Obrázky')
+  await openTool(app, 'SEO/GEO')
+  await openTool(app, 'Obrázky')
   await click('Konvertor')
   assert.equal(await evaluate(app, 'document.querySelector("input[type=number]").value'), '6')
   assert.equal(await evaluate(app, 'document.querySelectorAll("article").length'), 4)
@@ -529,8 +638,8 @@ async function checkConverter() {
   console.log('Offline converter: selected and dropped files, verified WebP and ZIP downloads, resizing, rename, SVG input, and isolated errors.')
 }
 
-async function checkEditor() {
-  const app = await newPage(appUrl, true)
+async function checkEditor(url = appUrl) {
+  const app = await newPage(url, url === appUrl)
   const click = (name) => evaluate(app, `Array.from(document.querySelectorAll('button'))
     .find(button => button.textContent.trim() === ${JSON.stringify(name)} && button.getBoundingClientRect().width > 0).click()`)
   const panel = '[role=tabpanel]:not([hidden])'
@@ -555,7 +664,7 @@ async function checkEditor() {
     await call('Input.dispatchMouseEvent', { type: 'mouseReleased', x: left + x2 * sx, y: top + y2 * sy, button: 'left', clickCount: 1 }, app)
   }
   await until(() => evaluate(app, 'Boolean(document.querySelector("main > .dashboard"))'), 'editor app load')
-  await click('Obrázky')
+  await openTool(app, 'Obrázky')
   await click('Úpravy')
   const png = await evaluate(app, `(() => {
     const canvas = document.createElement('canvas')
@@ -583,7 +692,7 @@ async function checkEditor() {
   assert.deepEqual(await colorAt(10, 10), [0, 255, 0, 255])
   await click('Převrátit svisle')
   assert.deepEqual(await colorAt(10, 10), [255, 255, 255, 255])
-  await click('Obrázky')
+  await openTool(app, 'Obrázky')
   assert.equal(await evaluate(app, 'document.querySelector("main section:not([hidden]) [role=tabpanel]:not([hidden])")'), null)
   await click('Úpravy')
   assert.deepEqual(await colorAt(10, 10), [255, 255, 255, 255])
@@ -685,8 +794,8 @@ async function checkColorPicker() {
   await evaluate(app, `localStorage.setItem(${JSON.stringify(historyKey)}, ${JSON.stringify(JSON.stringify(seed))})`)
   await call('Page.reload', {}, app)
   await until(() => evaluate(app, 'Boolean(document.querySelector("main > .dashboard"))'), 'color history restored')
-  await evaluate(app, 'document.querySelector("button[aria-label=Settings]").click()')
-  assert.equal(await evaluate(app, 'document.querySelector("main > section:not([hidden])").getAttribute("aria-label")'), 'Settings')
+  await evaluate(app, `document.querySelector('header a[href="#/settings"]').click()`)
+  await until(() => evaluate(app, 'document.querySelector("main > section:not([hidden])")?.getAttribute("aria-label") === "Settings"'), 'Settings')
   assert.equal(await evaluate(app, 'document.querySelector(".url-trigger").textContent.trim()'), 'Choose URL')
 
   await call('Browser.setWindowBounds', { windowId: appWindow, bounds: { left: 0, top: 0, width: 650, height: 700 } })
@@ -769,7 +878,7 @@ async function checkColorPickerOnTab() {
   const targetId = async (session) => (await call('Target.getTargetInfo', {}, session)).targetInfo.targetId
   await call('Target.closeTarget', { targetId: await targetId(settings) })
 
-  const app = await newPage(appUrl, true)
+  const app = await newPage(nativeUrl)
   const target = await newPage(fixture + '/color-fixture?color=114477&scroll')
   const getWindow = async (session) => call('Browser.getWindowForTarget', { targetId: await targetId(session) })
   const { windowId, bounds } = await getWindow(app)
@@ -783,7 +892,16 @@ async function checkColorPickerOnTab() {
   const text = () => evaluate(app, 'document.querySelector(".color-picker-panel")?.textContent')
   async function focusApp() {
     await call('Page.bringToFront', {}, app)
-    execFileSync('xdotool', ['search', '--onlyvisible', '--name', '^AXO', 'windowfocus'])
+    // A title of its own: other windows may show another AXO tab in front.
+    await until(async () => {
+      await evaluate(app, 'document.title = "AXO color check"')
+      try {
+        execFileSync('xdotool', ['search', '--onlyvisible', '--name', '^AXO color check', 'windowfocus'])
+        return true
+      } catch {
+        return false
+      }
+    }, 'AXO window focused')
   }
   async function switchTab() {
     execFileSync('xdotool', ['key', 'ctrl+Tab'])
@@ -813,6 +931,20 @@ async function checkColorPickerOnTab() {
   await until(() => evaluate(app, `Boolean(document.querySelector(${JSON.stringify(trigger)}))`), 'AXO color trigger')
   await until(() => evaluate(target, 'document.title === "Color fixture"'), 'same-window color fixture')
   await delay(400)
+
+  // Without access to the site, the armed picker waits for the user's click on AXO (activeTab).
+  await arm()
+  await switchTab()
+  await until(async () => (await text()).includes('AXO nemá přístup k tomuto webu'), 'picker asks for a click on AXO')
+  assert(!(await promptOpen()))
+  execFileSync('xdotool', ['key', 'alt+shift+s'])
+  await until(promptOpen, 'control after the click on AXO')
+  execFileSync('xdotool', ['key', 'Escape'])
+  await until(async () => (await text()).includes('Výběr barvy byl zrušen.'), 'picker without access dismissed')
+  await focusApp()
+  // Persistent access to the site: the picker opens on the tab directly from now on.
+  await allowSite(app, fixture, 'persistent')
+  await focusApp()
 
   await arm()
   await until(async () => (await text()).includes('Přepněte na cílovou kartu'), 'header armed without native lock')
@@ -883,11 +1015,209 @@ async function checkColorPickerOnTab() {
   console.log('Verified actual pixels on another tab in the same window, native shortcut, clipboard, history and Escape.')
 }
 
+/** Chrome's permission dialog: Deny has the focus; Tab moves to Allow. */
+async function answerChromeDialog(allow) {
+  await delay(1200)
+  for (const key of allow ? ['Tab', 'Return'] : ['Escape']) {
+    execFileSync('xdotool', ['key', key])
+    await delay(300)
+  }
+}
+
+/** Grants access to the origin from AXO's page through the access page and Chrome's dialog. */
+async function allowSite(app, origin, choice) {
+  await evaluate(app, `(() => {
+    const port = chrome.runtime.connect(${JSON.stringify(bridgeId)}, { name: 'AXO_DATA_V2' })
+    window.axoAllow = { port, granted: undefined }
+    port.onMessage.addListener((message) => { if (message.type === 'AXO_ACCESS_RESULT') window.axoAllow.granted = message.granted })
+    port.postMessage({ type: 'AXO_ACCESS_REQUEST', id: 1, origins: [${JSON.stringify(new URL(origin).origin)}] })
+  })()`)
+  await (await accessPage(bridgeId)).choose(choice)
+  // Chrome restores access it granted before without showing its dialog again; keys are sent only when the
+  // grant is still missing, so they never land in a page.
+  for (let waited = 0; waited < 3000 && await evaluate(app, 'window.axoAllow.granted') !== true; waited += 250) await delay(250)
+  if (await evaluate(app, 'window.axoAllow.granted') !== true) await answerChromeDialog(true)
+  await until(() => evaluate(app, 'window.axoAllow.granted === true'), `access to ${origin} granted`)
+  await evaluate(app, 'window.axoAllow.port.disconnect()')
+}
+
+/**
+ * Web access with the real manifest and Chrome's own permission dialog (Xvfb): refusal on the access page
+ * and in Chrome, access for the session and persistent access, reuse on the same site, cross-origin
+ * images, the end of session access when the extension starts again, and removal in AXO.
+ */
+async function checkSiteAccess() {
+  const other = `http://localhost:${new URL(fixture).port}`
+  const subject = await newPage(fixture + '/open')
+  await until(() => evaluate(subject, 'document.title.includes("Fixture /open")'), 'fixture without access')
+  const app = await newPage(appUrl, true)
+  const panel = '[role=tabpanel]:not([hidden])'
+  const notice = (origin) => `document.querySelector('${panel} [data-access=${JSON.stringify(origin)}]')`
+  const panelText = () => evaluate(app, `document.querySelector('${panel}')?.textContent ?? ''`)
+  await until(() => evaluate(app, 'document.querySelector(".url-trigger")?.textContent.trim() === "Choose URL"'), 'app ready')
+  await evaluate(app, 'document.querySelector(".url-trigger").click()')
+  await until(() => evaluate(app, 'document.querySelector(".url-dialog")?.textContent.includes("Fixture /open")'), 'fixture in URL picker')
+  await evaluate(app, `Array.from(document.querySelectorAll('.url-dialog button')).find(button => button.textContent.includes('Fixture /open')).click()`)
+  await openTool(app, 'SEO/GEO')
+  await evaluate(app, `Array.from(document.querySelectorAll('[role=tab]')).find(tab => tab.textContent.trim() === 'Metadata').click()`)
+  await until(() => evaluate(app, `Boolean(${notice(fixture)})`), 'metadata asks for access to the fixture site')
+  const ask = () => evaluate(app, `${notice(fixture)}.querySelector('button').click()`)
+  const refused = () => until(async () => (await panelText()).includes('Přístup nebyl povolen.'), 'refusal shown in AXO')
+
+  // Refused on the access page, then in Chrome's own dialog.
+  await ask()
+  await (await accessPage(bridgeId)).choose('deny')
+  await refused()
+  await ask()
+  await (await accessPage(bridgeId)).choose('session')
+  await answerChromeDialog(false)
+  await refused()
+  assert(!(await panelText()).includes('Metadata /open'))
+
+  // Allowed for this session: the page is read again without another step.
+  await ask()
+  await (await accessPage(bridgeId)).choose('session')
+  await answerChromeDialog(true)
+  await until(async () => (await panelText()).includes('Metadata /open'), 'page read after access was granted')
+  // The same site again: another page of the tab and an address opened by AXO, without asking.
+  await call('Page.navigate', { url: fixture + '/changed' }, subject)
+  await until(async () => (await panelText()).includes('Metadata /changed'), 'granted site reused after navigation')
+  await evaluate(app, 'document.querySelector(".url-trigger").click()')
+  await evaluate(app, `const input = document.querySelector('#manual-url')
+    input.value = ${JSON.stringify(fixture + '/manual')}; input.form.requestSubmit()`)
+  await until(async () => (await panelText()).includes('Metadata /manual'), 'granted site reused for an address')
+
+  // Cross-origin images: the other site is named and allowed persistently; its image then loads.
+  await call('Page.navigate', { url: fixture + '/access-fixture' }, subject)
+  await evaluate(app, 'document.querySelector(".url-trigger").click()')
+  await until(() => evaluate(app, 'document.querySelector(".url-dialog")?.textContent.includes("Access fixture")'), 'image fixture in URL picker')
+  await evaluate(app, `Array.from(document.querySelectorAll('.url-dialog button')).find(button => button.textContent.includes('Access fixture')).click()`)
+  await openTool(app, 'Obrázky')
+  await evaluate(app, `Array.from(document.querySelectorAll('[role=tab]')).find(tab => tab.textContent.trim() === 'Obrázky z webu').click()`)
+  await until(() => evaluate(app, `Boolean(${notice(other)})`), 'images name the other site')
+  assert(!(await evaluate(app, `Boolean(${notice(fixture)})`)), 'the granted site is not named')
+  await evaluate(app, `${notice(other)}.querySelector('button').click()`)
+  await (await accessPage(bridgeId)).choose('persistent')
+  await answerChromeDialog(true)
+  await until(() => evaluate(app, `!${notice(other)}`), 'images without missing access')
+  const image = await settle(app, `new Promise((resolve) => {
+    const port = chrome.runtime.connect(${JSON.stringify(bridgeId)}, { name: 'AXO_DATA_V2' })
+    port.onMessage.addListener((message) => {
+      if (message.type === 'AXO_TABS') {
+        const tab = message.tabs.find(({ url }) => url.endsWith('/access-fixture'))
+        if (tab) port.postMessage({ type: 'AXO_METADATA', id: 1, source: { kind: 'tab', tabId: tab.id } })
+      }
+      if (message.type === 'AXO_RESULT') port.postMessage({ type: 'AXO_IMAGE', id: 2, capture: message.result.imageCapture, index: 1, mode: 'file' })
+      if (message.type === 'AXO_IMAGE_RESULT') { port.disconnect(); resolve(message) }
+    })
+  })`)
+  assert.equal(image.image?.format, 'image/png', 'cross-origin image loaded with access')
+
+  // Settings: session and persistent access; a new start of the extension ends the session access.
+  await evaluate(app, `document.querySelector('header a[href="#/settings"]').click()`)
+  const grant = (pattern) => evaluate(app, `document.querySelector('[data-pattern=${JSON.stringify(pattern)}]')?.textContent ?? ''`)
+  await until(async () => (await grant('http://127.0.0.1/*')).includes('jen pro tuto relaci') &&
+    (await grant('http://localhost/*')).includes('trvale'), 'settings list session and persistent access')
+  // Loading the extension again starts it like a new browser session: storage.session is empty, granted
+  // permissions remain.
+  await call('Extensions.loadUnpacked', { path: resolve('extension') })
+  await call('Page.bringToFront', {}, app)
+  await until(async () => {
+    await evaluate(app, 'window.dispatchEvent(new Event("focus"))')
+    return !(await grant('http://127.0.0.1/*')) && (await grant('http://localhost/*')).includes('trvale')
+  }, 'session access ended, persistent access kept')
+
+  // Removal in AXO while an image and a page of the site are still loading, and access granted again before
+  // they finish: neither is delivered, because the access they started with was removed.
+  await call('Page.navigate', { url: other + '/slow-access' }, subject)
+  await until(() => evaluate(subject, 'document.readyState === "complete" && document.title === "Slow access"'), 'slow image fixture')
+  await evaluate(app, `(() => {
+    window.axoRemoval = {}
+    const image = chrome.runtime.connect(${JSON.stringify(bridgeId)}, { name: 'AXO_DATA_V2' })
+    image.onMessage.addListener((message) => {
+      if (message.type === 'AXO_TABS' && !window.axoRemoval.requested) {
+        const tab = message.tabs.find(({ url }) => url.endsWith('/slow-access'))
+        if (!tab) return
+        window.axoRemoval.requested = true
+        image.postMessage({ type: 'AXO_METADATA', id: 1, source: { kind: 'tab', tabId: tab.id } })
+      }
+      if (message.type === 'AXO_RESULT') {
+        image.postMessage({ type: 'AXO_IMAGE', id: 2, capture: message.result.imageCapture, index: 0, mode: 'file' })
+        window.axoRemoval.imageStarted = true
+      }
+      if (message.type === 'AXO_IMAGE_RESULT') window.axoRemoval.image = message
+    })
+    const page = chrome.runtime.connect(${JSON.stringify(bridgeId)}, { name: 'AXO_DATA_V2' })
+    page.onMessage.addListener((message) => { if (message.type === 'AXO_RESULT') window.axoRemoval.page = message.result })
+    page.postMessage({ type: 'AXO_METADATA', id: 3, source: { kind: 'url', url: ${JSON.stringify(other + '/slow-page')} } })
+  })()`)
+  await until(() => evaluate(app, 'window.axoRemoval.imageStarted === true'), 'slow image requested')
+  await delay(400)
+  await evaluate(app, `document.querySelector('[data-pattern="http://localhost/*"] button').click()`)
+  await until(() => evaluate(app, `document.querySelector('[data-access-grants="0"]')?.textContent.includes('nemá přístup')`), 'access removed')
+  await allowSite(app, other, 'persistent')
+  assert.equal(await evaluate(app, 'Boolean(window.axoRemoval.image || window.axoRemoval.page)'), false, 'access granted again while both still load')
+  await until(() => evaluate(app, 'Boolean(window.axoRemoval.image && window.axoRemoval.page)'), 'operations finished after removal')
+  const removal = await evaluate(app, 'window.axoRemoval')
+  assert.deepEqual([removal.image.image, removal.image.access], [undefined, other], 'image not delivered after removal and new grant')
+  assert.deepEqual([removal.page.data, removal.page.access], [undefined, other], 'page not delivered after removal and new grant')
+  await evaluate(app, `document.querySelector('[data-pattern="http://localhost/*"] button').click()`)
+  await until(() => evaluate(app, `Boolean(document.querySelector('[data-access-grants="0"]'))`), 'access removed again')
+
+  // The request straight from AXO packaged in the extension: Chrome's dialog, refusal, then access and reading.
+  // A site Chrome has never granted: access granted once and removed again is restored by Chrome without its
+  // dialog, so there the choice on the access page is the user's consent.
+  const nativeSite = `http://native.localhost:${new URL(fixture).port}`
+  await call('Page.navigate', { url: nativeSite + '/open' }, subject)
+  await until(() => evaluate(subject, 'document.title.includes("Fixture /open")'), 'fixture for native AXO')
+  const native = await newPage(`chrome-extension://${bridgeId}/app/index.html#/tools/seo/metadata`)
+  await until(() => evaluate(native, `document.body?.textContent.includes('Connected · v${manifest.version}')`), 'native AXO connected')
+  await evaluate(native, 'document.querySelector(".url-trigger").click()')
+  await until(() => evaluate(native, 'document.querySelector(".url-dialog")?.textContent.includes("Fixture /open")'), 'native URL picker')
+  await evaluate(native, `Array.from(document.querySelectorAll('.url-dialog button')).find(button => button.textContent.includes('Fixture /open')).click()`)
+  const nativeNotice = `document.querySelector('${panel} [data-access=${JSON.stringify(nativeSite)}]')`
+  await until(() => evaluate(native, `Boolean(${nativeNotice})`), 'native AXO asks for access')
+  await evaluate(native, `${nativeNotice}.querySelector('button').click()`)
+  await (await accessPage(bridgeId)).choose('session')
+  await answerChromeDialog(false)
+  await until(() => evaluate(native, `${nativeNotice}?.textContent.includes('Přístup nebyl povolen.')`), 'native AXO shows the refusal')
+  await evaluate(native, `${nativeNotice}.querySelector('button').click()`)
+  await (await accessPage(bridgeId)).choose('persistent')
+  await answerChromeDialog(true)
+  await until(() => evaluate(native, `document.querySelector('${panel}')?.textContent.includes('Metadata /open')`), 'native AXO read the page after access')
+  await evaluate(native, `document.querySelector('header a[href="#/settings"]').click()`)
+  await until(() => evaluate(native, `document.querySelector('[data-pattern="http://native.localhost/*"]')?.textContent.includes('trvale')`), 'native settings list access')
+  await evaluate(native, `document.querySelector('[data-pattern="http://native.localhost/*"] button').click()`)
+  await until(() => evaluate(native, `Boolean(document.querySelector('[data-access-grants="0"]'))`), 'native removal')
+  // The native tab stays as a blank page: closing it would leave another AXO tab in front of its window,
+  // and the color picker checks find the AXO window by its title.
+  await call('Page.navigate', { url: 'about:blank' }, native)
+  for (const session of [subject, app]) {
+    await call('Target.closeTarget', { targetId: (await call('Target.getTargetInfo', {}, session)).targetInfo.targetId })
+  }
+  console.log('Verified site access in Chrome\'s dialog: refusal, session and persistent access, reuse on the site, cross-origin images, end of session access, removal during loading and the request from native AXO.')
+}
+
 async function checkScreenshots() {
   await call('Extensions.loadUnpacked', { path: resolve('extension') })
   const subject = await newPage(fixture + '/screenshot-fixture')
   await until(() => evaluate(subject, 'document.title === "Screenshot fixture"'), 'screenshot fixture')
-  const app = await newPage(appUrl, true)
+  const preview = await newPage(appUrl, true)
+  await until(() => evaluate(preview, `document.body.textContent.includes('Connected · v${manifest.version}')`), 'extension ready before toolbar action')
+  await call('Page.bringToFront', {}, preview)
+  execFileSync('xdotool', ['search', '--onlyvisible', '--name', 'AXO', 'windowfocus'])
+  execFileSync('xdotool', ['key', 'alt+shift+s'])
+  const nativeTabs = async () => (await call('Target.getTargets')).targetInfos.filter(tab => tab.type === 'page' && tab.url.split('#')[0] === nativeUrl)
+  await until(async () => (await nativeTabs()).length === 1, 'toolbar action opened native AXO')
+  const targetId = (await nativeTabs())[0].targetId
+  const { sessionId: app } = await call('Target.attachToTarget', { targetId, flatten: true })
+  await until(() => evaluate(app, 'Boolean(document.querySelector("header nav"))'), 'native AXO from toolbar')
+  await call('Page.bringToFront', {}, preview)
+  await until(() => evaluate(preview, 'document.hasFocus()'), 'preview focused before second action')
+  execFileSync('xdotool', ['key', 'alt+shift+s'])
+  await until(() => evaluate(app, 'document.hasFocus()'), 'toolbar reactivated existing AXO')
+  assert.deepEqual((await nativeTabs()).map(tab => tab.targetId), [targetId])
+  await call('Target.closeTarget', { targetId: (await call('Target.getTargetInfo', {}, preview)).targetInfo.targetId })
   const click = (name) => evaluate(app, `Array.from(document.querySelectorAll('button'))
     .find(button => button.textContent.trim() === ${JSON.stringify(name)} && button.getBoundingClientRect().width > 0).click()`)
   const activePanel = '[role=tabpanel]:not([hidden])'
@@ -943,7 +1273,7 @@ async function checkScreenshots() {
   await until(() => evaluate(app, 'document.querySelector(".url-dialog")?.textContent.includes("Screenshot fixture")'), 'screenshot tab in URL picker')
   await evaluate(app, `Array.from(document.querySelectorAll('.url-dialog button'))
     .find(button => button.textContent.includes('Screenshot fixture')).click()`)
-  await click('Obrázky')
+  await openTool(app, 'Obrázky')
   await click('Screenshot')
   assert.equal(await articles(), 0)
   await click('Pořídit snímek')
@@ -1002,7 +1332,7 @@ async function checkScreenshots() {
   assert.equal(png.toString('hex', 0, 8), '89504e470d0a1a0a')
   assert.equal(png.readUInt32BE(16), 100)
   assert.equal(png.readUInt32BE(20), 80)
-  await call('Browser.grantPermissions', { origin: new URL(appUrl).origin, permissions: ['clipboardReadWrite', 'clipboardSanitizedWrite'] })
+  await call('Browser.grantPermissions', { origin: await evaluate(app, 'location.origin'), permissions: ['clipboardReadWrite', 'clipboardSanitizedWrite'] })
   await click('Kopírovat snímek')
   await until(() => evaluate(app, 'document.body.textContent.includes("Snímek zkopírován")'), 'PNG clipboard write')
   await evaluate(app, 'navigator.clipboard.read().then(items => {window.copiedPng = items.some(item => item.types.includes("image/png"))}); true')
@@ -1041,7 +1371,7 @@ async function checkScreenshots() {
 
 async function checkPublicImages() {
   const pageUrl = process.env.AXO_PUBLIC_IMAGES
-  const { id } = await call('Extensions.loadUnpacked', { path: resolve('extension') })
+  const { id } = await call('Extensions.loadUnpacked', { path: await bridgeWithAccess(['https://*/*']) })
   const subject = await newPage(pageUrl)
   await until(() => evaluate(subject, `location.hostname === new URL(${JSON.stringify(pageUrl)}).hostname &&
     document.readyState === 'complete' && document.images.length > 10`), 'O2 Oneplay live DOM')
@@ -1072,7 +1402,7 @@ async function checkPublicImages() {
   const images = result.result.value?.data?.images ?? []
   assert(images.length > 10, 'Bridge captured images on the live page')
 
-  await click('b.textContent.trim() === "Obrázky"')
+  await openTool(app, 'Obrázky')
   await click('b.getAttribute("role") === "tab" && b.textContent.trim() === "Obrázky z webu"')
   const panel = '[role=tabpanel]:not([hidden])'
   const list = () => evaluate(app, `Array.from(document.querySelectorAll('${panel} article'),
@@ -1160,7 +1490,7 @@ async function checkLegacyVisibility() {
   await click('b.textContent.trim() === "Choose URL"')
   await until(() => evaluate(app, 'document.querySelector(".url-dialog")?.textContent.includes("Fixture /open")'), 'legacy bridge sees the tab')
   await click('b.textContent.includes("Fixture /open")')
-  await click('b.textContent.trim() === "Obrázky"')
+  await openTool(app, 'Obrázky')
   await click('b.getAttribute("role") === "tab" && b.textContent.trim() === "Obrázky z webu"')
   await until(() => evaluate(app, 'document.querySelector("[role=tabpanel]:not([hidden])").textContent.includes("Viditelnost nelze určit.")'), 'incompatible visibility data warning')
   assert.equal(await evaluate(app, 'document.querySelector("[role=tabpanel]:not([hidden]) h2").textContent'), 'Obrázky')
@@ -1170,16 +1500,22 @@ async function checkLegacyVisibility() {
     select.dispatchEvent(new Event('change', { bubbles: true }))
   })()`)
   assert(await evaluate(app, 'document.querySelector("[role=tabpanel]:not([hidden]) article img").src.includes("variant=original")'))
-  console.log('Legacy bridge reports an unavailable visibility filter and still exposes the collected image in All.')
+  // A bridge older than site access has access to every site: AXO asks for nothing and says so in Settings.
+  assert(!(await evaluate(app, 'Boolean(document.querySelector("[data-access]"))')), 'no access request with a legacy bridge')
+  await openTool(app, 'Hledání')
+  assert(!(await evaluate(app, 'Boolean(document.querySelector("[data-access]"))')))
+  await evaluate(app, `document.querySelector('header a[href="#/settings"]').click()`)
+  await until(() => evaluate(app, 'document.querySelector("[aria-label=Settings]")?.textContent.includes("má přístup ke všem webům")'), 'legacy access explained')
+  console.log('Legacy bridge reports an unavailable visibility filter and still exposes the collected image in All; it needs no site access requests.')
 }
 
 async function run() {
   await call('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: join(profile, 'downloads') })
-  const { id } = await call('Extensions.loadUnpacked', { path: resolve('extension') })
+  const { id } = await call('Extensions.loadUnpacked', { path: await bridgeWithAccess() })
   assert.equal(id, 'hlcfcfhdndlpgikicmaanmjalmmekedd')
   const existing = await newPage(fixture + '/open?private=omit')
   await until(() => evaluate(existing, 'document.title.includes("Fixture /open")'), 'open fixture')
-  const app = await newPage(appUrl, true)
+  const app = await newPage(nativeUrl)
   const click = (predicate) => evaluate(app,
     `Array.from(document.querySelectorAll('button')).find(b => ${predicate}).click()`)
   const hasText = (text) => evaluate(app, `(() => {
@@ -1189,17 +1525,17 @@ async function run() {
   })()`)
   const activeSection = 'main section:not([hidden])'
   const activeTab = () => evaluate(app, `document.querySelector('${activeSection} [role=tab][aria-selected=true]')?.textContent.trim() ?? null`)
-  const currentCategory = () => evaluate(app, 'document.querySelector("nav [aria-current=page]")?.textContent.trim()')
-  const header = (label) => click(`b.closest('header nav') && b.textContent.trim() === ${JSON.stringify(label)}`)
+  const currentCategory = () => evaluate(app, 'document.querySelector("main > nav [aria-current=page]")?.textContent.trim()')
+  const header = (label) => openTool(app, label)
   async function assertNeutral(title) {
-    assert.equal(await evaluate(app, `document.querySelector('${activeSection}').getAttribute('aria-label')`), title)
+    await until(() => evaluate(app, `document.querySelector('${activeSection}')?.getAttribute('aria-label') === ${JSON.stringify(title)}`), `visible ${title}`)
     assert.equal(await currentCategory(), title)
     assert.equal(await activeTab(), null)
     assert.equal(await evaluate(app, `Boolean(document.querySelector('${activeSection} [role=tabpanel]:not([hidden])'))`), false)
   }
   const selectTab = async (label) => {
     await click(`b.closest('${activeSection}') && b.getAttribute('role') === 'tab' && b.textContent.trim() === ${JSON.stringify(label)}`)
-    assert.equal(await activeTab(), label)
+    await until(async () => await activeTab() === label, `selected ${label}`)
   }
   const navigate = async (label) => {
     if (await currentCategory() !== 'SEO/GEO') {
@@ -1231,7 +1567,7 @@ async function run() {
   await assertNeutral('SEO/GEO')
   assert.deepEqual(await evaluate(app, `Array.from(document.querySelectorAll('${activeSection} [role=tab]'),
     tab => tab.textContent.trim())`), ['Metadata', 'OG', 'Nadpisy', 'Odkazy', 'Strukturovaná data'])
-  assert(await evaluate(app, `Array.from(document.querySelectorAll('header nav button'), button => button.textContent.trim()).join('|') === 'Dashboard|SEO/GEO|Obrázky|QR|Hledání'`))
+  assert(await evaluate(app, `Array.from(document.querySelectorAll('header nav a'), link => link.textContent.trim()).join('|') === 'Dashboard|Tools|Workspace|Settings'`))
   const keyboardTab = await evaluate(app, `(() => {
     const first = document.querySelector('${activeSection} [role=tab][tabindex="0"]')
     first.focus()
@@ -1330,7 +1666,7 @@ async function run() {
     return readFile(join(downloads, name))
   }
   assert.deepEqual(await downloaded('puvodni-export.png'), fixturePng)
-  await call('Browser.grantPermissions', { origin: new URL(appUrl).origin, permissions: ['clipboardReadWrite', 'clipboardSanitizedWrite'] })
+  await call('Browser.grantPermissions', { origin: await evaluate(app, 'location.origin'), permissions: ['clipboardReadWrite', 'clipboardSanitizedWrite'] })
   await click('b.closest("article") && b.textContent.trim() === "Kopírovat URL"')
   await until(() => hasText('URL zkopírována.'), 'source URL copied')
   await evaluate(app, 'navigator.clipboard.readText().then(value => { window.copiedImage = value }); true')
@@ -1464,11 +1800,58 @@ async function run() {
   assert.equal((await offers()).length, 5)
   console.log('Structured data compared JSON-LD products, offers and properties with the visible tariff cards.')
 
-  await checkSiteSearch(app, click, header)
+  await checkAssetEvidence(app)
+  await checkOccurrenceWrites(app)
+  await checkSiteSearch(app, click)
+  const hosted = await newPage(appUrl + 'next/', true)
+  await until(() => evaluate(hosted, 'Boolean(document.querySelector("header nav"))'), 'Pages preview')
+  await checkExtensionFoundation(hosted, id)
+  await checkDomainIdentity(app)
+  await checkSiteAccessLifecycle()
+  await checkSiteAccessHeadless(hosted, id)
+}
+
+/** Page captures are stored as assets unique per domain, with every occurrence on every page. */
+async function checkAssetEvidence(app) {
+  const host = new URL(fixture).hostname
+  const pageOf = (path) => fixture + path
+  let stored
+  await until(async () => {
+    stored = await readDatabase(app, 'axo', ['assets', 'occurrences'])
+    return ['/open', '/changed', '/manual'].every((path) => stored?.occurrences?.some(({ pageUrl }) => pageUrl === pageOf(path)))
+  }, 'captured pages stored as asset occurrences')
+  const { assets, occurrences } = stored
+  assert(assets.length && assets.every(({ domain, source }) => domain === host && source === 'dom'))
+  assert.equal(new Set(assets.map(({ key }) => key)).size, assets.length, 'one asset per address within the domain')
+  for (const { assetId } of occurrences) assert(assets.some(({ id }) => id === assetId), 'every occurrence points to a stored asset')
+  // The same file on one page: one asset, two occurrences told apart by their position.
+  const pictureKey = pageOf('/image/open?variant=original')
+  const picture = assets.find(({ key }) => key === pictureKey)
+  const openChannel = occurrences.find(({ pageUrl }) => pageUrl === pageOf('/open'))?.channel
+  const onOpen = occurrences.filter(({ assetId, pageUrl, channel }) => assetId === picture?.id && pageUrl === pageOf('/open') && channel === openChannel)
+  assert.equal(onOpen.length, 2)
+  assert.notEqual(onOpen[0].position, onOpen[1].position)
+  assert.deepEqual(onOpen.map(({ visible }) => visible).sort(), [false, true])
+  // The same file on several pages of the domain: still one asset.
+  const shared = assets.filter(({ key }) => key === pageOf('/missing'))
+  assert.equal(shared.length, 1)
+  const pages = new Set(occurrences.filter(({ assetId }) => assetId === shared[0].id).map(({ pageUrl }) => pageUrl))
+  assert(pages.size >= 3, `shared asset seen on ${pages.size} pages`)
+  // The collector says whether the page address had a query, without its value: /changed has none.
+  const { captures } = await readDatabase(app, 'axo', ['captures'])
+  assert(captures.some(({ pageUrl }) => pageUrl === pageOf('/changed')))
+  assert(occurrences.filter(({ pageUrl }) => pageUrl === pageOf('/changed')).every(({ channel }) => channel === 'page'))
+  assert(!JSON.stringify(stored).includes('private=omit'), 'the page query is not stored')
+  // An element without a source never turns the page address into an asset.
+  assert(!assets.some(({ key }) => ['/open', '/changed', '/manual'].some((path) => key === pageOf(path))))
+  // A repeated capture of a page replaces its occurrences instead of adding duplicates.
+  const perPage = occurrences.filter(({ pageUrl, channel }) => pageUrl === pageOf('/open') && channel === openChannel).map(({ position }) => position)
+  assert.equal(new Set(perPage).size, perPage.length)
+  console.log(`Stored ${assets.length} domain-unique assets with ${occurrences.length} occurrences, including repeated use on one page and across pages.`)
 }
 
 // Site search over pages stored in IndexedDB; fetching live www.o2.cz pages is checked manually.
-async function checkSiteSearch(app, click, header) {
+async function checkSiteSearch(app, click) {
   const fetchedAt = Date.UTC(2026, 0, 2)
   const seed = [{
     url: 'https://www.o2.cz/a', status: 'ok', origin: 'sitemap', source: 'html', fetchedAt, title: 'Stránka A',
@@ -1481,19 +1864,42 @@ async function checkSiteSearch(app, click, header) {
     sections: [{ heading: '', text: 'Nic tu není, jen balíček O₂ Spolu.' }], layout: '', meta: [], headings: [], alts: [], structured: [],
   }, { url: 'https://www.o2.cz/c', status: 'pending', origin: 'custom' },
   { url: 'https://www.o2.cz/d', status: 'error', origin: 'sitemap', error: 'HTTP 404', httpStatus: 404, fetchedAt }]
-  await evaluate(app, `new Promise((resolve, reject) => {
-    const request = indexedDB.open('axo-site-search', 1)
-    request.onsuccess = () => {
-      const transaction = request.result.transaction('pages', 'readwrite')
-      for (const page of ${JSON.stringify(seed)}) transaction.objectStore('pages').put(page)
-      transaction.oncomplete = () => { request.result.close(); resolve(true) }
-      transaction.onerror = () => reject(transaction.error)
+  // The pages are stored the way AXO 0.1 stored them; the new shared database is removed first, so the
+  // reload has to migrate them.
+  const sitemapState = { sitemapsReadAt: fetchedAt, sitemaps: ['https://www.o2.cz/sitemap.xml'], updatedAt: fetchedAt }
+  // Without an AXO 0.1 database nothing is marked, so data stored by 0.1 later is still imported.
+  assert.equal((await readDatabase(app, 'axo', ['meta'])).meta.some(({ key }) => key === 'migration.axo-site-search'), false)
+  await settle(app, `new Promise((resolve, reject) => {
+    const removal = indexedDB.deleteDatabase('axo')
+    removal.onerror = () => reject(removal.error)
+    removal.onsuccess = () => {
+      const request = indexedDB.open('axo-site-search', 1)
+      request.onupgradeneeded = () => {
+        request.result.createObjectStore('pages', { keyPath: 'url' })
+        request.result.createObjectStore('state')
+      }
+      request.onsuccess = () => {
+        const transaction = request.result.transaction(['pages', 'state'], 'readwrite')
+        for (const page of ${JSON.stringify(seed)}) transaction.objectStore('pages').put(page)
+        transaction.objectStore('state').put(${JSON.stringify(sitemapState)}, 'state')
+        transaction.oncomplete = () => { request.result.close(); resolve(true) }
+        transaction.onerror = () => reject(transaction.error)
+      }
+      request.onerror = () => reject(request.error)
     }
-    request.onerror = () => reject(request.error)
   })`)
   await call('Page.reload', {}, app)
   await until(() => evaluate(app, 'Boolean(document.querySelector("header nav"))'), 'reloaded AXO')
-  await header('Hledání')
+  await evaluate(app, `document.querySelector('header a[href="#/dashboard"]').click()`)
+  await until(() => evaluate(app, 'document.querySelector(".widget-grid [aria-live]")?.textContent.includes("2 z 4 URL")'), 'real Web Brain status on Dashboard')
+  await evaluate(app, `(() => {
+    const input = document.querySelector('.dashboard-global-search input')
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, 'rodinné sledování')
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+  })()`)
+  await evaluate(app, 'document.querySelector(".dashboard-global-search form").requestSubmit()')
+  await until(() => evaluate(app, 'location.hash === "#/tools/search" && document.querySelector("[data-result=occurrences]")?.textContent === "3"'),
+    'Dashboard Global Search shows real results from the local index')
   const section = 'main section[aria-label="Hledání"]'
   const stat = (name) => evaluate(app, `document.querySelector('${section} [data-pages=${name}]')?.textContent ?? null`)
   await until(async () => await stat('total') === '4', 'stored pages loaded')
@@ -1549,24 +1955,856 @@ async function checkSiteSearch(app, click, header) {
   assert(csv.includes('URL,Title,Počet výskytů,Umístění,Úryvek,Načteno,Zdroj obsahu'))
   assert.equal(csv.split('\r\n').filter((line) => line.startsWith('https://www.o2.cz/a,')).length, 6)
   console.log('Site search found phrases in stored pages with case, diacritics, whole-word, scope and URL filters, and exported CSV.')
+  await checkMigration(app, seed, sitemapState)
+}
+
+/** The AXO 0.1 index is copied once, completely, without changing the old database or newer data. */
+async function checkMigration(app, seed, sitemapState) {
+  const byUrl = (pages) => [...pages].sort((left, right) => left.url.localeCompare(right.url))
+  const current = await readDatabase(app, 'axo', ['pages', 'meta'])
+  assert.deepEqual(byUrl(current.pages), byUrl(seed), 'every page migrated unchanged')
+  const marker = current.meta.find(({ key }) => key === 'migration.axo-site-search')?.value
+  assert.deepEqual([marker?.found, marker?.added, marker?.kept, marker?.source], [4, 4, 0, 'axo-site-search'])
+  assert.deepEqual(current.meta.find(({ key }) => key === 'search.state')?.value, sitemapState)
+  const legacy = await readDatabase(app, 'axo-site-search', ['pages', 'state'])
+  assert.deepEqual(byUrl(legacy.pages), byUrl(seed), 'the AXO 0.1 database is left unchanged')
+  assert.deepEqual(legacy.state, [sitemapState])
+
+  // Reloading does not migrate again.
+  await call('Page.reload', {}, app)
+  const stored = (status) => evaluate(app, `document.querySelector('main section[aria-label="Hledání"] [data-pages=${status}]')?.textContent ?? null`)
+  await until(async () => await stored('total') === '4' && await stored('ok') === '2', 'index after second start')
+  const again = await readDatabase(app, 'axo', ['meta'])
+  assert.deepEqual(again.meta.find(({ key }) => key === 'migration.axo-site-search')?.value, marker)
+
+  // An interrupted migration is repeated, and a page saved in the new database meanwhile is kept.
+  const { error: _, ...previous } = seed[3]
+  const newer = { ...previous, status: 'ok', title: 'Novější stránka D', fetchedAt: seed[3].fetchedAt + 1, sections: [], httpStatus: 200 }
+  await settle(app, `new Promise((resolve, reject) => {
+    const request = indexedDB.open('axo')
+    request.onsuccess = () => {
+      const transaction = request.result.transaction(['pages', 'meta'], 'readwrite')
+      transaction.objectStore('meta').delete('migration.axo-site-search')
+      transaction.objectStore('pages').put(${JSON.stringify(newer)})
+      transaction.objectStore('pages').delete(${JSON.stringify(seed[0].url)})
+      transaction.oncomplete = () => { request.result.close(); resolve(true) }
+      transaction.onerror = () => reject(transaction.error)
+    }
+    request.onerror = () => reject(request.error)
+  })`)
+  await call('Page.reload', {}, app)
+  await until(async () => await stored('total') === '4' && await stored('ok') === '3', 'index after repeated migration')
+  const repeated = await readDatabase(app, 'axo', ['pages', 'meta'])
+  const second = repeated.meta.find(({ key }) => key === 'migration.axo-site-search')?.value
+  assert.deepEqual([second?.found, second?.added, second?.kept], [4, 1, 3])
+  assert.deepEqual(repeated.pages.find(({ url }) => url === newer.url), newer, 'newer data is not overwritten by the old copy')
+  assert.deepEqual(repeated.pages.find(({ url }) => url === seed[0].url), seed[0], 'a page missing in the new database is restored')
+  console.log('Migrated the AXO 0.1 search index once and completely, kept the old database and newer pages, and repeated an interrupted migration.')
+}
+
+/** Bundles the real data-layer module with the project's Vite, for scenarios that the UI cannot time. */
+async function bundle(entry, name) {
+  const { build } = await import('vite')
+  const output = await build({
+    configFile: false, logLevel: 'silent',
+    build: { write: false, minify: false, lib: { entry: resolve(entry), name, formats: ['iife'] } },
+  })
+  return [output].flat()[0].output[0].code
+}
+const dataModule = () => bundle('src/core/data/assets.ts', 'axoData')
+const domainModule = () => bundle('scripts/domain-checks.ts', 'axoDomains')
+
+/**
+ * Occurrence rules (src/core/data/assets.ts) under every delivery order: incomplete, late, empty and
+ * equal-time captures, clean and query/unknown addresses sharing a page key, shared assets, empty
+ * sources and secret URL parameters. Every order of a scenario must give the same, expected state.
+ */
+async function checkOccurrenceWrites(app) {
+  await evaluate(app, await dataModule())
+  const image = (url) => ({ url, alt: null, kind: 'image', visible: true })
+  // P: clean address, V: address with a query, U: older Data Bridge without hasQuery; T: truncated.
+  const capture = (type, at, urls, base) => ({ at, data: {
+    url: `${base}/PAGE`, images: urls.map((name) => image(name.includes(':') || !name.trim() ? name : `${base}/${name}.png`)),
+    truncated: type.includes('T'), ...(type.startsWith('U') ? {} : { hasQuery: type.startsWith('V') }),
+    title: '', metaTitle: '', description: '', canonical: '', robots: [], headings: [], links: [], openGraph: [], structured: [], structuredMarkup: [],
+  } })
+  const scenario = async (name, base, captures, expected) => {
+    const orders = await settle(app, `(async () => {
+      const captures = ${JSON.stringify(captures)}
+      const permutations = (list) => list.length < 2 ? [list] : list.flatMap((item, index) =>
+        permutations([...list.slice(0, index), ...list.slice(index + 1)]).map((rest) => [item, ...rest]))
+      const orders = permutations(captures.map((_, index) => index))
+      for (const [order, indexes] of orders.entries()) {
+        for (const index of indexes) {
+          const { data, at } = captures[index]
+          await axoData.recordPageAssets({ ...data, url: data.url.replace('/PAGE', '/order-' + order) }, at)
+        }
+      }
+      return orders.length
+    })()`)
+    const host = new URL(base).hostname
+    const { assets, occurrences } = await readDatabase(app, 'axo', ['assets', 'occurrences'])
+    const keys = new Map(assets.map(({ id, key }) => [id, key.replace(base + '/', '').replace(/\.png/, '')]))
+    for (let order = 0; order < orders; order++) {
+      const state = occurrences.filter(({ pageUrl }) => pageUrl === `${base}/order-${order}`)
+        .map(({ channel, assetId, ordinal, seenAt }) => `${channel} ${keys.get(assetId)}#${ordinal}@${seenAt}`).sort()
+      assert.deepEqual(state, [...expected.occurrences].sort(), `${name}: delivery order ${order}`)
+    }
+    const domainAssets = assets.filter(({ domain }) => domain === host)
+    assert.deepEqual(domainAssets.map(({ id }) => keys.get(id)).sort(), [...expected.assets].sort(), `${name}: assets`)
+    for (const { id } of domainAssets) assert(occurrences.some(({ assetId }) => assetId === id), `${name}: no asset without occurrence`)
+    return orders
+  }
+
+  let orders = 0
+  // Incomplete, late and empty captures of the clean address together with query and unknown variants
+  // that share the page key and an asset (x). A later complete capture supersedes older clean evidence
+  // only; variant evidence is never removed or outdated.
+  const mixed = 'https://mixed.test'
+  orders += await scenario('mixed', mixed, [
+    capture('P', 100, ['a', 'x'], mixed), capture('P', 300, ['x', 'x'], mixed), capture('PT', 200, ['b'], mixed),
+    capture('V', 150, ['v1', 'x'], mixed), capture('U', 250, ['v2'], mixed), capture('VT', 50, ['x'], mixed),
+  ], { occurrences: ['page x#0@300', 'page x#1@300', 'variant v1#0@150', 'variant x#0@150', 'variant v2#0@250'], assets: ['x', 'v1', 'v2'] })
+
+  // The review case: the same image on the clean address and on a variant, then an empty complete capture.
+  const shared = 'https://shared.test'
+  orders += await scenario('shared asset and empty capture', shared, [
+    capture('V', 100, ['x'], shared), capture('P', 100, ['x'], shared), capture('P', 200, [], shared), capture('U', 150, ['x'], shared),
+  ], { occurrences: ['variant x#0@150'], assets: ['x'] })
+
+  // A late variant keeps its own occurrence; a late clean capture does not restore superseded evidence.
+  const late = 'https://late.test'
+  orders += await scenario('late captures', late, [
+    capture('V', 200, ['b'], late), capture('V', 100, ['a'], late), capture('P', 300, ['c'], late), capture('P', 150, ['old'], late),
+  ], { occurrences: ['variant b#0@200', 'variant a#0@100', 'page c#0@300'], assets: ['a', 'b', 'c'] })
+
+  // Equal capture times: neither capture supersedes the other, so the result is their union.
+  const tie = 'https://tie.test'
+  orders += await scenario('equal times', tie, [
+    capture('P', 100, ['old'], tie), capture('P', 400, [], tie), capture('P', 400, ['x'], tie), capture('P', 400, ['y', 'x'], tie),
+  ], { occurrences: ['page x#0@400', 'page y#0@400'], assets: ['x', 'y'] })
+
+  // A truncated capture after the original image was pushed beyond the 250-image limit.
+  const cut = 'https://truncated.test'
+  const inserted = Array.from({ length: 250 }, (_, index) => `inserted-${index}`)
+  orders += await scenario('truncated', cut, [capture('P', 100, ['original'], cut), capture('PT', 200, inserted, cut)], {
+    occurrences: ['page original#0@100', ...inserted.map((name) => `page ${name}#0@200`)], assets: ['original', ...inserted],
+  })
+
+  // Rotating signatures and tokens are not part of the identity; harmless variant parameters are.
+  const signed = 'https://signed.test'
+  orders += await scenario('rotating signatures', signed, [
+    capture('P', 100, [`${signed}/photo.png?w=200&hdnts=exp~1~hmac=canary1`], signed),
+    capture('P', 200, [`${signed}/photo.png?hdnts=exp~2~hmac=canary2&w=200`], signed),
+    capture('V', 150, [`${signed}/photo.png?w=400&__token__=canary3`, `${signed}/photo.png?w=400&s=canary4`], signed),
+  ], { occurrences: ['page photo?w=200#0@200', 'variant photo?w=400#0@150', 'variant photo?w=400#1@150'], assets: ['photo?w=200', 'photo?w=400'] })
+
+  // No secret value or unknown parameter is stored, in any table.
+  const secret = 'https://secret.test'
+  await settle(app, `axoData.recordPageAssets(${JSON.stringify(capture('P', 100, [
+    `${secret}/a.png?token=canary5&w=10`, `${secret}/a.png?X-Amz-Signature=canary6&X-Amz-Credential=canary7&w=10`,
+    `https://user:canary8@secret.test/a.png?sig=canary9&se=2026-01-01&sp=r&w=10`, `${secret}/a.png?api_key=canary10&w=10`,
+    `${secret}/a.png?Expires=1&Signature=canary11&Key-Pair-Id=canary12&w=10`, `${secret}/b.png?unknown=canary13&w=${'9'.repeat(40)}`,
+    `${secret}/b.png?w=%3Cscript%3E`,
+  ], secret).data)}, 100)`)
+  const stored = await readDatabase(app, 'axo', ['assets', 'occurrences'])
+  assert(!JSON.stringify(stored).includes('canary'), 'no secret value is stored')
+  assert.deepEqual(stored.assets.filter(({ domain }) => domain === 'secret.test').map(({ key }) => key).sort(), [`${secret}/a.png?w=10`, `${secret}/b.png`])
+
+  // O2 (synthetic IDs): the adapter's real ID joins renditions and paths of one file into one asset and
+  // keeps the rendition on each occurrence; other addresses on the page stay derived from the URL.
+  const o2 = 'https://www.o2.cz'
+  orders += await scenario('O2 identity', o2, [
+    capture('P', 100, [`${o2}/osobni/-a100001?field=data&_linka=a900001`, `${o2}/-a100001?field=data2x&_linka=a900001`,
+      `${o2}/static/logo.svg?token=canary14`, 'https://cdn.example.test/-a100002'], o2),
+    capture('V', 200, [`${o2}/-a100001?field=image&_linka=a900001`], o2),
+  ], { occurrences: ['page a100001#0@100', 'page a100001#1@100', 'page static/logo.svg#0@100',
+    'page https://cdn.example.test/-a100002#0@100', 'variant a100001#0@200'], assets: ['a100001', 'static/logo.svg', 'https://cdn.example.test/-a100002'] })
+  const o2State = await readDatabase(app, 'axo', ['assets', 'occurrences'])
+  const o2Assets = o2State.assets.filter(({ domain }) => domain === 'www.o2.cz')
+  assert.deepEqual(o2Assets.map(({ key, identity, identitySource }) => `${key} ${identity} ${identitySource}`).sort(), [
+    'a100001 real o2:url-path', 'https://cdn.example.test/-a100002 derived url', `${o2}/static/logo.svg derived url`])
+  assert.equal(o2Assets.find(({ key }) => key === 'a100001').url, `${o2}/-a100001`, 'the stored address keeps no O2 parameter')
+  assert.deepEqual(new Set(o2State.occurrences.filter(({ domain }) => domain === 'www.o2.cz').map(({ variant }) => variant ?? '-')),
+    new Set(['data', 'data2x', 'image', '-']))
+
+  // Elements without a source create no asset; an empty address must not become the page itself.
+  const empty = 'https://empty.test'
+  orders += await scenario('empty sources', empty, [capture('P', 100, ['', '   ', 'real', 'data:image/png;base64,AA=='], empty)],
+    { occurrences: ['page real#0@100'], assets: ['real'] })
+  console.log(`Occurrence rules held in all ${orders} delivery orders: incomplete, late, empty and equal-time captures, clean and query variants, shared assets, empty sources and rotating signatures; no secret parameter was stored.`)
+}
+
+/**
+ * Typed protocol and the native AXO page: capabilities in AXO_HELLO, strict message validation, and
+ * AXO packaged inside the extension connecting to its own service worker.
+ */
+async function checkExtensionFoundation(app, extensionId) {
+  const bridge = JSON.stringify(extensionId)
+  const hello = await settle(app, `new Promise((resolve) => chrome.runtime.sendMessage(${bridge}, { type: 'AXO_HELLO' }, resolve))`)
+  assert.deepEqual([hello.protocol, hello.version], [2, manifest.version])
+  assert.deepEqual(hello.capabilities, ['metadata', 'tabs', 'images', 'screenshots', 'color-picker', 'site-fetch', 'page-query', 'native-app', 'site-access'])
+  assert.equal(await settle(app, `new Promise((resolve) => chrome.runtime.sendMessage(${bridge}, { type: 'AXO_HELLO', extra: 1 }, resolve))`), undefined,
+    'a hello in another shape gets no answer')
+
+  // Malformed messages are ignored; an image request with a usable id is always answered.
+  const answers = await settle(app, `new Promise((resolve) => {
+    const port = chrome.runtime.connect(${bridge}, { name: 'AXO_DATA_V2' })
+    const results = []
+    port.onMessage.addListener((message) => {
+      if (message.type !== 'AXO_IMAGE_RESULT') return
+      results.push(message)
+      if (results.length === 2) setTimeout(() => { port.disconnect(); resolve(results) }, 300)
+    })
+    port.postMessage({ type: 'AXO_IMAGE', id: 7, capture: 'none', index: -1, mode: 'bad' })
+    port.postMessage({ type: 'AXO_IMAGE', id: 0, capture: 'none', index: 0, mode: 'file' })
+    port.postMessage({ type: 'AXO_METADATA', id: 3, source: { kind: 'url', url: 'javascript:alert(1)' } })
+    port.postMessage({ type: 'AXO_SYNC', extra: true })
+    port.postMessage(['AXO_CANCEL'])
+    port.postMessage({ type: 'AXO_IMAGE', id: 8, capture: 'none', index: 0, mode: 'file' })
+  })`)
+  assert.deepEqual(answers.map(({ id, error }) => [id, Boolean(error)]), [[7, true], [8, true]])
+  assert.equal(await settle(app, `new Promise((resolve) => {
+    const port = chrome.runtime.connect(${bridge}, { name: 'OTHER' })
+    port.onDisconnect.addListener(() => resolve('closed'))
+    setTimeout(() => resolve('open'), 2000)
+  })`), 'closed', 'a port with another name is closed')
+
+  // AXO packaged in the extension: same app, own origin, own service worker connection.
+  const target = await newPage(fixture + '/nofollow?view=native')
+  await until(() => evaluate(target, 'document.title.includes("Fixture /nofollow")'), 'native fixture')
+  const native = await newPage(`chrome-extension://${extensionId}/app/index.html#/tools/seo`)
+  await until(() => evaluate(native, `document.body?.textContent.includes('Connected · v${manifest.version}')`), 'native AXO connected')
+  const nativeHello = await settle(native, `new Promise((resolve) => chrome.runtime.sendMessage({ type: 'AXO_HELLO' }, resolve))`)
+  assert(nativeHello.capabilities.includes('native-app'))
+  await evaluate(native, `Array.from(document.querySelectorAll('button')).find((button) => button.textContent.trim() === 'Choose URL').click()`)
+  await until(() => evaluate(native, 'document.body.textContent.includes("Fixture /nofollow")'), 'native tab list')
+  await evaluate(native, `Array.from(document.querySelectorAll('button')).find((button) => button.textContent.includes('Fixture /nofollow')).click()`)
+  await until(() => evaluate(native, 'document.body.textContent.includes("Metadata /nofollow")'), 'native page metadata')
+  // The native page keeps its own local data; the capture was recorded there as a query variant.
+  await until(async () => (await readDatabase(native, 'axo', ['occurrences']))?.occurrences?.some(({ pageUrl, channel }) =>
+    pageUrl === fixture + '/nofollow' && channel === 'variant'), 'native asset evidence')
+  await call('Target.closeTarget', { targetId: (await call('Target.getTargetInfo', {}, native)).targetInfo.targetId })
+  console.log('Typed protocol: capabilities, strict validation and closed foreign ports; native AXO page connected, read a tab and stored evidence locally.')
+}
+
+/**
+ * The bookkeeping of extension/siteAccess.js across failures that a real Chrome does not produce on demand:
+ * the real module runs against a simulated Chrome API. Each start of the service worker imports the module
+ * again over the same stored state; a browser restart also empties storage.session.
+ */
+async function checkSiteAccessLifecycle() {
+  const listener = () => ({ calls: [], addListener(callback) { this.calls.push(callback) }, removeListener() {} })
+  let imports = 0
+  function browser(state) {
+    const area = (store) => ({
+      get: async (keys) => Object.fromEntries([keys].flat().filter((key) => key in store).map((key) => [key, structuredClone(store[key])])),
+      set: async (values) => {
+        if (store === state.local && state.failWrites) throw new Error('Storage write failed.')
+        Object.assign(store, structuredClone(values))
+      },
+    })
+    const chrome = {
+      runtime: { id: 'bridge', onMessage: listener(), getURL: (path) => `chrome-extension://bridge/${path}` },
+      windows: { onRemoved: listener(), create: async ({ url }) => { state.opened.push(url); return { id: state.opened.length } }, remove: async () => {} },
+      storage: { local: area(state.local), session: area(state.session), onChanged: listener() },
+      permissions: {
+        onAdded: listener(), onRemoved: listener(),
+        getAll: async () => ({ origins: [...state.granted] }),
+        contains: async ({ origins }) => origins.every((origin) => state.granted.has(origin)),
+        remove: async ({ origins }) => {
+          if (state.removal === 'reject') throw new Error('Chrome refused the removal.')
+          if (state.removal === 'false') return false
+          for (const origin of origins) state.granted.delete(origin)
+          for (const callback of chrome.permissions.onRemoved.calls) callback({ origins })
+          return true
+        },
+      },
+    }
+    return chrome
+  }
+  async function start(state) {
+    const chrome = browser(state)
+    globalThis.chrome = chrome
+    const module = await import(pathToFileURL(resolve('extension/siteAccess.js')).href + `?start=${++imports}`)
+    await module.accessGrants()
+    // Let this start's own work settle before a test swaps the global Chrome API for the next start.
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    return { chrome, module, message: (message) => new Promise((reply) => {
+      const answered = chrome.runtime.onMessage.calls[0](message, { id: 'bridge', url: 'chrome-extension://bridge/access.html#' + message.request }, reply)
+      if (answered !== true) setTimeout(() => reply(undefined), 50)
+    }) }
+  }
+  const restart = (state, browserToo) => start(browserToo ? Object.assign(state, { session: {} }) : state)
+  const fresh = () => ({ granted: new Set(), local: {}, session: {}, opened: [], removal: 'ok' })
+  const requestId = (state) => state.opened.at(-1).split('#')[1]
+  try {
+    // A failed or refused removal at the start of a session never turns session access into persistent access:
+    // the access stays unused and its removal is tried again at the next start.
+    for (const removal of ['false', 'reject']) {
+      const state = { ...fresh(), granted: new Set(['http://a.test/*']), local: { sessionAccess: ['http://a.test/*'] }, removal }
+      let bridge = await start(state)
+      assert.deepEqual(await bridge.module.accessGrants(), [], `ended session access is not listed (${removal})`)
+      assert.equal(await bridge.module.hasAccess('http://a.test/page'), false)
+      assert.deepEqual(state.local.endedAccess, ['http://a.test/*'])
+      // Chrome still holds the permission, so the site is blocked: no read even after a click on the tab.
+      const ended = await bridge.module.accessState('http://a.test/page')
+      assert.equal(ended.blocked, true, `ended access is blocked (${removal})`)
+      assert.equal(await bridge.module.accessLost(ended), 'http://a.test', `ended access delivers nothing (${removal})`)
+      // Ended access is not reused silently: AXO asks again, and closing the page leaves it unused.
+      const again = bridge.module.requestAccess(['http://a.test'])
+      await until(async () => state.opened.length === 1, 'ended access asked for again')
+      for (const callback of bridge.chrome.windows.onRemoved.calls) callback(1)
+      assert.equal(await again, false)
+      state.removal = 'ok'
+      bridge = await restart(state, false)
+      assert.equal(state.granted.has('http://a.test/*'), false, `removal retried (${removal})`)
+      assert.deepEqual(state.local.endedAccess, [])
+    }
+
+    // The end of a session that cannot be written keeps the old session's access blocked (also for a new
+    // "for this session" choice) and is tried again until it is verified.
+    {
+      const state = { ...fresh(), granted: new Set(['http://f.test/*']), local: { sessionAccess: ['http://f.test/*'] }, failWrites: true }
+      const bridge = await start(state)
+      assert.equal(await bridge.module.hasAccess('http://f.test/page'), false, 'unverified session end keeps access blocked')
+      assert.deepEqual(await bridge.module.accessGrants(), [])
+      assert.equal((await bridge.module.accessState('http://f.test')).blocked, true)
+      const asked = bridge.module.requestAccess(['http://f.test'])
+      await until(async () => state.opened.length === 1, 'access page while the session end is unverified')
+      assert.equal(await bridge.message({ type: 'AXO_ACCESS_CHOICE', request: requestId(state), persistent: false }), false,
+        'no session choice before the session end is verified')
+      for (const callback of bridge.chrome.windows.onRemoved.calls) callback(1)
+      assert.equal(await asked, false)
+      state.failWrites = false
+      assert.equal(await bridge.module.hasAccess('http://f.test/page'), false)
+      assert.deepEqual(state.local.endedAccess, [], 'session end retried and the access removed')
+      assert.equal(state.granted.has('http://f.test/*'), false)
+    }
+
+    // Access removed and granted again while an operation runs: the operation delivers nothing.
+    {
+      const state = { ...fresh(), granted: new Set(['http://g.test/*']) }
+      const bridge = await start(state)
+      const running = await bridge.module.accessState('http://g.test/page')
+      assert.equal(running.granted, true)
+      await bridge.chrome.permissions.remove({ origins: ['http://g.test/*'] })
+      state.granted.add('http://g.test/*')
+      assert.equal(await bridge.module.hasAccess('http://g.test/page'), true)
+      assert.equal(await bridge.module.accessLost(running), 'http://g.test', 'removal and new grant interrupt the running operation')
+      assert.equal(await bridge.module.accessLost(await bridge.module.accessState('http://g.test/page')), undefined, 'a new operation is delivered')
+    }
+
+    // A request that finishes does not drop the session choice of another one still waiting for Chrome
+    // (here from before a service worker restart): the later grant still ends with the session.
+    {
+      const state = fresh()
+      let bridge = await start(state)
+      void bridge.module.requestAccess(['http://h.test'])
+      await until(async () => state.opened.length === 1, 'first access page')
+      assert.equal(await bridge.message({ type: 'AXO_ACCESS_CHOICE', request: requestId(state), persistent: false }), true)
+      bridge = await restart(state, false)
+      const other = bridge.module.requestAccess(['http://i.test'])
+      await until(async () => state.opened.length === 2, 'second access page')
+      await bridge.message({ type: 'AXO_ACCESS_CHOICE', request: requestId(state), persistent: false })
+      await bridge.message({ type: 'AXO_ACCESS_DECIDED', request: requestId(state) })
+      assert.equal(await other, false)
+      assert(state.local.sessionAccess.includes('http://h.test/*'), 'the waiting request keeps its session choice')
+      state.granted.add('http://h.test/*')
+      assert.deepEqual(await bridge.module.accessGrants(), [{ pattern: 'http://h.test/*', persistent: false }])
+      await restart(state, true)
+      assert.equal(state.granted.has('http://h.test/*'), false, 'the late session grant ended with the session')
+    }
+
+    // Overlapping requests for the same host (partially overlapping batches): the newer one finishes while
+    // the older dialog still waits, with and without a service worker restart in between. The shared host
+    // keeps its session choice, and the older dialog's later grant ends with the session.
+    for (const workerRestart of [false, true]) {
+      const state = fresh()
+      let bridge = await start(state)
+      void bridge.module.requestAccess(['http://k.test', 'http://l.test'])
+      await until(async () => state.opened.length === 1, 'older overlapping access page')
+      assert.equal(await bridge.message({ type: 'AXO_ACCESS_CHOICE', request: requestId(state), persistent: false }), true)
+      if (workerRestart) bridge = await restart(state, false)
+      const newer = bridge.module.requestAccess(['http://k.test', 'http://m.test'])
+      await until(async () => state.opened.length === 2, 'newer overlapping access page')
+      await bridge.message({ type: 'AXO_ACCESS_CHOICE', request: requestId(state), persistent: false })
+      await bridge.message({ type: 'AXO_ACCESS_DECIDED', request: requestId(state) })
+      assert.equal(await newer, false)
+      assert(state.local.sessionAccess.includes('http://k.test/*'), `the shared host keeps its session choice (restart ${workerRestart})`)
+      state.granted.add('http://k.test/*')
+      state.granted.add('http://l.test/*')
+      assert.deepEqual(await bridge.module.accessGrants(), [
+        { pattern: 'http://k.test/*', persistent: false }, { pattern: 'http://l.test/*', persistent: false }])
+      bridge = await restart(state, true)
+      assert.deepEqual([...state.granted], [], `the late overlapping grant ended with the session (restart ${workerRestart})`)
+      assert.deepEqual(await bridge.module.accessGrants(), [])
+    }
+
+    // "For this session" is recorded before Chrome's dialog: a grant whose page closed before reporting still
+    // ends with the session. The closed page resolves the request with what Chrome granted.
+    let state = fresh()
+    let bridge = await start(state)
+    const interrupted = bridge.module.requestAccess(['http://b.test'])
+    await until(async () => state.opened.length === 1, 'access page opened')
+    assert.equal(await bridge.message({ type: 'AXO_ACCESS_CHOICE', request: requestId(state), persistent: false }), true)
+    state.granted.add('http://b.test/*')
+    for (const callback of bridge.chrome.windows.onRemoved.calls) callback(1)
+    assert.equal(await interrupted, true, 'interrupted grant resolved from Chrome')
+    assert.deepEqual(await bridge.module.accessGrants(), [{ pattern: 'http://b.test/*', persistent: false }])
+    bridge = await restart(state, true)
+    assert.equal(state.granted.has('http://b.test/*'), false, 'interrupted session grant ended with the session')
+
+    // A page that never reports and never closes (the service worker restarts meanwhile) is covered as well.
+    state = fresh()
+    bridge = await start(state)
+    void bridge.module.requestAccess(['http://c.test'])
+    await until(async () => state.opened.length === 1, 'second access page opened')
+    await bridge.message({ type: 'AXO_ACCESS_CHOICE', request: requestId(state), persistent: false })
+    state.granted.add('http://c.test/*')
+    await restart(state, true)
+    assert.equal(state.granted.has('http://c.test/*'), false, 'unreported session grant ended with the session')
+
+    // Persistent access survives a restart; a refused dialog grants nothing, and its session record ends
+    // with the session.
+    state = fresh()
+    bridge = await start(state)
+    const persistent = bridge.module.requestAccess(['http://d.test'])
+    await until(async () => state.opened.length === 1, 'persistent access page')
+    await bridge.message({ type: 'AXO_ACCESS_CHOICE', request: requestId(state), persistent: true })
+    state.granted.add('http://d.test/*')
+    await bridge.message({ type: 'AXO_ACCESS_DECIDED', request: requestId(state) })
+    assert.equal(await persistent, true)
+    const refused = bridge.module.requestAccess(['http://e.test'])
+    await until(async () => state.opened.length === 2, 'refused access page')
+    await bridge.message({ type: 'AXO_ACCESS_CHOICE', request: requestId(state), persistent: false })
+    await bridge.message({ type: 'AXO_ACCESS_DECIDED', request: requestId(state) })
+    assert.equal(await refused, false)
+    assert.deepEqual(await bridge.module.accessGrants(), [{ pattern: 'http://d.test/*', persistent: true }])
+    bridge = await restart(state, true)
+    assert.deepEqual(await bridge.module.accessGrants(), [{ pattern: 'http://d.test/*', persistent: true }])
+    assert.deepEqual([state.local.sessionAccess, state.local.endedAccess], [[], []], 'the refused session record ended with the session')
+
+    // Requests name single hosts only, at most ACCESS_BATCH of them; anything else is refused without a page.
+    const opened = state.opened.length
+    assert.equal(await bridge.module.requestAccess(['https://*.example.test']), false)
+    assert.equal(await bridge.module.requestAccess(Array.from({ length: 21 }, (_, index) => `https://h${index}.test`)), false)
+    assert.equal(state.opened.length, opened, 'no access page for a wildcard or an oversized request')
+  } finally {
+    delete globalThis.chrome
+  }
+  console.log('Site access bookkeeping: failed and refused cleanup kept blocked and retried, an unwritten session end kept blocked and retried, removal and new grant interrupted a running operation, a finishing request kept another one\'s session choice (also for an overlapping host), interrupted session grants ended with the session, persistent access kept, wildcard and oversized requests refused.')
+}
+
+/** Opens the extension's access page for the pending request. */
+async function accessPage(extensionId) {
+  let page
+  await until(async () => (page = (await call('Target.getTargets')).targetInfos
+    .find(({ url }) => url.startsWith(`chrome-extension://${extensionId}/access.html#`))), 'access page')
+  const { sessionId } = await call('Target.attachToTarget', { targetId: page.targetId, flatten: true })
+  await until(() => evaluate(sessionId, `document.querySelector('button[data-choice]')?.disabled === false`), 'access request loaded')
+  return { session: sessionId, targetId: page.targetId,
+    choose: async (choice) => {
+      await evaluate(sessionId, `document.querySelector('button[data-choice=${choice}]').scrollIntoView({ block: 'center' })`)
+      await trustedClick(sessionId, `document.querySelector('button[data-choice=${choice}]')`)
+    } }
+}
+
+async function accessPageOpen(extensionId) {
+  return (await call('Target.getTargets')).targetInfos.some(({ url }) => url.startsWith(`chrome-extension://${extensionId}/access.html`))
+}
+
+/**
+ * Web access in the headless run: the bridge copy has access only to 127.0.0.1 (bridgeWithAccess).
+ * Other sites are reported as missing access, the access page records a refusal, and AXO offers the request.
+ */
+async function checkSiteAccessHeadless(app, extensionId) {
+  assert.equal(manifest.host_permissions, undefined, 'no access to any website by default')
+  assert.deepEqual(manifest.optional_host_permissions, ['http://*/*', 'https://*/*'])
+  assert.deepEqual(manifest.permissions, ['tabs', 'scripting', 'activeTab', 'clipboardWrite', 'storage'])
+  const other = `http://localhost:${new URL(fixture).port}`
+  const subject = await newPage(fixture + '/access-fixture')
+  await until(() => evaluate(subject, 'document.title === "Access fixture"'), 'access fixture')
+  const { targetInfo: { targetId: subjectTarget } } = await call('Target.getTargetInfo', {}, subject)
+
+  await evaluate(app, `(() => {
+    const port = chrome.runtime.connect(${JSON.stringify(extensionId)}, { name: 'AXO_DATA_V2' })
+    window.axoAccessTest = { port, messages: [] }
+    port.onMessage.addListener((message) => window.axoAccessTest.messages.push(message))
+  })()`)
+  const post = (message) => evaluate(app, `window.axoAccessTest.port.postMessage(${JSON.stringify(message)})`)
+  const reply = async (type, id) => {
+    let found
+    await until(async () => (found = await evaluate(app, `window.axoAccessTest.messages.find((message) =>
+      message.type === ${JSON.stringify(type)} && message.id === ${JSON.stringify(id)})`)), `${type} ${id}`)
+    return found
+  }
+  await until(() => evaluate(app, `window.axoAccessTest.messages.some(({ type }) => type === 'AXO_ACCESS')`), 'granted access listed')
+  assert.deepEqual(await evaluate(app, `window.axoAccessTest.messages.find(({ type }) => type === 'AXO_ACCESS').grants`),
+    [{ pattern: 'http://127.0.0.1/*', persistent: true }])
+
+  // A page of another site is not opened at all; the result names the site to ask for.
+  post({ type: 'AXO_METADATA', id: 41, source: { kind: 'url', url: other + '/open' } })
+  assert.deepEqual((await reply('AXO_RESULT', 41)).result, { error: 'AXO nemá přístup k webu ' + new URL(other).host + '.', access: other })
+  assert(!(await call('Target.getTargets')).targetInfos.some(({ url }) => url.startsWith(other)), 'no tab opened without access')
+
+  // Images: the own site loads, another site without CORS reports the missing access.
+  const tabId = await evaluate(app, `window.axoAccessTest.messages.findLast(({ type }) => type === 'AXO_TABS')
+    .tabs.find(({ url }) => url.endsWith('/access-fixture')).id`)
+  post({ type: 'AXO_METADATA', id: 42, source: { kind: 'tab', tabId } })
+  const capture = (await reply('AXO_RESULT', 42)).result
+  assert.deepEqual(capture.data.images.map(({ alt }) => alt), ['own', 'other'])
+  post({ type: 'AXO_IMAGE', id: 43, capture: capture.imageCapture, index: 0, mode: 'metadata' })
+  post({ type: 'AXO_IMAGE', id: 44, capture: capture.imageCapture, index: 1, mode: 'metadata' })
+  assert.equal((await reply('AXO_IMAGE_RESULT', 43)).image.format, 'image/png')
+  assert.equal((await reply('AXO_IMAGE_RESULT', 44)).access, other)
+
+  // Site search needs access to www.o2.cz; nothing is fetched without it. Other addresses stay blocked.
+  post({ type: 'AXO_SITE_FETCH', id: 45, url: 'https://www.o2.cz/robots.txt' })
+  post({ type: 'AXO_SITE_FETCH', id: 46, url: other + '/open' })
+  assert.deepEqual([(await reply('AXO_SITE_RESULT', 45)).kind, (await reply('AXO_SITE_RESULT', 45)).access], ['access', 'https://www.o2.cz'])
+  assert.deepEqual([(await reply('AXO_SITE_RESULT', 46)).kind, (await reply('AXO_SITE_RESULT', 46)).access], ['blocked', undefined])
+
+  // Requests: only bare origins are accepted; an existing grant needs no decision; the user can refuse or close.
+  // A path, a wildcard host or more than ACCESS_BATCH sites are answered as not granted, without a page.
+  post({ type: 'AXO_ACCESS_REQUEST', id: 47, origins: [other + '/path'] })
+  post({ type: 'AXO_ACCESS_REQUEST', id: 51, origins: ['https://*.example.test'] })
+  post({ type: 'AXO_ACCESS_REQUEST', id: 52, origins: Array.from({ length: 21 }, (_, index) => `https://h${index}.example.test`) })
+  post({ type: 'AXO_ACCESS_REQUEST', id: 48, origins: ['https://127.0.0.1'.replace('https', 'http')] })
+  assert.equal((await reply('AXO_ACCESS_RESULT', 48)).granted, true)
+  for (const id of [47, 51, 52]) assert.equal((await reply('AXO_ACCESS_RESULT', id)).granted, false, `request ${id} refused`)
+  assert(!(await accessPageOpen(extensionId)), 'no access page for a malformed or granted request')
+  post({ type: 'AXO_ACCESS_REQUEST', id: 49, origins: [other] })
+  const refusal = await accessPage(extensionId)
+  assert.equal(await evaluate(refusal.session, 'document.querySelector("#hosts").textContent'), 'http://' + new URL(other).hostname)
+  await refusal.choose('deny')
+  assert.equal((await reply('AXO_ACCESS_RESULT', 49)).granted, false)
+  await until(async () => !(await accessPageOpen(extensionId)), 'access page closed after refusal')
+  post({ type: 'AXO_ACCESS_REQUEST', id: 50, origins: [other] })
+  await call('Target.closeTarget', { targetId: (await accessPage(extensionId)).targetId })
+  assert.equal((await reply('AXO_ACCESS_RESULT', 50)).granted, false)
+  post({ type: 'AXO_ACCESS_REVOKE', pattern: 'not a pattern' })
+  await evaluate(app, 'window.axoAccessTest.port.disconnect()')
+
+  // AXO offers the request where access is missing and lists the granted sites with their removal.
+  await call('Page.bringToFront', {}, app)
+  await until(() => evaluate(app, `document.body.textContent.includes('Connected · v${manifest.version}')`), 'AXO connected in front')
+  await evaluate(app, 'document.querySelector(".url-trigger").click()')
+  await evaluate(app, `const input = document.querySelector('#manual-url')
+    input.value = ${JSON.stringify(other + '/open')}; input.form.requestSubmit()`)
+  await openTool(app, 'SEO/GEO')
+  await evaluate(app, `Array.from(document.querySelectorAll('[role=tab]')).find(tab => tab.textContent.trim() === 'Metadata').click()`)
+  await until(() => evaluate(app, `document.querySelector('[data-access=${JSON.stringify(other)}] button')?.textContent.includes('Povolit přístup')`),
+    'metadata offers access to the other site')
+  await evaluate(app, 'document.querySelector(".url-trigger").click()')
+  await until(() => evaluate(app, 'document.querySelector(".url-dialog")?.textContent.includes("Access fixture")'), 'access fixture in URL picker')
+  await evaluate(app, `Array.from(document.querySelectorAll('.url-dialog button')).find(button => button.textContent.includes('Access fixture')).click()`)
+  await openTool(app, 'Obrázky')
+  await evaluate(app, `Array.from(document.querySelectorAll('[role=tab]')).find(tab => tab.textContent.trim() === 'Obrázky z webu').click()`)
+  await until(() => evaluate(app, `Boolean(document.querySelector('[role=tabpanel]:not([hidden]) [data-access=${JSON.stringify(other)}]'))`),
+    'images name the site without access')
+  // Images from 21 sites: one request asks for the first 20; a refusal leaves the request available.
+  const subjectToMany = await newPage(fixture + '/many-hosts')
+  await until(() => evaluate(subjectToMany, 'document.title === "Many hosts"'), 'many hosts fixture')
+  await call('Page.bringToFront', {}, app)
+  await evaluate(app, 'document.querySelector(".url-trigger").click()')
+  await until(() => evaluate(app, 'document.querySelector(".url-dialog")?.textContent.includes("Many hosts")'), 'many hosts in URL picker')
+  await evaluate(app, `Array.from(document.querySelectorAll('.url-dialog button')).find(button => button.textContent.includes('Many hosts')).click()`)
+  const manyButton = `document.querySelector('[role=tabpanel]:not([hidden]) [data-access] button')`
+  await until(() => evaluate(app, `${manyButton}?.textContent === 'Povolit přístup k prvním 20…'`), 'batched access request offered')
+  await evaluate(app, `${manyButton}.click()`)
+  const batch = await accessPage(extensionId)
+  assert.equal(await evaluate(batch.session, 'document.querySelectorAll("#hosts li").length'), 20)
+  await batch.choose('deny')
+  await until(() => evaluate(app, `document.querySelector('[role=tabpanel]:not([hidden]) [data-access]').textContent.includes('Přístup nebyl povolen.') &&
+    !${manyButton}.disabled`), 'refusal of a batch shown and the request available again')
+  await call('Target.closeTarget', { targetId: (await call('Target.getTargetInfo', {}, subjectToMany)).targetInfo.targetId })
+
+  await openTool(app, 'Hledání')
+  await until(() => evaluate(app, `Boolean(document.querySelector('[aria-label="Hledání"] [data-access="https://www.o2.cz"]'))`), 'search asks for www.o2.cz')
+  assert(await evaluate(app, `Array.from(document.querySelectorAll('[aria-label="Hledání"] button'))
+    .find(button => button.textContent.trim() === 'Načíst URL ze sitemap').disabled`), 'collecting waits for access')
+  await evaluate(app, `document.querySelector('header a[href="#/settings"]').click()`)
+  await until(() => evaluate(app, `document.querySelector('[data-pattern="http://127.0.0.1/*"]')?.textContent.includes('trvale')`), 'settings list the granted site')
+  await call('Target.closeTarget', { targetId: subjectTarget })
+  console.log('Site access: no default access; missing access reported for pages, cross-origin images and site search; refusal and closed request; paths, wildcard hosts and oversized requests refused; 21 sites asked for in batches; AXO offers access and lists grants.')
+}
+
+/**
+ * O2 Domain Adapter and identity upgrade: real, derived and unknown identifiers of assets and
+ * components (synthetic markup and IDs), and the conversion of a version 1 database.
+ */
+async function checkDomainIdentity(app) {
+  await evaluate(app, await domainModule())
+  const results = await settle(app, 'axoDomains.run()')
+  for (const [name, actual, expected] of results) assert.deepEqual(actual, expected, name)
+
+  // A database written by AXO with schema version 1 (Dexie stores it as IndexedDB version 10).
+  const domain = 'www.o2.cz'
+  const v1 = (key) => JSON.stringify([domain, key])
+  const page = 'https://www.o2.cz/sample'
+  const seed = {
+    assets: [
+      { id: v1('https://www.o2.cz/osobni/-a100001'), domain, key: 'https://www.o2.cz/osobni/-a100001', type: 'image', url: 'https://www.o2.cz/osobni/-a100001', firstSeenAt: 100, lastSeenAt: 300, source: 'dom' },
+      { id: v1('https://www.o2.cz/-a100001'), domain, key: 'https://www.o2.cz/-a100001', type: 'image', url: 'https://www.o2.cz/-a100001', firstSeenAt: 50, lastSeenAt: 200, source: 'dom' },
+      { id: v1('https://www.o2.cz/static/logo.svg'), domain, key: 'https://www.o2.cz/static/logo.svg', type: 'image', url: 'https://www.o2.cz/static/logo.svg', firstSeenAt: 100, lastSeenAt: 100, source: 'dom' },
+    ],
+    occurrences: [
+      { pageUrl: page, channel: 'page', assetId: v1('https://www.o2.cz/osobni/-a100001'), ordinal: 0, position: 4, domain, kind: 'image', alt: null, seenAt: 300, source: 'dom' },
+      { pageUrl: page, channel: 'page', assetId: v1('https://www.o2.cz/-a100001'), ordinal: 0, position: 1, domain, kind: 'image', alt: null, seenAt: 300, source: 'dom' },
+      { pageUrl: page, channel: 'variant', assetId: v1('https://www.o2.cz/-a100001'), ordinal: 0, position: 0, domain, kind: 'image', alt: null, seenAt: 200, source: 'dom' },
+      { pageUrl: page, channel: 'page', assetId: v1('https://www.o2.cz/static/logo.svg'), ordinal: 0, position: 2, domain, kind: 'image', alt: null, seenAt: 300, source: 'dom' },
+    ],
+  }
+  await settle(app, `new Promise((resolve, reject) => {
+    const removal = indexedDB.deleteDatabase('axo')
+    removal.onerror = () => reject(removal.error)
+    removal.onsuccess = () => {
+      const request = indexedDB.open('axo', 10)
+      request.onupgradeneeded = () => {
+        const db = request.result
+        db.createObjectStore('pages', { keyPath: 'url' })
+        db.createObjectStore('assets', { keyPath: 'id' }).createIndex('domain', 'domain')
+        const occurrences = db.createObjectStore('occurrences', { keyPath: ['pageUrl', 'channel', 'assetId', 'ordinal'] })
+        occurrences.createIndex('[pageUrl+channel]', ['pageUrl', 'channel'])
+        occurrences.createIndex('assetId', 'assetId')
+        db.createObjectStore('captures', { keyPath: 'pageUrl' })
+        db.createObjectStore('meta', { keyPath: 'key' })
+      }
+      request.onsuccess = () => {
+        const transaction = request.result.transaction(['assets', 'occurrences'], 'readwrite')
+        const seed = ${JSON.stringify(seed)}
+        for (const asset of seed.assets) transaction.objectStore('assets').put(asset)
+        for (const entry of seed.occurrences) transaction.objectStore('occurrences').put(entry)
+        transaction.oncomplete = () => { request.result.close(); resolve(true) }
+        transaction.onerror = () => reject(transaction.error)
+      }
+      request.onerror = () => reject(request.error)
+    }
+  })`)
+  await call('Page.reload', {}, app)
+  await until(() => evaluate(app, 'Boolean(document.querySelector("header nav"))'), 'reloaded AXO after the version 1 database')
+  let upgraded
+  await until(async () => {
+    upgraded = await settle(app, `new Promise((resolve) => {
+      const request = indexedDB.open('axo')
+      request.onsuccess = () => { const version = request.result.version; request.result.close(); resolve(version) }
+      request.onerror = () => resolve(0)
+    })`) >= 20 ? await readDatabase(app, 'axo', ['assets', 'occurrences']) : undefined
+    return upgraded
+  }, 'database upgraded to version 2')
+  const real = JSON.stringify([domain, 'a100001'])
+  assert.deepEqual(upgraded.assets.map(({ id, identity, identitySource, firstSeenAt, lastSeenAt }) =>
+    `${id} ${identity} ${identitySource} ${firstSeenAt}-${lastSeenAt}`).sort(), [
+    `${JSON.stringify([domain, 'https://www.o2.cz/static/logo.svg'])} derived url 100-100`,
+    `${real} real o2:url-path 50-300`,
+  ].sort())
+  assert.deepEqual(upgraded.occurrences.map(({ channel, assetId, ordinal, position }) =>
+    `${channel} ${assetId === real ? 'a100001' : 'logo'} #${ordinal} @${position}`).sort(), [
+    'page a100001 #0 @1', 'page a100001 #1 @4', 'page logo #0 @2', 'variant a100001 #0 @0',
+  ], 'every occurrence survives the merge, renumbered by position')
+  console.log('O2 adapter classified real, derived and unknown asset and component identifiers; a version 1 database was upgraded without losing occurrences.')
+}
+
+/**
+ * Live public O2 pages (opt-in, needs internet): how many images and components have real, derived or
+ * unknown identifiers. Prints counts only.
+ */
+async function checkPublicIdentifiers() {
+  const code = await domainModule()
+  for (const path of ['/', '/osobni/oneplay', '/osobni/internet']) {
+    const page = await newPage('https://www.o2.cz' + path)
+    await until(() => evaluate(page, 'document.readyState === "complete" && document.images.length > 10'), `www.o2.cz${path}`)
+    await delay(2000)
+    await evaluate(page, code)
+    const result = await evaluate(page, 'axoDomains.inspectIdentifiers(document)')
+    assert.equal(result.adapter, 'o2')
+    assert(result.images.real > 0, 'public O2 images carry real asset IDs')
+    assert(result.components.real > 0, 'public O2 components carry real IDs')
+    console.log(`www.o2.cz${path}: images ${JSON.stringify(result.images)}, components ${JSON.stringify(result.components)}`)
+  }
+}
+
+/** Only the shared data layer: asset evidence from page captures and migration of the local index. */
+async function checkDataOnly() {
+  const { id } = await call('Extensions.loadUnpacked', { path: await bridgeWithAccess() })
+  const existing = await newPage(fixture + '/open')
+  await until(() => evaluate(existing, 'document.title.includes("Fixture /open")'), 'open fixture')
+  const app = await newPage(appUrl, true)
+  const click = (predicate) => evaluate(app, `Array.from(document.querySelectorAll('button')).find(b => ${predicate}).click()`)
+  await until(() => evaluate(app, 'Boolean(document.querySelector("main > .dashboard"))'), 'dashboard')
+  await click('b.textContent.trim() === "Choose URL"')
+  await until(() => evaluate(app, 'document.body.textContent.includes("Fixture /open")'), 'tab list')
+  await click('b.textContent.includes("Fixture /open")')
+  for (const path of ['/open', '/changed', '/manual']) {
+    if (path !== '/open') await call('Page.navigate', { url: fixture + path }, existing)
+    await until(async () => (await readDatabase(app, 'axo', ['occurrences']))?.occurrences?.some(({ pageUrl }) => pageUrl === fixture + path), 'stored ' + path)
+  }
+  await checkAssetEvidence(app)
+  await checkOccurrenceWrites(app)
+  await checkSiteSearch(app, click)
+  await checkExtensionFoundation(app, id)
+  await checkDomainIdentity(app)
+  await checkSiteAccessLifecycle()
+  await checkSiteAccessHeadless(app, id)
+}
+
+/** Two real origins in the runner's disposable Chrome profile. Use the same archive, controls and
+ * package as the operator; leave the legacy writer's database untouched for the rollback check. */
+async function checkTransfer() {
+  const zip = resolve(`AXO-Extension-v${manifest.version}.zip`)
+  const unpacked = join(profile, 'installed')
+  await mkdir(unpacked)
+  execFileSync('unzip', ['-q', zip, '-d', unpacked])
+  const installed = await call('Extensions.loadUnpacked', { path: unpacked })
+  assert.equal(installed.id, bridgeId)
+  const source = await newPage(appUrl + 'next/?transfer', true)
+  const dest = await newPage(nativeUrl + '?transfer')
+  const page = (url, title) => ({ url: 'https://example.test/' + url, title, status: 'ok', origin: 'custom' })
+  const shared = page('a', 'core'), oldOnly = page('b', 'removed in core'), coreOnly = page('c', 'removed in legacy')
+  const old = [{ ...shared, title: 'legacy' }, oldOnly]
+  const state = { sitemaps: ['https://example.test/map.xml'], updatedAt: 12 }
+  const button = (app, label) => evaluate(app, `[...document.querySelectorAll('button')].find(b => b.textContent === ${JSON.stringify(label)}).click()`)
+  await until(() => evaluate(source, 'Boolean(document.querySelector("fieldset button"))'), 'Pages transfer')
+  await button(source, 'Porovnat indexy')
+  await until(() => evaluate(source, 'document.body.textContent.includes("Uložit export")'), 'empty source')
+  await settle(source, `new Promise((resolve, reject) => {
+    const req = indexedDB.open('axo-site-search', 1)
+    req.onupgradeneeded = () => { req.result.createObjectStore('pages', {keyPath:'url'}); req.result.createObjectStore('state') }
+    req.onsuccess = () => {
+      const tx = req.result.transaction(['pages','state'], 'readwrite')
+      for (const row of ${JSON.stringify(old)}) tx.objectStore('pages').add(row)
+      tx.objectStore('state').put(${JSON.stringify(state)}, 'state')
+      tx.oncomplete = () => { req.result.close(); resolve(true) }; tx.onabort = () => reject(tx.error)
+    }
+  })`)
+  const summary = () => evaluate(source, 'document.querySelector("fieldset [aria-live]")?.textContent')
+  await button(source, 'Porovnat indexy')
+  await until(() => evaluate(source, 'document.body.textContent.includes("1 / 3")'), 'legacy pages and sitemap with empty core')
+  assert.equal(await summary(), undefined)
+  await button(source, 'Vše podle 0.1')
+  assert.equal(await summary(), 'Stránky v exportu: 2 · Vyřazené stránky: 0')
+  await button(source, 'Vše podle 0.2')
+  assert.equal(await summary(), 'Stránky v exportu: 0 · Vyřazené stránky: 2')
+  const evidence = {
+    assets: [{ id: 'asset', domain: 'example.test', key: 'key', type: 'image' }],
+    captures: [{ pageUrl: shared.url, replacedAt: 12 }],
+    occurrences: [{ pageUrl: shared.url, assetId: 'asset', ordinal: 0, channel: 'page' }],
+    pages: [shared, coreOnly], meta: [{ key: 'search.state', value: { updatedAt: 4 } }],
+  }
+  await settle(source, `new Promise((resolve, reject) => {
+    const req = indexedDB.open('axo')
+    req.onsuccess = () => {
+      const seed = ${JSON.stringify(evidence)}
+      const tx = req.result.transaction(Object.keys(seed), 'readwrite')
+      for (const [table, rows] of Object.entries(seed)) for (const row of rows) tx.objectStore(table).add(row)
+      tx.oncomplete = () => { req.result.close(); resolve(true) }; tx.onabort = () => reject(tx.error)
+    }
+  })`)
+  await evaluate(source, 'localStorage.setItem("axo.color-picker.history", \'["#abcdef"]\')')
+  await button(source, 'Porovnat indexy')
+  await until(() => evaluate(source, 'document.body.textContent.includes("1 / 4")'), 'differences')
+  for (const [i, side] of ['core', 'core', 'legacy', 'legacy'].entries()) {
+    await evaluate(source, `document.querySelectorAll('input[type=radio]')[${side === 'core' ? 1 : 0}].click()`)
+    if (i < 3) await button(source, 'Další')
+  }
+  assert.equal(await summary(), 'Stránky v exportu: 1 · Vyřazené stránky: 2')
+  await evaluate(source, 'localStorage.setItem("axo.dashboard.layout.v1", "[]")')
+  await button(source, 'Uložit export')
+  await until(() => evaluate(source, 'document.querySelector("[role=status]").textContent.includes("Zdroj se od porovnání změnil")'), 'late source write blocked')
+  await evaluate(source, 'localStorage.removeItem("axo.dashboard.layout.v1")')
+  await call('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: profile })
+  await button(source, 'Uložit export')
+  const file = join(profile, 'axo-transfer.json')
+  await until(() => readFile(file).then(() => true, () => false), 'transfer file')
+  const envelope = JSON.parse(await readFile(file, 'utf8'))
+  const damaged = join(profile, 'damaged.json')
+  await writeFile(damaged, JSON.stringify({ ...envelope, sha256: 'wrong' }))
+  async function upload(path, status) {
+    const { root } = await call('DOM.getDocument', {}, dest)
+    const { nodeId } = await call('DOM.querySelector', { nodeId: root.nodeId, selector: 'input[type=file]' }, dest)
+    await call('DOM.setFileInputFiles', { nodeId, files: [path] }, dest)
+    await until(() => evaluate(dest, `document.querySelector('[role=status]').textContent.includes(${JSON.stringify(status)})`), status)
+  }
+  await upload(damaged, 'poškozený')
+  await evaluate(dest, `Storage.prototype.setItem = () => { throw new Error('test interruption') }`)
+  await upload(file, 'test interruption')
+  assert((await readDatabase(dest, 'axo', ['meta'])).meta.some(row => row.key === 'transfer.pending-preferences'))
+  await call('Page.navigate', { url: nativeUrl }, dest)
+  await until(() => evaluate(dest, 'Boolean(document.querySelector("header nav"))'), 'preferences recovered before native app mounted')
+
+  const expected = { ...evidence, pages: [shared], meta: [{ key: 'search.state', value: state }] }
+  assert.deepEqual(await readDatabase(dest, 'axo', Object.keys(expected)), expected)
+  assert.equal(await evaluate(dest, 'localStorage.getItem("axo.color-picker.history")'), '["#abcdef"]')
+  await call('Page.navigate', { url: nativeUrl + '?transfer' }, dest)
+  await until(() => evaluate(dest, 'Boolean(document.querySelector("input[type=file]"))'), 'returned to transfer')
+  await upload(file, 'Přenos ověřen')
+  // An unrelated target write must survive a retry.
+  await settle(dest, `new Promise(resolve => {
+    const req = indexedDB.open('axo'); req.onsuccess = () => {
+      const tx = req.result.transaction('pages', 'readwrite')
+      tx.objectStore('pages').add(${JSON.stringify(coreOnly)})
+      tx.oncomplete = () => { req.result.close(); resolve(true) }
+    }
+  })`)
+  await upload(file, 'jiná data')
+  assert.deepEqual((await readDatabase(dest, 'axo', ['pages'])).pages, [shared, coreOnly])
+  await call('Target.closeTarget', { targetId: (await call('Target.getTargetInfo', {}, dest)).targetInfo.targetId })
+  // Unpacked update in-place, same manifest key and directory, new version and changed app payload.
+  const nextVersion = manifest.version.replace(/\d+$/, patch => String(Number(patch) + 1))
+  await writeFile(join(unpacked, 'manifest.json'), JSON.stringify({ ...manifest, version: nextVersion }))
+  const index = join(unpacked, 'app/index.html')
+  await writeFile(index, (await readFile(index, 'utf8')).replace('<title>AXO</title>', '<title>AXO update fixture</title>'))
+  assert.equal((await call('Extensions.loadUnpacked', { path: unpacked })).id, bridgeId)
+  const updated = await newPage(nativeUrl)
+  await until(() => evaluate(updated, `document.title === 'AXO update fixture' && document.body.textContent.includes('Connected · v${nextVersion}')`), 'updated packaged app')
+  assert.deepEqual(await readDatabase(updated, 'axo', Object.keys(expected)), { ...expected, pages: [shared, coreOnly] })
+  assert.equal(await evaluate(updated, 'localStorage.getItem("axo.color-picker.history")'), '["#abcdef"]')
+  await call('Page.reload', {}, source)
+  await until(() => evaluate(source, 'Boolean(document.querySelector("fieldset button"))'), 'reopened source')
+  assert.deepEqual(await readDatabase(source, 'axo-site-search', ['pages', 'state']), { pages: old, state: [state] })
+  assert.deepEqual(await readDatabase(source, 'axo', Object.keys(evidence)), evidence)
+  assert.equal(await evaluate(source, 'localStorage.getItem("axo.color-picker.history")'), '["#abcdef"]')
+  // Resume the old writer using its actual version and store key paths after the acceptance window.
+  await settle(source, `new Promise((resolve, reject) => {
+    const req = indexedDB.open('axo-site-search', 1)
+    req.onerror = () => reject(req.error)
+    req.onsuccess = () => {
+      const tx = req.result.transaction('pages', 'readwrite')
+      tx.objectStore('pages').put(${JSON.stringify(coreOnly)})
+      tx.oncomplete = () => { req.result.close(); resolve(true) }; tx.onabort = () => reject(tx.error)
+    }
+  })`)
+  assert.deepEqual((await readDatabase(source, 'axo-site-search', ['pages'])).pages, [...old, coreOnly])
+  console.log('Verified Pages export, both deletion decisions, edit and sitemap choices, exact native data, preferences, retry, conflict refusal, update and rollback source.')
 }
 
 const cutoff = setTimeout(() => browser.kill('SIGTERM'), 120000)
 try {
   const checks = async () => {
+    if (process.env.AXO_CORE_ONLY) {
+      await checkTransfer()
+      await checkConverter(nativeUrl)
+      await checkEditor(nativeUrl)
+      return checkQr({ appUrl: nativeUrl, profile, newPage, evaluate, call, until, trustedClick, openTool })
+    }
     if (process.env.AXO_LEGACY_BRIDGE) return checkLegacyVisibility()
     if (process.env.AXO_PUBLIC_IMAGES) return checkPublicImages()
+    if (process.env.AXO_PUBLIC_IDS) return checkPublicIdentifiers()
     if (process.env.AXO_SCREENSHOT_ONLY) {
       await checkScreenshots()
       await checkColorPicker()
+      await checkSiteAccess()
       return checkColorPickerOnTab()
     }
     if (process.env.AXO_EDITOR_ONLY) return checkEditor()
-    if (process.env.AXO_QR_ONLY) return checkQr({ appUrl, profile, newPage, evaluate, call, until, trustedClick })
+    if (process.env.AXO_DATA_ONLY) return checkDataOnly()
+    if (process.env.AXO_QR_ONLY) return checkQr({ appUrl, profile, newPage, evaluate, call, until, trustedClick, openTool })
     await checkConverter()
     if (!process.env.AXO_CONVERTER_ONLY) {
       await checkHeaderClock()
-      await checkQr({ appUrl, profile, newPage, evaluate, call, until, trustedClick })
+      await checkRoutes()
+      await checkQr({ appUrl, profile, newPage, evaluate, call, until, trustedClick, openTool })
       await checkEditor()
       await run()
     }

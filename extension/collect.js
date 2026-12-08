@@ -154,7 +154,7 @@ export async function collectMetadata(expectedUrl) {
   const imageElements = Array.from(document.images)
   if (imageElements.length > maxItems) truncated = true
   const candidates = imageElements.slice(0, maxItems).map((image) => ({
-    image, visible: isVisible(image), loading: image.loading === 'lazy' ? 'lazy' : 'eager',
+    image, visible: isVisible(image), loading: /** @type {'lazy' | 'eager'} */ (image.loading === 'lazy' ? 'lazy' : 'eager'),
   }))
 
   // Resolve native lazy candidates below the fold without scrolling the page.
@@ -327,7 +327,7 @@ export async function collectMetadata(expectedUrl) {
         return {
           value: animated ? (served ? text(served.textContent?.replace(/\s+/g, ' '), 100) : '') : visibleText(number),
           label: visibleText(item.querySelector('.d3-tariff__feature__item__title')),
-          source: animated ? (served ? 'html' : 'unavailable') : 'page',
+          source: /** @type {'page' | 'html' | 'unavailable'} */ (animated ? (served ? 'html' : 'unavailable') : 'page'),
         }
       }).slice(0, 24),
       lines,
@@ -336,6 +336,9 @@ export async function collectMetadata(expectedUrl) {
 
   return {
     url: httpUrl(location.href),
+    // The query is removed from url; this only says whether one existed, so pages that differ only by
+    // their query are known to share one url without revealing the query itself.
+    hasQuery: location.search.length > 1,
     title: text(document.title),
     metaTitle: meta('title') || text(document.title),
     description: meta('description'),

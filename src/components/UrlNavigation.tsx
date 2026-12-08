@@ -1,6 +1,6 @@
 import { useRef, useState, type FormEvent } from 'react'
 
-import type { BrowserTab, PageSelection } from '../lib/bridge'
+import type { BrowserTab, PageSelection } from '../core/bridge/bridge'
 
 export type IndexStatus = `${'index' | 'noindex'}/${'follow' | 'nofollow'}` | 'Neznámý stav'
 

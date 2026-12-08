@@ -51,7 +51,7 @@
   color: #171717;
 }
 
-button:focus-visible {
+button:focus-visible, a:focus-visible {
   outline: 2px solid #171717;
   outline-offset: 3px;
 }
@@ -100,6 +100,11 @@ button:focus-visible {
   padding: clamp(16px, 3vh, 36px) var(--gutter);
 }
 
+.main-content:has(> .tools-navigation) {
+  align-content: start;
+  row-gap: 12px;
+}
+
 .app-shell:has(> .main-content > .dashboard) {
   block-size: 100dvh;
   grid-template-rows: auto minmax(0, 1fr);
@@ -112,7 +117,41 @@ button:focus-visible {
 .dashboard {
   position: relative;
   display: grid;
-  grid-template-rows: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  gap: var(--gap);
+}
+
+.dashboard-top {
+  display: grid;
+  grid-template-columns: minmax(200px, 1fr) minmax(0, 2fr);
+  gap: var(--gap);
+}
+
+.office-mascot {
+  position: absolute;
+  inset-inline-end: 12px;
+  inset-block-start: 50%;
+  translate: 0 -50%;
+  width: 52px;
+  height: 52px;
+}
+
+.dashboard-detail {
+  margin-block-start: 6px;
+  font-size: 13px;
+  color: #525252;
+}
+
+.dashboard-quick-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+}
+
+.dashboard-quick-tools .nav-item {
+  min-height: 30px;
+  font-size: 13px;
 }
 
 .dashboard-edit-control {
@@ -131,33 +170,43 @@ button:focus-visible {
 }
 
 .widget-grid {
-  /* Keep the original row minimums unless the available height is smaller. */
-  --row-space: max(0px, calc(100% - 2 * var(--gap)));
   display: grid;
-  /* Four equal tracks: spans of two keep widgets 01, 02, 03 and 05 at half width. */
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  grid-template-rows:
-    minmax(min(110px, calc(var(--row-space) * 110 / 280)), 1.25fr)
-    repeat(2, minmax(min(85px, calc(var(--row-space) * 85 / 280)), 1fr));
-  grid-template-areas:
-    "w01 w01 w02 w02"
-    "w03 w03 w04 w06"
-    "w05 w05 w04 w06";
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-rows: repeat(2, minmax(0, 1fr));
   gap: var(--gap);
 }
 
-.widget-grid > .widget:nth-child(1) { grid-area: w01; }
-.widget-grid > .widget:nth-child(2) { grid-area: w02; }
-.widget-grid > .widget:nth-child(3) { grid-area: w03; }
-.widget-grid > .widget:nth-child(4) { grid-area: w04; }
-.widget-grid > .widget:nth-child(5) { grid-area: w05; }
-.widget-grid > .widget:nth-child(6) { grid-area: w06; }
+@media (max-width: 720px), (max-height: 520px) {
+  .app-shell:has(> .main-content > .dashboard) {
+    block-size: auto;
+  }
+
+  .dashboard {
+    grid-template-rows: auto auto auto;
+  }
+
+  .widget-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-auto-rows: minmax(106px, 1fr);
+    grid-template-rows: none;
+  }
+}
+
+@media (max-width: 480px) {
+  .dashboard-top {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
 
 .widget {
   padding: clamp(12px, 1.5vw, 20px);
   border: 1px solid var(--border);
   border-radius: var(--radius);
   background: #fff;
+}
+
+.dashboard .dashboard-office {
+  padding-inline-end: 72px;
 }
 
 .widget-tool-button:hover {

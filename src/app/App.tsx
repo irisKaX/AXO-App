@@ -1,0 +1,41 @@
+import { useState } from 'react'
+import type { PageSelection } from '../core/bridge/bridge'
+import { useColorBridge } from '../core/bridge/colorBridge'
+import { useCurrentPage } from '../core/page/useCurrentPage'
+import { Dashboard } from '../modules/dashboard/Dashboard'
+import { Settings } from '../modules/settings/Settings'
+import { Workspace } from '../modules/workspace/Workspace'
+import type { SearchIndex } from '../tools/search/siteSearch'
+import { AppShell } from './AppShell'
+import { ToolScreens } from './ToolScreens'
+import { navigate, useRoute } from './routes'
+
+export function App() {
+  const route = useRoute()
+  const { selectPage, tabs, port, url, indexStatus, page } = useCurrentPage()
+  const colorBridge = useColorBridge(port)
+  const [colorAction, setColorAction] = useState<HTMLDivElement | null>(null)
+  const [dashboardSearch, setDashboardSearch] = useState<{ query: string }>()
+  const [searchIndex, setSearchIndex] = useState<SearchIndex>({ status: 'loading' })
+
+  function searchFromDashboard(query: string) {
+    setDashboardSearch({ query })
+    navigate('/tools/search')
+  }
+
+  function onSelectPage(source: PageSelection) {
+    selectPage(source)
+    if (route.section === '/dashboard' || route.section === '/settings') navigate('/tools/seo')
+  }
+
+  return (
+    <AppShell colorBridge={colorBridge} colorAction={colorAction} section={route.section} url={url} tabs={tabs}
+      onSelectPage={onSelectPage} indexStatus={indexStatus}>
+      {route.section === '/dashboard' && <Dashboard connection={page.connection} searchIndex={searchIndex} onSearch={searchFromDashboard} />}
+      {route.section === '/workspace' && <Workspace />}
+      {route.section === '/settings' && <Settings connection={page.connection} access={page.access} />}
+      <ToolScreens route={route} page={page} url={url} port={port} colorAction={setColorAction}
+        dashboardSearch={dashboardSearch} onIndexChange={setSearchIndex} />
+    </AppShell>
+  )
+}

@@ -20,6 +20,7 @@
   },
   "include": [
     "src",
-    "extension/background.js"
+    "extension/background.js",
+    "extension/access.js"
   ]
 }
