@@ -60,19 +60,38 @@ function removeEnded() {
   })
 }
 
-// A new browser session (storage.session is empty) ends the access of the previous one.
-const ready = locked(async () => {
-  const { accessSession } = await chrome.storage.session.get('accessSession')
-  if (accessSession) return
-  await updateLists(({ session, ended }) => ({ session: [], ended: [...ended, ...session] }))
-  await chrome.storage.session.set({ accessSession: true })
-}).catch(() => {}).then(removeEnded).catch(() => {})
+// A new browser session (storage.session is empty) ends the access of the previous one. Until that
+// transition is written and read back, every session and ended pattern counts as no access and the
+// transition is tried again on the next check (fail closed: a failed write never keeps old access).
+let sessionStarted = false
+/** @returns {Promise<boolean>} whether the transition to the current session is verified */
+function startSession() {
+  if (sessionStarted) return Promise.resolve(true)
+  return locked(async () => {
+    if (sessionStarted) return
+    const { accessSession } = await chrome.storage.session.get('accessSession')
+    if (!accessSession) {
+      await updateLists(({ session, ended }) => ({ session: [], ended: [...ended, ...session] }))
+      if ((await lists()).session.length) throw new Error('Session access was not ended.')
+      await chrome.storage.session.set({ accessSession: true })
+    }
+    sessionStarted = true
+  }).then(() => removeEnded().catch(() => {})).then(() => true, () => sessionStarted)
+}
+void startSession()
+
+/** Patterns that count as no access even while Chrome still reports them. */
+async function blockedPatterns() {
+  const started = await startSession()
+  const { session, ended } = await lists()
+  return started ? ended : [...ended, ...session]
+}
 
 /** @returns {Promise<import('./protocol.js').AccessGrant[]>} */
 export async function accessGrants() {
-  await ready
-  const [granted, { session, ended }] = await Promise.all([grantedPatterns(), lists()])
-  return granted.filter((pattern) => !ended.includes(pattern)).sort()
+  const blocked = await blockedPatterns()
+  const [granted, { session }] = await Promise.all([grantedPatterns(), lists()])
+  return granted.filter((pattern) => !blocked.includes(pattern)).sort()
     .map((pattern) => ({ pattern, persistent: !session.includes(pattern) }))
 }
 
@@ -88,12 +107,16 @@ export function watchAccess(listener) {
   return () => { listeners.delete(listener) }
 }
 
-/** @param {string[]} patterns */
+/** Fails closed: an unreadable state is no access. @param {string[]} patterns */
 async function allGranted(patterns) {
-  await ready
-  const [granted, { ended }] = await Promise.all([
-    chrome.permissions.contains({ origins: patterns }).catch(() => false), lists()])
-  return granted && !patterns.some((pattern) => ended.includes(pattern))
+  try {
+    // Chrome is asked only after the session state is settled, never alongside a running transition.
+    const blocked = await blockedPatterns()
+    if (patterns.some((pattern) => blocked.includes(pattern))) return false
+    return await chrome.permissions.contains({ origins: patterns })
+  } catch {
+    return false
+  }
 }
 
 /** Whether Data Bridge may read the address without the user's click on the tab. @param {string | undefined} address */
@@ -106,6 +129,38 @@ export async function hasAccess(address) {
 export async function missingAccess(address) {
   const origin = webOrigin(address)
   return origin && !(await hasAccess(origin)) ? origin : undefined
+}
+
+/** Removals per pattern while this service worker runs: an operation spans no restart. @type {Map<string, number>} */
+const removals = new Map()
+
+/**
+ * @typedef {{ origin?: string, granted: boolean, blocked: boolean, removals: number }} AccessState
+ * `blocked`: Chrome still holds the permission but AXO ended it (or cannot confirm it), so the site must
+ * not be read at all, not even after the user's click on the tab.
+ */
+
+/** The access an operation starts with. @param {string | undefined} address @returns {Promise<AccessState>} */
+export async function accessState(address) {
+  const origin = webOrigin(address)
+  if (!origin) return { origin, granted: false, blocked: false, removals: 0 }
+  const pattern = originPattern(origin)
+  const before = removals.get(pattern) ?? 0
+  const granted = await allGranted([pattern])
+  const blocked = !granted && await chrome.permissions.contains({ origins: [pattern] }).catch(() => true)
+  return { origin, granted, blocked, removals: before }
+}
+
+/**
+ * The origin whose data must not be delivered: access the operation used was removed (also when granted
+ * again since), or the site became blocked. Undefined when delivery is allowed.
+ * @param {AccessState} start
+ */
+export async function accessLost(start) {
+  if (!start.origin) return undefined
+  const now = await accessState(start.origin)
+  if (now.blocked || (start.granted && (!now.granted || now.removals !== start.removals))) return start.origin
+  return undefined
 }
 
 /**
@@ -135,7 +190,7 @@ export async function requestAccess(origins) {
 
 /**
  * Ends a request with what Chrome reports, also when the page closed before reporting the decision.
- * Session entries that were prepared but not granted are dropped.
+ * Its session entries that were prepared but not granted are dropped.
  * @param {string} id
  */
 async function finish(id) {
@@ -143,9 +198,12 @@ async function finish(id) {
   if (!request) return
   pending.delete(id)
   if (request.windowId !== undefined) void chrome.windows.remove(request.windowId).catch(() => {})
+  // Only this request's own intents are dropped: another request (also one from before a worker restart)
+  // may still be waiting for Chrome's dialog.
   await locked(async () => {
     const granted = await grantedPatterns().catch(() => undefined)
-    if (granted) await updateLists(({ session, ended }) => ({ session: session.filter((pattern) => granted.includes(pattern)), ended }))
+    if (granted) await updateLists(({ session, ended }) => ({
+      session: session.filter((pattern) => granted.includes(pattern) || !request.patterns.includes(pattern)), ended }))
   }).catch(() => {})
   request.resolve(await allGranted(request.patterns))
 }
@@ -158,7 +216,7 @@ async function finish(id) {
 function prepare(id, persistent) {
   const request = pending.get(id)
   if (!request) return Promise.resolve(false)
-  return locked(async () => {
+  return startSession().then((started) => started && locked(async () => {
     const granted = await grantedPatterns()
     await updateLists(({ session, ended }) => {
       const chosen = persistent ? [] : request.patterns.filter((pattern) =>
@@ -169,7 +227,7 @@ function prepare(id, persistent) {
       }
     })
     return true
-  })
+  }))
 }
 
 /** Removes access; persistent and session access alike. @param {string} pattern */
@@ -213,6 +271,7 @@ export function onAccessRemoved(listener) {
 
 chrome.permissions.onAdded.addListener(() => { void broadcast() })
 chrome.permissions.onRemoved.addListener(({ origins = [] }) => {
+  for (const pattern of origins) removals.set(pattern, (removals.get(pattern) ?? 0) + 1)
   for (const listener of removalListeners) listener(origins)
   void locked(() => updateLists(({ session, ended }) => ({
     session: session.filter((pattern) => !origins.includes(pattern)),

@@ -4,7 +4,7 @@ import { attachScreenshots, grantScreenshot } from './screenshots.js'
 import { readImage } from './webImages.js'
 import { fetchSitePage, SiteError, siteOrigin } from './sitePages.js'
 import { CAPABILITIES, HOSTED_APP, NATIVE_APP, parseAppMessage, PORT_NAME, PROTOCOL } from './protocol.js'
-import { hasAccess, missingAccess, onAccessRemoved, requestAccess, revokeAccess, watchAccess } from './siteAccess.js'
+import { accessLost, accessState, missingAccess, onAccessRemoved, requestAccess, revokeAccess, watchAccess } from './siteAccess.js'
 import { patternCovers } from './protocol.js'
 
 const appUrl = new URL(HOSTED_APP)
@@ -113,7 +113,9 @@ async function readTab(tabId, signal, waitForNavigation = false) {
     if (tab.status === 'complete' && !tab.pendingUrl && !(waitForNavigation && tab.url === 'about:blank')) {
       if (!tab.url || !pageUrl(tab.url)) throw new PageError('This page cannot be analyzed.')
       // Read with the site's access (not only the user's click on the tab): delivery checks it again.
-      const withAccess = await hasAccess(tab.url)
+      // Access AXO ended but Chrome still holds is never used, not even after a click on the tab.
+      const access = await accessState(tab.url)
+      if (access.blocked && access.origin) throw noAccess(access.origin)
       let injection
       try {
         [injection] = await chrome.scripting.executeScript({
@@ -129,7 +131,7 @@ async function readTab(tabId, signal, waitForNavigation = false) {
       signal.throwIfAborted()
       const current = await chrome.tabs.get(tabId)
       if (injection?.result?.url && current.url === tab.url && !current.pendingUrl) {
-        return { data: injection.result, capturedAt: Date.now(), withAccess }
+        return { data: injection.result, capturedAt: Date.now(), access: [access] }
       }
       throw new PageError('The page changed while it was being read.')
     }
@@ -144,9 +146,10 @@ async function readSource(source, signal, windowId) {
     if (temporaryTabs.has(source.tabId)) throw new PageError('This tab is unavailable.')
     return readTab(source.tabId, signal)
   }
-  // A page opened from an address can only be read with access to its site.
-  const origin = await missingAccess(source.url)
-  if (origin) throw noAccess(origin)
+  // A page opened from an address can only be read with access to its site; delivery checks that this
+  // access was not removed while the page loaded.
+  const started = await accessState(source.url)
+  if (!started.granted) throw noAccess(started.origin ?? source.url)
 
   const tab = await chrome.tabs.create({ active: false, url: 'about:blank', windowId })
   if (tab.id === undefined) throw new PageError('Chrome could not open the URL.')
@@ -169,7 +172,8 @@ async function readSource(source, signal, windowId) {
   try {
     signal.throwIfAborted()
     await chrome.tabs.update(tabId, { url: source.url })
-    return await readTab(tabId, signal, true)
+    const read = await readTab(tabId, signal, true)
+    return { ...read, access: [started, ...read.access] }
   } finally {
     signal.removeEventListener('abort', cancel)
     await close()
@@ -290,10 +294,12 @@ function serve(port) {
         return
       }
       snapshot.pending++
-      hasAccess(url).then((withAccess) => readImage(url, mode, snapshot.controller.signal).then(
+      accessState(url).then((start) => start.blocked
+        ? send({ type: 'AXO_IMAGE_RESULT', id, error: 'Obrázek se nepodařilo načíst.', access: start.origin })
+        : readImage(url, mode, snapshot.controller.signal).then(
         async (image) => {
-          // Access removed while the image loaded: the file is not delivered.
-          const access = withAccess ? await missingAccess(url) : undefined
+          // Access removed while the image loaded (also when granted again since): the file is not delivered.
+          const access = await accessLost(start)
           send(access ? { type: 'AXO_IMAGE_RESULT', id, error: 'Obrázek se nepodařilo načíst.', access } : { type: 'AXO_IMAGE_RESULT', id, image })
         },
         async () => {
@@ -378,9 +384,10 @@ function serve(port) {
     signal.addEventListener('abort', () => clearTimeout(timer), { once: true })
 
     readSource(source, signal, port.sender?.tab?.windowId).then(
-      async ({ withAccess, ...result }) => {
-        // Access removed during the read: the page is not delivered and AXO asks again.
-        const access = withAccess ? await missingAccess(result.data.url) : undefined
+      async ({ access: start, ...result }) => {
+        // Access removed during the read (also when granted again since): the page is not delivered.
+        let access
+        for (const state of start) access ??= await accessLost(state)
         if (signal.aborted) return
         if (access) {
           send({ type: 'AXO_RESULT', id, result: { error: noAccess(access).message, access } })

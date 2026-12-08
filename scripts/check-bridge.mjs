@@ -67,14 +67,14 @@ const server = createServer((request, response) => {
     setTimeout(() => {
       response.writeHead(200, { 'Content-Type': 'text/html' })
       response.end('<!doctype html><title>Slow page</title>')
-    }, 2500)
+    }, 8000)
     return
   }
   if (page === '/slow-image') {
     setTimeout(() => {
       response.writeHead(200, { 'Content-Type': 'image/png' })
       response.end(fixturePng)
-    }, 2500)
+    }, 8000)
     return
   }
   if (page === '/redirect') {
@@ -891,7 +891,16 @@ async function checkColorPickerOnTab() {
   const text = () => evaluate(app, 'document.querySelector(".color-picker-panel")?.textContent')
   async function focusApp() {
     await call('Page.bringToFront', {}, app)
-    execFileSync('xdotool', ['search', '--onlyvisible', '--name', '^AXO', 'windowfocus'])
+    // A title of its own: other windows may show another AXO tab in front.
+    await until(async () => {
+      await evaluate(app, 'document.title = "AXO color check"')
+      try {
+        execFileSync('xdotool', ['search', '--onlyvisible', '--name', '^AXO color check', 'windowfocus'])
+        return true
+      } catch {
+        return false
+      }
+    }, 'AXO window focused')
   }
   async function switchTab() {
     execFileSync('xdotool', ['key', 'ctrl+Tab'])
@@ -1023,8 +1032,9 @@ async function allowSite(app, origin, choice) {
     port.postMessage({ type: 'AXO_ACCESS_REQUEST', id: 1, origins: [${JSON.stringify(new URL(origin).origin)}] })
   })()`)
   await (await accessPage(bridgeId)).choose(choice)
-  // Chrome restores access it granted before without showing its dialog again.
-  await delay(1000)
+  // Chrome restores access it granted before without showing its dialog again; keys are sent only when the
+  // grant is still missing, so they never land in a page.
+  for (let waited = 0; waited < 3000 && await evaluate(app, 'window.axoAllow.granted') !== true; waited += 250) await delay(250)
   if (await evaluate(app, 'window.axoAllow.granted') !== true) await answerChromeDialog(true)
   await until(() => evaluate(app, 'window.axoAllow.granted === true'), `access to ${origin} granted`)
   await evaluate(app, 'window.axoAllow.port.disconnect()')
@@ -1116,7 +1126,8 @@ async function checkSiteAccess() {
     return !(await grant('http://127.0.0.1/*')) && (await grant('http://localhost/*')).includes('trvale')
   }, 'session access ended, persistent access kept')
 
-  // Removal in AXO while an image and a page of the site are still loading: neither is delivered.
+  // Removal in AXO while an image and a page of the site are still loading, and access granted again before
+  // they finish: neither is delivered, because the access they started with was removed.
   await call('Page.navigate', { url: other + '/slow-access' }, subject)
   await until(() => evaluate(subject, 'document.readyState === "complete" && document.title === "Slow access"'), 'slow image fixture')
   await evaluate(app, `(() => {
@@ -1143,10 +1154,14 @@ async function checkSiteAccess() {
   await delay(400)
   await evaluate(app, `document.querySelector('[data-pattern="http://localhost/*"] button').click()`)
   await until(() => evaluate(app, `document.querySelector('[data-access-grants="0"]')?.textContent.includes('nemá přístup')`), 'access removed')
+  await allowSite(app, other, 'persistent')
+  assert.equal(await evaluate(app, 'Boolean(window.axoRemoval.image || window.axoRemoval.page)'), false, 'access granted again while both still load')
   await until(() => evaluate(app, 'Boolean(window.axoRemoval.image && window.axoRemoval.page)'), 'operations finished after removal')
   const removal = await evaluate(app, 'window.axoRemoval')
-  assert.deepEqual([removal.image.image, removal.image.access], [undefined, other], 'image not delivered after removal')
-  assert.deepEqual([removal.page.data, removal.page.access], [undefined, other], 'page not delivered after removal')
+  assert.deepEqual([removal.image.image, removal.image.access], [undefined, other], 'image not delivered after removal and new grant')
+  assert.deepEqual([removal.page.data, removal.page.access], [undefined, other], 'page not delivered after removal and new grant')
+  await evaluate(app, `document.querySelector('[data-pattern="http://localhost/*"] button').click()`)
+  await until(() => evaluate(app, `Boolean(document.querySelector('[data-access-grants="0"]'))`), 'access removed again')
 
   // The request straight from AXO packaged in the extension: Chrome's dialog, refusal, then access and reading.
   // A site Chrome has never granted: access granted once and removed again is restored by Chrome without its
@@ -2166,7 +2181,10 @@ async function checkSiteAccessLifecycle() {
   function browser(state) {
     const area = (store) => ({
       get: async (keys) => Object.fromEntries([keys].flat().filter((key) => key in store).map((key) => [key, structuredClone(store[key])])),
-      set: async (values) => { Object.assign(store, structuredClone(values)) },
+      set: async (values) => {
+        if (store === state.local && state.failWrites) throw new Error('Storage write failed.')
+        Object.assign(store, structuredClone(values))
+      },
     })
     const chrome = {
       runtime: { id: 'bridge', onMessage: listener(), getURL: (path) => `chrome-extension://bridge/${path}` },
@@ -2192,6 +2210,8 @@ async function checkSiteAccessLifecycle() {
     globalThis.chrome = chrome
     const module = await import(pathToFileURL(resolve('extension/siteAccess.js')).href + `?start=${++imports}`)
     await module.accessGrants()
+    // Let this start's own work settle before a test swaps the global Chrome API for the next start.
+    await new Promise((resolve) => setTimeout(resolve, 20))
     return { chrome, module, message: (message) => new Promise((reply) => {
       const answered = chrome.runtime.onMessage.calls[0](message, { id: 'bridge', url: 'chrome-extension://bridge/access.html#' + message.request }, reply)
       if (answered !== true) setTimeout(() => reply(undefined), 50)
@@ -2209,6 +2229,10 @@ async function checkSiteAccessLifecycle() {
       assert.deepEqual(await bridge.module.accessGrants(), [], `ended session access is not listed (${removal})`)
       assert.equal(await bridge.module.hasAccess('http://a.test/page'), false)
       assert.deepEqual(state.local.endedAccess, ['http://a.test/*'])
+      // Chrome still holds the permission, so the site is blocked: no read even after a click on the tab.
+      const ended = await bridge.module.accessState('http://a.test/page')
+      assert.equal(ended.blocked, true, `ended access is blocked (${removal})`)
+      assert.equal(await bridge.module.accessLost(ended), 'http://a.test', `ended access delivers nothing (${removal})`)
       // Ended access is not reused silently: AXO asks again, and closing the page leaves it unused.
       const again = bridge.module.requestAccess(['http://a.test'])
       await until(async () => state.opened.length === 1, 'ended access asked for again')
@@ -2218,6 +2242,60 @@ async function checkSiteAccessLifecycle() {
       bridge = await restart(state, false)
       assert.equal(state.granted.has('http://a.test/*'), false, `removal retried (${removal})`)
       assert.deepEqual(state.local.endedAccess, [])
+    }
+
+    // The end of a session that cannot be written keeps the old session's access blocked (also for a new
+    // "for this session" choice) and is tried again until it is verified.
+    {
+      const state = { ...fresh(), granted: new Set(['http://f.test/*']), local: { sessionAccess: ['http://f.test/*'] }, failWrites: true }
+      const bridge = await start(state)
+      assert.equal(await bridge.module.hasAccess('http://f.test/page'), false, 'unverified session end keeps access blocked')
+      assert.deepEqual(await bridge.module.accessGrants(), [])
+      assert.equal((await bridge.module.accessState('http://f.test')).blocked, true)
+      const asked = bridge.module.requestAccess(['http://f.test'])
+      await until(async () => state.opened.length === 1, 'access page while the session end is unverified')
+      assert.equal(await bridge.message({ type: 'AXO_ACCESS_CHOICE', request: requestId(state), persistent: false }), false,
+        'no session choice before the session end is verified')
+      for (const callback of bridge.chrome.windows.onRemoved.calls) callback(1)
+      assert.equal(await asked, false)
+      state.failWrites = false
+      assert.equal(await bridge.module.hasAccess('http://f.test/page'), false)
+      assert.deepEqual(state.local.endedAccess, [], 'session end retried and the access removed')
+      assert.equal(state.granted.has('http://f.test/*'), false)
+    }
+
+    // Access removed and granted again while an operation runs: the operation delivers nothing.
+    {
+      const state = { ...fresh(), granted: new Set(['http://g.test/*']) }
+      const bridge = await start(state)
+      const running = await bridge.module.accessState('http://g.test/page')
+      assert.equal(running.granted, true)
+      await bridge.chrome.permissions.remove({ origins: ['http://g.test/*'] })
+      state.granted.add('http://g.test/*')
+      assert.equal(await bridge.module.hasAccess('http://g.test/page'), true)
+      assert.equal(await bridge.module.accessLost(running), 'http://g.test', 'removal and new grant interrupt the running operation')
+      assert.equal(await bridge.module.accessLost(await bridge.module.accessState('http://g.test/page')), undefined, 'a new operation is delivered')
+    }
+
+    // A request that finishes does not drop the session choice of another one still waiting for Chrome
+    // (here from before a service worker restart): the later grant still ends with the session.
+    {
+      const state = fresh()
+      let bridge = await start(state)
+      void bridge.module.requestAccess(['http://h.test'])
+      await until(async () => state.opened.length === 1, 'first access page')
+      assert.equal(await bridge.message({ type: 'AXO_ACCESS_CHOICE', request: requestId(state), persistent: false }), true)
+      bridge = await restart(state, false)
+      const other = bridge.module.requestAccess(['http://i.test'])
+      await until(async () => state.opened.length === 2, 'second access page')
+      await bridge.message({ type: 'AXO_ACCESS_CHOICE', request: requestId(state), persistent: false })
+      await bridge.message({ type: 'AXO_ACCESS_DECIDED', request: requestId(state) })
+      assert.equal(await other, false)
+      assert.deepEqual(state.local.sessionAccess, ['http://h.test/*'], 'the waiting request keeps its session choice')
+      state.granted.add('http://h.test/*')
+      assert.deepEqual(await bridge.module.accessGrants(), [{ pattern: 'http://h.test/*', persistent: false }])
+      await restart(state, true)
+      assert.equal(state.granted.has('http://h.test/*'), false, 'the late session grant ended with the session')
     }
 
     // "For this session" is recorded before Chrome's dialog: a grant whose page closed before reporting still
@@ -2270,7 +2348,7 @@ async function checkSiteAccessLifecycle() {
   } finally {
     delete globalThis.chrome
   }
-  console.log('Site access bookkeeping: failed and refused cleanup kept unused and retried, interrupted session grants ended with the session, persistent access kept, wildcard and oversized requests refused.')
+  console.log('Site access bookkeeping: failed and refused cleanup kept blocked and retried, an unwritten session end kept blocked and retried, removal and new grant interrupted a running operation, a finishing request kept another one\'s session choice, interrupted session grants ended with the session, persistent access kept, wildcard and oversized requests refused.')
 }
 
 /** Opens the extension's access page for the pending request. */
