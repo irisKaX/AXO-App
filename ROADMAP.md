@@ -32,4 +32,4 @@ AXO 0.4 rozšíří stejnou službu o hromadnou indexaci, nikoli nový nezávisl
 - **#3 Dashboard Foundation:** d58f417, CI a nezávislé QA preview PASS, schváleno Iris a integrováno [PR #7](https://github.com/irisKaX/AXO-App/pull/7) do axo-0.2 (fbc33be). Budoucí moduly označené V přípravě.
 - **#4 Data Foundation:** dac05c5, CI, nezávislé review a preview QA PASS; schváleno Iris, integrováno [PR #8](https://github.com/irisKaX/AXO-App/pull/8) do axo-0.2 (879c60b). Společná Dexie DB, jednorázový import, evidence assetů a výskytů; omezení a finální migrace evidovány v #4/#6.
 - **#5 Extension Foundation:** 065acf6, CI a nezávislé review PASS; schváleno Iris 8. 12. 2026, PR #9 integrován do axo-0.2 (2c1a876).
-- **#6 Core Integration:** schváleno k zahájení (Codex); implementace zatím nedoložena. Stabilní 0.1 beze změny.
+- **#6 Core Integration:** 2b10e00, CI a nezávislé review PASS; schváleno Iris 8. 12. 2026, PR #10 integrován do axo-0.2 (34f1a1b). Všech pět vývojových etap převzato; zbývá souhrn před exportem, aktuální preview, finální QA a samostatné schválení skutečného přechodu. Stabilní 0.1 beze změny.
