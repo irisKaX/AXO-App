@@ -6,16 +6,25 @@ Stav 7. 12. 2026. Skutečné dokončení pouze podle doložených výsledků.
 |---|---|---|
 | 0.1 | Toolbox | Stabilní výchozí verze; [tag axo-0.1-stable](https://github.com/irisKaX/AXO-App/tree/axo-0.1-stable) (9052770) |
 | 0.2 | Core Foundation | App shell, routing, Core/Tools, dashboard, data, Bridge, migrace utilit |
-| 0.3 | Vision | Side Panel, X-Ray, Preflight |
-| 0.4 | Web Brain | Index, fráze, assety, vztahy, Global Search |
+| 0.3 | Vision | Collector Foundation, Side Panel, X-Ray, Preflight |
+| 0.4 | Web Brain | Hromadná indexace přes AXO Collector, fráze, assety, vztahy, Global Search |
 | 0.5 | Workflow | Workspace, Impact, Content Radar |
 | 0.6 | History | Snapshoty, Time Machine, Visual Diff |
 | 0.7 | Intelligence | GSC, Adobe, SEO/GEO |
-| 0.8 | Autonomous | Monitoring, notifikace, Ask AXO |
+| 0.8 | Autonomous | Pravidelné skeny přes AXO Collector, monitoring, notifikace, Ask AXO |
 | 1.0 | Web Editor OS | Integrovaná nativní Chrome extension |
 
 Aktuální úkoly: #1 (hlavní checklist), #2 Application Foundation, #3 Dashboard, #4 Data, #5 Extension, #6 Integration.
 Codex implementuje frontend a migraci; Claude technickou architekturu, data a Bridge. Design odložen. Pořadí upravovat podle schválených výsledků. Žádná automatická změna rozsahu.
+
+### Pořadí AXO 0.3 (schváleno Iris 8. 12. 2026)
+
+1. Collector Foundation – sjednocení existující extrakce, společné rozhraní pro živou stránku při použití AXO a ruční sken URL, využití stávající datové vrstvy.
+2. Side Panel – zobrazení společných dat.
+3. X-Ray – vizualizace společných dat na stránce.
+4. Preflight – kontrola společných dat podle pravidel.
+
+AXO 0.4 rozšíří stejnou službu o hromadnou indexaci, nikoli nový nezávislý systém sběru. Podrobnosti viz DECISIONS.md. Etapa 0.3 čeká na dokončení a schválení 0.2 a samostatný souhlas se zahájením.
 
 ## Stav implementace – 7. 12. 2026
 
