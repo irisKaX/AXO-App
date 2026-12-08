@@ -1,5 +1,8 @@
 # AXO Changelog
 
+## 0.3 – ve vývoji (nevydáno)
+- #14 Collector Foundation: sjednocený sběr vykresleného DOM a staženého HTML, lokální evidence Dexie, zdroj/čas/rozsah/aktuálnost, deduplikace výskytů a přenos v2 s kompatibilitou v1, ochrana citlivých URL parametrů a zachování explicitního canonical stránkování. CI a nezávislé review PASS (ffd78e5), Iris převzala 8. 12. 2026, PR #15 sloučen do axo-0.3 (286407b). Omezení viz #14; stabilní release beze změny.
+
 ## 0.2 – 8. 12. 2026 (nativní rozšíření 0.6.0)
 - 7. 12. 2026: Schválena vize Web Editor OS a strategie Clean Core + Migration.
 - Založena projektová evidence v GitHub Issues (#1–#6).
