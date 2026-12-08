@@ -1,23 +1,26 @@
 # AXO – Web Editor Operating System
 
-Aktualizovaná produktová vize, 7. 12. 2026. Finální produkt je plnohodnotná Chrome extension; GitHub Pages je pouze dočasné vývojové preview.
+Aktualizovaná produktová vize, 8. 12. 2026. Finální produkt je plnohodnotná Chrome extension; GitHub Pages je pouze dočasné vývojové preview.
 
 ## 1. Vize
 AXO je jednotné pracovní prostředí pro webové editory a SEO specialisty. Prozkoumávat, porozumět, naplánovat, zkontrolovat a vyhodnotit web. Není CMS ani vizuální editor webu. Úpravy obsahu probíhají v CMS.
 
 ## 2. Pracovní prostředí
 - AXO App: celá karta, Dashboard, Tools, Workspace, Settings.
-- Side Panel: kontext aktuální stránky (Overview, Assets, SEO, Links, Images, Analytics, History).
+- Side Panel: kompaktní kontext aktuální stránky (Overview, Assets, SEO, Links, Images; Analytics a History až s dostupnými daty).
+- Page Inspector: plnohodnotný detail jedné URL v AXO App, sjednocení dosavadních analytických Tools; sdílí Collector, data a vhodné komponenty se Side Panelem.
 - Overlay: vizuální inspekce, zvýrazňování a identifikace prvků, bez editace webu.
 
 ## 3. Core a Tools
-Core sdílí společná data: Web Brain, X-Ray, Impact, Content Radar, Preflight, SEO Intelligence, Time Machine, Ask AXO.
-Tools zachovávají existující funkce: QR, konverze obrázků, stahování obrázků, screenshoty, editor obrázků, pipeta, další utility. Hledání frází a SEO kontroly se postupně integrují do Core.
+Core sdílí společná data: Page Inspector, Web Brain, X-Ray, Impact, Content Radar, Preflight, SEO Intelligence, Time Machine, Ask AXO.
+Tools zachovávají existující funkce: QR, konverze obrázků, stahování obrázků, screenshoty, editor obrázků, pipeta, další utility. Hledání frází se postupně integruje do Web Brain. Metadata, strukturovaná data, nadpisy, odkazy, Open Graph a analytické informace o obrázcích se sjednotí do Page Inspectoru; stahování obrázků zůstává utilitou. Dosavadní samostatné vstupy zachovat do ověřené funkční parity a schválení přechodu.
 
 ## 4. Dashboard
 Řídicí centrum, ne katalog utilit. Global Search, AXO Office s maskotem, Web Brain (stav indexu), X-Ray (rychlá inspekce), Content Radar (problémy), Impact (projekty), SEO Intelligence (výkon), Preflight (kontrola), kompaktní Quick Tools. Přizpůsobitelné widgety, bez vertikálního scrollu na referenčních desktopových viewports 1366×768, 1366×657, 1280×800 a 1920×1080. Widget informuje, nabízí rychlou akci a navigaci. Žádné fiktivní statistiky ani zavádějící ovládání.
 
 ## 5. Moduly
+### Page Inspector
+Jedna URL, jeden společný sběr, více pohledů: Overview, SEO (metadata, canonical, robots), Headings, Structured Data, Links, Images, Assets, Components a Social (Open Graph), podle dostupnosti dat. Side Panel je kompaktní pohled, Page Inspector detailní pohled v hlavní aplikaci. Sdílet extrakci a vhodné zobrazovací komponenty, nikoli budovat druhý analytický systém. X-Ray vizualizuje tatáž data na stránce, Preflight je vyhodnocuje podle pravidel, Web Brain je využívá napříč webem. Zachovat funkční paritu a nezobrazovat nepodporované údaje jako nulu. Sjednocení po dokončení Side Panelu, konkrétní rozsah a zařazení do etapy po samostatném schválení.
 ### Web Brain
 Společný index webu: URL, texty, nadpisy, metadata, strukturovaná data, canonical, robots, HTTP stav, assety, komponenty, obrázky, odkazy a historie. Fulltext, přesné fráze, asset ID, obrázky a příchozí/odchozí odkazy, duplicity, detail stránky a assetu. Rozsah a aktuálnost výsledků musí být viditelné. Rozlišovat skutečné CMS ID, odvozené identifikátory a neznámé údaje; více výskytů jednoho assetu na jedné stránce.
 ### X-Ray
