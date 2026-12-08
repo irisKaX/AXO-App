@@ -1,5 +1,14 @@
 import { createRoot } from 'react-dom/client'
 import { App } from './app/App'
+import { Transfer } from './modules/settings/Transfer'
+import { nativeApp } from './core/bridge/bridge'
+import { database } from './core/data/database'
+import { finishPreferences } from './core/data/transfer'
+
 import './styles.css'
 
-createRoot(document.getElementById('root')!).render(<App />)
+const root = createRoot(document.getElementById('root')!)
+if (new URLSearchParams(location.search).has('transfer')) root.render(<Transfer />)
+else if (nativeApp) database().then(finishPreferences).then(() => root.render(<App />)).catch(() =>
+  root.render(<p>Otevření dat selhalo. Zkontrolujte volné místo a znovu načtěte AXO.</p>))
+else root.render(<App />)

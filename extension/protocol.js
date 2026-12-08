@@ -6,6 +6,17 @@ export const PROTOCOL = 2
 export const PORT_NAME = 'AXO_DATA_V2'
 /** Hosted preview of AXO (GitHub Pages). */
 export const HOSTED_APP = 'https://iriskax.github.io/AXO-App/'
+/** Only these Pages entry points may connect to the bridge. @param {string | undefined} value */
+export function isHostedApp(value) {
+  if (!value) return false
+  try {
+    const url = new URL(value)
+    const base = new URL(HOSTED_APP)
+    return url.origin === base.origin &&
+      ['', 'index.html', 'next/', 'next/index.html'].some(path => url.pathname === base.pathname + path)
+  } catch { return false }
+}
+
 /** AXO packaged inside the extension (the native target); path relative to the extension root. */
 export const NATIVE_APP = 'app/index.html'
 

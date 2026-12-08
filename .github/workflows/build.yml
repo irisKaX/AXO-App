@@ -18,7 +18,10 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      - run: npm run build
+      - name: Package native AXO and verify the transfer and native tools
+        run: |
+          npm run package
+          AXO_CORE_ONLY=1 node scripts/check-bridge.mjs
       - name: Test the Data Bridge in Chrome
         run: node scripts/check-bridge.mjs
       - name: Test native screenshots in Chrome
@@ -26,6 +29,12 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y xvfb xauth xdotool
           AXO_SCREENSHOT_ONLY=1 xvfb-run -a -s '-screen 0 1280x900x24' node scripts/check-bridge.mjs
+      - if: github.event_name == 'pull_request' && github.base_ref == 'axo-0.2'
+        uses: actions/upload-artifact@v6
+        with:
+          name: AXO-native-review
+          path: AXO-Extension-v*.zip
+          if-no-files-found: error
       - if: github.event_name == 'push' && github.ref == 'refs/heads/axo-0.2'
         uses: actions/upload-artifact@v6
         with:

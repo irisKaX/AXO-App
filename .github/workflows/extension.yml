@@ -1,7 +1,6 @@
 name: Publish AXO Data Bridge
 
-# Releases the extension automatically whenever a push to main changes extension/ (or how it is
-# packaged). Changes to the web app alone never start a release.
+# Publish on main when inputs to the packaged native app or extension change.
 #
 # Versions: the release gets the version in extension/manifest.json when that is higher than every
 # earlier release; otherwise the patch number of the latest release is raised by one. The chosen
@@ -9,7 +8,7 @@ name: Publish AXO Data Bridge
 # for a minor or major step, for example when AXO Web starts to require new bridge features.
 #
 # A release is published only after the web app builds and the Chrome tests pass with the exact
-# extension that goes into the ZIP. Nothing is released when extension/ is the same as in the
+# extension that goes into the ZIP. Nothing is released when package inputs are the same as in the
 # latest release or when the commit already has a release. Pushing a tag vX.Y.Z still publishes
 # that version, and Run workflow repeats the automatic release for the current main.
 on:
@@ -18,6 +17,13 @@ on:
     tags: ['v*']
     paths:
       - 'extension/**'
+      - 'src/**'
+      - 'public/**'
+      - 'index.html'
+      - 'vite.config.ts'
+      - 'tsconfig.json'
+      - 'package.json'
+      - 'package-lock.json'
       - 'scripts/package.mjs'
       - '.github/workflows/extension.yml'
   workflow_dispatch:
@@ -75,8 +81,8 @@ jobs:
             existing=$(git tag --points-at HEAD --list 'v[0-9]*' | head -1)
             [ -z "$existing" ] || skip "This commit is already released as $existing."
             latest=$(git tag --list 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname | head -1 || true)
-            if [ -n "$latest" ] && git diff --quiet "$latest" HEAD -- extension/; then
-              skip "extension/ has not changed since $latest; nothing to release."
+            if [ -n "$latest" ] && git diff --quiet "$latest" HEAD -- extension/ src/ public/ index.html vite.config.ts tsconfig.json package.json package-lock.json scripts/package.mjs .github/workflows/extension.yml; then
+              skip "Package inputs have not changed since $latest; nothing to release."
             fi
             if [ -z "$latest" ] || newer "$base" "${latest#v}"; then
               version="$base"
@@ -106,7 +112,10 @@ jobs:
       - if: steps.version.outputs.release == 'true'
         run: npm ci
       - if: steps.version.outputs.release == 'true'
-        run: npm run build
+        run: npm run package
+      - name: Verify the packaged native app and local transfer
+        if: steps.version.outputs.release == 'true'
+        run: AXO_CORE_ONLY=1 node scripts/check-bridge.mjs
       - name: Test the Data Bridge in Chrome
         if: steps.version.outputs.release == 'true'
         run: node scripts/check-bridge.mjs
@@ -116,8 +125,6 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y xvfb xauth xdotool
           AXO_SCREENSHOT_ONLY=1 xvfb-run -a -s '-screen 0 1280x900x24' node scripts/check-bridge.mjs
-      - if: steps.version.outputs.release == 'true'
-        run: npm run package
       - name: Check the archive
         if: steps.version.outputs.release == 'true'
         env:

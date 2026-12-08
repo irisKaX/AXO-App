@@ -12,6 +12,7 @@ import { checkQr } from './check-qr.mjs'
 
 const appUrl = 'https://iriskax.github.io/AXO-App/'
 const bridgeId = 'hlcfcfhdndlpgikicmaanmjalmmekedd'
+const nativeUrl = `chrome-extension://${bridgeId}/app/index.html`
 const manifest = JSON.parse(await readFile('extension/manifest.json', 'utf8'))
 const fixturePng = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAwAAAAICAIAAABChommAAAAEUlEQVR4nGNQcukgiBhGFQEAduVZQWv1vNAAAAAASUVORK5CYII=', 'base64')
 const server = createServer((request, response) => {
@@ -199,7 +200,7 @@ browser.stdio[4].setEncoding('utf8').on('data', (chunk) => {
 async function serveApp({ params, sessionId }) {
   const url = new URL(params.request.url)
   assert(url.href.startsWith(appUrl))
-  const filename = url.pathname.substring('/AXO-App/'.length) || 'index.html'
+  const filename = url.pathname.replace(/^\/AXO-App\/(?:next\/)?/, '') || 'index.html'
   const body = await readFile(join('dist', filename))
   const mime = filename.endsWith('.js') ? 'text/javascript' :
     filename.endsWith('.css') ? 'text/css' :
@@ -529,8 +530,8 @@ async function checkHeaderClock() {
   console.log('Verified Czech device-local date and time, automatic midnight rollover, header sizing and clock visibility across screens.')
 }
 
-async function checkConverter() {
-  const app = await newPage(appUrl, true)
+async function checkConverter(url = appUrl) {
+  const app = await newPage(url, url === appUrl)
   const click = (name, within = 'body') => evaluate(app,
     `Array.from(document.querySelector(${JSON.stringify(within)}).querySelectorAll('button'))
       .find(button => button.textContent.trim() === ${JSON.stringify(name)}).click()`)
@@ -637,8 +638,8 @@ async function checkConverter() {
   console.log('Offline converter: selected and dropped files, verified WebP and ZIP downloads, resizing, rename, SVG input, and isolated errors.')
 }
 
-async function checkEditor() {
-  const app = await newPage(appUrl, true)
+async function checkEditor(url = appUrl) {
+  const app = await newPage(url, url === appUrl)
   const click = (name) => evaluate(app, `Array.from(document.querySelectorAll('button'))
     .find(button => button.textContent.trim() === ${JSON.stringify(name)} && button.getBoundingClientRect().width > 0).click()`)
   const panel = '[role=tabpanel]:not([hidden])'
@@ -877,7 +878,7 @@ async function checkColorPickerOnTab() {
   const targetId = async (session) => (await call('Target.getTargetInfo', {}, session)).targetInfo.targetId
   await call('Target.closeTarget', { targetId: await targetId(settings) })
 
-  const app = await newPage(appUrl, true)
+  const app = await newPage(nativeUrl)
   const target = await newPage(fixture + '/color-fixture?color=114477&scroll')
   const getWindow = async (session) => call('Browser.getWindowForTarget', { targetId: await targetId(session) })
   const { windowId, bounds } = await getWindow(app)
@@ -1201,7 +1202,22 @@ async function checkScreenshots() {
   await call('Extensions.loadUnpacked', { path: resolve('extension') })
   const subject = await newPage(fixture + '/screenshot-fixture')
   await until(() => evaluate(subject, 'document.title === "Screenshot fixture"'), 'screenshot fixture')
-  const app = await newPage(appUrl, true)
+  const preview = await newPage(appUrl, true)
+  await until(() => evaluate(preview, `document.body.textContent.includes('Connected · v${manifest.version}')`), 'extension ready before toolbar action')
+  await call('Page.bringToFront', {}, preview)
+  execFileSync('xdotool', ['search', '--onlyvisible', '--name', 'AXO', 'windowfocus'])
+  execFileSync('xdotool', ['key', 'alt+shift+s'])
+  const nativeTabs = async () => (await call('Target.getTargets')).targetInfos.filter(tab => tab.type === 'page' && tab.url.split('#')[0] === nativeUrl)
+  await until(async () => (await nativeTabs()).length === 1, 'toolbar action opened native AXO')
+  const targetId = (await nativeTabs())[0].targetId
+  const { sessionId: app } = await call('Target.attachToTarget', { targetId, flatten: true })
+  await until(() => evaluate(app, 'Boolean(document.querySelector("header nav"))'), 'native AXO from toolbar')
+  await call('Page.bringToFront', {}, preview)
+  await until(() => evaluate(preview, 'document.hasFocus()'), 'preview focused before second action')
+  execFileSync('xdotool', ['key', 'alt+shift+s'])
+  await until(() => evaluate(app, 'document.hasFocus()'), 'toolbar reactivated existing AXO')
+  assert.deepEqual((await nativeTabs()).map(tab => tab.targetId), [targetId])
+  await call('Target.closeTarget', { targetId: (await call('Target.getTargetInfo', {}, preview)).targetInfo.targetId })
   const click = (name) => evaluate(app, `Array.from(document.querySelectorAll('button'))
     .find(button => button.textContent.trim() === ${JSON.stringify(name)} && button.getBoundingClientRect().width > 0).click()`)
   const activePanel = '[role=tabpanel]:not([hidden])'
@@ -1316,7 +1332,7 @@ async function checkScreenshots() {
   assert.equal(png.toString('hex', 0, 8), '89504e470d0a1a0a')
   assert.equal(png.readUInt32BE(16), 100)
   assert.equal(png.readUInt32BE(20), 80)
-  await call('Browser.grantPermissions', { origin: new URL(appUrl).origin, permissions: ['clipboardReadWrite', 'clipboardSanitizedWrite'] })
+  await call('Browser.grantPermissions', { origin: await evaluate(app, 'location.origin'), permissions: ['clipboardReadWrite', 'clipboardSanitizedWrite'] })
   await click('Kopírovat snímek')
   await until(() => evaluate(app, 'document.body.textContent.includes("Snímek zkopírován")'), 'PNG clipboard write')
   await evaluate(app, 'navigator.clipboard.read().then(items => {window.copiedPng = items.some(item => item.types.includes("image/png"))}); true')
@@ -1499,7 +1515,7 @@ async function run() {
   assert.equal(id, 'hlcfcfhdndlpgikicmaanmjalmmekedd')
   const existing = await newPage(fixture + '/open?private=omit')
   await until(() => evaluate(existing, 'document.title.includes("Fixture /open")'), 'open fixture')
-  const app = await newPage(appUrl, true)
+  const app = await newPage(nativeUrl)
   const click = (predicate) => evaluate(app,
     `Array.from(document.querySelectorAll('button')).find(b => ${predicate}).click()`)
   const hasText = (text) => evaluate(app, `(() => {
@@ -1650,7 +1666,7 @@ async function run() {
     return readFile(join(downloads, name))
   }
   assert.deepEqual(await downloaded('puvodni-export.png'), fixturePng)
-  await call('Browser.grantPermissions', { origin: new URL(appUrl).origin, permissions: ['clipboardReadWrite', 'clipboardSanitizedWrite'] })
+  await call('Browser.grantPermissions', { origin: await evaluate(app, 'location.origin'), permissions: ['clipboardReadWrite', 'clipboardSanitizedWrite'] })
   await click('b.closest("article") && b.textContent.trim() === "Kopírovat URL"')
   await until(() => hasText('URL zkopírována.'), 'source URL copied')
   await evaluate(app, 'navigator.clipboard.readText().then(value => { window.copiedImage = value }); true')
@@ -1787,10 +1803,12 @@ async function run() {
   await checkAssetEvidence(app)
   await checkOccurrenceWrites(app)
   await checkSiteSearch(app, click)
-  await checkExtensionFoundation(app, id)
+  const hosted = await newPage(appUrl + 'next/', true)
+  await until(() => evaluate(hosted, 'Boolean(document.querySelector("header nav"))'), 'Pages preview')
+  await checkExtensionFoundation(hosted, id)
   await checkDomainIdentity(app)
   await checkSiteAccessLifecycle()
-  await checkSiteAccessHeadless(app, id)
+  await checkSiteAccessHeadless(hosted, id)
 }
 
 /** Page captures are stored as assets unique per domain, with every occurrence on every page. */
@@ -2631,9 +2649,136 @@ async function checkDataOnly() {
   await checkSiteAccessHeadless(app, id)
 }
 
+/** Two real origins in the runner's disposable Chrome profile. Use the same archive, controls and
+ * package as the operator; leave the legacy writer's database untouched for the rollback check. */
+async function checkTransfer() {
+  const zip = resolve(`AXO-Extension-v${manifest.version}.zip`)
+  const unpacked = join(profile, 'installed')
+  await mkdir(unpacked)
+  execFileSync('unzip', ['-q', zip, '-d', unpacked])
+  const installed = await call('Extensions.loadUnpacked', { path: unpacked })
+  assert.equal(installed.id, bridgeId)
+  const source = await newPage(appUrl + 'next/?transfer', true)
+  const dest = await newPage(nativeUrl + '?transfer')
+  const page = (url, title) => ({ url: 'https://example.test/' + url, title, status: 'ok', origin: 'custom' })
+  const shared = page('a', 'core'), oldOnly = page('b', 'removed in core'), coreOnly = page('c', 'removed in legacy')
+  const old = [{ ...shared, title: 'legacy' }, oldOnly]
+  const state = { sitemaps: ['https://example.test/map.xml'], updatedAt: 12 }
+  const button = (app, label) => evaluate(app, `[...document.querySelectorAll('button')].find(b => b.textContent === ${JSON.stringify(label)}).click()`)
+  await until(() => evaluate(source, 'Boolean(document.querySelector("fieldset button"))'), 'Pages transfer')
+  await button(source, 'Porovnat indexy')
+  await until(() => evaluate(source, 'document.body.textContent.includes("Uložit export")'), 'empty source')
+  await settle(source, `new Promise((resolve, reject) => {
+    const req = indexedDB.open('axo-site-search', 1)
+    req.onupgradeneeded = () => { req.result.createObjectStore('pages', {keyPath:'url'}); req.result.createObjectStore('state') }
+    req.onsuccess = () => {
+      const tx = req.result.transaction(['pages','state'], 'readwrite')
+      for (const row of ${JSON.stringify(old)}) tx.objectStore('pages').add(row)
+      tx.objectStore('state').put(${JSON.stringify(state)}, 'state')
+      tx.oncomplete = () => { req.result.close(); resolve(true) }; tx.onabort = () => reject(tx.error)
+    }
+  })`)
+  const evidence = {
+    assets: [{ id: 'asset', domain: 'example.test', key: 'key', type: 'image' }],
+    captures: [{ pageUrl: shared.url, replacedAt: 12 }],
+    occurrences: [{ pageUrl: shared.url, assetId: 'asset', ordinal: 0, channel: 'page' }],
+    pages: [shared, coreOnly], meta: [{ key: 'search.state', value: { updatedAt: 4 } }],
+  }
+  await settle(source, `new Promise((resolve, reject) => {
+    const req = indexedDB.open('axo')
+    req.onsuccess = () => {
+      const seed = ${JSON.stringify(evidence)}
+      const tx = req.result.transaction(Object.keys(seed), 'readwrite')
+      for (const [table, rows] of Object.entries(seed)) for (const row of rows) tx.objectStore(table).add(row)
+      tx.oncomplete = () => { req.result.close(); resolve(true) }; tx.onabort = () => reject(tx.error)
+    }
+  })`)
+  await evaluate(source, 'localStorage.setItem("axo.color-picker.history", \'["#abcdef"]\')')
+  await button(source, 'Porovnat indexy')
+  await until(() => evaluate(source, 'document.body.textContent.includes("1 / 4")'), 'differences')
+  for (const [i, side] of ['core', 'core', 'legacy', 'legacy'].entries()) {
+    await evaluate(source, `document.querySelectorAll('input[type=radio]')[${side === 'core' ? 1 : 0}].click()`)
+    if (i < 3) await button(source, 'Další')
+  }
+  await evaluate(source, 'localStorage.setItem("axo.dashboard.layout.v1", "[]")')
+  await button(source, 'Uložit export')
+  await until(() => evaluate(source, 'document.querySelector("[role=status]").textContent.includes("Zdroj se od porovnání změnil")'), 'late source write blocked')
+  await evaluate(source, 'localStorage.removeItem("axo.dashboard.layout.v1")')
+  await call('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: profile })
+  await button(source, 'Uložit export')
+  const file = join(profile, 'axo-transfer.json')
+  await until(() => readFile(file).then(() => true, () => false), 'transfer file')
+  const envelope = JSON.parse(await readFile(file, 'utf8'))
+  const damaged = join(profile, 'damaged.json')
+  await writeFile(damaged, JSON.stringify({ ...envelope, sha256: 'wrong' }))
+  async function upload(path, status) {
+    const { root } = await call('DOM.getDocument', {}, dest)
+    const { nodeId } = await call('DOM.querySelector', { nodeId: root.nodeId, selector: 'input[type=file]' }, dest)
+    await call('DOM.setFileInputFiles', { nodeId, files: [path] }, dest)
+    await until(() => evaluate(dest, `document.querySelector('[role=status]').textContent.includes(${JSON.stringify(status)})`), status)
+  }
+  await upload(damaged, 'poškozený')
+  await evaluate(dest, `Storage.prototype.setItem = () => { throw new Error('test interruption') }`)
+  await upload(file, 'test interruption')
+  assert((await readDatabase(dest, 'axo', ['meta'])).meta.some(row => row.key === 'transfer.pending-preferences'))
+  await call('Page.navigate', { url: nativeUrl }, dest)
+  await until(() => evaluate(dest, 'Boolean(document.querySelector("header nav"))'), 'preferences recovered before native app mounted')
+
+  const expected = { ...evidence, pages: [shared], meta: [{ key: 'search.state', value: state }] }
+  assert.deepEqual(await readDatabase(dest, 'axo', Object.keys(expected)), expected)
+  assert.equal(await evaluate(dest, 'localStorage.getItem("axo.color-picker.history")'), '["#abcdef"]')
+  await call('Page.navigate', { url: nativeUrl + '?transfer' }, dest)
+  await until(() => evaluate(dest, 'Boolean(document.querySelector("input[type=file]"))'), 'returned to transfer')
+  await upload(file, 'Přenos ověřen')
+  // An unrelated target write must survive a retry.
+  await settle(dest, `new Promise(resolve => {
+    const req = indexedDB.open('axo'); req.onsuccess = () => {
+      const tx = req.result.transaction('pages', 'readwrite')
+      tx.objectStore('pages').add(${JSON.stringify(coreOnly)})
+      tx.oncomplete = () => { req.result.close(); resolve(true) }
+    }
+  })`)
+  await upload(file, 'jiná data')
+  assert.deepEqual((await readDatabase(dest, 'axo', ['pages'])).pages, [shared, coreOnly])
+  await call('Target.closeTarget', { targetId: (await call('Target.getTargetInfo', {}, dest)).targetInfo.targetId })
+  // Unpacked update in-place, same manifest key and directory, new version and changed app payload.
+  const nextVersion = manifest.version.replace(/\d+$/, patch => String(Number(patch) + 1))
+  await writeFile(join(unpacked, 'manifest.json'), JSON.stringify({ ...manifest, version: nextVersion }))
+  const index = join(unpacked, 'app/index.html')
+  await writeFile(index, (await readFile(index, 'utf8')).replace('<title>AXO</title>', '<title>AXO update fixture</title>'))
+  assert.equal((await call('Extensions.loadUnpacked', { path: unpacked })).id, bridgeId)
+  const updated = await newPage(nativeUrl)
+  await until(() => evaluate(updated, `document.title === 'AXO update fixture' && document.body.textContent.includes('Connected · v${nextVersion}')`), 'updated packaged app')
+  assert.deepEqual(await readDatabase(updated, 'axo', Object.keys(expected)), { ...expected, pages: [shared, coreOnly] })
+  assert.equal(await evaluate(updated, 'localStorage.getItem("axo.color-picker.history")'), '["#abcdef"]')
+  await call('Page.reload', {}, source)
+  await until(() => evaluate(source, 'Boolean(document.querySelector("fieldset button"))'), 'reopened source')
+  assert.deepEqual(await readDatabase(source, 'axo-site-search', ['pages', 'state']), { pages: old, state: [state] })
+  assert.deepEqual(await readDatabase(source, 'axo', Object.keys(evidence)), evidence)
+  assert.equal(await evaluate(source, 'localStorage.getItem("axo.color-picker.history")'), '["#abcdef"]')
+  // Resume the old writer using its actual version and store key paths after the acceptance window.
+  await settle(source, `new Promise((resolve, reject) => {
+    const req = indexedDB.open('axo-site-search', 1)
+    req.onerror = () => reject(req.error)
+    req.onsuccess = () => {
+      const tx = req.result.transaction('pages', 'readwrite')
+      tx.objectStore('pages').put(${JSON.stringify(coreOnly)})
+      tx.oncomplete = () => { req.result.close(); resolve(true) }; tx.onabort = () => reject(tx.error)
+    }
+  })`)
+  assert.deepEqual((await readDatabase(source, 'axo-site-search', ['pages'])).pages, [...old, coreOnly])
+  console.log('Verified Pages export, both deletion decisions, edit and sitemap choices, exact native data, preferences, retry, conflict refusal, update and rollback source.')
+}
+
 const cutoff = setTimeout(() => browser.kill('SIGTERM'), 120000)
 try {
   const checks = async () => {
+    if (process.env.AXO_CORE_ONLY) {
+      await checkTransfer()
+      await checkConverter(nativeUrl)
+      await checkEditor(nativeUrl)
+      return checkQr({ appUrl: nativeUrl, profile, newPage, evaluate, call, until, trustedClick, openTool })
+    }
     if (process.env.AXO_LEGACY_BRIDGE) return checkLegacyVisibility()
     if (process.env.AXO_PUBLIC_IMAGES) return checkPublicImages()
     if (process.env.AXO_PUBLIC_IDS) return checkPublicIdentifiers()
