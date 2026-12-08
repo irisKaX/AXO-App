@@ -26,12 +26,14 @@ import { parsePage, servedDocument, servedFields } from './html'
  *
  * Evidence per page, method and channel (`page`: address without a query; `variant`: with a query or
  * unknown), following the rules of `nextRecord`:
- * 1. `attempt` is always the newest attempt, also a failed or partial one.
+ * 1. `attempt` is always the newest attempt, also a failed or partial one. At the same time the less
+ *    favourable outcome wins (failed, then partial, then complete), so a failure is never hidden.
  * 2. `data` is replaced only by a better collection: a complete one beats a partial one; among equals
  *    the newer wins. A failed attempt never removes data, and the result does not depend on the order
  *    in which collections arrive.
- * 3. `current` (readPage) is true only when the newest attempt is the stored data itself; otherwise the
- *    data is older than what AXO last tried to read and is not presented as fresh.
+ * 3. `current` (readPage) is true only when the newest attempt is the stored data itself (same time and
+ *    outcome); otherwise the data is older than what AXO last tried to read and is not presented as fresh.
+ * Hledání stores a served page's content in `pages` only when the evidence takes it (rule 2), so both agree.
  * Asset occurrences keep their own rules: the `page` channel holds the current evidence, `variant`
  * only accumulates (historical evidence).
  */
@@ -81,11 +83,23 @@ function better(next: Collection, stored: Collection) {
   return next.collectedAt >= stored.collectedAt
 }
 
+const severity = { failed: 2, partial: 1, complete: 0 } as const
+
+/** Whether `next` is the newest attempt (rule 1). */
+function newer(next: Attempt, stored: Attempt) {
+  return next.at !== stored.at ? next.at > stored.at : severity[next.outcome] >= severity[stored.outcome]
+}
+
 /** The stored evidence after one more attempt (rules 1 and 2); pure, so its order independence is testable. */
 export function nextRecord(previous: CollectionRecord | undefined, key: Key, attempt: Attempt, data?: Collection): CollectionRecord {
   const kept = data && (!previous?.data || better(data, previous.data)) ? data : previous?.data
-  const latest = !previous || attempt.at >= previous.attempt.at ? attempt : previous.attempt
-  return { ...key, ...(kept ? { data: kept } : {}), attempt: latest }
+  const latest = !previous || newer(attempt, previous.attempt) ? attempt : previous.attempt
+  return { url: key.url, method: key.method, channel: key.channel, ...(kept ? { data: kept } : {}), attempt: latest }
+}
+
+/** Rule 3: the newest attempt delivered the stored data. */
+export function isCurrent({ data, attempt }: CollectionRecord) {
+  return Boolean(data) && attempt.outcome !== 'failed' && attempt.at === data!.collectedAt && attempt.outcome === data!.reliability
 }
 
 async function store(db: AxoDatabase, key: Key, attempt: Attempt, data?: Collection) {
@@ -157,7 +171,8 @@ export async function collectServed(url: string, origin: StoredPage['origin'], o
     collection = {
       url: '', method: 'served-html', channel: 'page', collectedAt: at, reliability: truncated ? 'partial' : 'complete',
       scope: ['metadata', 'headings', 'links', 'openGraph', 'structured', 'alts', ...(components.length ? ['components' as const] : [])],
-      ...fields, alts: parsed.alts ?? [], ...(components.length ? { components } : {}), finalUrl, httpStatus: status,
+      // The final address may carry a query after a redirect (e.g. a token): evidence keeps the page address only.
+      ...fields, alts: parsed.alts ?? [], ...(components.length ? { components } : {}), finalUrl: pageAddress(finalUrl)?.href ?? '', httpStatus: status,
     }
   } else if ('page' in outcome) {
     error = `Nejde o HTML stránku (${outcome.page.contentType}).`
@@ -172,13 +187,16 @@ export async function collectServed(url: string, origin: StoredPage['origin'], o
   const db = await database()
   return db.transaction('rw', db.pages, db.collections, async () => {
     const previous = await db.pages.get(url)
-    const stored = collection || previous?.status !== 'ok' ? fresh : previous
-    await db.pages.put(stored)
+    let taken = Boolean(collection)
     if (page) {
       const key = { url: page.href, method: 'served-html' as const, channel }
-      await store(db, key, collection ? { at, outcome: collection.reliability } : { at, outcome: 'failed', error },
-        collection && { ...collection, url: page.href, channel })
+      const data = collection && { ...collection, url: page.href, channel }
+      const record = await store(db, key, data ? { at, outcome: data.reliability } : { at, outcome: 'failed', error }, data)
+      taken = Boolean(data) && record.data === data
     }
+    // The index keeps earlier valid content unless the evidence took the new collection (rule 2).
+    const stored = taken || previous?.status !== 'ok' ? fresh : previous
+    await db.pages.put(stored)
     return stored
   })
 }
@@ -205,7 +223,7 @@ export async function readPage(address: string): Promise<PageEvidence | undefine
     const assets = (await db.assets.bulkGet(ids)).filter((asset): asset is AssetRecord => Boolean(asset))
     return {
       url: page.href, occurrences, assets,
-      collections: records.map((record) => ({ ...record, current: Boolean(record.data) && record.attempt.at <= record.data!.collectedAt })),
+      collections: records.map((record) => ({ ...record, current: isCurrent(record) })),
     }
   })
 }

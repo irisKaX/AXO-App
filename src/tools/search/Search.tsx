@@ -5,7 +5,7 @@ import { missingOrigins, type SiteAccess } from '../../core/bridge/siteAccess'
 import { AccessNotice } from '../../components/AccessNotice'
 import { o2 } from '../../core/domains/o2'
 import { cancelSiteFetch, FetchError, requestSitePage } from '../../core/bridge/sitePages'
-import { collectServed } from '../../core/collector/collector'
+import { collectServed, recordFailure } from '../../core/collector/collector'
 import {
   clearPages, eligibleUrl, loadPages, loadState, readSitemaps, resultsCsv, saveState,
   savePages, scopeLabels, search, type Hit, type Scope, type SearchIndex, type SearchOptions, type SearchReport, type SearchState, type StoredPage,
@@ -190,6 +190,8 @@ export function Search({ hidden, port, connection, access, dashboardSearch, onIn
           if (message.startsWith('robots.txt') || error instanceof FetchError && error.kind === 'access') {
             stopMessage = message
             controller.current?.abort()
+            // Content read before stays, but its evidence is no longer current; a page never read gets no record.
+            await recordFailure(url, 'served-html', message).catch(() => {})
             return
           }
           outcome = { error: message, status: error instanceof FetchError && error.kind === 'blocked' ? 'blocked' : 'error',
