@@ -1,4 +1,4 @@
-import { componentIdentity, type IdentifierKind } from './adapter'
+import { componentIdentity, type ComponentIdentity, type IdentifierKind } from './adapter'
 import { adapterFor } from './index'
 
 type Counts = Record<IdentifierKind, number>
@@ -22,28 +22,36 @@ export function inspectIdentifiers(document: Document, host = document.location?
   }
 
   const components = empty()
-  const rules = adapter?.componentRules
-  if (rules) {
-    const typeClass = new RegExp(rules.typeClass)
-    const module = new RegExp(rules.idPattern)
-    const seen = new Map<string, number>()
-    for (const element of Array.from(document.querySelectorAll('[class]'))) {
-      const classes = Array.from(element.classList)
-      const type = classes.find((name) => typeClass.test(name))
-      if (!type) continue
-      let container = element.parentElement
-      while (container && !module.test(container.id)) container = container.parentElement
-      const moduleId = container?.id.match(module)?.[1]
-      const scope = `${moduleId ?? ''}/${type}`
-      const index = seen.get(scope) ?? 0
-      seen.set(scope, index + 1)
-      const identity = componentIdentity(rules, {
-        id: element.id || undefined, classes,
-        updateUrl: rules.updateAttribute ? element.getAttribute(rules.updateAttribute) ?? undefined : undefined,
-        moduleId: moduleId ? rules.idPrefix + moduleId : undefined, index,
-      })
-      components[identity.kind]++
-    }
-  }
+  for (const { kind } of componentsOf(document, host)) components[kind]++
   return { adapter: adapter?.id ?? null, images, components }
+}
+
+/**
+ * Components of a document under its domain adapter's rules, in document order; empty without rules.
+ * Shared by the identifier counts above and the AXO Collector (served HTML).
+ */
+export function componentsOf(document: Document, host: string): ComponentIdentity[] {
+  const rules = adapterFor(host)?.componentRules
+  if (!rules) return []
+  const typeClass = new RegExp(rules.typeClass)
+  const module = new RegExp(rules.idPattern)
+  const seen = new Map<string, number>()
+  const result: ComponentIdentity[] = []
+  for (const element of Array.from(document.querySelectorAll('[class]'))) {
+    const classes = Array.from(element.classList)
+    const type = classes.find((name) => typeClass.test(name))
+    if (!type) continue
+    let container = element.parentElement
+    while (container && !module.test(container.id)) container = container.parentElement
+    const moduleId = container?.id.match(module)?.[1]
+    const scope = `${moduleId ?? ''}/${type}`
+    const index = seen.get(scope) ?? 0
+    seen.set(scope, index + 1)
+    result.push(componentIdentity(rules, {
+      id: element.id || undefined, classes,
+      updateUrl: rules.updateAttribute ? element.getAttribute(rules.updateAttribute) ?? undefined : undefined,
+      moduleId: moduleId ? rules.idPrefix + moduleId : undefined, index,
+    }))
+  }
+  return result
 }

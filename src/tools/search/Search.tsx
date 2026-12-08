@@ -5,8 +5,9 @@ import { missingOrigins, type SiteAccess } from '../../core/bridge/siteAccess'
 import { AccessNotice } from '../../components/AccessNotice'
 import { o2 } from '../../core/domains/o2'
 import { cancelSiteFetch, FetchError, requestSitePage } from '../../core/bridge/sitePages'
+import { collectServed } from '../../core/collector/collector'
 import {
-  clearPages, eligibleUrl, loadPages, loadState, parsePage, readSitemaps, resultsCsv, saveState,
+  clearPages, eligibleUrl, loadPages, loadState, readSitemaps, resultsCsv, saveState,
   savePages, scopeLabels, search, type Hit, type Scope, type SearchIndex, type SearchOptions, type SearchReport, type SearchState, type StoredPage,
 } from './siteSearch'
 
@@ -167,12 +168,11 @@ export function Search({ hidden, port, connection, access, dashboardSearch, onIn
     let stopMessage = ''
     accessStop.current = (message) => { stopMessage = message }
 
+    // Pages are stored one by one by the AXO Collector; the list on screen is updated in batches.
     const flush = async () => {
       if (!batch.length) return
-      const saving = batch
+      const updates = new Map(batch.map((page) => [page.url, page]))
       batch = []
-      await savePages(saving)
-      const updates = new Map(saving.map((page) => [page.url, page]))
       setPages((all) => all.map((page) => updates.get(page.url) ?? page))
     }
 
@@ -181,12 +181,9 @@ export function Search({ hidden, port, connection, access, dashboardSearch, onIn
         const url = queue.shift()!
         const previous = pagesRef.current.find((page) => page.url === url)
         const origin = previous?.origin ?? 'custom'
-        let page: StoredPage
+        let outcome: Parameters<typeof collectServed>[2]
         try {
-          const fetched = await requestSitePage(port, url, signal)
-          page = /html/.test(fetched.contentType)
-            ? { url, origin, status: 'ok', source: 'html', finalUrl: fetched.finalUrl, httpStatus: fetched.status, fetchedAt: Date.now(), ...parsePage(fetched.body, fetched.finalUrl) }
-            : { url, origin, status: 'error', httpStatus: fetched.status, fetchedAt: Date.now(), error: `Nejde o HTML stránku (${fetched.contentType}).` }
+          outcome = { page: await requestSitePage(port, url, signal) }
         } catch (error) {
           if (error instanceof FetchError && error.kind === 'stopped') return
           const message = error instanceof Error ? error.message : 'Stránku se nepodařilo načíst.'
@@ -195,11 +192,13 @@ export function Search({ hidden, port, connection, access, dashboardSearch, onIn
             controller.current?.abort()
             return
           }
-          page = { url, origin, status: error instanceof FetchError && error.kind === 'blocked' ? 'blocked' : 'error',
-            httpStatus: error instanceof FetchError ? error.status : undefined, fetchedAt: Date.now(), error: message }
+          outcome = { error: message, status: error instanceof FetchError && error.kind === 'blocked' ? 'blocked' : 'error',
+            httpStatus: error instanceof FetchError ? error.status : undefined }
         }
+        const page = await collectServed(url, origin, outcome)
         current.done++
-        if (page.status === 'ok') current.ok++
+        // A failed fetch keeps earlier content in the index, so success is read from the outcome, not the page.
+        if ('page' in outcome && /html/.test(outcome.page.contentType)) current.ok++
         else current.failed++
         batch.push(page)
         if (batch.length >= 10) await flush()

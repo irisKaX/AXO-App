@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { PageSelection } from '../bridge/bridge'
 import { useBridge } from '../bridge/useBridge'
-import { recordPageAssets } from '../data/assets'
+import { collectRendered, recordFailure } from '../collector/collector'
 
 export function useCurrentPage() {
   const [selection, selectPage] = useState<PageSelection | null>(null)
@@ -10,13 +10,16 @@ export function useCurrentPage() {
   const url = selection?.kind === 'url' ? selection.url : selectedTab?.url ?? ''
 
   const data = status.label === 'Connected' && capture && 'data' in capture ? capture.data : undefined
-  // Each capture is recorded in the shared database as domain assets and their occurrences.
-  const capturedAt = data && capture && 'capturedAt' in capture ? capture.capturedAt : undefined
+  // Every page read is recorded by the AXO Collector: its evidence, assets and occurrences, or the failed attempt.
   useEffect(() => {
-    if (data && capturedAt !== undefined) {
-      recordPageAssets(data, capturedAt).catch((error: unknown) => console.warn('AXO: assets were not stored', error))
-    }
-  }, [data, capturedAt])
+    if (!capture) return
+    const stored = 'data' in capture
+      ? collectRendered(capture.data, capture.capturedAt)
+      // A tab address carries no query, so both channels of the page are marked.
+      : url ? recordFailure(url, 'rendered-dom', capture.error, Date.now(), selection?.kind === 'tab' ? ['page', 'variant'] : undefined) : undefined
+    stored?.catch((error: unknown) => console.warn('AXO: collected page was not stored', error))
+    // Recorded once per delivered result; the address belongs to that result.
+  }, [capture])
 
   const directives = new Set(data?.robots.flatMap(({ name, content }) =>
     /^(robots|googlebot)$/i.test(name.trim()) ? content.toLowerCase().split(/[\s,]+/) : []))

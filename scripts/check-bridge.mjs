@@ -1802,6 +1802,7 @@ async function run() {
 
   await checkAssetEvidence(app)
   await checkOccurrenceWrites(app)
+  await checkCollector(app)
   await checkSiteSearch(app, click)
   const hosted = await newPage(appUrl + 'next/', true)
   await until(() => evaluate(hosted, 'Boolean(document.querySelector("header nav"))'), 'Pages preview')
@@ -2135,6 +2136,108 @@ async function checkOccurrenceWrites(app) {
   console.log(`Occurrence rules held in all ${orders} delivery orders: incomplete, late, empty and equal-time captures, clean and query variants, shared assets, empty sources and rotating signatures; no secret parameter was stored.`)
 }
 
+const collectorModule = () => bundle('src/core/collector/collector.ts', 'axoCollector')
+
+/**
+ * AXO Collector (src/core/collector): the real module in Chrome over the real database. Both sources give one
+ * normalized evidence per page; repeats add no duplicates; partial and failed attempts neither replace valid
+ * data nor leave it marked current, in any delivery order; Hledání keeps content after a failed fetch.
+ */
+async function checkCollector(app) {
+  // The pages read live earlier in this run were recorded as rendered-DOM evidence with their assets.
+  const live = await settle(app, `(async () => {
+    ${await collectorModule()}
+    window.axoCollector = axoCollector
+    return axoCollector.readPage(${JSON.stringify(fixture + '/open')})
+  })()`)
+  const rendered = live.collections.find(({ method }) => method === 'rendered-dom')
+  assert(rendered?.current && rendered.data.title.includes('Fixture /open'), 'live page read stored as current rendered evidence')
+  assert.deepEqual(rendered.data.scope, ['metadata', 'headings', 'links', 'openGraph', 'structured', 'images'])
+  assert(live.occurrences.length && live.occurrences.every(({ assetId }) => live.assets.some(({ id }) => id === assetId)))
+
+  const run = (expression) => settle(app, `(async () => { const c = window.axoCollector; ${expression} })()`)
+  const page = 'https://www.o2.cz/collector-test'
+  const capture = (at, truncated, images) => ({ url: page, hasQuery: false, title: 'Rendered ' + at, metaTitle: '', description: 'D',
+    canonical: page, robots: [{ name: 'robots', content: 'index' }], headings: [{ level: 1, text: 'H' }], links: [page + '/next'],
+    openGraph: [], structured: ['{"@type":"Product"}'], structuredMarkup: [], truncated,
+    images: images.map(([name, alt]) => ({ url: 'https://www.o2.cz/' + name, alt, kind: 'image', visible: true })) })
+
+  // Repeated unchanged collection: one evidence record, one asset, its two occurrences with their own ALT.
+  const shared = [['-a100021?field=data', 'První'], ['-a100021?field=data2x', 'Druhý']]
+  await run(`await c.collectRendered(${JSON.stringify(capture(100, false, shared))}, 100)
+    await c.collectRendered(${JSON.stringify(capture(100, false, shared))}, 100)`)
+  let state = await run(`return c.readPage(${JSON.stringify(page)})`)
+  assert.equal(state.collections.length, 1, 'a repeated collection adds no record')
+  assert.deepEqual(state.assets.map(({ key, identity }) => `${key} ${identity}`), ['a100021 real'], 'one O2 asset with its real ID')
+  assert.deepEqual(state.occurrences.map(({ alt, variant }) => `${alt} ${variant}`), ['První data', 'Druhý data2x'], 'occurrences keep ALT and rendition')
+
+  // A later partial read and a failed read: the complete evidence stays, but is no longer current.
+  await run(`await c.collectRendered(${JSON.stringify(capture(200, true, [['-a100022', null]]))}, 200)`)
+  state = await run(`return c.readPage(${JSON.stringify(page)})`)
+  let record = state.collections[0]
+  assert.deepEqual([record.data.collectedAt, record.attempt.outcome, record.current], [100, 'partial', false], 'partial read does not replace complete data')
+  await run(`await c.recordFailure(${JSON.stringify(page)}, 'rendered-dom', 'Vypršel časový limit.', 300, ['page', 'variant'])`)
+  state = await run(`return c.readPage(${JSON.stringify(page)})`)
+  record = state.collections[0]
+  assert.equal(state.collections.length, 1, 'a failure creates no record for a channel without evidence')
+  assert.deepEqual([record.data.collectedAt, record.attempt.outcome, record.attempt.at, record.current], [100, 'failed', 300, false])
+  await run(`await c.collectRendered(${JSON.stringify(capture(400, false, shared))}, 400)`)
+  record = (await run(`return c.readPage(${JSON.stringify(page)})`)).collections[0]
+  assert.deepEqual([record.data.collectedAt, record.current], [400, true], 'a newer complete read is current again')
+  // A page AXO could not read at all leaves no trace.
+  await run(`await c.recordFailure('https://no-access.test/page', 'rendered-dom', 'AXO nemá přístup.', 500)`)
+  assert.equal((await run(`return c.readPage('https://no-access.test/page')`)).collections.length, 0)
+
+  // The evidence rules give the same result in every delivery order.
+  const orders = await run(`
+    const key = { url: 'https://order.test/', method: 'rendered-dom', channel: 'page' }
+    const data = (at, reliability) => ({ collectedAt: at, reliability })
+    const attempts = [[{ at: 100, outcome: 'complete' }, data(100, 'complete')], [{ at: 200, outcome: 'partial' }, data(200, 'partial')],
+      [{ at: 300, outcome: 'failed' }], [{ at: 150, outcome: 'complete' }, data(150, 'complete')], [{ at: 250, outcome: 'partial' }, data(250, 'partial')]]
+    const permutations = (list) => list.length < 2 ? [list] : list.flatMap((item, index) =>
+      permutations([...list.slice(0, index), ...list.slice(index + 1)]).map((rest) => [item, ...rest]))
+    return permutations(attempts).map((order) => {
+      const end = order.reduce((record, [attempt, value]) => c.nextRecord(record, key, attempt, value), undefined)
+      return end.data.collectedAt + ' ' + end.attempt.at
+    })`)
+  assert.equal(orders.length, 120)
+  assert.deepEqual(new Set(orders), new Set(['150 300']), 'newest complete data and newest attempt in every order')
+
+  // Served HTML: normalized fields and components under the O2 rules; images by ALT only.
+  const served = 'https://www.o2.cz/collector-served'
+  const html = `<html><head><title>Served</title><meta name="description" content="Popis"><meta name="robots" content="noindex">
+    <link rel="canonical" href="/collector-served?x=1"><script type="application/ld+json">{"@type":"Product","token":"canary14"}</script></head>
+    <body><h1>Nadpis</h1><div id="m-sample-a100030" class="d3-headline"><div class="d3-btn"></div></div><div class="d3-faq"></div>
+    <a href="/a?private=1">A</a><img src="/-a100031" alt="Obrázek"></body></html>`
+  const fetched = { page: { finalUrl: served, status: 200, contentType: 'text/html', body: html } }
+  let stored = await run(`return c.collectServed(${JSON.stringify(served)}, 'custom', ${JSON.stringify(fetched)}, 100)`)
+  assert.equal(stored.status, 'ok')
+  state = await run(`return c.readPage(${JSON.stringify(served)})`)
+  record = state.collections.find(({ method }) => method === 'served-html')
+  assert.deepEqual([record.current, record.data.reliability, record.data.description, record.data.canonical, record.data.links],
+    [true, 'complete', 'Popis', served, ['https://www.o2.cz/a']])
+  assert.deepEqual(record.data.robots, [{ name: 'robots', content: 'noindex' }])
+  assert.deepEqual(record.data.components.map(({ kind, id }) => `${kind} ${id}`), ['real a100030', 'derived a100030/d3-btn#0', 'unknown undefined'])
+  assert.deepEqual([record.data.alts, record.data.images, state.occurrences.length], [['Obrázek'], undefined, 0], 'served images are not stored as assets')
+  assert(!JSON.stringify(record).includes('canary14') && !JSON.stringify(record).includes('private'), 'no secret or query stored')
+
+  // A failed fetch keeps the page's content in Hledání and marks the evidence as not current.
+  stored = await run(`return c.collectServed(${JSON.stringify(served)}, 'custom', { error: 'HTTP 503', status: 'error', httpStatus: 503 }, 200)`)
+  assert.deepEqual([stored.status, stored.fetchedAt, stored.title], ['ok', 100, 'Served'], 'earlier content kept after a failed fetch')
+  record = (await run(`return c.readPage(${JSON.stringify(served)})`)).collections.find(({ method }) => method === 'served-html')
+  assert.deepEqual([record.data.collectedAt, record.attempt.error, record.current], [100, 'HTTP 503', false])
+  // A page never read successfully is stored with its error, as before.
+  stored = await run(`return c.collectServed('https://www.o2.cz/collector-missing', 'custom', { error: 'HTTP 404', status: 'error', httpStatus: 404 }, 300)`)
+  assert.deepEqual([stored.status, stored.error], ['error', 'HTTP 404'])
+
+  // Clearing Hledání removes served evidence and keeps rendered evidence.
+  await settle(app, `(async () => { ${await bundle('src/core/data/pages.ts', 'axoPages')}; await axoPages.clearPages() })()`)
+  const { collections } = await readDatabase(app, 'axo', ['collections'])
+  assert(!collections.some(({ method }) => method === 'served-html'))
+  assert(collections.some(({ url, method }) => url === page && method === 'rendered-dom'))
+  console.log('AXO Collector: live and synthetic reads stored as one normalized evidence per page and source; repeats deduplicated with occurrence context; partial and failed reads kept valid data and marked it not current in all 120 orders; served HTML with O2 component identities; failed fetch kept search content; no trace of unreadable pages.')
+}
+
 /**
  * Typed protocol and the native AXO page: capabilities in AXO_HELLO, strict message validation, and
  * AXO packaged inside the extension connecting to its own service worker.
@@ -2184,6 +2287,11 @@ async function checkExtensionFoundation(app, extensionId) {
   // The native page keeps its own local data; the capture was recorded there as a query variant.
   await until(async () => (await readDatabase(native, 'axo', ['occurrences']))?.occurrences?.some(({ pageUrl, channel }) =>
     pageUrl === fixture + '/nofollow' && channel === 'variant'), 'native asset evidence')
+  // The AXO Collector stores the same read as rendered-DOM evidence of the query variant, without the query.
+  const nativeEvidence = (await readDatabase(native, 'axo', ['collections'])).collections
+    .find(({ url, method }) => url === fixture + '/nofollow' && method === 'rendered-dom')
+  assert.deepEqual([nativeEvidence?.channel, nativeEvidence?.data?.title.includes('Fixture /nofollow')], ['variant', true], 'native collector evidence')
+  assert(!JSON.stringify(nativeEvidence).includes('view=native'), 'the page query is not stored')
   await call('Target.closeTarget', { targetId: (await call('Target.getTargetInfo', {}, native)).targetInfo.targetId })
   console.log('Typed protocol: capabilities, strict validation and closed foreign ports; native AXO page connected, read a tab and stored evidence locally.')
 }
@@ -2642,6 +2750,7 @@ async function checkDataOnly() {
   }
   await checkAssetEvidence(app)
   await checkOccurrenceWrites(app)
+  await checkCollector(app)
   await checkSiteSearch(app, click)
   await checkExtensionFoundation(app, id)
   await checkDomainIdentity(app)

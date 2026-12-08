@@ -13,12 +13,16 @@ export async function savePages(pages: StoredPage[]) {
   await (await database()).pages.bulkPut(pages)
 }
 
-/** Removes stored pages and the sitemap state. Assets, occurrences and migration records stay. */
+/**
+ * Removes stored pages, their served-HTML evidence and the sitemap state. Assets, occurrences, rendered-page
+ * evidence and migration records stay.
+ */
 export async function clearPages() {
   const db = await database()
-  await db.transaction('rw', db.pages, db.meta, async () => {
+  await db.transaction('rw', db.pages, db.meta, db.collections, async () => {
     await db.pages.clear()
     await db.meta.delete(searchStateKey)
+    await db.collections.filter(({ method }) => method === 'served-html').delete()
   })
 }
 
