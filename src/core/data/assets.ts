@@ -1,6 +1,6 @@
 import type { PageMetadata } from '../bridge/bridge'
 import { database, type AssetRecord, type AxoDatabase, type Channel, type OccurrenceRecord } from './database'
-import { assetId, identifyAsset, storableAddress, type AssetIdentity } from './identity'
+import { assetId, identifyAsset, pageAddress, storableAddress, type AssetIdentity } from './identity'
 
 /**
  * Evidence of assets and their occurrences.
@@ -25,21 +25,8 @@ import { assetId, identifyAsset, storableAddress, type AssetIdentity } from './i
  *    any remaining occurrence is removed.
  */
 
-export { assetId, identifyAsset, storableAddress, type AssetIdentity } from './identity'
+export { assetId, identifyAsset, pageAddress, storableAddress, type AssetIdentity } from './identity'
 
-export function pageAddress(value: string) {
-  try {
-    const url = new URL(value)
-    if (url.protocol !== 'https:' && url.protocol !== 'http:') return undefined
-    url.username = ''
-    url.password = ''
-    url.search = ''
-    url.hash = ''
-    return url
-  } catch {
-    return undefined
-  }
-}
 
 type OccurrenceKey = [string, Channel, string, number]
 const keyOf = ({ pageUrl, channel, assetId, ordinal }: OccurrenceRecord): OccurrenceKey => [pageUrl, channel, assetId, ordinal]

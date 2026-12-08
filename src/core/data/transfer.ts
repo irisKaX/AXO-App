@@ -41,8 +41,9 @@ export async function planTransfer(): Promise<Plan> {
     const differences: Difference[] = []
     const legacy = await readLegacy(true)
     if (legacy) {
-      const core = new Map(tables.pages.map(page => [page.url, page]))
-      const old = new Map(legacy.pages.map(page => [page.url, page]))
+      // Compared and shown without tokens: the preview never displays one, and a copy differing only by it is equal.
+      const core = new Map(tables.pages.map(page => [page.url, storablePage(page)]))
+      const old = new Map(legacy.pages.map(page => [page.url, storablePage(page)]))
       for (const key of new Set([...old.keys(), ...core.keys()])) {
         if (!equal(old.get(key), core.get(key))) differences.push({ key, legacy: old.get(key), core: core.get(key) })
       }

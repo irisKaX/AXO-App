@@ -1,4 +1,5 @@
 import type { Section, StoredPage } from '../data/database'
+import { secretParameter } from '../data/identity'
 
 /**
  * Extraction from served HTML (Data Bridge `AXO_SITE_FETCH`). The HTML is parsed, never run: scripts and
@@ -129,7 +130,7 @@ export function parsePage(html: string | Document, url: string): Pick<StoredPage
 // --- Normalized fields (the same rules and limits as extension/collect.js for the rendered page) -----------
 
 const maxItems = 250
-const secretName = /password|credential|secret|token|cookie|authorization|apikey|sessionid/i
+const secretName = secretParameter
 const robotsName = /^(robots|[\w-]*bot[\w-]*|slurp|baiduspider|yandex)$/i
 
 /** Metadata, headings, links, Open Graph and JSON-LD of a served document; `truncated` when a limit cut a list. */

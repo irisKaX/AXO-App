@@ -1,22 +1,10 @@
-import { pageAddress } from './assets'
 import { database, type StoredPage } from './database'
 import { searchStateKey } from './legacyMigration'
 
 export type { PageStatus, Section, StoredPage } from './database'
+export { storablePage } from './identity'
 
 export type SearchState = { sitemapsReadAt?: number; sitemaps?: string[]; updatedAt?: number }
-
-/**
- * A page as it may be stored or transferred: the final address after a redirect keeps no query, user info or
- * fragment, which may hold a token (Data Bridge keeps the query of an allowed redirect). The page key stays.
- */
-export function storablePage(page: StoredPage): StoredPage {
-  if (page.finalUrl === undefined) return page
-  const finalUrl = pageAddress(page.finalUrl)?.href
-  if (finalUrl) return { ...page, finalUrl }
-  const { finalUrl: _unsafe, ...rest } = page
-  return rest
-}
 
 export async function loadPages(): Promise<StoredPage[]> {
   return (await database()).pages.toArray()

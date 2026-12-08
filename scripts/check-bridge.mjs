@@ -1863,7 +1863,10 @@ async function checkSiteSearch(app, click) {
     alts: ['Rodinné sledování na TV'], structured: ['Product\u0000Rodinné sledování · 99'],
   }, {
     url: 'https://www.o2.cz/podpora/b', status: 'ok', origin: 'sitemap', source: 'html', fetchedAt, title: 'Stránka B',
-    sections: [{ heading: '', text: 'Nic tu není, jen balíček O₂ Spolu.' }], layout: '', meta: [], headings: [], alts: [], structured: [],
+    // AXO 0.1 stored the redirect as it came, token included; the one-time copy must not carry it.
+    finalUrl: 'https://www.o2.cz/podpora/b?token=synthetic18#x',
+    sections: [{ heading: '', text: 'Nic tu není, jen balíček O₂ Spolu.' }], layout: '',
+    meta: [{ name: 'canonical', value: 'https://www.o2.cz/podpora/b?token=synthetic18#x' }], headings: [], alts: [], structured: [],
   }, { url: 'https://www.o2.cz/c', status: 'pending', origin: 'custom' },
   { url: 'https://www.o2.cz/d', status: 'error', origin: 'sitemap', error: 'HTTP 404', httpStatus: 404, fetchedAt }]
   // The pages are stored the way AXO 0.1 stored them; the new shared database is removed first, so the
@@ -1964,7 +1967,9 @@ async function checkSiteSearch(app, click) {
 async function checkMigration(app, seed, sitemapState) {
   const byUrl = (pages) => [...pages].sort((left, right) => left.url.localeCompare(right.url))
   const current = await readDatabase(app, 'axo', ['pages', 'meta'])
-  assert.deepEqual(byUrl(current.pages), byUrl(seed), 'every page migrated unchanged')
+  const copied = seed.map((page) => page.finalUrl ? { ...page, finalUrl: 'https://www.o2.cz/podpora/b',
+    meta: [{ name: 'canonical', value: 'https://www.o2.cz/podpora/b' }] } : page)
+  assert.deepEqual(byUrl(current.pages), byUrl(copied), 'every page migrated, without a redirect token')
   const marker = current.meta.find(({ key }) => key === 'migration.axo-site-search')?.value
   assert.deepEqual([marker?.found, marker?.added, marker?.kept, marker?.source], [4, 4, 0, 'axo-site-search'])
   assert.deepEqual(current.meta.find(({ key }) => key === 'search.state')?.value, sitemapState)
@@ -2237,7 +2242,20 @@ async function checkCollector(app) {
   assert.deepEqual(record.data.components.map(({ kind, id }) => `${kind} ${id}`), ['real a100030', 'derived a100030/d3-btn#0', 'unknown undefined'])
   assert.deepEqual([record.data.alts, record.data.images, state.occurrences.length], [['Obrázek'], undefined, 0], 'served images are not stored as assets')
   assert.equal(record.data.finalUrl, served)
-  assert.equal((await readDatabase(app, 'axo', ['pages'])).pages.find(({ url }) => url === served).finalUrl, served, 'the index keeps no redirect token')
+  const indexed = (url) => readDatabase(app, 'axo', ['pages']).then(({ pages }) => pages.find((row) => row.url === url))
+  assert.equal((await indexed(served)).finalUrl, served, 'the index keeps no redirect token')
+  assert.deepEqual((await indexed(served)).meta.find(({ name }) => name === 'canonical').value, served + '?x=1', 'own SEO query of the canonical kept')
+  // A relative canonical resolves against the page address, not the redirect with its token; secret-looking
+  // parameters of the page's own canonical are dropped, its SEO parameters stay.
+  for (const [path, href, expected] of [['/collector-hash', '#section', '/collector-hash'],
+    ['/collector-seo', '/collector-seo?page=2&access_token=synthetic17', '/collector-seo?page=2']]) {
+    const address = 'https://www.o2.cz' + path
+    await run(`return c.collectServed(${JSON.stringify(address)}, 'custom', { page: { finalUrl: ${JSON.stringify(address + '?token=synthetic16')}, status: 200,
+      contentType: 'text/html', body: ${JSON.stringify(`<link rel="canonical" href="${href}"><title>T</title>`)} } }, 100)`)
+    const row = await indexed(address)
+    assert.deepEqual([row.finalUrl, row.meta.find(({ name }) => name === 'canonical').value], [address, 'https://www.o2.cz' + expected], `canonical ${href}`)
+    assert(!/synthetic1[67]/.test(JSON.stringify(await run(`return c.readPage(${JSON.stringify(address)})`))), 'no token in the evidence')
+  }
   assert(!/canary14|synthetic14|private/.test(JSON.stringify(record)), 'no secret or query stored in the evidence')
 
   // A failed fetch keeps the page's content in Hledání and marks the evidence as not current.
@@ -2851,8 +2869,9 @@ async function checkTransfer() {
   const dest = await newPage(nativeUrl + '?transfer')
   const page = (url, title) => ({ url: 'https://example.test/' + url, title, status: 'ok', origin: 'custom' })
   // A redirect token stored by earlier versions in `finalUrl` never leaves or re-enters a database.
-  const shared = { ...page('a', 'core'), finalUrl: 'https://example.test/a?token=synthetic15#part' }
-  const sharedClean = { ...shared, finalUrl: 'https://example.test/a' }
+  const shared = { ...page('a', 'core'), finalUrl: 'https://example.test/a?token=synthetic15#part',
+    meta: [{ name: 'canonical', value: 'https://example.test/a?token=synthetic15#part' }] }
+  const sharedClean = { ...shared, finalUrl: 'https://example.test/a', meta: [{ name: 'canonical', value: 'https://example.test/a' }] }
   const oldOnly = page('b', 'removed in core'), coreOnly = page('c', 'removed in legacy')
   const old = [{ ...shared, title: 'legacy' }, oldOnly]
   const state = { sitemaps: ['https://example.test/map.xml'], updatedAt: 12 }
@@ -2900,6 +2919,7 @@ async function checkTransfer() {
   await button(source, 'Porovnat indexy')
   await until(() => evaluate(source, 'document.body.textContent.includes("1 / 4")'), 'differences')
   for (const [i, side] of ['core', 'core', 'legacy', 'legacy'].entries()) {
+    assert(!await evaluate(source, 'document.body.textContent.includes("synthetic15")'), `difference ${i + 1} shown without the token`)
     await evaluate(source, `document.querySelectorAll('input[type=radio]')[${side === 'core' ? 1 : 0}].click()`)
     if (i < 3) await button(source, 'Další')
   }

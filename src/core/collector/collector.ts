@@ -166,7 +166,8 @@ export async function collectServed(url: string, origin: StoredPage['origin'], o
     const { finalUrl, status } = outcome.page
     const document = servedDocument(outcome.page.body)
     const { truncated, ...fields } = servedFields(document, finalUrl)
-    const parsed = parsePage(document, finalUrl)
+    // Relative addresses (canonical) resolve against the page address, never against a redirect's query.
+    const parsed = parsePage(document, pageAddress(finalUrl)?.href ?? finalUrl)
     const components = componentsOf(document, new URL(finalUrl).hostname)
     fresh = storablePage({ url, origin, status: 'ok', source: 'html', finalUrl, httpStatus: status, fetchedAt: at, ...parsed })
     collection = {
