@@ -26,6 +26,10 @@ Codex implementuje frontend a migraci; Claude technickou architekturu, data a Br
 
 AXO 0.4 rozšíří stejnou službu o hromadnou indexaci, nikoli nový nezávislý systém sběru. Podrobnosti viz DECISIONS.md. Etapa 0.2 dokončena a převzata 8. 12. 2026; Iris schválila zahájení 0.3 a Collector Foundation. Další etapy čekají na samostatné schválení.
 
+### Schválený směr: Page Inspector (8. 12. 2026)
+
+Po dokončení #16 Side Panel naplánovat sjednocení samostatných analytických Tools do jednoho detailu stránky (Page Inspector) nad stejným Collectorem a vhodnými sdílenými komponentami. Zachovat funkční paritu, do převzetí neodstraňovat původní vstupy. Konkrétní rozsah, pořadí vůči X-Ray/Preflight a zahájení vyžadují samostatné schválení Iris. Aktuální čtyři etapy 0.3 a rozsah #16 se zatím nemění. Podrobnosti viz PRODUCT_VISION.md a DECISIONS.md.
+
 ## Stav implementace – 8. 12. 2026
 
 - **#2 Application Foundation:** implementováno ve větvi [axo-0.2](https://github.com/irisKaX/AXO-App/tree/axo-0.2), commit [e3bb40a](https://github.com/irisKaX/AXO-App/commit/e3bb40a636b33adbf972543ef144d56033300847). Shell, hash routing, hlavní navigace, Core/Tools, přenesené nástroje a základ sdílených služeb. Build i [integrační kontroly v Chromu](https://github.com/irisKaX/AXO-App/actions/runs/47805483021) prošly; schváleno Iris. Bez přepnutí produkce.
