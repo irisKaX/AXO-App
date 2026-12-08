@@ -14,3 +14,12 @@ Před prací čti PROJECT_STATE.md na main, AGENTS.md a příslušné živé Git
 
 ## Úsporné pracovní postupy
 Použij odpovídající sdílený skill v `.agents/skills/axo-*/SKILL.md` (Claude může soubor načíst přímo, pokud jej jeho prostředí automaticky nerozpozná). Na začátku ověř živý stav issue, na konci ulož stručný handoff do issue. Nevytvářej duplicity a neprováděj další úkol bez schválení.
+
+## Jednoduchost a kvalita (schváleno Iris 8. 12. 2026)
+
+- Preferuj nejjednodušší spolehlivé řešení, které splňuje požadavky. Jednoduchost není omluvou pro nekvalitní nebo nebezpečné chování.
+- Kvalita před množstvím funkcí; využívej existující logiku, komponenty, sdílené služby a testovací infrastrukturu před vytvářením nových.
+- Vyhýbej se overengineeringu, předčasným abstrakcím, zbytečným závislostem a refactoringu bez konkrétního přínosu.
+- QA zaměřuj na reálné scénáře, významná rizika a cílené regrese změněných částí. Neopakuj plošné audity ani již doložené kontroly nezměněných oblastí bez důvodu.
+- Nezanedbávej bezpečnost, souhlas uživatele, integritu dat ani funkční paritu. Skutečné závažné chyby blokují převzetí; drobné neblokující nedostatky eviduj jako technický dluh a pokračuj po schválení Iris.
+- Vol nejmenší účelný rozsah změn, šetři čas a AI limity. Rozšiřuj architekturu až při doložené potřebě.
