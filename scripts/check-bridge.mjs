@@ -3034,7 +3034,10 @@ async function checkSidePanel() {
   const subject = await newPage(fixture + '/open')
   await until(() => evaluate(subject, 'document.title === "Fixture /open"'), 'panel subject ready')
   await call('Page.bringToFront', {}, subject)
-  execFileSync('xdotool', ['search', '--onlyvisible', '--name', 'Fixture /open', 'windowfocus'])
+  await until(() => {
+    try { execFileSync('xdotool', ['search', '--onlyvisible', '--name', 'Fixture /open', 'windowfocus']); return true }
+    catch { return false }
+  }, 'Chrome window shows the panel subject')
   execFileSync('xdotool', ['key', 'alt+shift+p'])
   // The docked panel is an extension view, not necessarily a discoverable CDP page target.
   const panelView = "chrome.extension.getViews().find(view => view.location.pathname === '/app/panel.html')"

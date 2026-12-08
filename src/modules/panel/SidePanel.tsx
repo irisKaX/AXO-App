@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { liveQuery } from 'dexie'
 import { AccessNotice } from '../../components/AccessNotice'
 import { post, type BridgeEvent } from '../../core/bridge/bridge'
 import { covers } from '../../core/bridge/siteAccess'
@@ -84,10 +83,13 @@ function Evidence({ subject, port, valid }: { subject: Subject; port: chrome.run
   const pending = useRef<number | undefined>(undefined)
   useEffect(() => {
     let active = true
-    const sub = liveQuery(() => readPage(subject.address)).subscribe({
-      next: value => { if (active) setEvidence(value) },
-      error: () => { if (active) setError('Uloženou evidenci nelze načíst.') },
-    })
+    let read = 0
+    async function load() {
+      const current = ++read
+      const value = await readPage(subject.address)
+      if (active && current === read) setEvidence(value)
+    }
+    void load().catch(() => { if (active) setError('Uloženou evidenci nelze načíst.') })
     async function receive(event: BridgeEvent) {
       if (event.type !== 'AXO_RESULT' || event.id !== pending.current) return
       pending.current = undefined
@@ -98,16 +100,16 @@ function Evidence({ subject, port, valid }: { subject: Subject; port: chrome.run
           setError(event.result.error)
           await recordFailure(subject.url, 'rendered-dom', event.result.error)
         } else if (pageAddress(event.result.data.url)?.href === subject.address && event.result.data.hasQuery === subject.variant) {
-          await collectRendered(event.result.data, event.result.capturedAt)
-          if (active) setCaptured(event.result.capturedAt)
+          const stored = await collectRendered(event.result.data, event.result.capturedAt)
+          if (active && stored?.record.data?.collectedAt === event.result.capturedAt) setCaptured(event.result.capturedAt)
         }
+        if (active) await load()
       } catch { if (active) setError('Obnovení evidence selhalo.') }
       finally { if (active) setBusy(false) }
     }
     port.onMessage.addListener(receive)
     return () => {
       active = false
-      sub.unsubscribe()
       port.onMessage.removeListener(receive)
       try { post(port, { type: 'AXO_CANCEL' }) } catch { /* disconnected */ }
     }
