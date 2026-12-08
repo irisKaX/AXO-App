@@ -1,18 +1,35 @@
 # AXO Roadmap
 
-Stav 7. 12. 2026. Skutečné dokončení pouze podle doložených výsledků.
+Stav 8. 12. 2026. Skutečné dokončení pouze podle doložených výsledků.
 
 | Verze | Milník | Rozsah |
 |---|---|---|
-| 0.1 | Toolbox | Stabilní výchozí verze; konkrétní zálohu ověřit |
+| 0.1 | Toolbox | Stabilní výchozí verze; [tag axo-0.1-stable](https://github.com/irisKaX/AXO-App/tree/axo-0.1-stable) (9052770) |
 | 0.2 | Core Foundation | App shell, routing, Core/Tools, dashboard, data, Bridge, migrace utilit |
-| 0.3 | Vision | Side Panel, X-Ray, Preflight |
-| 0.4 | Web Brain | Index, fráze, assety, vztahy, Global Search |
+| 0.3 | Vision | Collector Foundation, Side Panel, X-Ray, Preflight |
+| 0.4 | Web Brain | Hromadná indexace přes AXO Collector, fráze, assety, vztahy, Global Search |
 | 0.5 | Workflow | Workspace, Impact, Content Radar |
 | 0.6 | History | Snapshoty, Time Machine, Visual Diff |
 | 0.7 | Intelligence | GSC, Adobe, SEO/GEO |
-| 0.8 | Autonomous | Monitoring, notifikace, Ask AXO |
+| 0.8 | Autonomous | Pravidelné skeny přes AXO Collector, monitoring, notifikace, Ask AXO |
 | 1.0 | Web Editor OS | Integrovaná nativní Chrome extension |
 
 Aktuální úkoly: #1 (hlavní checklist), #2 Application Foundation, #3 Dashboard, #4 Data, #5 Extension, #6 Integration.
 Codex implementuje frontend a migraci; Claude technickou architekturu, data a Bridge. Design odložen. Pořadí upravovat podle schválených výsledků. Žádná automatická změna rozsahu.
+
+### Pořadí AXO 0.3 (schváleno Iris 8. 12. 2026)
+
+1. Collector Foundation – sjednocení existující extrakce, společné rozhraní pro živou stránku při použití AXO a ruční sken URL, využití stávající datové vrstvy.
+2. Side Panel – zobrazení společných dat.
+3. X-Ray – vizualizace společných dat na stránce.
+4. Preflight – kontrola společných dat podle pravidel.
+
+AXO 0.4 rozšíří stejnou službu o hromadnou indexaci, nikoli nový nezávislý systém sběru. Podrobnosti viz DECISIONS.md. Etapa 0.3 čeká na dokončení a schválení 0.2 a samostatný souhlas se zahájením.
+
+## Stav implementace – 8. 12. 2026
+
+- **#2 Application Foundation:** implementováno ve větvi [axo-0.2](https://github.com/irisKaX/AXO-App/tree/axo-0.2), commit [e3bb40a](https://github.com/irisKaX/AXO-App/commit/e3bb40a636b33adbf972543ef144d56033300847). Shell, hash routing, hlavní navigace, Core/Tools, přenesené nástroje a základ sdílených služeb. Build i [integrační kontroly v Chromu](https://github.com/irisKaX/AXO-App/actions/runs/47805483021) prošly; schváleno Iris. Bez přepnutí produkce.
+- **#3 Dashboard Foundation:** d58f417, CI a nezávislé QA preview PASS, schváleno Iris a integrováno [PR #7](https://github.com/irisKaX/AXO-App/pull/7) do axo-0.2 (fbc33be). Budoucí moduly označené V přípravě.
+- **#4 Data Foundation:** dac05c5, CI, nezávislé review a preview QA PASS; schváleno Iris, integrováno [PR #8](https://github.com/irisKaX/AXO-App/pull/8) do axo-0.2 (879c60b). Společná Dexie DB, jednorázový import, evidence assetů a výskytů; omezení a finální migrace evidovány v #4/#6.
+- **#5 Extension Foundation:** 065acf6, CI a nezávislé review PASS; schváleno Iris 8. 12. 2026, PR #9 integrován do axo-0.2 (2c1a876).
+- **#6 Core Integration:** 2b10e00, CI a nezávislé review PASS; schváleno Iris 8. 12. 2026, PR #10 integrován do axo-0.2 (34f1a1b). Všech pět vývojových etap převzato; souhrn před exportem (PR #11, 2093136, merge 50d65ea), nasazení preview a funkční uživatelský test Iris PASS. Dot QA není povinné. Zbývá praktické ověření exportu na místní kopii profilu a samostatné schválení skutečného přechodu. Stabilní 0.1 beze změny.

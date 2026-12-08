@@ -1,10 +1,17 @@
-# AXO-App
+# AXO 0.2 pro Chrome
 
-[AXO Web](https://iriskax.github.io/AXO-App/) je aplikace na GitHub Pages. Dashboard, widgety, navigace a výběr URL fungují v běžné kartě. Sběr metadat používá volitelné rozšíření AXO Data Bridge pro Chrome a Edge 116+.
+AXO 0.2 je nativní aplikace v rozšíření **AXO Data Bridge 0.6.0**. Kliknutí na ikonu AXO otevře aplikaci v samostatné kartě. Pro vydání 0.2 je zvolen první start s čistou databází.
 
-## AXO 0.2 Application Foundation
+### Instalace po vydání
 
-Stabilní AXO 0.1 je označené tagem [`axo-0.1-stable`](https://github.com/irisKaX/AXO-App/tree/axo-0.1-stable). Vývoj AXO 0.2 probíhá na větvi [`axo-0.2`](https://github.com/irisKaX/AXO-App/tree/axo-0.2) podle [produktové vize](PRODUCT_VISION.md), [schválených rozhodnutí](DECISIONS.md) a strategie Clean Core + Migration z [architektonického podkladu](ARCHITECTURE_DECISION.md). GitHub Pages slouží jako dočasné vývojové prostředí. Cílem je samostatné rozšíření Chrome Manifest V3.
+1. V Chromu vytvořte nový místní profil bez synchronizace. Původní profil s AXO 0.1 si ponechte.
+2. Z [vydání na GitHubu](https://github.com/irisKaX/AXO-App/releases) stáhněte přílohu **AXO-Extension-v0.6.0.zip** a rozbalte ji do trvalé složky, například `AXO-native`.
+3. Otevřete `chrome://extensions`, zapněte **Režim pro vývojáře**, zvolte **Načíst rozbalené** a vyberte složku přímo obsahující `manifest.json`.
+4. V nabídce rozšíření klikněte na **AXO Data Bridge**. Nativní AXO začne s prázdným úložištěm. Přístup k webu potvrďte, až ho příslušný nástroj potřebuje.
+
+**Další aktualizace.** Dokončete rozpracovanou práci, zavřete kartu AXO a rozbalte další oficiální ZIP. Nahraďte obsah stejné instalační složky celým novým balíčkem. Na `chrome://extensions` klikněte u AXO na **Znovu načíst**. Zachovejte instalaci i profil; stejný klíč v manifestu zachovává ID a přístup k místním datům. Rozbalená instalace se aktualizuje ručně.
+
+**Návrat k 0.1.** Otevřete původní profil a [AXO 0.1 na Pages](https://iriskax.github.io/AXO-App/). Původní instalace Bridge v něm zůstává k dispozici. Pro obnovu Bridge je dostupný [balíček v0.5.0](https://github.com/irisKaX/AXO-App/releases/tag/v0.5.0). Nová práce z nativního profilu zůstává v AXO 0.2.
 
 ### Vývoj a nasazení webu
 
@@ -45,6 +52,14 @@ AXO_SCREENSHOT_ONLY=1 xvfb-run -a -s '-screen 0 1280x900x24' node scripts/check-
 ```
 
 První příkaz ověřuje routing i existující nástroje. Druhý vyžaduje Chrome, Xvfb a xdotool a ověřuje nativní snímání a pipetu.
+
+### Vývojové preview AXO 0.2
+
+[Stabilní AXO 0.1](https://iriskax.github.io/AXO-App/) a [preview AXO 0.2](https://iriskax.github.io/AXO-App/next/) publikuje jeden workflow GitHub Pages. Kořen se sestavuje z `main`, zatímco `/next/` z celého schváleného SHA v [`.github/axo-preview-ref`](.github/axo-preview-ref). [Revize živého preview](https://iriskax.github.io/AXO-App/next/preview-revision.json) ukazuje přesný nasazený commit.
+
+Pro další etapu změňte v tomto souboru jediný řádek na celé SHA schváleného commitu z tohoto repozitáře. Push změny konfigurace do `main` sestaví obě verze, publikuje je společně a porovná veřejné soubory s buildy. Návrat náhledu provedete obnovením předchozího SHA. Běžné push do `main` zachovávají zvolenou revizi preview.
+
+Preview slouží k práci s rozhraním a lokálními nástroji. Stávající Data Bridge povoluje jen stabilní adresu. Obě URL mají stejný origin, takže pro izolaci lokálních dat při QA použijte zvláštní profil prohlížeče.
 
 ## Instalace a sběr metadat
 
@@ -87,7 +102,7 @@ Data Bridge přijímá zprávy z hlavního rámce podporovaných vstupních str�
 
 Příkaz `npm run package` sestaví aktuální zdroje a přibalí aplikaci do `app/` v ZIPu. Vydávací workflow sleduje i změny samotné aplikace, statických souborů, konfigurace buildu a závislostí. Po schváleném pushi do `main` zvolí novější verzi z manifestu nebo zvýší poslední patch. Otestuje balíček před vytvořením GitHub Release. Instalace rozbaleného ZIPu se aktualizuje ručně ve stejné složce se zachováním ID.
 
-### Přechod z Pages do nativního AXO
+### Volitelný přenos existujících dat (mimo čistou instalaci)
 
 1. Až po schválení zpřístupněte toto sestavení jako preview na **stejném Pages originu**, kde jsou data. Dokončete nebo uložte práci v otevřených nástrojích a zastavte indexování. Ukončete všechny procesy Chrome pro zdrojový profil. Pořiďte soukromou studenou zálohu profilu a samostatnou pracovní kopii. Původní profil ponechte ukončený až do rozhodnutí o přechodu.
 2. V pracovní kopii otevřete přímo `/AXO-App/next/?transfer` bez dalších karet AXO. Stránka nespouští běžné nástroje ani průběžnou migraci. Porovnejte index 0.1 s databází 0.2. U každého rozdílu zvolte požadovaný obsah, včetně chybějícího záznamu při smazání a stavu sitemap. Zkontrolujte i případné hromadné volby. Export znovu zkontroluje zdroj a vytvoří lokální soubor `axo-transfer.json`. Obsahuje také assety, výskyty, snímky stránek, metadata a uložené preference. Soubor i profil patří do chráněného místního úložiště.
