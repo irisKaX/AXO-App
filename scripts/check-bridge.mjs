@@ -200,7 +200,7 @@ browser.stdio[4].setEncoding('utf8').on('data', (chunk) => {
 async function serveApp({ params, sessionId }) {
   const url = new URL(params.request.url)
   assert(url.href.startsWith(appUrl))
-  const filename = url.pathname.substring('/AXO-App/'.length) || 'index.html'
+  const filename = url.pathname.replace(/^\/AXO-App\/(?:next\/)?/, '') || 'index.html'
   const body = await readFile(join('dist', filename))
   const mime = filename.endsWith('.js') ? 'text/javascript' :
     filename.endsWith('.css') ? 'text/css' :
@@ -1202,17 +1202,22 @@ async function checkScreenshots() {
   await call('Extensions.loadUnpacked', { path: resolve('extension') })
   const subject = await newPage(fixture + '/screenshot-fixture')
   await until(() => evaluate(subject, 'document.title === "Screenshot fixture"'), 'screenshot fixture')
-  execFileSync('xdotool', ['search', '--onlyvisible', '--name', 'Screenshot fixture', 'windowfocus'])
+  const preview = await newPage(appUrl, true)
+  await until(() => evaluate(preview, `document.body.textContent.includes('Connected · v${manifest.version}')`), 'extension ready before toolbar action')
+  await call('Page.bringToFront', {}, preview)
+  execFileSync('xdotool', ['search', '--onlyvisible', '--name', 'AXO', 'windowfocus'])
   execFileSync('xdotool', ['key', 'alt+shift+s'])
   const nativeTabs = async () => (await call('Target.getTargets')).targetInfos.filter(tab => tab.type === 'page' && tab.url.split('#')[0] === nativeUrl)
   await until(async () => (await nativeTabs()).length === 1, 'toolbar action opened native AXO')
   const targetId = (await nativeTabs())[0].targetId
   const { sessionId: app } = await call('Target.attachToTarget', { targetId, flatten: true })
   await until(() => evaluate(app, 'Boolean(document.querySelector("header nav"))'), 'native AXO from toolbar')
-  await call('Page.bringToFront', {}, subject)
+  await call('Page.bringToFront', {}, preview)
+  await until(() => evaluate(preview, 'document.hasFocus()'), 'preview focused before second action')
   execFileSync('xdotool', ['key', 'alt+shift+s'])
   await until(() => evaluate(app, 'document.hasFocus()'), 'toolbar reactivated existing AXO')
   assert.deepEqual((await nativeTabs()).map(tab => tab.targetId), [targetId])
+  await call('Target.closeTarget', { targetId: (await call('Target.getTargetInfo', {}, preview)).targetInfo.targetId })
   const click = (name) => evaluate(app, `Array.from(document.querySelectorAll('button'))
     .find(button => button.textContent.trim() === ${JSON.stringify(name)} && button.getBoundingClientRect().width > 0).click()`)
   const activePanel = '[role=tabpanel]:not([hidden])'
@@ -1798,7 +1803,7 @@ async function run() {
   await checkAssetEvidence(app)
   await checkOccurrenceWrites(app)
   await checkSiteSearch(app, click)
-  const hosted = await newPage(appUrl, true)
+  const hosted = await newPage(appUrl + 'next/', true)
   await until(() => evaluate(hosted, 'Boolean(document.querySelector("header nav"))'), 'Pages preview')
   await checkExtensionFoundation(hosted, id)
   await checkDomainIdentity(app)
@@ -2653,7 +2658,7 @@ async function checkTransfer() {
   execFileSync('unzip', ['-q', zip, '-d', unpacked])
   const installed = await call('Extensions.loadUnpacked', { path: unpacked })
   assert.equal(installed.id, bridgeId)
-  const source = await newPage(appUrl + '?transfer', true)
+  const source = await newPage(appUrl + 'next/?transfer', true)
   const dest = await newPage(nativeUrl + '?transfer')
   const page = (url, title) => ({ url: 'https://example.test/' + url, title, status: 'ok', origin: 'custom' })
   const shared = page('a', 'core'), oldOnly = page('b', 'removed in core'), coreOnly = page('c', 'removed in legacy')

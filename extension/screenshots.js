@@ -1,4 +1,4 @@
-import { parseAppMessage } from './protocol.js'
+import { isHostedApp, parseAppMessage } from './protocol.js'
 import { screenshotPage } from './screenshotPage.js'
 
 /** @type {Map<number | undefined, () => void>} */
@@ -190,8 +190,7 @@ async function capture(source, workspaceId, workspaceWindow, mode, selector, con
       await delay(100)
     } while (true)
     expectedUrl = tab.url
-    if (new URL(/** @type {string} */ (expectedUrl)).origin === 'https://iriskax.github.io' &&
-        /^\/AXO-App\/(?:index\.html)?$/.test(new URL(/** @type {string} */ (expectedUrl)).pathname)) {
+    if (isHostedApp(expectedUrl)) {
       throw new Error('Vyberte webovou stránku mimo pracovní plochu AXO.')
     }
     if (source.kind === 'url' && !temporary && expectedUrl !== source.url) {

@@ -6,7 +6,7 @@ const pending = 'transfer.pending-preferences'
 type Preferences = Partial<Record<typeof keys[number], string>>
 type Tables = { pages: StoredPage[]; assets: AssetRecord[]; captures: CaptureRecord[]; occurrences: OccurrenceRecord[]; meta: MetaRecord[] }
 type Snapshot = { tables: Tables; preferences: Preferences }
-type Difference = { key: string; legacy?: StoredPage | unknown; core?: StoredPage | unknown; sitemap?: boolean }
+type Difference = { key: string; legacy?: unknown; core?: unknown; sitemap?: boolean }
 export type Plan = { snapshot: Snapshot; differences: Difference[] }
 const names = ['assets', 'captures', 'meta', 'occurrences', 'pages'] as const
 
@@ -53,6 +53,7 @@ export async function planTransfer(): Promise<Plan> {
 
 export type Choice = 'legacy' | 'core'
 export async function archive(plan: Plan, choices: Choice[]) {
+  if (!equal(plan, await planTransfer())) throw new Error('Zdroj se od porovnání změnil. Zavřete ostatní karty a porovnejte indexy znovu.')
   const { tables, preferences } = plan.snapshot
   const pages = new Map(tables.pages.map(row => [row.url, row]))
   const meta = new Map(tables.meta.map(row => [row.key, row]))
@@ -111,13 +112,16 @@ export async function importArchive(file: string) {
       tables.meta.some(row => row.key === pending)) throw new Error('Neplatné tabulky AXO.')
   const db = new AxoDatabase()
   try {
+    if (await readLegacy()) throw new Error('Cíl obsahuje starý index. Použijte čistý profil.')
     await db.open()
     await db.transaction('rw', db.tables, async () => {
       const current = await rows(db)
       const before = preferences()
       if (keys.some(key => before[key] !== undefined && before[key] !== prefs[key])) throw new Error('Cíl obsahuje jiné předvolby. Použijte čistý profil.')
+      const journal = current.meta.find(row => row.key === pending)
+      if (journal && !equal(journal.value, prefs)) throw new Error('Dokončete předchozí přenos ze stejného souboru.')
       current.meta = current.meta.filter(row => row.key !== pending)
-      if (names.some(name => current[name].length > 0) || await db.meta.get(pending)) {
+      if (names.some(name => current[name].length > 0) || journal) {
         if (!names.every(name => equal(current[name], tables[name]))) throw new Error('Cíl obsahuje jiná data. Použijte čistý profil.')
       } else {
         for (const name of names) await db.table(name).bulkAdd(tables[name])

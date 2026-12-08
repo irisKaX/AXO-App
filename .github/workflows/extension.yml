@@ -112,7 +112,10 @@ jobs:
       - if: steps.version.outputs.release == 'true'
         run: npm ci
       - if: steps.version.outputs.release == 'true'
-        run: npm run build
+        run: npm run package
+      - name: Verify the packaged native app and local transfer
+        if: steps.version.outputs.release == 'true'
+        run: AXO_CORE_ONLY=1 node scripts/check-bridge.mjs
       - name: Test the Data Bridge in Chrome
         if: steps.version.outputs.release == 'true'
         run: node scripts/check-bridge.mjs
@@ -122,8 +125,6 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y xvfb xauth xdotool
           AXO_SCREENSHOT_ONLY=1 xvfb-run -a -s '-screen 0 1280x900x24' node scripts/check-bridge.mjs
-      - if: steps.version.outputs.release == 'true'
-        run: npm run package
       - name: Check the archive
         if: steps.version.outputs.release == 'true'
         env:

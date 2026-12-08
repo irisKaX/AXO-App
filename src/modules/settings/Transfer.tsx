@@ -28,7 +28,11 @@ export function Transfer() {
           setPlan(await planTransfer()); setChoices([]); setIndex(0)
         })}>Porovnat indexy</button>
         {plan && <><p>Rozdíly v indexu a stavu sitemap: {plan.differences.length}</p>
-          {diff && <section><p>{index + 1} / {plan.differences.length} · {diff.key}</p>
+          {diff && <section>
+            <p>Výchozí volbu pro všechny rozdíly můžete před exportem jednotlivě změnit.</p>
+            <button onClick={() => setChoices(plan.differences.map(() => 'legacy'))}>Vše podle 0.1</button>{' '}
+            <button onClick={() => setChoices(plan.differences.map(() => 'core'))}>Vše podle 0.2</button>
+            <p>{index + 1} / {plan.differences.length} · {diff.key}</p>
             {(['legacy', 'core'] as const).map(side => <label key={side} className="block p-2">
               <input type="radio" name="choice" checked={choices[index] === side} onChange={() => {
                 const next = choices.slice(); next[index] = side; setChoices(next)
