@@ -2291,11 +2291,36 @@ async function checkSiteAccessLifecycle() {
       await bridge.message({ type: 'AXO_ACCESS_CHOICE', request: requestId(state), persistent: false })
       await bridge.message({ type: 'AXO_ACCESS_DECIDED', request: requestId(state) })
       assert.equal(await other, false)
-      assert.deepEqual(state.local.sessionAccess, ['http://h.test/*'], 'the waiting request keeps its session choice')
+      assert(state.local.sessionAccess.includes('http://h.test/*'), 'the waiting request keeps its session choice')
       state.granted.add('http://h.test/*')
       assert.deepEqual(await bridge.module.accessGrants(), [{ pattern: 'http://h.test/*', persistent: false }])
       await restart(state, true)
       assert.equal(state.granted.has('http://h.test/*'), false, 'the late session grant ended with the session')
+    }
+
+    // Overlapping requests for the same host (partially overlapping batches): the newer one finishes while
+    // the older dialog still waits, with and without a service worker restart in between. The shared host
+    // keeps its session choice, and the older dialog's later grant ends with the session.
+    for (const workerRestart of [false, true]) {
+      const state = fresh()
+      let bridge = await start(state)
+      void bridge.module.requestAccess(['http://k.test', 'http://l.test'])
+      await until(async () => state.opened.length === 1, 'older overlapping access page')
+      assert.equal(await bridge.message({ type: 'AXO_ACCESS_CHOICE', request: requestId(state), persistent: false }), true)
+      if (workerRestart) bridge = await restart(state, false)
+      const newer = bridge.module.requestAccess(['http://k.test', 'http://m.test'])
+      await until(async () => state.opened.length === 2, 'newer overlapping access page')
+      await bridge.message({ type: 'AXO_ACCESS_CHOICE', request: requestId(state), persistent: false })
+      await bridge.message({ type: 'AXO_ACCESS_DECIDED', request: requestId(state) })
+      assert.equal(await newer, false)
+      assert(state.local.sessionAccess.includes('http://k.test/*'), `the shared host keeps its session choice (restart ${workerRestart})`)
+      state.granted.add('http://k.test/*')
+      state.granted.add('http://l.test/*')
+      assert.deepEqual(await bridge.module.accessGrants(), [
+        { pattern: 'http://k.test/*', persistent: false }, { pattern: 'http://l.test/*', persistent: false }])
+      bridge = await restart(state, true)
+      assert.deepEqual([...state.granted], [], `the late overlapping grant ended with the session (restart ${workerRestart})`)
+      assert.deepEqual(await bridge.module.accessGrants(), [])
     }
 
     // "For this session" is recorded before Chrome's dialog: a grant whose page closed before reporting still
@@ -2322,7 +2347,8 @@ async function checkSiteAccessLifecycle() {
     await restart(state, true)
     assert.equal(state.granted.has('http://c.test/*'), false, 'unreported session grant ended with the session')
 
-    // Persistent access survives a restart; a refused dialog leaves no session record behind.
+    // Persistent access survives a restart; a refused dialog grants nothing, and its session record ends
+    // with the session.
     state = fresh()
     bridge = await start(state)
     const persistent = bridge.module.requestAccess(['http://d.test'])
@@ -2336,9 +2362,10 @@ async function checkSiteAccessLifecycle() {
     await bridge.message({ type: 'AXO_ACCESS_CHOICE', request: requestId(state), persistent: false })
     await bridge.message({ type: 'AXO_ACCESS_DECIDED', request: requestId(state) })
     assert.equal(await refused, false)
-    assert.deepEqual(state.local.sessionAccess, [])
+    assert.deepEqual(await bridge.module.accessGrants(), [{ pattern: 'http://d.test/*', persistent: true }])
     bridge = await restart(state, true)
     assert.deepEqual(await bridge.module.accessGrants(), [{ pattern: 'http://d.test/*', persistent: true }])
+    assert.deepEqual([state.local.sessionAccess, state.local.endedAccess], [[], []], 'the refused session record ended with the session')
 
     // Requests name single hosts only, at most ACCESS_BATCH of them; anything else is refused without a page.
     const opened = state.opened.length
@@ -2348,7 +2375,7 @@ async function checkSiteAccessLifecycle() {
   } finally {
     delete globalThis.chrome
   }
-  console.log('Site access bookkeeping: failed and refused cleanup kept blocked and retried, an unwritten session end kept blocked and retried, removal and new grant interrupted a running operation, a finishing request kept another one\'s session choice, interrupted session grants ended with the session, persistent access kept, wildcard and oversized requests refused.')
+  console.log('Site access bookkeeping: failed and refused cleanup kept blocked and retried, an unwritten session end kept blocked and retried, removal and new grant interrupted a running operation, a finishing request kept another one\'s session choice (also for an overlapping host), interrupted session grants ended with the session, persistent access kept, wildcard and oversized requests refused.')
 }
 
 /** Opens the extension's access page for the pending request. */

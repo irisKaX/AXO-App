@@ -7,6 +7,9 @@
 // Bookkeeping (storage.local, changed only here and one change at a time):
 // - `sessionAccess`: patterns of the current session. A choice "for this session" is written here
 //   before Chrome's dialog opens, so an interrupted grant is still known and ends with the session.
+//   A finished request never drops it: an older dialog for the same host may still grant (also one
+//   from before a service worker restart). An entry Chrome never granted lists nothing and ends with
+//   the session like the others (conservative: a later grant of that host also ends with the session).
 // - `endedAccess`: patterns of an ended session that Chrome has not confirmed as removed yet. They
 //   count as no access and their removal is retried whenever the service worker starts.
 // storage.session.accessSession marks a running browser session (it is empty after a restart).
@@ -190,7 +193,7 @@ export async function requestAccess(origins) {
 
 /**
  * Ends a request with what Chrome reports, also when the page closed before reporting the decision.
- * Its session entries that were prepared but not granted are dropped.
+ * Session entries stay until the session ends (see the bookkeeping note above).
  * @param {string} id
  */
 async function finish(id) {
@@ -198,13 +201,6 @@ async function finish(id) {
   if (!request) return
   pending.delete(id)
   if (request.windowId !== undefined) void chrome.windows.remove(request.windowId).catch(() => {})
-  // Only this request's own intents are dropped: another request (also one from before a worker restart)
-  // may still be waiting for Chrome's dialog.
-  await locked(async () => {
-    const granted = await grantedPatterns().catch(() => undefined)
-    if (granted) await updateLists(({ session, ended }) => ({
-      session: session.filter((pattern) => granted.includes(pattern) || !request.patterns.includes(pattern)), ended }))
-  }).catch(() => {})
   request.resolve(await allGranted(request.patterns))
 }
 
