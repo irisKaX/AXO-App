@@ -14,7 +14,7 @@ Stav 8. 12. 2026. Skutečné dokončení pouze podle doložených výsledků.
 | 0.8 | Autonomous | Pravidelné skeny přes AXO Collector, monitoring, notifikace, Ask AXO |
 | 1.0 | Web Editor OS | Integrovaná nativní Chrome extension |
 
-Aktuální úkoly: #1 (hlavní checklist), #2 Application Foundation, #3 Dashboard, #4 Data, #5 Extension, #6 Integration.
+AXO 0.2: #1–#6 uzavřeny. Aktuální AXO 0.3: [#13 hlavní checklist](https://github.com/irisKaX/AXO-App/issues/13), [#14 Collector Foundation](https://github.com/irisKaX/AXO-App/issues/14) schváleno k zahájení (Claude), větev axo-0.3.
 Codex implementuje frontend a migraci; Claude technickou architekturu, data a Bridge. Design odložen. Pořadí upravovat podle schválených výsledků. Žádná automatická změna rozsahu.
 
 ### Pořadí AXO 0.3 (schváleno Iris 8. 12. 2026)
@@ -24,7 +24,7 @@ Codex implementuje frontend a migraci; Claude technickou architekturu, data a Br
 3. X-Ray – vizualizace společných dat na stránce.
 4. Preflight – kontrola společných dat podle pravidel.
 
-AXO 0.4 rozšíří stejnou službu o hromadnou indexaci, nikoli nový nezávislý systém sběru. Podrobnosti viz DECISIONS.md. Etapa 0.2 dokončena a převzata 8. 12. 2026; 0.3 čeká na samostatný souhlas se zahájením.
+AXO 0.4 rozšíří stejnou službu o hromadnou indexaci, nikoli nový nezávislý systém sběru. Podrobnosti viz DECISIONS.md. Etapa 0.2 dokončena a převzata 8. 12. 2026; Iris schválila zahájení 0.3 a Collector Foundation. Další etapy čekají na samostatné schválení.
 
 ## Stav implementace – 8. 12. 2026
 
@@ -32,4 +32,5 @@ AXO 0.4 rozšíří stejnou službu o hromadnou indexaci, nikoli nový nezávisl
 - **#3 Dashboard Foundation:** d58f417, CI a nezávislé QA preview PASS, schváleno Iris a integrováno [PR #7](https://github.com/irisKaX/AXO-App/pull/7) do axo-0.2 (fbc33be). Budoucí moduly označené V přípravě.
 - **#4 Data Foundation:** dac05c5, CI, nezávislé review a preview QA PASS; schváleno Iris, integrováno [PR #8](https://github.com/irisKaX/AXO-App/pull/8) do axo-0.2 (879c60b). Společná Dexie DB, jednorázový import, evidence assetů a výskytů; omezení a finální migrace evidovány v #4/#6.
 - **#5 Extension Foundation:** 065acf6, CI a nezávislé review PASS; schváleno Iris 8. 12. 2026, PR #9 integrován do axo-0.2 (2c1a876).
-- **#6 Core Integration:** 2b10e00, CI a nezávislé review PASS; schváleno Iris 8. 12. 2026, PR #10 integrován do axo-0.2 (34f1a1b). Všech pět vývojových etap převzato; souhrn před exportem (PR #11, 2093136, merge 50d65ea), nasazení preview a funkční uživatelský test Iris PASS. Dot QA není povinné. Dot QA také PASS. Iris zvolila čistou instalaci bez migrace. [Release PR #12](https://github.com/irisKaX/AXO-App/pull/12) sloučen do main (a88b11d); [Pages CI PASS po opakování](https://github.com/irisKaX/AXO-App/actions/runs/48040783020). Ručně spuštěná [publikace 48044557024](https://github.com/irisKaX/AXO-App/actions/runs/48044557024) PASS; [v0.6.0](https://github.com/irisKaX/AXO-App/releases/tag/v0.6.0) vydáno. Iris potvrdila instalaci, nativní spuštění a funkční zkoušku PASS 8. 12. 2026. Milník AXO 0.2 dokončen, #6 a #1 uzavřeny. AXO 0.1 zachováno pro návrat; 0.3 čeká na samostatný souhlas.
+- **#6 Core Integration:** 2b10e00, CI a nezávislé review PASS; schváleno Iris 8. 12. 2026, PR #10 integrován do axo-0.2 (34f1a1b). Všech pět vývojových etap převzato; souhrn před exportem (PR #11, 2093136, merge 50d65ea), nasazení preview a funkční uživatelský test Iris PASS. Dot QA není povinné. Dot QA také PASS. Iris zvolila čistou instalaci bez migrace. [Release PR #12](https://github.com/irisKaX/AXO-App/pull/12) sloučen do main (a88b11d); [Pages CI PASS po opakování](https://github.com/irisKaX/AXO-App/actions/runs/48040783020). Ručně spuštěná [publikace 48044557024](https://github.com/irisKaX/AXO-App/actions/runs/48044557024) PASS; [v0.6.0](https://github.com/irisKaX/AXO-App/releases/tag/v0.6.0) vydáno. Iris potvrdila instalaci, nativní spuštění a funkční zkoušku PASS 8. 12. 2026. Milník AXO 0.2 dokončen, #6 a #1 uzavřeny. AXO 0.1 zachováno pro návrat.
+- **#14 Collector Foundation:** schváleno k zahájení 8. 12. 2026; implementace zatím nedoložena. Stabilní nativní AXO 0.2 (v0.6.0) beze změny.
