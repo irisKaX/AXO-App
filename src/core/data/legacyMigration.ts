@@ -26,7 +26,7 @@ export type LegacyMigration = { at: number; found: number; added: number; kept: 
 
 type LegacyData = { pages: StoredPage[]; state?: unknown }
 
-export function readLegacy(): Promise<LegacyData | undefined> {
+export function readLegacy(finalExport = false): Promise<LegacyData | undefined> {
   return new Promise((resolve, reject) => {
     let missing = false
     // Opening without a version never upgrades an existing database.
@@ -40,20 +40,27 @@ export function readLegacy(): Promise<LegacyData | undefined> {
     request.onsuccess = () => {
       const db = request.result
       const close = () => db.close()
+      if (finalExport && (db.version !== 1 || [...db.objectStoreNames].join(',') !== 'pages,state')) {
+        close()
+        reject(new Error('Neznámé schéma starého indexu. Přenos byl zastaven.'))
+        return
+      }
       if (!db.objectStoreNames.contains('pages')) {
         close()
-        reject(new Error('Starý index nemá tabulku pages.'))
+        resolve(undefined)
         return
       }
       const hasState = db.objectStoreNames.contains('state')
       const transaction = db.transaction(hasState ? ['pages', 'state'] : ['pages'], 'readonly')
       const pages = transaction.objectStore('pages').getAll()
       const state = hasState ? transaction.objectStore('state').get('state') : undefined
+      const stateKeys = finalExport ? transaction.objectStore('state').getAllKeys() : undefined
       transaction.oncomplete = () => {
         close()
         const records = (pages.result as unknown[]).filter((page): page is StoredPage =>
           typeof page === 'object' && page !== null && typeof (page as StoredPage).url === 'string')
-        if (records.length !== pages.result.length) reject(new Error('Starý index obsahuje neplatný záznam.'))
+        if (stateKeys?.result.some(key => key !== 'state')) reject(new Error('Neznámý záznam stavu starého indexu.'))
+        else if (finalExport && records.length !== pages.result.length) reject(new Error('Starý index obsahuje neplatný záznam.'))
         else resolve({ pages: records, state: state?.result })
       }
       transaction.onerror = transaction.onabort = () => {

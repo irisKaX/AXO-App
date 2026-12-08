@@ -35,7 +35,7 @@ export async function planTransfer(): Promise<Plan> {
     const tables = await db.transaction('r', db.tables, () => rows(db))
     const snapshot = { tables, preferences: preferences() }
     const differences: Difference[] = []
-    const legacy = await readLegacy()
+    const legacy = await readLegacy(true)
     if (legacy) {
       const core = new Map(tables.pages.map(page => [page.url, page]))
       const old = new Map(legacy.pages.map(page => [page.url, page]))
@@ -112,7 +112,7 @@ export async function importArchive(file: string) {
       tables.meta.some(row => row.key === pending)) throw new Error('Neplatné tabulky AXO.')
   const db = new AxoDatabase()
   try {
-    if (await readLegacy()) throw new Error('Cíl obsahuje starý index. Použijte čistý profil.')
+    if (await readLegacy(true)) throw new Error('Cíl obsahuje starý index. Použijte čistý profil.')
     await db.open()
     await db.transaction('rw', db.tables, async () => {
       const current = await rows(db)

@@ -1,11 +1,11 @@
 import { createRoot } from 'react-dom/client'
 import { App } from './app/App'
-import './styles.css'
-
 import { Transfer } from './modules/settings/Transfer'
 import { nativeApp } from './core/bridge/bridge'
 import { database } from './core/data/database'
 import { finishPreferences } from './core/data/transfer'
+
+import './styles.css'
 
 const root = createRoot(document.getElementById('root')!)
 if (new URLSearchParams(location.search).has('transfer')) root.render(<Transfer />)

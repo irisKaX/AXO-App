@@ -2700,6 +2700,10 @@ async function checkTransfer() {
     await evaluate(source, `document.querySelectorAll('input[type=radio]')[${side === 'core' ? 1 : 0}].click()`)
     if (i < 3) await button(source, 'Další')
   }
+  await evaluate(source, 'localStorage.setItem("axo.dashboard.layout.v1", "[]")')
+  await button(source, 'Uložit export')
+  await until(() => evaluate(source, 'document.querySelector("[role=status]").textContent.includes("Zdroj se od porovnání změnil")'), 'late source write blocked')
+  await evaluate(source, 'localStorage.removeItem("axo.dashboard.layout.v1")')
   await call('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: profile })
   await button(source, 'Uložit export')
   const file = join(profile, 'axo-transfer.json')
@@ -2714,10 +2718,17 @@ async function checkTransfer() {
     await until(() => evaluate(dest, `document.querySelector('[role=status]').textContent.includes(${JSON.stringify(status)})`), status)
   }
   await upload(damaged, 'poškozený')
-  await upload(file, 'Přenos ověřen')
+  await evaluate(dest, `Storage.prototype.setItem = () => { throw new Error('test interruption') }`)
+  await upload(file, 'test interruption')
+  assert((await readDatabase(dest, 'axo', ['meta'])).meta.some(row => row.key === 'transfer.pending-preferences'))
+  await call('Page.navigate', { url: nativeUrl }, dest)
+  await until(() => evaluate(dest, 'Boolean(document.querySelector("header nav"))'), 'preferences recovered before native app mounted')
+
   const expected = { ...evidence, pages: [shared], meta: [{ key: 'search.state', value: state }] }
   assert.deepEqual(await readDatabase(dest, 'axo', Object.keys(expected)), expected)
   assert.equal(await evaluate(dest, 'localStorage.getItem("axo.color-picker.history")'), '["#abcdef"]')
+  await call('Page.navigate', { url: nativeUrl + '?transfer' }, dest)
+  await until(() => evaluate(dest, 'Boolean(document.querySelector("input[type=file]"))'), 'returned to transfer')
   await upload(file, 'Přenos ověřen')
   // An unrelated target write must survive a retry.
   await settle(dest, `new Promise(resolve => {
@@ -2744,6 +2755,18 @@ async function checkTransfer() {
   await until(() => evaluate(source, 'Boolean(document.querySelector("fieldset button"))'), 'reopened source')
   assert.deepEqual(await readDatabase(source, 'axo-site-search', ['pages', 'state']), { pages: old, state: [state] })
   assert.deepEqual(await readDatabase(source, 'axo', Object.keys(evidence)), evidence)
+  assert.equal(await evaluate(source, 'localStorage.getItem("axo.color-picker.history")'), '["#abcdef"]')
+  // Resume the old writer using its actual version and store key paths after the acceptance window.
+  await settle(source, `new Promise((resolve, reject) => {
+    const req = indexedDB.open('axo-site-search', 1)
+    req.onerror = () => reject(req.error)
+    req.onsuccess = () => {
+      const tx = req.result.transaction('pages', 'readwrite')
+      tx.objectStore('pages').put(${JSON.stringify(coreOnly)})
+      tx.oncomplete = () => { req.result.close(); resolve(true) }; tx.onabort = () => reject(tx.error)
+    }
+  })`)
+  assert.deepEqual((await readDatabase(source, 'axo-site-search', ['pages'])).pages, [...old, coreOnly])
   console.log('Verified Pages export, both deletion decisions, edit and sitemap choices, exact native data, preferences, retry, conflict refusal, update and rollback source.')
 }
 
