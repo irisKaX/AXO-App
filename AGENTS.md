@@ -23,3 +23,9 @@ Použij odpovídající sdílený skill v `.agents/skills/axo-*/SKILL.md` (Claud
 - QA zaměřuj na reálné scénáře, významná rizika a cílené regrese změněných částí. Neopakuj plošné audity ani již doložené kontroly nezměněných oblastí bez důvodu.
 - Nezanedbávej bezpečnost, souhlas uživatele, integritu dat ani funkční paritu. Skutečné závažné chyby blokují převzetí; drobné neblokující nedostatky eviduj jako technický dluh a pokračuj po schválení Iris.
 - Vol nejmenší účelný rozsah změn, šetři čas a AI limity. Rozšiřuj architekturu až při doložené potřebě.
+
+## QA a role týmu (schváleno Iris 8. 12. 2026)
+
+- Povinný workflow: Iris (produktové rozhodnutí a uživatelské převzetí), ChatGPT (koordinace, monitoring a evidence), Codex (implementace, relevantní automatické testy a opravy), Claude (architektura a cílené nezávislé review podle rizika).
+- Dot je pouze volitelný asistent pro research nebo doplňkové QA. Jeho report ani automatické spuštění nejsou podmínkou převzetí, vydání nebo další etapy. Nečekej na Dot a nezadávej mu duplicitní kontroly.
+- Zachovej potřebné ověření nativních funkcí, integrity dat, bezpečnosti a rollbacku; zrušení povinného Dot QA neznamená jejich vynechání.
