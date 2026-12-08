@@ -2678,6 +2678,14 @@ async function checkTransfer() {
       tx.oncomplete = () => { req.result.close(); resolve(true) }; tx.onabort = () => reject(tx.error)
     }
   })`)
+  const summary = () => evaluate(source, 'document.querySelector("fieldset [aria-live]")?.textContent')
+  await button(source, 'Porovnat indexy')
+  await until(() => evaluate(source, 'document.body.textContent.includes("1 / 3")'), 'legacy pages and sitemap with empty core')
+  assert.equal(await summary(), undefined)
+  await button(source, 'Vše podle 0.1')
+  assert.equal(await summary(), 'Stránky v exportu: 2 · Vyřazené stránky: 0')
+  await button(source, 'Vše podle 0.2')
+  assert.equal(await summary(), 'Stránky v exportu: 0 · Vyřazené stránky: 2')
   const evidence = {
     assets: [{ id: 'asset', domain: 'example.test', key: 'key', type: 'image' }],
     captures: [{ pageUrl: shared.url, replacedAt: 12 }],
@@ -2700,6 +2708,7 @@ async function checkTransfer() {
     await evaluate(source, `document.querySelectorAll('input[type=radio]')[${side === 'core' ? 1 : 0}].click()`)
     if (i < 3) await button(source, 'Další')
   }
+  assert.equal(await summary(), 'Stránky v exportu: 1 · Vyřazené stránky: 2')
   await evaluate(source, 'localStorage.setItem("axo.dashboard.layout.v1", "[]")')
   await button(source, 'Uložit export')
   await until(() => evaluate(source, 'document.querySelector("[role=status]").textContent.includes("Zdroj se od porovnání změnil")'), 'late source write blocked')
