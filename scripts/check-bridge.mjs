@@ -3053,7 +3053,12 @@ async function checkSidePanel() {
   await answerChromeDialog(true)
   await until(() => has('zatím není dostupná evidence'), 'empty panel after grant')
   await inPanel('querySelector("main button").click()')
-  await until(() => has('Rendered heading /open'), 'refresh persisted and displayed DOM evidence')
+  try {
+    await until(() => has('Rendered heading /open'), 'refresh persisted and displayed DOM evidence')
+  } catch (error) {
+    const { collections } = await readDatabase(app, 'axo', ['collections'])
+    throw new Error(`${error.message}; panel: ${await inPanel('body.innerText')}; stored: ${JSON.stringify(collections.map(r => [r.url, r.data?.title, r.attempt.outcome]))}`)
+  }
   const addLinks = session => evaluate(session, `document.body.insertAdjacentHTML('beforeend', '<a href="/item">Item</a>'.repeat(251))`)
   await addLinks(subject)
   await inPanel('querySelector("main button").click()')
