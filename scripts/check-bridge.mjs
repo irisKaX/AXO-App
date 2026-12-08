@@ -855,18 +855,17 @@ async function checkColorPicker() {
   console.log('Verified native screen sampling across Chrome windows, formats, automatic and manual clipboard, history and Escape.')
 }
 
-async function checkColorPickerOnTab() {
-  const shortcut = manifest.commands['pick-color'].suggested_key.default
-  assert.equal(shortcut, 'Alt+Shift+C')
+async function bindShortcut(name, shortcut) {
+  assert.equal(manifest.commands[name].suggested_key.default, shortcut)
   const settings = await newPage('chrome://extensions/shortcuts')
   await until(() => evaluate(settings, 'typeof chrome.developerPrivate?.getExtensionsInfo === "function"'), 'Chrome shortcut settings')
-  // Some Chrome versions reserve Alt+Shift+C by default. Assign it in the
+  // Chrome can leave a suggested shortcut unassigned. Assign it in the
   // test profile just as a user would in the extension shortcut settings.
   const { result: binding } = await call('Runtime.evaluate', {
     expression: `(async () => {
       const extensions = await chrome.developerPrivate.getExtensionsInfo({ includeDisabled: true })
       const bridge = extensions.find(extension => extension.name === 'AXO Data Bridge')
-      const command = bridge.commands.find(command => command.name === 'pick-color')
+      const command = bridge.commands.find(command => command.name === ${JSON.stringify(name)})
       if (!command.keybinding) await chrome.developerPrivate.updateExtensionCommand({
         extensionId: bridge.id, commandName: command.name, keybinding: ${JSON.stringify(shortcut)},
       })
@@ -876,8 +875,12 @@ async function checkColorPickerOnTab() {
     awaitPromise: true, returnByValue: true,
   }, settings)
   assert.equal(binding.value, shortcut)
+  await call('Target.closeTarget', { targetId: (await call('Target.getTargetInfo', {}, settings)).targetInfo.targetId })
+}
+
+async function checkColorPickerOnTab() {
+  await bindShortcut('pick-color', 'Alt+Shift+C')
   const targetId = async (session) => (await call('Target.getTargetInfo', {}, session)).targetInfo.targetId
-  await call('Target.closeTarget', { targetId: await targetId(settings) })
 
   const app = await newPage(nativeUrl)
   const target = await newPage(fixture + '/color-fixture?color=114477&scroll')
@@ -3025,6 +3028,7 @@ async function checkSidePanel() {
   await mkdir(unpacked)
   execFileSync('unzip', ['-q', resolve(`AXO-Extension-v${manifest.version}.zip`), '-d', unpacked])
   assert.equal((await call('Extensions.loadUnpacked', { path: unpacked })).id, bridgeId)
+  await bindShortcut('open-side-panel', 'Alt+Shift+P')
   const app = await newPage(nativeUrl)
   await until(() => evaluate(app, 'Boolean(document.querySelector("header nav"))'), 'installed app ready')
   const subject = await newPage(fixture + '/open')
@@ -3041,7 +3045,9 @@ async function checkSidePanel() {
   }
   const inPanel = expression => evaluate(app, `${panelView}.document.${expression}`)
   const has = text => inPanel(`body?.textContent.includes(${JSON.stringify(text)})`)
-  await until(() => has('Povolit přístup'), 'panel requests site permission')
+  try {
+    await until(() => has('Povolit přístup'), 'panel requests site permission')
+  } catch (error) { throw new Error(error.message + ' · ' + await inPanel('body.innerText')) }
   await inPanel('querySelector("[data-access] button").click()')
   await (await accessPage(bridgeId)).choose('session')
   await answerChromeDialog(true)
