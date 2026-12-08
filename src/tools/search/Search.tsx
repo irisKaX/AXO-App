@@ -64,6 +64,7 @@ export function Search({ hidden, port, connection, access, dashboardSearch, onIn
   const [shown, setShown] = useState(pageSize)
   const [copied, setCopied] = useState('')
   const controller = useRef<AbortController | undefined>(undefined)
+  const accessStop = useRef<(message: string) => void>(() => {})
   const pagesRef = useRef(pages)
   pagesRef.current = pages
 
@@ -82,6 +83,13 @@ export function Search({ hidden, port, connection, access, dashboardSearch, onIn
   const blocked = missingOrigins(access, [o2Site])
   const ready = Boolean(port) && bridgeSupports(connection) && blocked.length === 0
   const running = Boolean(progress)
+  // Access removed during a collection stops it; Data Bridge does not deliver pages read after that.
+  const lostAccess = blocked.length > 0
+  useEffect(() => {
+    if (!lostAccess || !running || !controller.current || controller.current.signal.aborted) return
+    accessStop.current('Sběr zastaven: AXO už nemá přístup k webu www.o2.cz.')
+    controller.current.abort()
+  }, [lostAccess, running])
   const counts = { ok: 0, error: 0, blocked: 0, pending: 0 }
   for (const page of pages) counts[page.status]++
   const fetchedTimes = pages.map(({ fetchedAt }) => fetchedAt).filter((value): value is number => Boolean(value))
@@ -157,6 +165,7 @@ export function Search({ hidden, port, connection, access, dashboardSearch, onIn
     setProgress({ ...current })
     let batch: StoredPage[] = []
     let stopMessage = ''
+    accessStop.current = (message) => { stopMessage = message }
 
     const flush = async () => {
       if (!batch.length) return

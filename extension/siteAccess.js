@@ -3,9 +3,15 @@
 // (access.html) and confirms in Chrome's permission dialog. Access granted "for this session" is
 // removed when the browser starts again; persistent access stays until the user removes it in AXO
 // or in Chrome's extension settings.
-import { originPattern, webOrigin } from './protocol.js'
+//
+// Bookkeeping (storage.local, changed only here and one change at a time):
+// - `sessionAccess`: patterns of the current session. A choice "for this session" is written here
+//   before Chrome's dialog opens, so an interrupted grant is still known and ends with the session.
+// - `endedAccess`: patterns of an ended session that Chrome has not confirmed as removed yet. They
+//   count as no access and their removal is retried whenever the service worker starts.
+// storage.session.accessSession marks a running browser session (it is empty after a restart).
+import { ACCESS_BATCH, originPattern, webOrigin } from './protocol.js'
 
-const sessionKey = 'sessionAccess'
 const accessPage = 'access.html'
 
 /** @type {Set<(grants: import('./protocol.js').AccessGrant[]) => void>} */
@@ -15,17 +21,59 @@ const pending = new Map()
 
 /** @param {string} pattern */
 const webPattern = (pattern) => /^(\*|https?):\/\//.test(pattern)
+/** @param {unknown} value @returns {string[]} */
+const patternList = (value) => Array.isArray(value) ? value.filter((item) => typeof item === 'string') : []
 
-/** @returns {Promise<string[]>} */
-async function sessionPatterns() {
-  const { [sessionKey]: stored } = await chrome.storage.local.get(sessionKey)
-  return Array.isArray(stored) ? stored.filter((value) => typeof value === 'string') : []
+let lock = Promise.resolve()
+/** Runs bookkeeping changes one after another. @template T @param {() => Promise<T>} change @returns {Promise<T>} */
+function locked(change) {
+  const result = lock.then(change)
+  lock = result.then(() => {}, () => {})
+  return result
 }
+
+async function lists() {
+  const { sessionAccess, endedAccess } = await chrome.storage.local.get(['sessionAccess', 'endedAccess'])
+  return { session: patternList(sessionAccess), ended: patternList(endedAccess) }
+}
+
+/** @param {(current: { session: string[], ended: string[] }) => { session: string[], ended: string[] }} change */
+async function updateLists(change) {
+  const next = change(await lists())
+  await chrome.storage.local.set({ sessionAccess: Array.from(new Set(next.session)), endedAccess: Array.from(new Set(next.ended)) })
+}
+
+async function grantedPatterns() {
+  const { origins = [] } = await chrome.permissions.getAll()
+  return origins.filter(webPattern)
+}
+
+/** Removes ended access and keeps every pattern Chrome still reports, for the next attempt. */
+function removeEnded() {
+  return locked(async () => {
+    const { ended } = await lists()
+    if (!ended.length) return
+    for (const pattern of ended) await chrome.permissions.remove({ origins: [pattern] }).catch(() => false)
+    // A failed reading keeps everything: unconfirmed access is never treated as removed.
+    const remaining = await grantedPatterns().catch(() => ended)
+    await updateLists(({ session, ended: current }) => ({ session, ended: current.filter((pattern) => remaining.includes(pattern)) }))
+  })
+}
+
+// A new browser session (storage.session is empty) ends the access of the previous one.
+const ready = locked(async () => {
+  const { accessSession } = await chrome.storage.session.get('accessSession')
+  if (accessSession) return
+  await updateLists(({ session, ended }) => ({ session: [], ended: [...ended, ...session] }))
+  await chrome.storage.session.set({ accessSession: true })
+}).catch(() => {}).then(removeEnded).catch(() => {})
 
 /** @returns {Promise<import('./protocol.js').AccessGrant[]>} */
 export async function accessGrants() {
-  const [{ origins = [] }, session] = await Promise.all([chrome.permissions.getAll(), sessionPatterns()])
-  return origins.filter(webPattern).sort().map((pattern) => ({ pattern, persistent: !session.includes(pattern) }))
+  await ready
+  const [granted, { session, ended }] = await Promise.all([grantedPatterns(), lists()])
+  return granted.filter((pattern) => !ended.includes(pattern)).sort()
+    .map((pattern) => ({ pattern, persistent: !session.includes(pattern) }))
 }
 
 async function broadcast() {
@@ -40,11 +88,18 @@ export function watchAccess(listener) {
   return () => { listeners.delete(listener) }
 }
 
+/** @param {string[]} patterns */
+async function allGranted(patterns) {
+  await ready
+  const [granted, { ended }] = await Promise.all([
+    chrome.permissions.contains({ origins: patterns }).catch(() => false), lists()])
+  return granted && !patterns.some((pattern) => ended.includes(pattern))
+}
+
 /** Whether Data Bridge may read the address without the user's click on the tab. @param {string | undefined} address */
 export async function hasAccess(address) {
   const origin = webOrigin(address)
-  if (!origin) return false
-  return chrome.permissions.contains({ origins: [originPattern(origin)] }).catch(() => false)
+  return origin ? allGranted([originPattern(origin)]) : false
 }
 
 /** The origin to ask for when access to the address is missing, otherwise undefined. @param {string | undefined} address */
@@ -54,15 +109,16 @@ export async function missingAccess(address) {
 }
 
 /**
- * Opens the extension's access page for the origins. Resolves true once all of them are granted,
- * false when the user declines or closes the page.
+ * Opens the extension's access page for the origins (single hosts, at most ACCESS_BATCH). Resolves true
+ * once all of them are granted, false when the user declines or closes the page, or the request is invalid.
  * @param {string[]} origins
  */
 export async function requestAccess(origins) {
+  if (!origins.length || origins.length > ACCESS_BATCH || origins.some((origin) => webOrigin(origin) !== origin)) return false
   const patterns = Array.from(new Set(origins.map(originPattern)))
-  if (await chrome.permissions.contains({ origins: patterns }).catch(() => false)) return true
+  if (await allGranted(patterns)) return true
   // One decision at a time: a newer request replaces an open one.
-  for (const id of pending.keys()) finish(id, false)
+  for (const id of pending.keys()) void finish(id)
   const id = crypto.randomUUID()
   return new Promise((resolve) => {
     pending.set(id, { patterns, resolve })
@@ -72,18 +128,48 @@ export async function requestAccess(origins) {
         if (request) request.windowId = window?.id
         else if (window?.id !== undefined) void chrome.windows.remove(window.id).catch(() => {})
       },
-      () => finish(id, false),
+      () => void finish(id),
     )
   })
 }
 
-/** @param {string} id @param {boolean} granted */
-function finish(id, granted) {
+/**
+ * Ends a request with what Chrome reports, also when the page closed before reporting the decision.
+ * Session entries that were prepared but not granted are dropped.
+ * @param {string} id
+ */
+async function finish(id) {
   const request = pending.get(id)
   if (!request) return
   pending.delete(id)
   if (request.windowId !== undefined) void chrome.windows.remove(request.windowId).catch(() => {})
-  request.resolve(granted)
+  await locked(async () => {
+    const granted = await grantedPatterns().catch(() => undefined)
+    if (granted) await updateLists(({ session, ended }) => ({ session: session.filter((pattern) => granted.includes(pattern)), ended }))
+  }).catch(() => {})
+  request.resolve(await allGranted(request.patterns))
+}
+
+/**
+ * Records the user's choice before Chrome's dialog opens. "For this session" marks every pattern that is
+ * not already persistent; "persistently" turns session and ended access into persistent access.
+ * @param {string} id @param {boolean} persistent
+ */
+function prepare(id, persistent) {
+  const request = pending.get(id)
+  if (!request) return Promise.resolve(false)
+  return locked(async () => {
+    const granted = await grantedPatterns()
+    await updateLists(({ session, ended }) => {
+      const chosen = persistent ? [] : request.patterns.filter((pattern) =>
+        !granted.includes(pattern) || session.includes(pattern) || ended.includes(pattern))
+      return {
+        session: [...session.filter((pattern) => !request.patterns.includes(pattern)), ...chosen],
+        ended: ended.filter((pattern) => !request.patterns.includes(pattern)),
+      }
+    })
+    return true
+  })
 }
 
 /** Removes access; persistent and session access alike. @param {string} pattern */
@@ -94,13 +180,11 @@ export async function revokeAccess(pattern) {
 
 /** @param {chrome.runtime.MessageSender} sender */
 function fromAccessPage(sender) {
-  if (sender.id !== chrome.runtime.id || !sender.url) return false
-  const url = new URL(sender.url)
-  return url.origin === location.origin && url.pathname === '/' + accessPage
+  return sender.id === chrome.runtime.id && sender.url?.split('#')[0] === chrome.runtime.getURL(accessPage)
 }
 
-// The access page asks which origins its request covers and reports when the user has decided.
-// Granted access is read back from Chrome, never taken from the message.
+// The access page asks which origins its request covers, records the choice before Chrome's dialog and
+// reports when the user has decided. Granted access is read back from Chrome, never taken from a message.
 chrome.runtime.onMessage.addListener((message, sender, reply) => {
   if (!message || typeof message !== 'object' || !fromAccessPage(sender)) return
   const request = typeof message.request === 'string' ? pending.get(message.request) : undefined
@@ -108,33 +192,33 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
     reply(request ? { patterns: request.patterns } : undefined)
     return
   }
-  if (message.type === 'AXO_ACCESS_DECIDED' && request) {
-    void chrome.permissions.contains({ origins: request.patterns }).catch(() => false)
-      .then((granted) => finish(message.request, granted))
+  if (message.type === 'AXO_ACCESS_CHOICE' && request) {
+    prepare(message.request, message.persistent === true).then(reply, () => reply(false))
+    return true
   }
+  if (message.type === 'AXO_ACCESS_DECIDED' && request) void finish(message.request)
 })
 
 chrome.windows.onRemoved.addListener((windowId) => {
-  for (const [id, request] of pending) if (request.windowId === windowId) finish(id, false)
+  for (const [id, request] of pending) if (request.windowId === windowId) void finish(id)
 })
+
+/** @type {Set<(patterns: string[]) => void>} */
+const removalListeners = new Set()
+/** Calls the listener with the patterns whenever access is removed. @param {(patterns: string[]) => void} listener */
+export function onAccessRemoved(listener) {
+  removalListeners.add(listener)
+  return () => { removalListeners.delete(listener) }
+}
 
 chrome.permissions.onAdded.addListener(() => { void broadcast() })
 chrome.permissions.onRemoved.addListener(({ origins = [] }) => {
-  void sessionPatterns().then(async (session) => {
-    const kept = session.filter((pattern) => !origins.includes(pattern))
-    if (kept.length !== session.length) await chrome.storage.local.set({ [sessionKey]: kept })
-  }).finally(broadcast)
+  for (const listener of removalListeners) listener(origins)
+  void locked(() => updateLists(({ session, ended }) => ({
+    session: session.filter((pattern) => !origins.includes(pattern)),
+    ended: ended.filter((pattern) => !origins.includes(pattern)),
+  }))).catch(() => {}).finally(broadcast)
 })
 chrome.storage.onChanged.addListener((changes, area) => {
-  if (area === 'local' && sessionKey in changes) void broadcast()
+  if (area === 'local' && ('sessionAccess' in changes || 'endedAccess' in changes)) void broadcast()
 })
-
-// storage.session is empty in a new browser session (and after the extension reloads or updates):
-// access granted only for the previous session ends here.
-void chrome.storage.session.get('accessSession').then(async ({ accessSession }) => {
-  if (accessSession) return
-  const session = await sessionPatterns()
-  if (session.length) await chrome.permissions.remove({ origins: session }).catch(() => false)
-  await chrome.storage.local.set({ [sessionKey]: [] })
-  await chrome.storage.session.set({ accessSession: true })
-}).catch(() => {})

@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { ACCESS_BATCH } from '../../extension/protocol.js'
 import type { SiteAccess } from '../core/bridge/siteAccess'
 
 const action = 'rounded border border-neutral-300 px-3 py-1.5 text-sm hover:bg-neutral-100 disabled:opacity-40 disabled:hover:bg-transparent'
@@ -21,7 +22,7 @@ export function AccessNotice({ access, origins, children }: { access: SiteAccess
       <p role="status">{children} {origins.map((origin) => new URL(origin).host).join(', ')}.</p>
       <div className="flex flex-wrap items-center gap-2">
         <button type="button" className={action} disabled={current === 'asking'} onClick={() => void ask()}>
-          Povolit přístup…</button>
+          {origins.length > ACCESS_BATCH ? `Povolit přístup k prvním ${ACCESS_BATCH}…` : 'Povolit přístup…'}</button>
         {current === 'asking' && <span className="text-sm">Potvrďte přístup v okně AXO Data Bridge.</span>}
         {current === 'denied' && <span className="text-sm" role="alert">Přístup nebyl povolen.</span>}
       </div>

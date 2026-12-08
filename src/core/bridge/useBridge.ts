@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
-import { patternCovers } from '../../../extension/protocol.js'
+import { ACCESS_BATCH, patternCovers } from '../../../extension/protocol.js'
 import { supports } from './capabilities'
 import type { AccessGrant, SiteAccess } from './siteAccess'
 import {
@@ -136,7 +136,9 @@ export function useBridge(selection: PageSelection | null) {
   const access = useMemo<SiteAccess>(() => ({
     managed,
     grants,
-    request: (origins) => new Promise<boolean>((resolve) => {
+    // One request covers at most ACCESS_BATCH sites; further sites are asked for afterwards.
+    request: (requested) => new Promise<boolean>((resolve) => {
+      const origins = requested.slice(0, ACCESS_BATCH)
       if (!port || !managed || !origins.length) return resolve(false)
       const id = ++nextAccess.current
       accessRequests.current.set(id, resolve)

@@ -100,15 +100,22 @@ export const CAPABILITIES = Object.freeze(['metadata', 'tabs', 'images', 'screen
 
 // --- Web access --------------------------------------------------------------------------------------------
 
+/** Most origins in one access request; AXO asks for more in further requests. */
+export const ACCESS_BATCH = 20
+
+// One concrete host: DNS labels, IPv4 or bracketed IPv6. Wildcards (`*`) never reach a request.
+const singleHost = /^(?:[a-z0-9_](?:[a-z0-9_-]*[a-z0-9_])?(?:\.[a-z0-9_](?:[a-z0-9_-]*[a-z0-9_])?)*\.?|\[[0-9a-f:.]+\])$/i
+
 /**
- * The origin of a web address (`https://example.com`), or undefined for anything that is not http(s).
+ * The origin of a web address (`https://example.com`), or undefined for anything that is not http(s)
+ * on one concrete host.
  * @param {unknown} value
  */
 export function webOrigin(value) {
   if (typeof value !== 'string' || value.length > 8192) return undefined
   try {
     const url = new URL(value)
-    if ((url.protocol !== 'https:' && url.protocol !== 'http:') || url.username || url.password) return undefined
+    if ((url.protocol !== 'https:' && url.protocol !== 'http:') || url.username || url.password || !singleHost.test(url.hostname)) return undefined
     return url.origin
   } catch {
     return undefined
@@ -118,6 +125,7 @@ export function webOrigin(value) {
 /** The match pattern Data Bridge requests for an origin: every path and port of its host. @param {string} origin */
 export function originPattern(origin) {
   const url = new URL(origin)
+  if (!singleHost.test(url.hostname)) throw new Error('Access is requested for single hosts only.')
   return `${url.protocol}//${url.hostname}/*`
 }
 
@@ -191,10 +199,12 @@ export function parseAppMessage(message) {
   }
   if (type === 'AXO_ACCESS_REQUEST') {
     const { id, origins } = message
-    if (size !== 3 || !positiveId(id) || !Array.isArray(origins) || origins.length < 1 || origins.length > 20) return undefined
-    // Only bare origins: the user is asked for exactly these hosts.
-    if (!origins.every((origin) => typeof origin === 'string' && webOrigin(origin) === origin)) return undefined
-    return { type, id: /** @type {number} */ (id), origins: Array.from(new Set(/** @type {string[]} */ (origins))) }
+    if (size !== 3 || !positiveId(id)) return undefined
+    // Only bare origins of single hosts, at most ACCESS_BATCH: the user is asked for exactly these hosts.
+    // Any other request with a usable id is answered as not granted (no origins).
+    const valid = Array.isArray(origins) && origins.length >= 1 && origins.length <= ACCESS_BATCH &&
+      origins.every((origin) => typeof origin === 'string' && webOrigin(origin) === origin)
+    return { type, id: /** @type {number} */ (id), origins: valid ? Array.from(new Set(/** @type {string[]} */ (origins))) : [] }
   }
   if (type === 'AXO_ACCESS_REVOKE') {
     const { pattern } = message

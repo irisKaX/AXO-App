@@ -10,7 +10,7 @@ export type { AccessGrant }
 export type SiteAccess = {
   managed: boolean
   grants: AccessGrant[]
-  /** Asks the user for access to the origins; resolves whether all of them were granted. */
+  /** Asks the user for access to the origins (the first ACCESS_BATCH of them); resolves whether they were granted. */
   request: (origins: string[]) => Promise<boolean>
   revoke: (pattern: string) => void
 }

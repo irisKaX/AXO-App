@@ -4,7 +4,8 @@ import { attachScreenshots, grantScreenshot } from './screenshots.js'
 import { readImage } from './webImages.js'
 import { fetchSitePage, SiteError, siteOrigin } from './sitePages.js'
 import { CAPABILITIES, HOSTED_APP, NATIVE_APP, parseAppMessage, PORT_NAME, PROTOCOL } from './protocol.js'
-import { missingAccess, requestAccess, revokeAccess, watchAccess } from './siteAccess.js'
+import { hasAccess, missingAccess, onAccessRemoved, requestAccess, revokeAccess, watchAccess } from './siteAccess.js'
+import { patternCovers } from './protocol.js'
 
 const appUrl = new URL(HOSTED_APP)
 const nativeAppUrl = new URL(chrome.runtime.getURL(NATIVE_APP))
@@ -111,6 +112,8 @@ async function readTab(tabId, signal, waitForNavigation = false) {
     if (tab.incognito) throw new PageError('This tab is unavailable.')
     if (tab.status === 'complete' && !tab.pendingUrl && !(waitForNavigation && tab.url === 'about:blank')) {
       if (!tab.url || !pageUrl(tab.url)) throw new PageError('This page cannot be analyzed.')
+      // Read with the site's access (not only the user's click on the tab): delivery checks it again.
+      const withAccess = await hasAccess(tab.url)
       let injection
       try {
         [injection] = await chrome.scripting.executeScript({
@@ -126,7 +129,7 @@ async function readTab(tabId, signal, waitForNavigation = false) {
       signal.throwIfAborted()
       const current = await chrome.tabs.get(tabId)
       if (injection?.result?.url && current.url === tab.url && !current.pendingUrl) {
-        return { data: injection.result, capturedAt: Date.now() }
+        return { data: injection.result, capturedAt: Date.now(), withAccess }
       }
       throw new PageError('The page changed while it was being read.')
     }
@@ -202,6 +205,11 @@ function serve(port) {
   let selectedSource
   const cancelScreenshot = attachScreenshots(port, () => selectedSource, temporaryTabs)
   const unwatchAccess = watchAccess((grants) => send({ type: 'AXO_ACCESS', grants }))
+  const unwatchRemoval = onAccessRemoved((patterns) => {
+    if (!patterns.some((pattern) => patternCovers(pattern, siteOrigin + '/'))) return
+    siteFetches.abort()
+    siteFetches = new AbortController()
+  })
   /** @type {{ id: string, urls: string[], controller: AbortController, pending: number } | undefined} */
   let images
   /** Site search fetches share one controller so the app can stop a running collection. */
@@ -263,6 +271,7 @@ function serve(port) {
     clearImages()
     siteFetches.abort()
     unwatchAccess()
+    unwatchRemoval()
     chrome.tabs.onCreated.removeListener(scheduleList)
     chrome.tabs.onUpdated.removeListener(onTabUpdated)
     chrome.tabs.onRemoved.removeListener(onTabRemoved)
@@ -281,32 +290,44 @@ function serve(port) {
         return
       }
       snapshot.pending++
-      readImage(url, mode, snapshot.controller.signal).then(
-        (image) => send({ type: 'AXO_IMAGE_RESULT', id, image }),
+      hasAccess(url).then((withAccess) => readImage(url, mode, snapshot.controller.signal).then(
+        async (image) => {
+          // Access removed while the image loaded: the file is not delivered.
+          const access = withAccess ? await missingAccess(url) : undefined
+          send(access ? { type: 'AXO_IMAGE_RESULT', id, error: 'Obrázek se nepodařilo načíst.', access } : { type: 'AXO_IMAGE_RESULT', id, image })
+        },
         async () => {
           // Images from a site without access only load when the site allows other origins (CORS).
           const access = await missingAccess(url)
           send({ type: 'AXO_IMAGE_RESULT', id, error: 'Obrázek se nepodařilo načíst.', ...(access ? { access } : {}) })
         },
-      ).finally(() => { snapshot.pending-- })
+      )).finally(() => { snapshot.pending-- })
       return
     }
 
     if (message.type === 'AXO_SITE_FETCH') {
       const { id, url } = message
       const signal = siteFetches.signal
-      // Site search reads www.o2.cz from the service worker, which needs access to the site.
-      void missingAccess(url).then((access) => access && access === siteOrigin
-        ? send({ type: 'AXO_SITE_RESULT', id, error: `AXO nemá přístup k webu ${new URL(access).host}.`, kind: 'access', access })
-        : fetchSitePage(url, signal).then(
-          (page) => send({ type: 'AXO_SITE_RESULT', id, page }),
-          (failure) => send({
+      // Site search reads www.o2.cz from the service worker, which needs access to the site. Access removed
+      // while a page loads stops the collection (onAccessRemoved) and is reported instead of the page.
+      const noSiteAccess = async () => {
+        const access = await missingAccess(url)
+        if (access !== siteOrigin) return false
+        send({ type: 'AXO_SITE_RESULT', id, error: `AXO nemá přístup k webu ${new URL(access).host}.`, kind: 'access', access })
+        return true
+      }
+      void noSiteAccess().then((blocked) => blocked ? undefined : fetchSitePage(url, signal).then(
+        async (page) => { if (!(await noSiteAccess())) send({ type: 'AXO_SITE_RESULT', id, page }) },
+        async (failure) => {
+          if (await noSiteAccess()) return
+          send({
             type: 'AXO_SITE_RESULT', id,
             error: failure instanceof SiteError ? failure.message : 'Sběr byl zastaven.',
             kind: failure instanceof SiteError ? failure.kind : 'stopped',
             status: failure instanceof SiteError ? failure.status : undefined,
-          }),
-        ))
+          })
+        },
+      ))
       return
     }
     if (message.type === 'AXO_ACCESS_REQUEST') {
@@ -357,8 +378,14 @@ function serve(port) {
     signal.addEventListener('abort', () => clearTimeout(timer), { once: true })
 
     readSource(source, signal, port.sender?.tab?.windowId).then(
-      (result) => {
+      async ({ withAccess, ...result }) => {
+        // Access removed during the read: the page is not delivered and AXO asks again.
+        const access = withAccess ? await missingAccess(result.data.url) : undefined
         if (signal.aborted) return
+        if (access) {
+          send({ type: 'AXO_RESULT', id, result: { error: noAccess(access).message, access } })
+          return
+        }
         images = {
           id: crypto.randomUUID(),
           urls: result.data.images.map(({ url }) => url),
