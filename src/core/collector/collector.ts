@@ -6,6 +6,7 @@ import {
   type OccurrenceRecord, type StoredPage,
 } from '../data/database'
 import type { ComponentIdentity } from '../domains/adapter'
+import { storablePage } from '../data/pages'
 import { componentsOf } from '../domains/inspect'
 import { parsePage, servedDocument, servedFields } from './html'
 
@@ -167,7 +168,7 @@ export async function collectServed(url: string, origin: StoredPage['origin'], o
     const { truncated, ...fields } = servedFields(document, finalUrl)
     const parsed = parsePage(document, finalUrl)
     const components = componentsOf(document, new URL(finalUrl).hostname)
-    fresh = { url, origin, status: 'ok', source: 'html', finalUrl, httpStatus: status, fetchedAt: at, ...parsed }
+    fresh = storablePage({ url, origin, status: 'ok', source: 'html', finalUrl, httpStatus: status, fetchedAt: at, ...parsed })
     collection = {
       url: '', method: 'served-html', channel: 'page', collectedAt: at, reliability: truncated ? 'partial' : 'complete',
       scope: ['metadata', 'headings', 'links', 'openGraph', 'structured', 'alts', ...(components.length ? ['components' as const] : [])],

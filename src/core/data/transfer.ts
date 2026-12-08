@@ -1,5 +1,6 @@
 import { AxoDatabase, type StoredPage, type MetaRecord, type AssetRecord, type CaptureRecord, type CollectionRecord, type OccurrenceRecord } from './database'
 import { legacySearchMarker, readLegacy, searchStateKey } from './legacyMigration'
+import { storablePage } from './pages'
 
 const keys = ['axo.dashboard.layout.v1', 'axo.dashboard.layout.v2', 'axo.color-picker.history'] as const
 const pending = 'transfer.pending-preferences'
@@ -72,7 +73,8 @@ export async function archive(plan: Plan, choices: Choice[]) {
   }
   // Match IndexedDB string key order for exact read-back, including rows added from the old index.
   const sorted = <T>(map: Map<string, T>) => [...map.keys()].sort().map(key => map.get(key)!)
-  const data = JSON.stringify({ tables: { ...tables, pages: sorted(pages), meta: sorted(meta) }, preferences })
+  // Rows stored by earlier versions may hold a token in `finalUrl`; the export never carries it.
+  const data = JSON.stringify({ tables: { ...tables, pages: sorted(pages).map(storablePage), meta: sorted(meta) }, preferences })
   return JSON.stringify({ format, sha256: await digest(data), data })
 }
 
@@ -116,6 +118,8 @@ export async function importArchive(file: string) {
   if (v1) tables.collections = []
   if (names.some(name => !Array.isArray(tables[name])) ||
       tables.meta.some(row => row.key === pending)) throw new Error('Neplatné tabulky AXO.')
+  // Archives of every version are imported without a token in `finalUrl`, after their checksum was verified.
+  tables.pages = tables.pages.map(storablePage)
   const db = new AxoDatabase()
   try {
     if (await readLegacy(true)) throw new Error('Cíl obsahuje starý index. Použijte čistý profil.')

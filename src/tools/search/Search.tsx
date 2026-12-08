@@ -185,7 +185,12 @@ export function Search({ hidden, port, connection, access, dashboardSearch, onIn
         try {
           outcome = { page: await requestSitePage(port, url, signal) }
         } catch (error) {
-          if (error instanceof FetchError && error.kind === 'stopped') return
+          if (error instanceof FetchError && error.kind === 'stopped') {
+            // Stopped because access was lost: the page was not read again, so its evidence is not current.
+            // A manual stop is no failed read and records nothing.
+            if (stopMessage) await recordFailure(url, 'served-html', stopMessage).catch(() => {})
+            return
+          }
           const message = error instanceof Error ? error.message : 'Stránku se nepodařilo načíst.'
           if (message.startsWith('robots.txt') || error instanceof FetchError && error.kind === 'access') {
             stopMessage = message
