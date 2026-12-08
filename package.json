@@ -9,7 +9,7 @@
   "scripts": {
     "dev": "vite --port 3000 --strictPort",
     "check": "tsc --noEmit",
-    "build": "npm run check && vite build && vite build --mode extension",
+    "build": "npm run check && vite build --mode extension && vite build",
     "prepackage": "npm run build",
     "package": "node scripts/package.mjs"
   },

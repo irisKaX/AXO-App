@@ -14,6 +14,18 @@ export function Transfer() {
     try { await task() } catch (error) { setMessage(String(error)) } finally { setBusy(false) }
   }
   const diff = plan?.differences[index]
+  const resolved = plan?.differences.every((_, i) => choices[i])
+  let kept = plan?.snapshot.tables.pages.length ?? 0
+  let excluded = 0
+  if (plan && resolved) {
+    for (const [i, difference] of plan.differences.entries()) {
+      if (difference.sitemap) continue
+      if (difference[choices[i]] === undefined) {
+        excluded++
+        if (difference.core !== undefined) kept--
+      } else if (difference.core === undefined) kept++
+    }
+  }
   return <main className="mx-auto max-w-3xl space-y-4 p-6">
     <h1 className="text-xl font-semibold">Přenos dat AXO</h1>
     <p>{nativeApp ? 'Vyberte vlastní ověřený export. Použijte čistý cílový profil a zavřete ostatní karty AXO.' :
@@ -42,7 +54,8 @@ export function Transfer() {
             <button disabled={!index} onClick={() => setIndex(index - 1)}>Předchozí</button>{' '}
             <button disabled={index + 1 === plan.differences.length} onClick={() => setIndex(index + 1)}>Další</button>
           </section>}
-          <button disabled={plan.differences.some((_, i) => !choices[i])} onClick={() => void run(async () => {
+          {resolved && <p aria-live="polite">Stránky v exportu: {kept} · Vyřazené stránky: {excluded}</p>}
+          <button disabled={!resolved} onClick={() => void run(async () => {
             const file = new Blob([await archive(plan, choices)], { type: 'application/json' })
             const link = document.createElement('a')
             link.href = URL.createObjectURL(file); link.download = 'axo-transfer.json'; link.click()
