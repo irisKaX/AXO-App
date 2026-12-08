@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
@@ -1802,6 +1803,7 @@ async function run() {
 
   await checkAssetEvidence(app)
   await checkOccurrenceWrites(app)
+  await checkCollector(app)
   await checkSiteSearch(app, click)
   const hosted = await newPage(appUrl + 'next/', true)
   await until(() => evaluate(hosted, 'Boolean(document.querySelector("header nav"))'), 'Pages preview')
@@ -1861,7 +1863,10 @@ async function checkSiteSearch(app, click) {
     alts: ['Rodinné sledování na TV'], structured: ['Product\u0000Rodinné sledování · 99'],
   }, {
     url: 'https://www.o2.cz/podpora/b', status: 'ok', origin: 'sitemap', source: 'html', fetchedAt, title: 'Stránka B',
-    sections: [{ heading: '', text: 'Nic tu není, jen balíček O₂ Spolu.' }], layout: '', meta: [], headings: [], alts: [], structured: [],
+    // AXO 0.1 stored the redirect as it came, token included; the one-time copy must not carry it.
+    finalUrl: 'https://www.o2.cz/podpora/b?token=synthetic18#x',
+    sections: [{ heading: '', text: 'Nic tu není, jen balíček O₂ Spolu.' }], layout: '',
+    meta: [{ name: 'canonical', value: 'https://www.o2.cz/podpora/b?token=synthetic18#x' }], headings: [], alts: [], structured: [],
   }, { url: 'https://www.o2.cz/c', status: 'pending', origin: 'custom' },
   { url: 'https://www.o2.cz/d', status: 'error', origin: 'sitemap', error: 'HTTP 404', httpStatus: 404, fetchedAt }]
   // The pages are stored the way AXO 0.1 stored them; the new shared database is removed first, so the
@@ -1962,7 +1967,9 @@ async function checkSiteSearch(app, click) {
 async function checkMigration(app, seed, sitemapState) {
   const byUrl = (pages) => [...pages].sort((left, right) => left.url.localeCompare(right.url))
   const current = await readDatabase(app, 'axo', ['pages', 'meta'])
-  assert.deepEqual(byUrl(current.pages), byUrl(seed), 'every page migrated unchanged')
+  const copied = seed.map((page) => page.finalUrl ? { ...page, finalUrl: 'https://www.o2.cz/podpora/b',
+    meta: [{ name: 'canonical', value: 'https://www.o2.cz/podpora/b' }] } : page)
+  assert.deepEqual(byUrl(current.pages), byUrl(copied), 'every page migrated, without a redirect token')
   const marker = current.meta.find(({ key }) => key === 'migration.axo-site-search')?.value
   assert.deepEqual([marker?.found, marker?.added, marker?.kept, marker?.source], [4, 4, 0, 'axo-site-search'])
   assert.deepEqual(current.meta.find(({ key }) => key === 'search.state')?.value, sitemapState)
@@ -2007,6 +2014,8 @@ async function bundle(entry, name) {
   const { build } = await import('vite')
   const output = await build({
     configFile: false, logLevel: 'silent',
+    // React reads the mode from process.env, which a page does not have.
+    define: { 'process.env.NODE_ENV': '"production"' },
     build: { write: false, minify: false, lib: { entry: resolve(entry), name, formats: ['iife'] } },
   })
   return [output].flat()[0].output[0].code
@@ -2135,6 +2144,204 @@ async function checkOccurrenceWrites(app) {
   console.log(`Occurrence rules held in all ${orders} delivery orders: incomplete, late, empty and equal-time captures, clean and query variants, shared assets, empty sources and rotating signatures; no secret parameter was stored.`)
 }
 
+const collectorModule = () => bundle('src/core/collector/collector.ts', 'axoCollector')
+
+/**
+ * AXO Collector (src/core/collector): the real module in Chrome over the real database. Both sources give one
+ * normalized evidence per page; repeats add no duplicates; partial and failed attempts neither replace valid
+ * data nor leave it marked current, in any delivery order; Hledání keeps content after a failed fetch.
+ */
+async function checkCollector(app) {
+  // The pages read live earlier in this run were recorded as rendered-DOM evidence with their assets.
+  const live = await settle(app, `(async () => {
+    ${await collectorModule()}
+    window.axoCollector = axoCollector
+    return axoCollector.readPage(${JSON.stringify(fixture + '/open')})
+  })()`)
+  const rendered = live.collections.find(({ method }) => method === 'rendered-dom')
+  assert(rendered?.current && rendered.data.title.includes('Fixture /open'), 'live page read stored as current rendered evidence')
+  assert.deepEqual(rendered.data.scope, ['metadata', 'headings', 'links', 'openGraph', 'structured', 'images'])
+  assert(live.occurrences.length && live.occurrences.every(({ assetId }) => live.assets.some(({ id }) => id === assetId)))
+
+  const run = (expression) => settle(app, `(async () => { const c = window.axoCollector; ${expression} })()`)
+  const page = 'https://www.o2.cz/collector-test'
+  const capture = (at, truncated, images) => ({ url: page, hasQuery: false, title: 'Rendered ' + at, metaTitle: '', description: 'D',
+    canonical: page, robots: [{ name: 'robots', content: 'index' }], headings: [{ level: 1, text: 'H' }], links: [page + '/next'],
+    openGraph: [], structured: ['{"@type":"Product"}'], structuredMarkup: [], truncated,
+    images: images.map(([name, alt]) => ({ url: 'https://www.o2.cz/' + name, alt, kind: 'image', visible: true })) })
+
+  // Repeated unchanged collection: one evidence record, one asset, its two occurrences with their own ALT.
+  const shared = [['-a100021?field=data', 'První'], ['-a100021?field=data2x', 'Druhý']]
+  await run(`await c.collectRendered(${JSON.stringify(capture(100, false, shared))}, 100)
+    await c.collectRendered(${JSON.stringify(capture(100, false, shared))}, 100)`)
+  let state = await run(`return c.readPage(${JSON.stringify(page)})`)
+  assert.equal(state.collections.length, 1, 'a repeated collection adds no record')
+  assert.deepEqual(state.assets.map(({ key, identity }) => `${key} ${identity}`), ['a100021 real'], 'one O2 asset with its real ID')
+  assert.deepEqual(state.occurrences.map(({ alt, variant }) => `${alt} ${variant}`), ['První data', 'Druhý data2x'], 'occurrences keep ALT and rendition')
+
+  // A later partial read and a failed read: the complete evidence stays, but is no longer current.
+  await run(`await c.collectRendered(${JSON.stringify(capture(200, true, [['-a100022', null]]))}, 200)`)
+  state = await run(`return c.readPage(${JSON.stringify(page)})`)
+  let record = state.collections[0]
+  assert.deepEqual([record.data.collectedAt, record.attempt.outcome, record.current], [100, 'partial', false], 'partial read does not replace complete data')
+  await run(`await c.recordFailure(${JSON.stringify(page)}, 'rendered-dom', 'Vypršel časový limit.', 300, ['page', 'variant'])`)
+  state = await run(`return c.readPage(${JSON.stringify(page)})`)
+  record = state.collections[0]
+  assert.equal(state.collections.length, 1, 'a failure creates no record for a channel without evidence')
+  assert.deepEqual([record.data.collectedAt, record.attempt.outcome, record.attempt.at, record.current], [100, 'failed', 300, false])
+  await run(`await c.collectRendered(${JSON.stringify(capture(400, false, shared))}, 400)`)
+  record = (await run(`return c.readPage(${JSON.stringify(page)})`)).collections[0]
+  assert.deepEqual([record.data.collectedAt, record.current], [400, true], 'a newer complete read is current again')
+  // A page AXO could not read at all leaves no trace.
+  await run(`await c.recordFailure('https://no-access.test/page', 'rendered-dom', 'AXO nemá přístup.', 500)`)
+  assert.equal((await run(`return c.readPage('https://no-access.test/page')`)).collections.length, 0)
+
+  // The evidence rules give the same result in every delivery order.
+  const orders = await run(`
+    const key = { url: 'https://order.test/', method: 'rendered-dom', channel: 'page' }
+    const data = (at, reliability) => ({ collectedAt: at, reliability })
+    const attempts = [[{ at: 100, outcome: 'complete' }, data(100, 'complete')], [{ at: 200, outcome: 'partial' }, data(200, 'partial')],
+      [{ at: 300, outcome: 'failed' }], [{ at: 150, outcome: 'complete' }, data(150, 'complete')], [{ at: 250, outcome: 'partial' }, data(250, 'partial')]]
+    const permutations = (list) => list.length < 2 ? [list] : list.flatMap((item, index) =>
+      permutations([...list.slice(0, index), ...list.slice(index + 1)]).map((rest) => [item, ...rest]))
+    return permutations(attempts).map((order) => {
+      const end = order.reduce((record, [attempt, value]) => c.nextRecord(record, key, attempt, value), undefined)
+      return end.data.collectedAt + ' ' + end.attempt.at
+    })`)
+  assert.equal(orders.length, 120)
+  assert.deepEqual(new Set(orders), new Set(['150 300']), 'newest complete data and newest attempt in every order')
+  // A failure in the same millisecond as the stored read wins in both orders, so the data is not current.
+  const tie = await run(`
+    const key = { url: 'https://tie.test/', method: 'rendered-dom', channel: 'page' }
+    const read = [{ at: 100, outcome: 'complete' }, { collectedAt: 100, reliability: 'complete' }], failed = [{ at: 100, outcome: 'failed', error: 'x' }]
+    return [[read, failed], [failed, read]].map((order) => {
+      const end = order.reduce((record, [attempt, value]) => c.nextRecord(record, key, attempt, value), undefined)
+      return [end.attempt.outcome, c.isCurrent(end)]
+    })`)
+  assert.deepEqual(tie, [['failed', false], ['failed', false]], 'same-time failure is never current')
+  await run(`await c.collectRendered(${JSON.stringify(capture(600, false, shared))}, 600)
+    await c.recordFailure(${JSON.stringify(page)}, 'rendered-dom', 'Stránka se změnila.', 600)`)
+  record = (await run(`return c.readPage(${JSON.stringify(page)})`)).collections[0]
+  assert.deepEqual([record.data.collectedAt, record.attempt.outcome, record.current], [600, 'failed', false], 'same-time failure stored as not current')
+
+  // Served HTML: normalized fields and components under the O2 rules; images by ALT only.
+  const served = 'https://www.o2.cz/collector-served'
+  const html = `<html><head><title>Served</title><meta name="description" content="Popis"><meta name="robots" content="noindex">
+    <link rel="canonical" href="/collector-served?x=1"><script type="application/ld+json">{"@type":"Product","token":"canary14"}</script></head>
+    <body><h1>Nadpis</h1><div id="m-sample-a100030" class="d3-headline"><div class="d3-btn"></div></div><div class="d3-faq"></div>
+    <a href="/a?private=1">A</a><img src="/-a100031" alt="Obrázek"></body></html>`
+  // A redirect may end on an address with a token; only the page address is stored as evidence.
+  const fetched = { page: { finalUrl: served + '?token=synthetic14', status: 200, contentType: 'text/html', body: html } }
+  let stored = await run(`return c.collectServed(${JSON.stringify(served)}, 'custom', ${JSON.stringify(fetched)}, 100)`)
+  assert.equal(stored.status, 'ok')
+  state = await run(`return c.readPage(${JSON.stringify(served)})`)
+  record = state.collections.find(({ method }) => method === 'served-html')
+  assert.deepEqual([record.current, record.data.reliability, record.data.description, record.data.canonical, record.data.links],
+    [true, 'complete', 'Popis', served, ['https://www.o2.cz/a']])
+  assert.deepEqual(record.data.robots, [{ name: 'robots', content: 'noindex' }])
+  assert.deepEqual(record.data.components.map(({ kind, id }) => `${kind} ${id}`), ['real a100030', 'derived a100030/d3-btn#0', 'unknown undefined'])
+  assert.deepEqual([record.data.alts, record.data.images, state.occurrences.length], [['Obrázek'], undefined, 0], 'served images are not stored as assets')
+  assert.equal(record.data.finalUrl, served)
+  const indexed = (url) => readDatabase(app, 'axo', ['pages']).then(({ pages }) => pages.find((row) => row.url === url))
+  assert.equal((await indexed(served)).finalUrl, served, 'the index keeps no redirect token')
+  assert.deepEqual((await indexed(served)).meta.find(({ name }) => name === 'canonical').value, served + '?x=1', 'own SEO query of the canonical kept')
+  // A relative canonical resolves against the page address, not the redirect with its token; secret-looking
+  // parameters of the page's own canonical are dropped, its SEO parameters stay.
+  for (const [path, href, expected] of [['/collector-hash', '#section', '/collector-hash'],
+    ['/collector-seo', '/collector-seo?page=2&access_token=synthetic17', '/collector-seo?page=2']]) {
+    const address = 'https://www.o2.cz' + path
+    await run(`return c.collectServed(${JSON.stringify(address)}, 'custom', { page: { finalUrl: ${JSON.stringify(address + '?token=synthetic16')}, status: 200,
+      contentType: 'text/html', body: ${JSON.stringify(`<link rel="canonical" href="${href}"><title>T</title>`)} } }, 100)`)
+    const row = await indexed(address)
+    assert.deepEqual([row.finalUrl, row.meta.find(({ name }) => name === 'canonical').value], [address, 'https://www.o2.cz' + expected], `canonical ${href}`)
+    assert(!/synthetic1[67]/.test(JSON.stringify(await run(`return c.readPage(${JSON.stringify(address)})`))), 'no token in the evidence')
+  }
+  // An explicit `?page=2` equal to the final address's query is the page's own declaration, not a redirect leftover.
+  const paged = 'https://www.o2.cz/collector-page2'
+  await run(`return c.collectServed(${JSON.stringify(paged)}, 'custom', { page: { finalUrl: ${JSON.stringify(paged + '?page=2')}, status: 200,
+    contentType: 'text/html', body: '<link rel="canonical" href="?page=2"><title>T</title>' } }, 100)`)
+  const pagedRow = await indexed(paged)
+  assert.deepEqual([pagedRow.finalUrl, pagedRow.meta.find(({ name }) => name === 'canonical').value], [paged, paged + '?page=2'], 'explicit canonical pagination')
+  assert(!/canary14|synthetic14|private/.test(JSON.stringify(record)), 'no secret or query stored in the evidence')
+
+  // A failed fetch keeps the page's content in Hledání and marks the evidence as not current.
+  stored = await run(`return c.collectServed(${JSON.stringify(served)}, 'custom', { error: 'HTTP 503', status: 'error', httpStatus: 503 }, 200)`)
+  assert.deepEqual([stored.status, stored.fetchedAt, stored.title], ['ok', 100, 'Served'], 'earlier content kept after a failed fetch')
+  record = (await run(`return c.readPage(${JSON.stringify(served)})`)).collections.find(({ method }) => method === 'served-html')
+  assert.deepEqual([record.data.collectedAt, record.attempt.error, record.current], [100, 'HTTP 503', false])
+  // A page never read successfully is stored with its error, as before.
+  stored = await run(`return c.collectServed('https://www.o2.cz/collector-missing', 'custom', { error: 'HTTP 404', status: 'error', httpStatus: 404 }, 300)`)
+  assert.deepEqual([stored.status, stored.error], ['error', 'HTTP 404'])
+
+  // Hledání stores the content the evidence takes: an older complete read and a later partial read
+  // (251 links) leave the newer complete content in the index.
+  const servedAt = (at, title, links = 1) => ({ page: { finalUrl: served, status: 200, contentType: 'text/html',
+    body: `<title>${title}</title>` + Array.from({ length: links }, (_, i) => `<a href="/l${i}">l</a>`).join('') } })
+  stored = await run(`return c.collectServed(${JSON.stringify(served)}, 'custom', ${JSON.stringify(servedAt(400, 'Nový'))}, 400)`)
+  assert.equal(stored.title, 'Nový')
+  stored = await run(`return c.collectServed(${JSON.stringify(served)}, 'custom', ${JSON.stringify(servedAt(350, 'Starší'))}, 350)`)
+  assert.deepEqual([stored.title, stored.fetchedAt], ['Nový', 400], 'an older complete read does not replace the index')
+  stored = await run(`return c.collectServed(${JSON.stringify(served)}, 'custom', ${JSON.stringify(servedAt(500, 'Částečný', 251))}, 500)`)
+  record = (await run(`return c.readPage(${JSON.stringify(served)})`)).collections.find(({ method }) => method === 'served-html')
+  assert.deepEqual([stored.title, record.data.title, record.attempt.outcome, record.current], ['Nový', 'Nový', 'partial', false],
+    'a partial read leaves the index and the evidence on the same complete content')
+  // A fetch Hledání stops for lack of access or robots.txt marks stored evidence only.
+  await run(`await c.collectServed(${JSON.stringify(served)}, 'custom', ${JSON.stringify(servedAt(600, 'Aktuální'))}, 600)
+    await c.recordFailure(${JSON.stringify(served)}, 'served-html', 'AXO nemá přístup k webu www.o2.cz.', 700)
+    await c.recordFailure('https://www.o2.cz/collector-never-read', 'served-html', 'robots.txt není dostupný.', 700)`)
+  record = (await run(`return c.readPage(${JSON.stringify(served)})`)).collections.find(({ method }) => method === 'served-html')
+  assert.deepEqual([record.data.title, record.attempt.outcome, record.current], ['Aktuální', 'failed', false])
+  assert.equal((await run(`return c.readPage('https://www.o2.cz/collector-never-read')`)).collections.length, 0)
+
+  // Clearing Hledání removes served evidence and keeps rendered evidence.
+  await settle(app, `(async () => { ${await bundle('src/core/data/pages.ts', 'axoPages')}; await axoPages.clearPages() })()`)
+  const { collections } = await readDatabase(app, 'axo', ['collections'])
+  assert(!collections.some(({ method }) => method === 'served-html'))
+  assert(collections.some(({ url, method }) => url === page && method === 'rendered-dom'))
+  await checkSearchStops(app)
+  console.log('AXO Collector: live and synthetic reads stored as one normalized evidence per page and source; repeats deduplicated with occurrence context; partial and failed reads kept valid data and marked it not current in all 120 orders and at equal times; Hledání index followed the evidence; redirect token not stored; served HTML with O2 component identities; failed fetch kept search content; no trace of unreadable pages.')
+}
+
+/**
+ * Hledání stopped while pages are being fetched: access removed before Data Bridge answers marks the stored
+ * evidence of the page in progress as not current; a manual stop records nothing; a page never read gets no record.
+ */
+async function checkSearchStops(app) {
+  await evaluate(app, await bundle('scripts/search-checks.tsx', 'axoSearch'))
+  const read = 'https://www.o2.cz/search-read', unread = 'https://www.o2.cz/search-unread'
+  const s = (expression) => settle(app, `(async () => { const s = axoSearch; ${expression} })()`)
+  const seed = `await s.collectServed(${JSON.stringify(read)}, 'custom', { page: { finalUrl: ${JSON.stringify(read)}, status: 200,
+    contentType: 'text/html', body: '<title>Uloženo</title>' } }, Date.now())
+    await s.savePages([{ url: ${JSON.stringify(unread)}, status: 'pending', origin: 'custom' }])`
+  const evidence = async (url) => (await s(`return s.readPage(${JSON.stringify(url)})`)).collections.find(({ method }) => method === 'served-html')
+  const fetches = () => s(`return window.axoSearchView.posted.filter(({ type }) => type === 'AXO_SITE_FETCH').length`)
+  await s(`${seed}; window.axoSearchView = s.mount()`)
+  await until(() => s(`return window.axoSearchView.enabled('Aktualizovat vše (2)')`), 'Hledání ready')
+
+  // Access removed while both pages wait for Data Bridge.
+  await s(`window.axoSearchView.click('Aktualizovat vše')`)
+  await until(async () => await fetches() === 2, 'both pages requested')
+  await s(`window.axoSearchView.render(false)`)
+  await until(() => s(`return window.axoSearchView.text().includes('AXO už nemá přístup')`), 'stopped for lost access')
+  await until(async () => (await evidence(read))?.attempt.outcome === 'failed', 'lost access recorded')
+  let record = await evidence(read)
+  assert.deepEqual([record.data.title, record.current], ['Uloženo', false], 'evidence kept, not current after lost access')
+  assert.equal(await evidence(unread), undefined, 'a page never read gets no record')
+
+  // A manual stop is no failed read.
+  await s(`${seed}; window.axoSearchView.render(true)`)
+  await until(() => s(`return window.axoSearchView.enabled('Aktualizovat vše')`), 'Hledání ready again')
+  await s(`window.axoSearchView.click('Aktualizovat vše')`)
+  await until(async () => await fetches() === 4, 'pages requested again')
+  await s(`window.axoSearchView.click('Zastavit')`)
+  await until(() => s(`return window.axoSearchView.text().includes('Sběr zastaven po')`), 'stopped manually')
+  record = await evidence(read)
+  assert.deepEqual([record.attempt.outcome, record.current], ['complete', true], 'manual stop keeps the evidence current')
+  assert.equal(await evidence(unread), undefined)
+  await s(`window.axoSearchView.unmount(); await s.clearPages()`)
+  console.log('Hledání: access removed during fetching marked stored evidence not current; manual stop recorded nothing; unread pages left no record.')
+}
+
 /**
  * Typed protocol and the native AXO page: capabilities in AXO_HELLO, strict message validation, and
  * AXO packaged inside the extension connecting to its own service worker.
@@ -2184,6 +2391,11 @@ async function checkExtensionFoundation(app, extensionId) {
   // The native page keeps its own local data; the capture was recorded there as a query variant.
   await until(async () => (await readDatabase(native, 'axo', ['occurrences']))?.occurrences?.some(({ pageUrl, channel }) =>
     pageUrl === fixture + '/nofollow' && channel === 'variant'), 'native asset evidence')
+  // The AXO Collector stores the same read as rendered-DOM evidence of the query variant, without the query.
+  const nativeEvidence = (await readDatabase(native, 'axo', ['collections'])).collections
+    .find(({ url, method }) => url === fixture + '/nofollow' && method === 'rendered-dom')
+  assert.deepEqual([nativeEvidence?.channel, nativeEvidence?.data?.title.includes('Fixture /nofollow')], ['variant', true], 'native collector evidence')
+  assert(!JSON.stringify(nativeEvidence).includes('view=native'), 'the page query is not stored')
   await call('Target.closeTarget', { targetId: (await call('Target.getTargetInfo', {}, native)).targetInfo.targetId })
   console.log('Typed protocol: capabilities, strict validation and closed foreign ports; native AXO page connected, read a tab and stored evidence locally.')
 }
@@ -2642,6 +2854,7 @@ async function checkDataOnly() {
   }
   await checkAssetEvidence(app)
   await checkOccurrenceWrites(app)
+  await checkCollector(app)
   await checkSiteSearch(app, click)
   await checkExtensionFoundation(app, id)
   await checkDomainIdentity(app)
@@ -2661,8 +2874,15 @@ async function checkTransfer() {
   const source = await newPage(appUrl + 'next/?transfer', true)
   const dest = await newPage(nativeUrl + '?transfer')
   const page = (url, title) => ({ url: 'https://example.test/' + url, title, status: 'ok', origin: 'custom' })
-  const shared = page('a', 'core'), oldOnly = page('b', 'removed in core'), coreOnly = page('c', 'removed in legacy')
-  const old = [{ ...shared, title: 'legacy' }, oldOnly]
+  // A redirect token stored by earlier versions in `finalUrl` never leaves or re-enters a database.
+  const raw = 'https://example.test/a?token=synthetic15#part'
+  const legacy = { ...page('a', 'legacy'), finalUrl: raw, meta: [{ name: 'canonical', value: raw }] }
+  // A current row keeps its explicitly declared pagination; only the secret parameter goes.
+  const shared = { ...page('a', 'core'), finalUrl: 'https://example.test/a',
+    meta: [{ name: 'canonical', value: 'https://example.test/a?page=2&token=synthetic15#part' }] }
+  const sharedClean = { ...shared, meta: [{ name: 'canonical', value: 'https://example.test/a?page=2' }] }
+  const oldOnly = page('b', 'removed in core'), coreOnly = page('c', 'removed in legacy')
+  const old = [legacy, oldOnly]
   const state = { sitemaps: ['https://example.test/map.xml'], updatedAt: 12 }
   const button = (app, label) => evaluate(app, `[...document.querySelectorAll('button')].find(b => b.textContent === ${JSON.stringify(label)}).click()`)
   await until(() => evaluate(source, 'Boolean(document.querySelector("fieldset button"))'), 'Pages transfer')
@@ -2691,6 +2911,9 @@ async function checkTransfer() {
     captures: [{ pageUrl: shared.url, replacedAt: 12 }],
     occurrences: [{ pageUrl: shared.url, assetId: 'asset', ordinal: 0, channel: 'page' }],
     pages: [shared, coreOnly], meta: [{ key: 'search.state', value: { updatedAt: 4 } }],
+    // AXO Collector evidence exists only here: its title, attempt and components are not rebuilt from other tables.
+    collections: [{ url: shared.url, method: 'rendered-dom', channel: 'page', data: { title: 'only in DOM evidence' },
+      attempt: { at: 12, outcome: 'complete' } }],
   }
   await settle(source, `new Promise((resolve, reject) => {
     const req = indexedDB.open('axo')
@@ -2705,6 +2928,7 @@ async function checkTransfer() {
   await button(source, 'Porovnat indexy')
   await until(() => evaluate(source, 'document.body.textContent.includes("1 / 4")'), 'differences')
   for (const [i, side] of ['core', 'core', 'legacy', 'legacy'].entries()) {
+    assert(!await evaluate(source, 'document.body.textContent.includes("synthetic15")'), `difference ${i + 1} shown without the token`)
     await evaluate(source, `document.querySelectorAll('input[type=radio]')[${side === 'core' ? 1 : 0}].click()`)
     if (i < 3) await button(source, 'Další')
   }
@@ -2718,6 +2942,7 @@ async function checkTransfer() {
   const file = join(profile, 'axo-transfer.json')
   await until(() => readFile(file).then(() => true, () => false), 'transfer file')
   const envelope = JSON.parse(await readFile(file, 'utf8'))
+  assert(!(await readFile(file, 'utf8')).includes('synthetic15'), 'the export carries no redirect token')
   const damaged = join(profile, 'damaged.json')
   await writeFile(damaged, JSON.stringify({ ...envelope, sha256: 'wrong' }))
   async function upload(path, status) {
@@ -2727,13 +2952,29 @@ async function checkTransfer() {
     await until(() => evaluate(dest, `document.querySelector('[role=status]').textContent.includes(${JSON.stringify(status)})`), status)
   }
   await upload(damaged, 'poškozený')
+  // An archive from AXO 0.2 (axo-transfer-1, five tables) still imports, with empty Collector evidence.
+  assert.equal(envelope.format, 'axo-transfer-2')
+  const { tables: { collections: _evidence, ...v1Tables }, ...v1Rest } = JSON.parse(envelope.data)
+  // An old archive may still hold the token; it is removed on import, after the checksum check.
+  v1Tables.pages = v1Tables.pages.map((row) => row.url === shared.url ? { ...row, finalUrl: raw } : row)
+  const v1Data = JSON.stringify({ tables: v1Tables, ...v1Rest })
+  const v1File = join(profile, 'axo-transfer-v1.json')
+  await writeFile(v1File, JSON.stringify({ format: 'axo-transfer-1', sha256: createHash('sha256').update(v1Data).digest('hex'), data: v1Data }))
+  await upload(v1File, 'Přenos ověřen')
+  assert.deepEqual(await readDatabase(dest, 'axo', ['pages', 'collections']), { pages: [sharedClean], collections: [] }, 'old archive imported without the token')
+  // Back to a clean target for the current archive.
+  await settle(dest, `new Promise((resolve, reject) => {
+    localStorage.clear()
+    const request = indexedDB.deleteDatabase('axo')
+    request.onsuccess = () => resolve(true); request.onerror = request.onblocked = () => reject(new Error('target not reset'))
+  })`)
   await evaluate(dest, `Storage.prototype.setItem = () => { throw new Error('test interruption') }`)
   await upload(file, 'test interruption')
   assert((await readDatabase(dest, 'axo', ['meta'])).meta.some(row => row.key === 'transfer.pending-preferences'))
   await call('Page.navigate', { url: nativeUrl }, dest)
   await until(() => evaluate(dest, 'Boolean(document.querySelector("header nav"))'), 'preferences recovered before native app mounted')
 
-  const expected = { ...evidence, pages: [shared], meta: [{ key: 'search.state', value: state }] }
+  const expected = { ...evidence, pages: [sharedClean], meta: [{ key: 'search.state', value: state }] }
   assert.deepEqual(await readDatabase(dest, 'axo', Object.keys(expected)), expected)
   assert.equal(await evaluate(dest, 'localStorage.getItem("axo.color-picker.history")'), '["#abcdef"]')
   await call('Page.navigate', { url: nativeUrl + '?transfer' }, dest)
@@ -2748,7 +2989,7 @@ async function checkTransfer() {
     }
   })`)
   await upload(file, 'jiná data')
-  assert.deepEqual((await readDatabase(dest, 'axo', ['pages'])).pages, [shared, coreOnly])
+  assert.deepEqual((await readDatabase(dest, 'axo', ['pages'])).pages, [sharedClean, coreOnly])
   await call('Target.closeTarget', { targetId: (await call('Target.getTargetInfo', {}, dest)).targetInfo.targetId })
   // Unpacked update in-place, same manifest key and directory, new version and changed app payload.
   const nextVersion = manifest.version.replace(/\d+$/, patch => String(Number(patch) + 1))
@@ -2758,7 +2999,7 @@ async function checkTransfer() {
   assert.equal((await call('Extensions.loadUnpacked', { path: unpacked })).id, bridgeId)
   const updated = await newPage(nativeUrl)
   await until(() => evaluate(updated, `document.title === 'AXO update fixture' && document.body.textContent.includes('Connected · v${nextVersion}')`), 'updated packaged app')
-  assert.deepEqual(await readDatabase(updated, 'axo', Object.keys(expected)), { ...expected, pages: [shared, coreOnly] })
+  assert.deepEqual(await readDatabase(updated, 'axo', Object.keys(expected)), { ...expected, pages: [sharedClean, coreOnly] })
   assert.equal(await evaluate(updated, 'localStorage.getItem("axo.color-picker.history")'), '["#abcdef"]')
   await call('Page.reload', {}, source)
   await until(() => evaluate(source, 'Boolean(document.querySelector("fieldset button"))'), 'reopened source')

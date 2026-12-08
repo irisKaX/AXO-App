@@ -1,5 +1,8 @@
 # AXO Changelog
 
+## 0.3 (ve vývoji)
+- #14 Collector Foundation (čeká na review a převzetí): sdílený AXO Collector (`src/core/collector`) zaznamenává vykreslený DOM i stažené HTML jako jednu normalizovanou evidenci stránky v Dexie (schéma 3, tabulka `collections`) se zdrojem, časem, rozsahem a spolehlivostí. Assety a výskyty se zapisují ve stejné transakci. Neúplný nebo neúspěšný sběr nepřepíše platná data a neoznačí je za aktuální. Hledání po neúspěšném stažení zachová dříve načtený obsah a ukládá stejný obsah, jaký převezme evidence. Přenos dat používá formát `axo-transfer-2` včetně evidence Collectoru; archivy `axo-transfer-1` z AXO 0.2 lze dál importovat.
+
 ## 0.2 – 8. 12. 2026 (nativní rozšíření 0.6.0)
 - 7. 12. 2026: Schválena vize Web Editor OS a strategie Clean Core + Migration.
 - Založena projektová evidence v GitHub Issues (#1–#6).

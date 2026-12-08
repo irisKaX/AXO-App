@@ -1,6 +1,6 @@
 import type { PageMetadata } from '../bridge/bridge'
-import { database, type AssetRecord, type Channel, type OccurrenceRecord } from './database'
-import { assetId, identifyAsset, storableAddress, type AssetIdentity } from './identity'
+import { database, type AssetRecord, type AxoDatabase, type Channel, type OccurrenceRecord } from './database'
+import { assetId, identifyAsset, pageAddress, storableAddress, type AssetIdentity } from './identity'
 
 /**
  * Evidence of assets and their occurrences.
@@ -25,21 +25,8 @@ import { assetId, identifyAsset, storableAddress, type AssetIdentity } from './i
  *    any remaining occurrence is removed.
  */
 
-export { assetId, identifyAsset, storableAddress, type AssetIdentity } from './identity'
+export { assetId, identifyAsset, pageAddress, storableAddress, type AssetIdentity } from './identity'
 
-function pageAddress(value: string) {
-  try {
-    const url = new URL(value)
-    if (url.protocol !== 'https:' && url.protocol !== 'http:') return undefined
-    url.username = ''
-    url.password = ''
-    url.search = ''
-    url.hash = ''
-    return url
-  } catch {
-    return undefined
-  }
-}
 
 type OccurrenceKey = [string, Channel, string, number]
 const keyOf = ({ pageUrl, channel, assetId, ordinal }: OccurrenceRecord): OccurrenceKey => [pageUrl, channel, assetId, ordinal]
@@ -48,6 +35,12 @@ export type RecordResult = { channel: Channel; status: 'replaced' | 'merged' | '
 
 /** Stores the images of one page capture following the rules above. */
 export async function recordPageAssets(data: PageMetadata, capturedAt: number, identify: AssetIdentity = identifyAsset): Promise<RecordResult> {
+  const db = await database()
+  return db.transaction('rw', db.assets, db.occurrences, db.captures, () => applyPageAssets(db, data, capturedAt, identify))
+}
+
+/** The rules above inside a running transaction that includes `assets`, `occurrences` and `captures`. */
+export async function applyPageAssets(db: AxoDatabase, data: PageMetadata, capturedAt: number, identify: AssetIdentity = identifyAsset): Promise<RecordResult> {
   const channel: Channel = data.hasQuery === false ? 'page' : 'variant'
   const page = pageAddress(data.url)
   if (!page) return { channel, status: 'skipped', assets: 0, occurrences: 0 }
@@ -91,45 +84,42 @@ export async function recordPageAssets(data: PageMetadata, capturedAt: number, i
     })
   })
 
-  const db = await database()
-  return db.transaction('rw', db.assets, db.occurrences, db.captures, async (): Promise<RecordResult> => {
-    if (channel === 'page') {
-      const boundary = await db.captures.get(page.href)
-      if (boundary && capturedAt < boundary.replacedAt) return { channel, status: 'stale', assets: 0, occurrences: 0 }
+  if (channel === 'page') {
+    const boundary = await db.captures.get(page.href)
+    if (boundary && capturedAt < boundary.replacedAt) return { channel, status: 'stale', assets: 0, occurrences: 0 }
+  }
+
+  // Add or refresh: a newer capture refreshes the details, an older one leaves them as they are.
+  const known = await db.occurrences.bulkGet(occurrences.map(keyOf))
+  await db.occurrences.bulkPut(occurrences.map((entry, index) => {
+    const previous = known[index]
+    return previous && previous.seenAt > capturedAt ? previous : entry
+  }))
+  const ids = Array.from(assets.keys())
+  const stored = await db.assets.bulkGet(ids)
+  await db.assets.bulkPut(ids.map((id, index) => {
+    const fresh = assets.get(id)!
+    const previous = stored[index]
+    if (!previous) return fresh
+    return {
+      ...previous,
+      url: capturedAt >= previous.lastSeenAt ? fresh.url : previous.url,
+      firstSeenAt: Math.min(previous.firstSeenAt, capturedAt),
+      lastSeenAt: Math.max(previous.lastSeenAt, capturedAt),
     }
+  }))
 
-    // Add or refresh: a newer capture refreshes the details, an older one leaves them as they are.
-    const known = await db.occurrences.bulkGet(occurrences.map(keyOf))
-    await db.occurrences.bulkPut(occurrences.map((entry, index) => {
-      const previous = known[index]
-      return previous && previous.seenAt > capturedAt ? previous : entry
-    }))
-    const ids = Array.from(assets.keys())
-    const stored = await db.assets.bulkGet(ids)
-    await db.assets.bulkPut(ids.map((id, index) => {
-      const fresh = assets.get(id)!
-      const previous = stored[index]
-      if (!previous) return fresh
-      return {
-        ...previous,
-        url: capturedAt >= previous.lastSeenAt ? fresh.url : previous.url,
-        firstSeenAt: Math.min(previous.firstSeenAt, capturedAt),
-        lastSeenAt: Math.max(previous.lastSeenAt, capturedAt),
-      }
-    }))
+  if (!complete) return { channel, status: 'merged', assets: assets.size, occurrences: occurrences.length }
 
-    if (!complete) return { channel, status: 'merged', assets: assets.size, occurrences: occurrences.length }
-
-    // A complete capture removes what its channel last saw before it, then moves the boundary.
-    const outdated = await db.occurrences.where('[pageUrl+channel]').equals([page.href, channel])
-      .filter(({ seenAt }) => seenAt < capturedAt).toArray()
-    await db.occurrences.bulkDelete(outdated.map(keyOf))
-    for (const id of new Set(outdated.map(({ assetId }) => assetId))) {
-      if (!(await db.occurrences.where('assetId').equals(id).count())) await db.assets.delete(id)
-    }
-    await db.captures.put({ pageUrl: page.href, replacedAt: capturedAt })
-    return { channel, status: 'replaced', assets: assets.size, occurrences: occurrences.length }
-  })
+  // A complete capture removes what its channel last saw before it, then moves the boundary.
+  const outdated = await db.occurrences.where('[pageUrl+channel]').equals([page.href, channel])
+    .filter(({ seenAt }) => seenAt < capturedAt).toArray()
+  await db.occurrences.bulkDelete(outdated.map(keyOf))
+  for (const id of new Set(outdated.map(({ assetId }) => assetId))) {
+    if (!(await db.occurrences.where('assetId').equals(id).count())) await db.assets.delete(id)
+  }
+  await db.captures.put({ pageUrl: page.href, replacedAt: capturedAt })
+  return { channel, status: 'replaced', assets: assets.size, occurrences: occurrences.length }
 }
 
 export async function assetsOfDomain(domain: string): Promise<AssetRecord[]> {

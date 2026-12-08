@@ -1,14 +1,18 @@
-import { AxoDatabase, type StoredPage, type MetaRecord, type AssetRecord, type CaptureRecord, type OccurrenceRecord } from './database'
+import { AxoDatabase, type StoredPage, type MetaRecord, type AssetRecord, type CaptureRecord, type CollectionRecord, type OccurrenceRecord } from './database'
 import { legacySearchMarker, readLegacy, searchStateKey } from './legacyMigration'
+import { storablePage } from './pages'
 
 const keys = ['axo.dashboard.layout.v1', 'axo.dashboard.layout.v2', 'axo.color-picker.history'] as const
 const pending = 'transfer.pending-preferences'
 type Preferences = Partial<Record<typeof keys[number], string>>
-type Tables = { pages: StoredPage[]; assets: AssetRecord[]; captures: CaptureRecord[]; occurrences: OccurrenceRecord[]; meta: MetaRecord[] }
+type Tables = { pages: StoredPage[]; assets: AssetRecord[]; captures: CaptureRecord[]; occurrences: OccurrenceRecord[]; meta: MetaRecord[]; collections: CollectionRecord[] }
 type Snapshot = { tables: Tables; preferences: Preferences }
 type Difference = { key: string; legacy?: unknown; core?: unknown; sitemap?: boolean }
 export type Plan = { snapshot: Snapshot; differences: Difference[] }
-const names = ['assets', 'captures', 'meta', 'occurrences', 'pages'] as const
+// `axo-transfer-2` (#14) adds the AXO Collector evidence; an `axo-transfer-1` archive has none and imports with it empty.
+const format = 'axo-transfer-2'
+const names = ['assets', 'captures', 'collections', 'meta', 'occurrences', 'pages'] as const
+const namesV1 = names.filter(name => name !== 'collections')
 
 function preferences(): Preferences {
   return Object.fromEntries(keys.flatMap(key => {
@@ -18,10 +22,10 @@ function preferences(): Preferences {
 }
 
 async function rows(db: AxoDatabase): Promise<Tables> {
-  const [pages, assets, captures, occurrences, meta] = await Promise.all([
-    db.pages.toArray(), db.assets.toArray(), db.captures.toArray(), db.occurrences.toArray(), db.meta.toArray(),
+  const [pages, assets, captures, occurrences, meta, collections] = await Promise.all([
+    db.pages.toArray(), db.assets.toArray(), db.captures.toArray(), db.occurrences.toArray(), db.meta.toArray(), db.collections.toArray(),
   ])
-  return { pages, assets, captures, occurrences, meta }
+  return { pages, assets, captures, occurrences, meta, collections }
 }
 
 const equal = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
@@ -37,8 +41,9 @@ export async function planTransfer(): Promise<Plan> {
     const differences: Difference[] = []
     const legacy = await readLegacy(true)
     if (legacy) {
-      const core = new Map(tables.pages.map(page => [page.url, page]))
-      const old = new Map(legacy.pages.map(page => [page.url, page]))
+      // Compared and shown without tokens: the preview never displays one, and a copy differing only by it is equal.
+      const core = new Map(tables.pages.map(page => [page.url, storablePage(page)]))
+      const old = new Map(legacy.pages.map(page => [page.url, storablePage(page)]))
       for (const key of new Set([...old.keys(), ...core.keys()])) {
         if (!equal(old.get(key), core.get(key))) differences.push({ key, legacy: old.get(key), core: core.get(key) })
       }
@@ -69,8 +74,9 @@ export async function archive(plan: Plan, choices: Choice[]) {
   }
   // Match IndexedDB string key order for exact read-back, including rows added from the old index.
   const sorted = <T>(map: Map<string, T>) => [...map.keys()].sort().map(key => map.get(key)!)
-  const data = JSON.stringify({ tables: { ...tables, pages: sorted(pages), meta: sorted(meta) }, preferences })
-  return JSON.stringify({ format: 'axo-transfer-1', sha256: await digest(data), data })
+  // Rows stored by earlier versions may hold a token in `finalUrl`; the export never carries it.
+  const data = JSON.stringify({ tables: { ...tables, pages: sorted(pages).map(storablePage), meta: sorted(meta) }, preferences })
+  return JSON.stringify({ format, sha256: await digest(data), data })
 }
 
 async function digest(data: string) {
@@ -104,12 +110,17 @@ export async function finishPreferences(db: AxoDatabase) {
 export async function importArchive(file: string) {
   if (location.protocol !== 'chrome-extension:') throw new Error('Import vyžaduje nativní AXO.')
   const envelope = JSON.parse(file)
-  if (envelope.format !== 'axo-transfer-1' || typeof envelope.data !== 'string' || await digest(envelope.data) !== envelope.sha256)
+  const v1 = envelope.format === 'axo-transfer-1'
+  if ((!v1 && envelope.format !== format) || typeof envelope.data !== 'string' || await digest(envelope.data) !== envelope.sha256)
     throw new Error('Soubor AXO je neúplný nebo poškozený.')
   const { tables, preferences: prefs }: Snapshot = JSON.parse(envelope.data)
   checkPreferences(prefs)
-  if (!equal(Object.keys(tables).sort(), names) || names.some(name => !Array.isArray(tables[name])) ||
+  if (!tables || typeof tables !== 'object' || !equal(Object.keys(tables).sort(), v1 ? namesV1 : names)) throw new Error('Neplatné tabulky AXO.')
+  if (v1) tables.collections = []
+  if (names.some(name => !Array.isArray(tables[name])) ||
       tables.meta.some(row => row.key === pending)) throw new Error('Neplatné tabulky AXO.')
+  // Archives of every version are imported without a token in `finalUrl`, after their checksum was verified.
+  tables.pages = tables.pages.map(storablePage)
   const db = new AxoDatabase()
   try {
     if (await readLegacy(true)) throw new Error('Cíl obsahuje starý index. Použijte čistý profil.')
