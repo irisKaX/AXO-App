@@ -6,7 +6,7 @@ import { defineConfig } from 'vite'
 export default defineConfig(({ mode }) => mode === 'extension' ? {
   base: './',
   plugins: [tailwindcss()],
-  build: { outDir: 'extension/app', emptyOutDir: true, modulePreload: false },
+  build: { rollupOptions: { input: ['index.html', 'panel.html'] }, outDir: 'extension/app', emptyOutDir: true, modulePreload: false },
 } : {
   base: '/AXO-App/',
   plugins: [tailwindcss()],

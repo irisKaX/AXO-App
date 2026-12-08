@@ -32,6 +32,7 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y xvfb xauth xdotool
+          AXO_PANEL_ONLY=1 xvfb-run -a -s '-screen 0 1280x900x24' node scripts/check-bridge.mjs
           AXO_SCREENSHOT_ONLY=1 xvfb-run -a -s '-screen 0 1280x900x24' node scripts/check-bridge.mjs
       - if: github.event_name == 'pull_request' && (github.base_ref == 'axo-0.2' || github.base_ref == 'main')
         uses: actions/upload-artifact@v6

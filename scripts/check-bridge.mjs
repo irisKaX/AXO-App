@@ -156,7 +156,7 @@ await new Promise((done) => server.listen(0, '127.0.0.1', done))
 const fixture = `http://127.0.0.1:${server.address().port}`
 const profile = await mkdtemp(join(tmpdir(), 'axo-browser-'))
 const browser = spawn(process.env.AXO_CHROME || 'google-chrome', [
-  ...(process.env.AXO_SCREENSHOT_ONLY ? ['--window-size=1000,700'] : ['--headless']), '--no-sandbox', '--disable-gpu', '--disable-background-networking',
+  ...((process.env.AXO_SCREENSHOT_ONLY || process.env.AXO_PANEL_ONLY) ? ['--window-size=1000,700'] : ['--headless']), '--no-sandbox', '--disable-gpu', '--disable-background-networking',
   '--no-first-run', '--no-proxy-server', '--remote-debugging-pipe',
   '--enable-unsafe-extension-debugging', `--user-data-dir=${profile}`, 'about:blank',
 ], { stdio: ['ignore', 'ignore', 'inherit', 'pipe', 'pipe'] })
@@ -2633,7 +2633,7 @@ async function accessPageOpen(extensionId) {
 async function checkSiteAccessHeadless(app, extensionId) {
   assert.equal(manifest.host_permissions, undefined, 'no access to any website by default')
   assert.deepEqual(manifest.optional_host_permissions, ['http://*/*', 'https://*/*'])
-  assert.deepEqual(manifest.permissions, ['tabs', 'scripting', 'activeTab', 'clipboardWrite', 'storage'])
+  assert.deepEqual(manifest.permissions, ['tabs', 'scripting', 'activeTab', 'clipboardWrite', 'sidePanel', 'storage'])
   const other = `http://localhost:${new URL(fixture).port}`
   const subject = await newPage(fixture + '/access-fixture')
   await until(() => evaluate(subject, 'document.title === "Access fixture"'), 'access fixture')
@@ -3020,9 +3020,46 @@ async function checkTransfer() {
   console.log('Verified Pages export, both deletion decisions, edit and sitemap choices, exact native data, preferences, retry, conflict refusal, update and rollback source.')
 }
 
+async function checkSidePanel() {
+  const unpacked = join(profile, 'installed-panel')
+  await mkdir(unpacked)
+  execFileSync('unzip', ['-q', resolve(`AXO-Extension-v${manifest.version}.zip`), '-d', unpacked])
+  assert.equal((await call('Extensions.loadUnpacked', { path: unpacked })).id, bridgeId)
+  const subject = await newPage(fixture + '/open')
+  await until(() => evaluate(subject, 'document.title === "Fixture /open"'), 'panel subject ready')
+  await call('Page.bringToFront', {}, subject)
+  execFileSync('xdotool', ['search', '--onlyvisible', '--name', 'Fixture /open', 'windowfocus'])
+  execFileSync('xdotool', ['key', 'alt+shift+p'])
+  let target
+  await until(async () => (target = (await call('Target.getTargets')).targetInfos
+    .find(t => t.url === `chrome-extension://${bridgeId}/app/panel.html`)), 'native Side Panel opened via shortcut')
+  const { sessionId: panel } = await call('Target.attachToTarget', { targetId: target.targetId, flatten: true })
+  const has = text => evaluate(panel, `document.body?.textContent.includes(${JSON.stringify(text)})`)
+  await until(() => has('Povolit přístup'), 'panel requests site permission')
+  await evaluate(panel, 'document.querySelector("[data-access] button").click()')
+  await (await accessPage(bridgeId)).choose('session')
+  await answerChromeDialog(true)
+  await until(() => has('zatím není dostupná evidence'), 'empty panel after grant')
+  await evaluate(panel, 'document.querySelector("main button").click()')
+  await until(() => has('Rendered heading /open'), 'refresh persisted and displayed DOM evidence')
+  await newPage(fixture + '/changed')
+  await until(() => has(fixture + '/changed'), 'panel follows active tab')
+  assert(!await has('Rendered heading /open'))
+  await call('Page.bringToFront', {}, subject)
+  await until(() => has('Rendered heading /open'), 'stored evidence on return')
+  await call('Page.navigate', { url: fixture + '/manual' }, subject)
+  await until(() => has(fixture + '/manual'), 'panel follows navigation')
+  assert(!await has('Rendered heading /open'))
+  await settle(panel, "chrome.permissions.remove({ origins: ['http://127.0.0.1/*'] })")
+  await until(() => has('Povolit přístup'), 'panel observed permission removal')
+  assert(!await has('Obnovit z karty'))
+  console.log('Verified packaged Chrome Side Panel, shortcut, permission grant/removal, refresh, tab switch and navigation.')
+}
+
 const cutoff = setTimeout(() => browser.kill('SIGTERM'), 120000)
 try {
   const checks = async () => {
+    if (process.env.AXO_PANEL_ONLY) return checkSidePanel()
     if (process.env.AXO_CORE_ONLY) {
       await checkTransfer()
       await checkConverter(nativeUrl)

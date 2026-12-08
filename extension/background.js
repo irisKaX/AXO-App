@@ -30,6 +30,12 @@ function openApp() {
   return pendingOpen
 }
 
+chrome.commands.onCommand.addListener((command, tab) => {
+  if (command === 'open-side-panel' && tab && !tab.incognito) {
+    void chrome.sidePanel.open({ windowId: tab.windowId }).catch(() => console.error('AXO Side Panel could not be opened.'))
+  }
+})
+
 chrome.action.onClicked.addListener((tab) => {
   if (grantScreenshot(tab) || grantColorPicker(tab)) return
   void openApp().catch(() => console.error('AXO could not be opened.'))
@@ -54,6 +60,9 @@ function isAppSender(sender) {
 
 /** AXO packaged in this extension, in the top frame of a normal tab. @param {chrome.runtime.MessageSender | undefined} sender */
 function isNativeAppSender(sender) {
+  // A native panel has no containing tab. Only the exact packaged panel document is trusted here.
+  if (sender?.id === chrome.runtime.id && sender.url === chrome.runtime.getURL('app/panel.html') &&
+      !sender.tab && !chrome.extension.inIncognitoContext) return true
   if (sender?.id !== chrome.runtime.id || sender.frameId !== 0 || !sender.tab || sender.tab.incognito || !sender.url) return false
   try {
     const url = new URL(sender.url)
