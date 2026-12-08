@@ -27,9 +27,9 @@ function isAppPage(value) {
 
 function openApp() {
   pendingOpen = pendingOpen.catch(() => {}).then(async () => {
-    const tabs = await chrome.tabs.query({ url: `${appUrl.origin}/*` })
+    const tabs = await chrome.tabs.query({ url: nativeAppUrl.href + '*' })
     for (const tab of tabs) {
-      if (tab.id === undefined || !isAppPage(tab.pendingUrl || tab.url)) continue
+      if (tab.id === undefined || (tab.pendingUrl || tab.url || '').split('#')[0] !== nativeAppUrl.href) continue
       try {
         await chrome.tabs.update(tab.id, { active: true })
         await chrome.windows.update(tab.windowId, { focused: true })
@@ -38,14 +38,14 @@ function openApp() {
         // The tab or window may have closed during activation.
       }
     }
-    await chrome.tabs.create({ url: appUrl.href })
+    await chrome.tabs.create({ url: nativeAppUrl.href })
   })
   return pendingOpen
 }
 
 chrome.action.onClicked.addListener((tab) => {
   if (grantScreenshot(tab) || grantColorPicker(tab)) return
-  void openApp().catch(() => console.error('AXO Web could not be opened.'))
+  void openApp().catch(() => console.error('AXO could not be opened.'))
 })
 
 /** @param {unknown} value */

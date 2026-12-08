@@ -26,7 +26,7 @@ export type LegacyMigration = { at: number; found: number; added: number; kept: 
 
 type LegacyData = { pages: StoredPage[]; state?: unknown }
 
-function readLegacy(): Promise<LegacyData | undefined> {
+export function readLegacy(): Promise<LegacyData | undefined> {
   return new Promise((resolve, reject) => {
     let missing = false
     // Opening without a version never upgrades an existing database.
@@ -42,7 +42,7 @@ function readLegacy(): Promise<LegacyData | undefined> {
       const close = () => db.close()
       if (!db.objectStoreNames.contains('pages')) {
         close()
-        resolve(undefined)
+        reject(new Error('Starý index nemá tabulku pages.'))
         return
       }
       const hasState = db.objectStoreNames.contains('state')
@@ -53,7 +53,8 @@ function readLegacy(): Promise<LegacyData | undefined> {
         close()
         const records = (pages.result as unknown[]).filter((page): page is StoredPage =>
           typeof page === 'object' && page !== null && typeof (page as StoredPage).url === 'string')
-        resolve({ pages: records, state: state?.result })
+        if (records.length !== pages.result.length) reject(new Error('Starý index obsahuje neplatný záznam.'))
+        else resolve({ pages: records, state: state?.result })
       }
       transaction.onerror = transaction.onabort = () => {
         close()

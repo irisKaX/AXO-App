@@ -37,6 +37,7 @@ function SiteAccessSettings({ connection, access }: { connection: BridgeStatus; 
 export function Settings({ connection, access }: { connection: BridgeStatus; access: SiteAccess }) {
   return (
     <section aria-label="Settings" className="min-w-0 self-start space-y-4">
+      <a className="underline" href="?transfer">Přenos dat AXO</a>
       <SiteAccessSettings connection={connection} access={access} />
     </section>
   )

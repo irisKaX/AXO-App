@@ -162,7 +162,7 @@ export async function checkQr({ appUrl, profile, newPage, evaluate, call, until,
   }
 
   await call('Page.bringToFront', {}, app)
-  await call('Browser.grantPermissions', { origin: new URL(appUrl).origin, permissions: ['clipboardReadWrite', 'clipboardSanitizedWrite'] })
+  await call('Browser.grantPermissions', { origin: await evaluate(app, 'location.origin'), permissions: ['clipboardReadWrite', 'clipboardSanitizedWrite'] })
   await evaluate(app, `${button('Kopírovat obrázek')}.scrollIntoView()`)
   await trustedClick(app, button('Kopírovat obrázek'))
   await until(() => evaluate(app, `document.querySelector('[aria-label="QR generátor"] [role=status]')?.textContent.includes("zkopírován")`),

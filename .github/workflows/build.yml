@@ -19,6 +19,10 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build
+      - name: Package native AXO and verify the transfer and native tools
+        run: |
+          npm run package
+          AXO_CORE_ONLY=1 node scripts/check-bridge.mjs
       - name: Test the Data Bridge in Chrome
         run: node scripts/check-bridge.mjs
       - name: Test native screenshots in Chrome

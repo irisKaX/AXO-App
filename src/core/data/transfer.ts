@@ -1,0 +1,133 @@
+import { AxoDatabase, type StoredPage, type MetaRecord, type AssetRecord, type CaptureRecord, type OccurrenceRecord } from './database'
+import { legacySearchMarker, readLegacy, searchStateKey } from './legacyMigration'
+
+const keys = ['axo.dashboard.layout.v1', 'axo.dashboard.layout.v2', 'axo.color-picker.history'] as const
+const pending = 'transfer.pending-preferences'
+type Preferences = Partial<Record<typeof keys[number], string>>
+type Tables = { pages: StoredPage[]; assets: AssetRecord[]; captures: CaptureRecord[]; occurrences: OccurrenceRecord[]; meta: MetaRecord[] }
+type Snapshot = { tables: Tables; preferences: Preferences }
+type Difference = { key: string; legacy?: StoredPage | unknown; core?: StoredPage | unknown; sitemap?: boolean }
+export type Plan = { snapshot: Snapshot; differences: Difference[] }
+const names = ['assets', 'captures', 'meta', 'occurrences', 'pages'] as const
+
+function preferences(): Preferences {
+  return Object.fromEntries(keys.flatMap(key => {
+    const value = localStorage.getItem(key)
+    return value === null ? [] : [[key, value]]
+  }))
+}
+
+async function rows(db: AxoDatabase): Promise<Tables> {
+  const [pages, assets, captures, occurrences, meta] = await Promise.all([
+    db.pages.toArray(), db.assets.toArray(), db.captures.toArray(), db.occurrences.toArray(), db.meta.toArray(),
+  ])
+  return { pages, assets, captures, occurrences, meta }
+}
+
+const equal = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
+
+/** Run on a stopped profile's working copy. Opening the core may upgrade its schema, but must
+ * never run the one-time copy here: it would hide deletions on the core side before comparison. */
+export async function planTransfer(): Promise<Plan> {
+  const db = new AxoDatabase()
+  try {
+    await db.open()
+    const tables = await db.transaction('r', db.tables, () => rows(db))
+    const snapshot = { tables, preferences: preferences() }
+    const differences: Difference[] = []
+    const legacy = await readLegacy()
+    if (legacy) {
+      const core = new Map(tables.pages.map(page => [page.url, page]))
+      const old = new Map(legacy.pages.map(page => [page.url, page]))
+      for (const key of new Set([...old.keys(), ...core.keys()])) {
+        if (!equal(old.get(key), core.get(key))) differences.push({ key, legacy: old.get(key), core: core.get(key) })
+      }
+      const state = tables.meta.find(row => row.key === searchStateKey)?.value
+      if (!equal(legacy.state, state)) differences.push({ key: searchStateKey, legacy: legacy.state, core: state, sitemap: true })
+    } else if (tables.meta.some(row => row.key === legacySearchMarker)) {
+      throw new Error('Dříve zkopírovaný starý index chybí. Před exportem ověřte zdrojový profil.')
+    }
+    return { snapshot, differences }
+  } finally { db.close() }
+}
+
+export type Choice = 'legacy' | 'core'
+export async function archive(plan: Plan, choices: Choice[]) {
+  const { tables, preferences } = plan.snapshot
+  const pages = new Map(tables.pages.map(row => [row.url, row]))
+  const meta = new Map(tables.meta.map(row => [row.key, row]))
+  for (const [i, diff] of plan.differences.entries()) {
+    const choice = choices[i]
+    if (choice !== 'legacy' && choice !== 'core') throw new Error('Vyberte řešení všech rozdílů.')
+    const selected = diff[choice]
+    if (diff.sitemap) {
+      if (selected === undefined) meta.delete(searchStateKey)
+      else meta.set(searchStateKey, { key: searchStateKey, value: selected })
+    } else if (selected === undefined) pages.delete(diff.key)
+    else pages.set(diff.key, selected as StoredPage)
+  }
+  // Match IndexedDB string key order for exact read-back, including rows added from the old index.
+  const sorted = <T>(map: Map<string, T>) => [...map.keys()].sort().map(key => map.get(key)!)
+  const data = JSON.stringify({ tables: { ...tables, pages: sorted(pages), meta: sorted(meta) }, preferences })
+  return JSON.stringify({ format: 'axo-transfer-1', sha256: await digest(data), data })
+}
+
+async function digest(data: string) {
+  const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(data))
+  return Array.from(new Uint8Array(bytes), x => x.toString(16).padStart(2, '0')).join('')
+}
+
+function checkPreferences(value: Preferences) {
+  if (!value || Array.isArray(value) || typeof value !== 'object' ||
+      Object.entries(value).some(([k, v]) => !keys.some(key => key === k) || typeof v !== 'string')) {
+    throw new Error('Neplatné předvolby AXO.')
+  }
+}
+
+/** The DB commit also journals preferences. A closed tab or quota error can retry on next startup. */
+export async function finishPreferences(db: AxoDatabase) {
+  await db.transaction('rw', db.meta, async () => {
+    const record = await db.meta.get(pending)
+    if (!record) return
+    const prefs = record.value as Preferences
+    checkPreferences(prefs)
+    for (const key of keys) {
+      const value = prefs[key]
+      if (value !== undefined) localStorage.setItem(key, value)
+    }
+    if (!keys.every(key => (prefs[key] ?? null) === localStorage.getItem(key))) throw new Error('Předvolby se nepodařilo ověřit.')
+    await db.meta.delete(pending)
+  })
+}
+
+export async function importArchive(file: string) {
+  if (location.protocol !== 'chrome-extension:') throw new Error('Import vyžaduje nativní AXO.')
+  const envelope = JSON.parse(file)
+  if (envelope.format !== 'axo-transfer-1' || typeof envelope.data !== 'string' || await digest(envelope.data) !== envelope.sha256)
+    throw new Error('Soubor AXO je neúplný nebo poškozený.')
+  const { tables, preferences: prefs }: Snapshot = JSON.parse(envelope.data)
+  checkPreferences(prefs)
+  if (!equal(Object.keys(tables).sort(), names) || names.some(name => !Array.isArray(tables[name])) ||
+      tables.meta.some(row => row.key === pending)) throw new Error('Neplatné tabulky AXO.')
+  const db = new AxoDatabase()
+  try {
+    await db.open()
+    await db.transaction('rw', db.tables, async () => {
+      const current = await rows(db)
+      const before = preferences()
+      if (keys.some(key => before[key] !== undefined && before[key] !== prefs[key])) throw new Error('Cíl obsahuje jiné předvolby. Použijte čistý profil.')
+      current.meta = current.meta.filter(row => row.key !== pending)
+      if (names.some(name => current[name].length > 0) || await db.meta.get(pending)) {
+        if (!names.every(name => equal(current[name], tables[name]))) throw new Error('Cíl obsahuje jiná data. Použijte čistý profil.')
+      } else {
+        for (const name of names) await db.table(name).bulkAdd(tables[name])
+      }
+      const actual = await rows(db)
+      actual.meta = actual.meta.filter(row => row.key !== pending)
+      if (!names.every(name => equal(actual[name], tables[name]))) throw new Error('Obsah cíle se liší od exportu.')
+      await db.meta.put({ key: pending, value: prefs })
+    })
+    await finishPreferences(db)
+    return names.map(name => name + ' ' + tables[name].length).join(', ')
+  } finally { db.close() }
+}
