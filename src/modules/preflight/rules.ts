@@ -1,3 +1,4 @@
+import { pageAddress } from '../../core/data/identity'
 import type { Collection } from '../../core/collector/collector'
 
 export const statuses = ['Chyba', 'Varování', 'V pořádku', 'Neověřeno'] as const
@@ -27,9 +28,9 @@ export function checkPage(data: Evidence, complete: boolean, profile: Profile, p
   }
   field('Title', data.title, error, 'Titulek identifikuje stránku.', 'Zkontrolujte název stránky v CMS.')
   field('Description', data.description, warn, 'Popis může sloužit jako úryvek ve vyhledávání.', 'Uveďte výstižný popis obsahu.')
-  const canonical = URL.canParse(data.canonical) ? new URL(data.canonical) : undefined
+  const canonical = pageAddress(data.canonical)
   const crossOrigin = canonical && canonical.origin !== new URL(data.url).origin
-  if (data.canonical && (!canonical || !/^https?:$/.test(canonical.protocol))) add('Canonical', error, 'Neplatná webová adresa.', 'Canonical má označit webovou stránku.', 'Opravte adresu v šabloně.')
+  if (data.canonical && !canonical) add('Canonical', error, 'Neplatná webová adresa.', 'Canonical má označit webovou stránku.', 'Opravte adresu v šabloně.')
   else if (crossOrigin && profile === 'Live Web') add('Canonical', warn, data.canonical, 'Canonical odkazuje na jiný web.', 'Potvrďte záměr konsolidace.')
   else field('Canonical', data.canonical, warn, 'Canonical určuje preferovanou adresu. V preview může mířit na produkci.', 'Ověřte preferovanou veřejnou URL.')
   const directives = data.robots.filter(r => /^(robots|googlebot)$/i.test(r.name))

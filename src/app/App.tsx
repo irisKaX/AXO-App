@@ -28,7 +28,9 @@ export function App() {
 
   function onSelectPage(source: PageSelection) {
     selectPage(source)
-    if (route.section === '/dashboard' || route.section === '/settings') navigate('/tools/seo')
+    if (route.section === '/inspector' || route.section === '/preflight') {
+      window.location.hash = route.section + (source.kind === 'tab' ? '?tab=' + source.tabId : '')
+    } else if (route.section === '/dashboard' || route.section === '/settings') navigate('/tools/seo')
   }
 
   return (
