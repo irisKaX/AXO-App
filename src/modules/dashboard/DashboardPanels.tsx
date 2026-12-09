@@ -30,6 +30,7 @@ export function Office({ connection }: { connection: BridgeStatus }) {
       <p className="dashboard-detail">
         Data Bridge · {bridgeLabels[connection.label]}{'version' in connection && ` · v${connection.version}`}
       </p>
+      <a className="nav-item justify-self-start" href={linkTo('/inspector')}>Page Inspector</a>
     </Widget>
   )
 }

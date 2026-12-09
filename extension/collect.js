@@ -334,6 +334,12 @@ export async function collectMetadata(expectedUrl) {
     }
   })
 
+  const linkDetails = collect('a[href]', (element) => ({
+    url: httpUrl(element.getAttribute('href')),
+    anchor: element.closest('form, [contenteditable]') ? '' : text(element.textContent, 256),
+    rel: text(element.getAttribute('rel'), 128), target: text(element.getAttribute('target'), 64),
+  })).filter(link => link.url)
+
   return {
     url: httpUrl(location.href),
     // The query is removed from url; this only says whether one existed, so pages that differ only by
@@ -350,7 +356,7 @@ export async function collectMetadata(expectedUrl) {
       level: Number(element.tagName[1]), text: element.closest('form, [contenteditable]')
         ? '' : text(/** @type {HTMLElement} */ (element).innerText),
     })),
-    links: collect('a[href]', (element) => httpUrl(element.getAttribute('href'))).filter(Boolean),
+    links: linkDetails.map(link => link.url), linkDetails,
     images: [...images, ...backgrounds.slice(0, maxItems)],
     imageVisibility: /** @type {const} */ (true),
     openGraph: collect('head meta[property^="og:" i], head meta[name^="og:" i]', (element) => {

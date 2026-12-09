@@ -281,7 +281,7 @@ function OtherCard({ other }: { other: OtherEntity }) {
   )
 }
 
-export function StructuredData({ data }: { data: PageMetadata }) {
+export function StructuredData({ data, stored = false }: { data: Pick<PageMetadata, 'structured' | 'offerCards' | 'url'>; stored?: boolean }) {
   const report = useMemo(() => analyze(data.structured, data.offerCards, data.url), [data])
   const [onlyProblems, setOnlyProblems] = useState(false)
   const problems = report.counts.mismatch + report.counts.warning
@@ -311,7 +311,9 @@ export function StructuredData({ data }: { data: PageMetadata }) {
       </div>
 
       {!report.cardsAvailable && (
-        <p className="text-sm text-neutral-600">Viditelný obsah karet není k dispozici. Porovnání s webem vyžaduje AXO Data Bridge 0.4.8 nebo novější.</p>
+        <p className="text-sm text-neutral-600">{stored
+          ? 'Uložená evidence neobsahuje obsah produktových karet. Porovnání s kartami je dostupné při aktuální analýze.'
+          : 'Viditelný obsah karet není k dispozici. Porovnání s webem vyžaduje AXO Data Bridge 0.4.8 nebo novější.'}</p>
       )}
 
       {report.groups.map((group, index) => (onlyProblems ? null : (
