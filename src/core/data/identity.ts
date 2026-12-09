@@ -82,12 +82,27 @@ export function storableCanonical(value: string, finalUrl?: string) {
   return url.href
 }
 
+// The index key identifies an exact fetch. Removing an unknown parameter could silently merge two pages.
+export const unsafeIndexMessage = 'Index obsahuje adresu s nepovolenými parametry. Zachovejte zálohu profilu a ověřte převod adres před aktualizací.'
+
+export function safeIndexAddress(value: string) {
+  const url = new URL(value)
+  url.hash = ''
+  return !url.search || storableCanonical(url.href) === url.href
+}
+
+export function checkSitemapAddresses(state: unknown) {
+  if (state && typeof state === 'object' && 'sitemaps' in state && Array.isArray(state.sitemaps) &&
+    state.sitemaps.some(value => typeof value === 'string' && !safeIndexAddress(value))) throw new Error(unsafeIndexMessage)
+}
+
 /**
  * A page of the Hledání index as it may be stored or transferred: its final address after a redirect and its
  * canonical address keep no token (Data Bridge keeps the query of an allowed redirect). Applied on every write,
  * on the one-time copy of AXO 0.1, in the transfer preview, export and import. The page key stays.
  */
 export function storablePage(page: StoredPage): StoredPage {
+  if (!safeIndexAddress(page.url)) throw new Error(unsafeIndexMessage)
   let next = page
   if (page.meta) next = { ...page, meta: page.meta.flatMap(entry => {
     if (entry.name !== 'canonical') return [entry]

@@ -2,7 +2,7 @@ import type { BridgePort } from '../../core/bridge/bridge'
 import { FetchError, requestSitePage } from '../../core/bridge/sitePages'
 import type { StoredPage } from '../../core/data/pages'
 import { collapse } from '../../core/collector/html'
-import { storableCanonical } from '../../core/data/identity'
+import { safeIndexAddress } from '../../core/data/identity'
 import { o2 } from '../../core/domains/o2'
 
 /** Local full-text search over pages fetched by Data Bridge and stored in the shared AXO database. */
@@ -31,7 +31,7 @@ export function eligibleUrl(value: string): string | undefined {
     if (!o2.isPublicUrl(url)) return undefined
     url.hash = ''
     // The full address becomes the index key. Dropping a query here would index a different page.
-    if (url.search && storableCanonical(url.href) !== url.href) return undefined
+    if (!safeIndexAddress(url.href)) return undefined
     return url.href
   } catch {
     return undefined

@@ -3047,6 +3047,13 @@ async function checkTransfer() {
     await until(() => evaluate(dest, `document.querySelector('[role=status]').textContent.includes(${JSON.stringify(status)})`), status)
   }
   await upload(damaged, 'poškozený')
+  const unsafeIndex = JSON.parse(envelope.data)
+  unsafeIndex.tables.pages[0].url += '?preview=fixture24'
+  const unsafeData = JSON.stringify(unsafeIndex)
+  const unsafeFile = join(profile, 'unsafe-key.json')
+  await writeFile(unsafeFile, JSON.stringify({ ...envelope, sha256: createHash('sha256').update(unsafeData).digest('hex'), data: unsafeData }))
+  await upload(unsafeFile, 'nepovolenými parametry')
+  assert(!await evaluate(dest, 'document.body.textContent.includes("fixture24")'))
   // An archive from AXO 0.2 (axo-transfer-1, five tables) still imports, with empty Collector evidence.
   assert.equal(envelope.format, 'axo-transfer-2')
   const { tables: { collections: _evidence, ...v1Tables }, ...v1Rest } = JSON.parse(envelope.data)

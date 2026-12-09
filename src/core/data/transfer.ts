@@ -1,6 +1,6 @@
 import { AxoDatabase, type StoredPage, type MetaRecord, type AssetRecord, type CaptureRecord, type CollectionRecord, type OccurrenceRecord } from './database'
 import { legacySearchMarker, readLegacy, searchStateKey } from './legacyMigration'
-import { storablePage, storableCollection } from './identity'
+import { storablePage, storableCollection, checkSitemapAddresses } from './identity'
 
 const keys = ['axo.dashboard.layout.v1', 'axo.dashboard.layout.v2', 'axo.color-picker.history'] as const
 const pending = 'transfer.pending-preferences'
@@ -25,6 +25,7 @@ async function rows(db: AxoDatabase): Promise<Tables> {
   const [pages, assets, captures, occurrences, meta, collections] = await Promise.all([
     db.pages.toArray(), db.assets.toArray(), db.captures.toArray(), db.occurrences.toArray(), db.meta.toArray(), db.collections.toArray(),
   ])
+  checkSitemapAddresses(meta.find(row => row.key === searchStateKey)?.value)
   return { pages: pages.map(storablePage), assets, captures, occurrences, meta, collections: collections.map(storableCollection) }
 }
 
@@ -41,6 +42,7 @@ export async function planTransfer(): Promise<Plan> {
     const differences: Difference[] = []
     const legacy = await readLegacy(true)
     if (legacy) {
+      checkSitemapAddresses(legacy.state)
       // Compared and shown without tokens: the preview never displays one, and a copy differing only by it is equal.
       const core = new Map(tables.pages.map(page => [page.url, storablePage(page)]))
       const old = new Map(legacy.pages.map(page => [page.url, storablePage(page)]))
@@ -120,6 +122,7 @@ export async function importArchive(file: string) {
   if (names.some(name => !Array.isArray(tables[name])) ||
       tables.meta.some(row => row.key === pending)) throw new Error('Neplatné tabulky AXO.')
   // Archives of every version are imported without a token in `finalUrl`, after their checksum was verified.
+  checkSitemapAddresses(tables.meta.find(row => row.key === searchStateKey)?.value)
   tables.pages = tables.pages.map(storablePage)
   tables.collections = tables.collections.map(storableCollection)
   const db = new AxoDatabase()
