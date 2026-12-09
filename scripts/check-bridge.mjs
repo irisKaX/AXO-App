@@ -1979,6 +1979,13 @@ async function checkSiteSearch(app, click) {
   assert(csv.includes('URL,Title,Počet výskytů,Umístění,Úryvek,Načteno,Zdroj obsahu'))
   assert.equal(csv.split('\r\n').filter((line) => line.startsWith('https://www.o2.cz/a,')).length, 6)
   console.log('Site search found phrases in stored pages with case, diacritics, whole-word, scope and URL filters, and exported CSV.')
+  await evaluate(app, `(() => {
+    const field = document.querySelector('textarea[aria-label="Vlastní seznam URL"]')
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(field, 'https://www.o2.cz/example?opaque=fixture24')
+    field.dispatchEvent(new Event('input', { bubbles: true }))
+    field.form.requestSubmit()
+  })()`)
+  await until(() => evaluate(app, 'document.body.textContent.includes("1 adres bylo vynecháno")'), 'preview address rejected before indexing')
   await checkMigration(app, seed, sitemapState)
 }
 

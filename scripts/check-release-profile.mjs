@@ -27,7 +27,7 @@ export async function checkReleaseProfile({ root, stage, nativeUrl, bridgeId, ve
   assert.equal(installed, candidate ? version : '0.6.0')
   const stores = ['pages', 'assets', 'occurrences', 'captures', 'meta']
   const preference = 'axo.color-picker.history'
-  const history = '["#abc123"]'
+  const history = JSON.stringify([{ id: 'release-fixture', hex: '#abc123', at: 1 }])
   const url = 'https://example.test/rc'
   const permission = origin => settle(app, `chrome.permissions.contains({ origins: [${JSON.stringify(origin)}] })`)
   if (baseline) {

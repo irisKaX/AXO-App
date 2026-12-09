@@ -151,7 +151,7 @@ export function Search({ hidden, port, connection, access, dashboardSearch, onIn
     await savePages(added)
     setCustom('')
     setNotice(`Přidáno ${added.length} URL.` + (eligible.length > added.length ? ` ${eligible.length - added.length} už v seznamu bylo.` : '') + (values.length > eligible.length
-      ? ` ${values.length - eligible.length} adres bylo vynecháno (jen veřejné stránky https://www.o2.cz).` : ''))
+      ? ` ${values.length - eligible.length} adres bylo vynecháno (jen veřejné stránky https://www.o2.cz, z parametrů pouze číselné stránkování page).` : ''))
   }
 
   async function collect(mode: 'pending' | 'all') {

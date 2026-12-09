@@ -11,9 +11,11 @@ AXO_RC_STAGE=baseline node scripts/check-bridge.mjs
 cp -a "$root/active" "$root/backup"
 mv "$root/install" "$root/stable"
 unzip -q "$candidate" -d "$root/install"
-AXO_RC_STAGE=candidate node scripts/check-bridge.mjs
+candidate_status=0
+AXO_RC_STAGE=candidate node scripts/check-bridge.mjs || candidate_status=$?
 mv "$root/active" "$root/after-update"
 mv "$root/install" "$root/candidate"
 mv "$root/stable" "$root/install"
 mv "$root/backup" "$root/active"
 AXO_RC_STAGE=rollback node scripts/check-bridge.mjs
+exit "$candidate_status"
