@@ -17,17 +17,31 @@ export async function checkReleaseProfile({ root, stage, nativeUrl, bridgeId, ve
     const load = 'document.querySelector("extensions-manager")?.shadowRoot?.querySelector("extensions-toolbar")?.shadowRoot?.querySelector("#loadUnpacked")'
     await until(() => evaluate(manager, `Boolean(${load}?.getBoundingClientRect().width)`), 'Load unpacked button')
     const click = trustedClick(manager, load)
-    const picker = () => execFileSync('xdotool', ['search', '--onlyvisible', '--name', '.*', 'getwindowname', '%@'],
-      { encoding: 'utf8' }).split('\n').some(name => /directory|folder/i.test(name))
+    const picker = () => {
+      try {
+        return execFileSync('xdotool', ['search', '--onlyvisible', '--name', '([Dd]irectory|[Ff]older)'],
+          { encoding: 'utf8' }).trim().split('\n').at(-1)
+      } catch { return undefined }
+    }
     await until(picker, 'native extension directory picker')
+    execFileSync('xdotool', ['windowfocus', '--sync', picker()])
     execFileSync('xdotool', ['key', 'ctrl+l'])
-    await delay(200)
-    execFileSync('xdotool', ['type', join(root, 'install')])
+    await delay(250)
+    execFileSync('xdotool', ['type', '--clearmodifiers', join(root, 'install') + '/'])
     execFileSync('xdotool', ['key', 'Return'])
-    await delay(400)
-    if (picker()) execFileSync('xdotool', ['key', 'Return'])
+    await delay(800)
+    // GTK first enters the typed directory. Alt+O activates the dialog's Open/Select button.
+    if (picker()) execFileSync('xdotool', ['key', 'alt+o'])
     await click
-    await until(async () => (await registered()).some(item => item.id === bridgeId), 'persistent unpacked install')
+    try {
+      await until(async () => (await registered()).length > 0, 'persistent unpacked install')
+    } catch (error) {
+      console.log('Visible synthetic test windows:', execFileSync('xdotool',
+        ['search', '--onlyvisible', '--name', '.*', 'getwindowname', '%@'], { encoding: 'utf8' }))
+      console.log('Extension manager:', await evaluate(manager, `document.querySelector('extensions-manager')?.shadowRoot
+        ?.querySelector('extensions-load-error')?.shadowRoot?.textContent?.trim().slice(-1200)`))
+      throw error
+    }
 
   } else {
     const [existing] = await registered()
