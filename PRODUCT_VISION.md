@@ -31,7 +31,7 @@ Analýza dopadů změn cen, názvů, kampaní, URL a sdílených assetů. Potvrz
 Prošlé kampaně, nekonzistentní ceny, terminologie, nefunkční odkazy, duplicity, metadata, obrázky, indexovatelnost, pokles výkonu a obsahové příležitosti. Vlastní firemní pravidla, závažnost a konkrétní důkazy.
 ### Preflight
 Předpublikační kontrola metadat, nadpisů, strukturovaných dat, canonical, robots, odkazů, obrázků, přístupnosti, mobilního zobrazení a dostupných firemních pravidel. Report s chybami, varováními, úspěšnými i neproveditelnými kontrolami a doporučeními. Není zárukou bezchybnosti.
-Pro AXO 0.3 schváleno Iris 9. 12. 2026: samostatný Core modul, vstupy z Dashboardu, Side Panelu a Inspectoru, filtrování čtyř stavů kontrol s důkazy a doporučeními, CMS Preview/Live Web a volitelná O2 Rules, sdílený Collector a znovupoužitelná pravidla. Propojení s Inspectorem a X-Ray, explicitní opakovaná kontrola. Rozsah a omezení viz [#22](https://github.com/irisKaX/AXO-App/issues/22). Implementaci nezahajovat bez dalšího souhlasu.
+Pro AXO 0.3 schváleno Iris 9. 12. 2026: samostatný Core modul, vstupy z Dashboardu, Side Panelu a Inspectoru, filtrování čtyř stavů kontrol s důkazy a doporučeními, CMS Preview/Live Web a volitelná O2 Rules, sdílený Collector a znovupoužitelná pravidla. Propojení s Inspectorem a X-Ray, explicitní opakovaná kontrola. Rozsah a omezení viz [#22](https://github.com/irisKaX/AXO-App/issues/22). Zahájení implementace schváleno Iris 9. 12. 2026 (Codex).
 ### SEO Intelligence
 GSC, Adobe Analytics a Web Brain: content gap, cannibalization, interní odkazy, quick wins, content decay, FAQ, entity mapping, GEO/AEO, výkon před a po úpravách. Bez nepodložených skóre; dostupnost dat závisí na integracích.
 ### Time Machine
