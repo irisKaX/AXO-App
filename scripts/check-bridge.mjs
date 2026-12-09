@@ -16,6 +16,10 @@ const bridgeId = 'hlcfcfhdndlpgikicmaanmjalmmekedd'
 const nativeUrl = `chrome-extension://${bridgeId}/app/index.html`
 const manifest = JSON.parse(await readFile('extension/manifest.json', 'utf8'))
 const fixturePng = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAwAAAAICAIAAABChommAAAAEUlEQVR4nGNQcukgiBhGFQEAduVZQWv1vNAAAAAASUVORK5CYII=', 'base64')
+const xrayHtml = '<!doctype html><title>X-Ray fixture</title><style>body{padding:80px 0 120vh} img{width:24px;height:24px}</style>' +
+      '<section class="d3-banner" id="mod-a1234"><div class="d3-card"><h2>Fixture heading</h2>' +
+      '<a href="/unused" rel="nofollow" target="_self">Fixture anchor</a>' +
+      '<img src="/-a4321" alt="First"><img src="/-a4321" alt="Second"></div></section><aside class="d3-other"></aside>'
 const server = createServer((request, response) => {
   const address = new URL(request.url, 'http://localhost')
   const page = address.pathname
@@ -161,6 +165,7 @@ const browser = spawn(process.env.AXO_CHROME || 'google-chrome', [
   '--enable-unsafe-extension-debugging', `--user-data-dir=${profile}`, 'about:blank',
 ], { stdio: ['ignore', 'ignore', 'inherit', 'pipe', 'pipe'] })
 
+let xrayFixtureSession
 const requests = new Map()
 const waitingForBrowser = new Promise((_, reject) => {
   browser.once('error', reject)
@@ -200,6 +205,12 @@ browser.stdio[4].setEncoding('utf8').on('data', (chunk) => {
 
 async function serveApp({ params, sessionId }) {
   const url = new URL(params.request.url)
+  if (sessionId === xrayFixtureSession) {
+    const png = url.pathname === '/-a4321'
+    return call('Fetch.fulfillRequest', {requestId:params.requestId,responseCode:200,
+      responseHeaders:[{name:'Content-Type',value:png ? 'image/png' : 'text/html'}],
+      body:(png ? fixturePng : Buffer.from(xrayHtml)).toString('base64')},sessionId)
+  }
   assert(url.href.startsWith(appUrl))
   const filename = url.pathname.replace(/^\/AXO-App\/(?:next\/)?/, '') || 'index.html'
   const body = await readFile(join('dist', filename))
@@ -317,7 +328,8 @@ async function checkDashboard(app) {
     assert.deepEqual(layout.cards.map(({ title }) => title),
       ['Web Brain', 'X-Ray', 'Content Radar', 'Impact', 'SEO Intelligence', 'Preflight'])
     assert.equal(layout.cards[0].links, 1)
-    assert(layout.cards.slice(1).every(card => card.unavailable && !card.links))
+    assert(!layout.cards[1].unavailable)
+    assert(layout.cards.slice(2).every(card => card.unavailable && !card.links))
     assert.deepEqual(layout.quickLinks, [
       '#/tools/images/web', '#/tools/images/converter', '#/tools/images/screenshot',
       '#/tools/images/editor', '#/tools/qr', '#/tools/color-picker',
@@ -3023,6 +3035,88 @@ async function checkTransfer() {
   console.log('Verified Pages export, both deletion decisions, edit and sitemap choices, exact native data, preferences, retry, conflict refusal, update and rollback source.')
 }
 
+async function checkXray(app, panelView) {
+  const url = 'https://www.o2.cz/xray-fixture?q=one'
+  await bindShortcut('start-xray', 'Alt+Shift+X')
+  const target = await newPage('about:blank')
+  xrayFixtureSession = target
+  await call('Fetch.enable', {patterns:[{urlPattern:'*'}]}, target)
+  await call('Page.navigate', {url}, target)
+  const panel = expr => evaluate(app, `${panelView}.document.${expr}`)
+  const panelText = () => panel('body.textContent')
+  const panelButton = label => evaluate(app, `[...${panelView}.document.querySelectorAll('button')].find(b=>b.textContent===${JSON.stringify(label)}).click()`)
+  await until(async () => (await panelText()).includes('/xray-fixture') && (await panelText()).includes('Povolit přístup'), 'fixture requires permission')
+  await panel('querySelector("[data-access] button").click()')
+  await (await accessPage(bridgeId)).choose('session')
+  await answerChromeDialog(true)
+  await until(async () => (await panelText()).includes('Spustit X-Ray'), 'X-Ray permission granted')
+  const id = await settle(app, `chrome.tabs.query({}).then(ts => ts.find(t=>t.url===${JSON.stringify(url)}).id)`)
+  const host = '[aria-label="AXO X-Ray"][popover]'
+  const shown = () => evaluate(target, `Boolean(document.querySelector('${host}:popover-open'))`)
+  const inOverlay = expr => settle(app, `chrome.scripting.executeScript({target:{tabId:${id}},func:()=>{
+    const root=chrome.dom.openOrClosedShadowRoot(document.querySelector('${host}'))
+    return ${expr}
+  }}).then(r=>r[0].result)`)
+  const start = async () => {
+    await panelButton('Spustit X-Ray')
+    try { await until(shown, 'X-Ray overlay opened') }
+    catch (e) { throw new Error(e.message + ' · ' + await panelText()) }
+  }
+  const layer = async name => {
+    await inOverlay(`(()=>{const s=root.querySelector('select');s.value=${JSON.stringify(name)};s.dispatchEvent(new Event('change'));return true})()`)
+    await until(async () => (await panelText()).includes('Vrstva · ' + name), 'panel layer ' + name)
+  }
+  const clickAt = async selector => {
+    const {x,y} = await evaluate(target, `(()=>{const r=document.querySelector('${selector}').getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()`)
+    for (const type of ['mouseMoved','mousePressed','mouseReleased']) await call('Input.dispatchMouseEvent',
+      {type,x,y,button:type==='mouseMoved'?'none':'left',clickCount:type==='mouseMoved'?0:1},target)
+  }
+  const tables = ['collections','assets','occurrences','captures']
+  const prior = await readDatabase(app, 'axo', tables)
+  await start()
+  assert.equal(await inOverlay("root.querySelectorAll('.box').length"), 2, 'two occurrences of one real asset')
+  await clickAt('img:nth-of-type(2)')
+  await until(async () => (await panelText()).includes('Výskyt ve sběru · 2') && (await panelText()).includes('a4321'), 'second asset occurrence locked')
+  await layer('Components')
+  assert.equal(await inOverlay("root.querySelectorAll('.box').length"), 3)
+  for (const expected of ['real','derived','unknown']) {
+    await inOverlay(`root.querySelector('[aria-label="Další výskyt"]').click()`)
+    await until(async () => (await panelText()).includes(expected), 'component identity ' + expected)
+  }
+  await layer('Headings')
+  await clickAt('h2')
+  await until(async () => (await panelText()).includes('Fixture heading'), 'heading detail')
+  await evaluate(target,'window.scrollBy(0,40)')
+  await until(async () => Math.abs(await inOverlay("root.querySelector('.box').getBoundingClientRect().top") -
+    await evaluate(target,"document.querySelector('h2').getBoundingClientRect().top")) < 2, 'outline follows scroll')
+  await layer('Links')
+  await clickAt('a')
+  await until(async () => (await panelText()).includes('Fixture anchor') && (await panelText()).includes('nofollow'), 'link attributes')
+  assert.equal(await evaluate(target,'location.href'), url, 'selection did not navigate')
+  await layer('Images')
+  await clickAt('img')
+  await until(async () => (await panelText()).includes('ALT · First'), 'image detail')
+  assert.deepEqual(await readDatabase(app,'axo',tables),prior,'inspection has no database writes')
+  await call('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27},target)
+  await until(async () => !await shown(),'Escape removes overlay')
+  await start()
+  await evaluate(target,"document.querySelector('h2').textContent='Updated'")
+  await until(async () => !await shown(),'mutation invalidates snapshot')
+  await start()
+  await evaluate(target,"history.pushState(null,'','?q=two')")
+  await until(async () => !await shown(),'query change ends inspection')
+  await start()
+  await call('Page.bringToFront',{},app)
+  await until(async () => !await shown(),'tab switch ends inspection')
+  await call('Page.bringToFront',{},target)
+  await until(async () => (await panelText()).includes('Spustit X-Ray'),'panel follows original tab')
+  execFileSync('xdotool',['key','alt+shift+x'])
+  await until(shown,'X-Ray shortcut on granted tab')
+  await settle(app,"chrome.permissions.remove({origins:['https://www.o2.cz/*']})")
+  await until(async () => !await shown() && (await panelText()).includes('Povolit přístup'),'permission removal ends inspection')
+  console.log('Verified five native X-Ray layers, exact occurrences, DOM identity, selection, cleanup and access.')
+}
+
 async function checkSidePanel() {
   const unpacked = join(profile, 'installed-panel')
   await mkdir(unpacked)
@@ -3151,6 +3245,7 @@ async function checkSidePanel() {
   assert(!await has('Obnovit z karty'))
   await until(async () => (await inspectorText()).includes('Povolit přístup'), 'Inspector observes permission removal')
   assert(await evaluate(inspector, `document.querySelector('[aria-label="Page Inspector"] header button').disabled`))
+  await checkXray(app, panelView)
   console.log('Verified packaged Chrome Side Panel, shortcut, permission grant/removal, refresh, tab switch and navigation.')
 }
 

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
+import { XRayPanel } from '../xray/XRayPanel'
 import { AccessNotice } from '../../components/AccessNotice'
 import { post, type BridgeEvent } from '../../core/bridge/bridge'
 import { covers } from '../../core/bridge/siteAccess'
@@ -158,6 +159,7 @@ function Evidence({ subject, port, valid }: { subject: Subject; port: chrome.run
           : <p>HTML sběr assety neposkytuje.</p>}</details>
       </article>
     })}
+    <XRayPanel subject={subject} />
     <p className="text-neutral-600">Analytics a History · plánované funkce</p>
   </>
 }

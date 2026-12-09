@@ -1,7 +1,18 @@
-// Chrome serializes this function for execution in the top frame's isolated world.
-/** @param {string} expectedUrl */
-export async function collectMetadata(expectedUrl) {
+import { componentsOf } from '../src/core/domains/inspect'
+import { adapterFor } from '../src/core/domains'
+
+/** One DOM read for Bridge and X-Ray. Optional bindings never leave the isolated world.
+ * @param {string} expectedUrl
+ * @param {WeakMap<object, Element>} [bindings]
+ */
+export async function collectMetadata(expectedUrl, bindings) {
   if (location.href !== expectedUrl) return null
+
+  /** @template {object} T @param {Element} element @param {T} row @returns {T} */
+  function bind(element, row) {
+    bindings?.set(row, element)
+    return row
+  }
 
   const maxItems = 250
   let truncated = false
@@ -174,7 +185,7 @@ export async function collectMetadata(expectedUrl) {
   }
 
   for (const { image, visible, loading } of candidates) {
-    if (!visible || loading !== 'lazy' || image.currentSrc) continue
+    if (bindings || !visible || loading !== 'lazy' || image.currentSrc) continue
     const sources = image.parentElement?.tagName === 'PICTURE'
       ? Array.from(image.parentElement.querySelectorAll('source')) : []
     for (const candidate of [image, ...sources]) {
@@ -202,7 +213,7 @@ export async function collectMetadata(expectedUrl) {
       // A hidden plain img can have a declared source without an active candidate.
       const source = image.currentSrc || (!visible && !image.srcset && image.parentElement?.tagName !== 'PICTURE'
         ? image.getAttribute('src') : '')
-      return {
+      return bind(image, {
         url: imageUrl(source),
         kind: /** @type {const} */ ('image'),
         visible,
@@ -212,7 +223,7 @@ export async function collectMetadata(expectedUrl) {
         renderedWidth: width,
         renderedHeight: height,
         loading,
-      }
+      })
     })
   } finally {
     for (const reset of restore.reverse()) reset()
@@ -229,10 +240,10 @@ export async function collectMetadata(expectedUrl) {
     const visible = isVisible(element)
     const { width, height } = element.getBoundingClientRect()
     for (const url of urls) {
-      backgrounds.push({
+      backgrounds.push(bind(element, {
         url, kind: /** @type {const} */ ('background'), visible, alt: null,
         renderedWidth: width, renderedHeight: height,
-      })
+      }))
     }
   }
   if (backgrounds.length > maxItems) truncated = true
@@ -278,7 +289,7 @@ export async function collectMetadata(expectedUrl) {
   /** @type {Document | undefined} */
   let sourceDocument
   // Animated counters show 0 until they scroll into view; their target stays in the served HTML.
-  if (cardElements.some((card) => card.querySelector('.d3-show--number'))) {
+  if (!bindings && cardElements.some((card) => card.querySelector('.d3-show--number'))) {
     try {
       const response = await fetch(location.href, { credentials: 'same-origin' })
       if (response.ok && /text\/html/i.test(response.headers.get('content-type') ?? '')) {
@@ -334,13 +345,17 @@ export async function collectMetadata(expectedUrl) {
     }
   })
 
-  const linkDetails = collect('a[href]', (element) => ({
+  const linkDetails = collect('a[href]', (element) => bind(element, {
     url: httpUrl(element.getAttribute('href')),
     anchor: element.closest('form, [contenteditable]') ? '' : text(element.textContent, 256),
     rel: text(element.getAttribute('rel'), 128), target: text(element.getAttribute('target'), 64),
   })).filter(link => link.url)
 
+  const components = adapterFor(location.hostname)?.componentRules
+    ? componentsOf(document, location.hostname, (row, element) => bindings?.set(row, element), maxItems + 1) : undefined
+  if (components && components.length > maxItems) truncated = true
   return {
+    ...(components ? { components: components.slice(0, maxItems) } : {}),
     url: httpUrl(location.href),
     // The query is removed from url; this only says whether one existed, so pages that differ only by
     // their query are known to share one url without revealing the query itself.
@@ -352,7 +367,7 @@ export async function collectMetadata(expectedUrl) {
     robots: collect('head meta[name][content]', (element) => ({
       name: text(element.getAttribute('name')), content: text(element.getAttribute('content')),
     })).filter(({ name }) => /^(robots|[\w-]*bot[\w-]*|slurp|baiduspider|yandex)$/i.test(name)),
-    headings: collect('h1,h2,h3,h4,h5,h6', (element) => ({
+    headings: collect('h1,h2,h3,h4,h5,h6', (element) => bind(element, {
       level: Number(element.tagName[1]), text: element.closest('form, [contenteditable]')
         ? '' : text(/** @type {HTMLElement} */ (element).innerText),
     })),

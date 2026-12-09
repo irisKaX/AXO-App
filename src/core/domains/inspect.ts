@@ -30,14 +30,15 @@ export function inspectIdentifiers(document: Document, host = document.location?
  * Components of a document under its domain adapter's rules, in document order; empty without rules.
  * Shared by the identifier counts above and the AXO Collector (served HTML).
  */
-export function componentsOf(document: Document, host: string): ComponentIdentity[] {
+export function componentsOf(document: Document, host: string, bind?: (row: ComponentIdentity, element: Element) => void, limit = Infinity): ComponentIdentity[] {
   const rules = adapterFor(host)?.componentRules
   if (!rules) return []
   const typeClass = new RegExp(rules.typeClass)
   const module = new RegExp(rules.idPattern)
   const seen = new Map<string, number>()
   const result: ComponentIdentity[] = []
-  for (const element of Array.from(document.querySelectorAll('[class]'))) {
+  for (const element of document.querySelectorAll('[class]')) {
+    if (result.length >= limit) break
     const classes = Array.from(element.classList)
     const type = classes.find((name) => typeClass.test(name))
     if (!type) continue
@@ -47,11 +48,13 @@ export function componentsOf(document: Document, host: string): ComponentIdentit
     const scope = `${moduleId ?? ''}/${type}`
     const index = seen.get(scope) ?? 0
     seen.set(scope, index + 1)
-    result.push(componentIdentity(rules, {
+    const identity = componentIdentity(rules, {
       id: element.id || undefined, classes,
       updateUrl: rules.updateAttribute ? element.getAttribute(rules.updateAttribute) ?? undefined : undefined,
       moduleId: moduleId ? rules.idPrefix + moduleId : undefined, index,
-    }))
+    })
+    result.push(identity)
+    bind?.(identity, element)
   }
   return result
 }

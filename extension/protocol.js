@@ -55,6 +55,7 @@ export const CAPABILITIES = Object.freeze(['metadata', 'tabs', 'images', 'screen
  *   robots: Pair[], headings: { level: number, text: string }[], links: string[],
  *   linkDetails?: { url: string, anchor: string, rel: string, target: string }[],
  *   imageVisibility?: true, images: PageImage[], openGraph: Pair[], structured: string[],
+ *   components?: import('../src/core/domains/adapter').ComponentIdentity[],
  *   offerCards?: OfferCard[], structuredMarkup: { type: string, property: string, value: string }[],
  *   truncated: boolean,
  * }} PageMetadata
