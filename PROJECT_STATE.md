@@ -20,6 +20,8 @@ Updated 2026-12-09. Canonical project coordination: main branch + live GitHub Is
 - QA ownership: Codex implements and runs relevant tests, Claude performs targeted independent review where warranted, Iris performs user acceptance, ChatGPT coordinates and monitors. Dot is optional research/QA only; no waiting for Dot reports.
 - No fixed working hours. Resume from issue status, not from a schedule.
 
+- #22 Preflight: UX and functional scope approved by Iris 2026-12-09; [issue #22](https://github.com/irisKaX/AXO-App/issues/22). Implementation explicitly not authorized. 4/5 accepted (80%); stable v0.6.0 unchanged.
+
 ## Start a session
 Read AGENTS.md, this file on main and the assigned issue. Check live branch/PR status. Read deeper documentation only when relevant. Do not start a new task while its predecessor is awaiting approval unless explicitly authorized.
 
