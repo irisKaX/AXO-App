@@ -31,7 +31,12 @@ export async function checkReleaseProfile({ root, stage, nativeUrl, bridgeId, ve
     await delay(350)
     execFileSync('xdotool', ['type', '--clearmodifiers', join(root, 'install').slice(1)])
     await delay(800)
-    execFileSync('xdotool', ['key', 'Return'])
+    // Return accepts GTK's filename completion. Click the chooser's Open action to submit the folder.
+    const window = picker()
+    const geometry = execFileSync('xdotool', ['getwindowgeometry', '--shell', window], { encoding: 'utf8' })
+    const width = Number(geometry.match(/^WIDTH=(\d+)/m)[1])
+    const height = Number(geometry.match(/^HEIGHT=(\d+)/m)[1])
+    execFileSync('xdotool', ['mousemove', '--window', window, String(width - 45), String(height - 20), 'click', '1'])
     await click
     try {
       await until(async () => (await registered()).length > 0, 'persistent unpacked install')
