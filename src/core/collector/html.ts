@@ -1,4 +1,4 @@
-import { countLink, documentDiagnostics } from './diagnostics'
+import { altDiagnostics, countLink, documentDiagnostics, hasImageSource } from './diagnostics'
 import type { Section, StoredPage } from '../data/database'
 import { secretParameter } from '../data/identity'
 
@@ -200,9 +200,11 @@ export function servedFields(document: Document, baseUrl: string) {
     }
   }).filter(link => link.url)
 
+  const images = all('img', image => ({ alt: image.getAttribute('alt'), hasSource: hasImageSource(image) }))
   const title = text(document.title)
   return {
-    diagnostics, title,
+    diagnostics: { ...diagnostics, images: { ...altDiagnostics(images), missingSource: images.filter(i => !i.hasSource).length } },
+    title,
     metaTitle: meta('title') || title,
     description: meta('description'),
     canonical: httpUrl(document.head?.querySelector('link[rel~="canonical" i]')?.getAttribute('href')),

@@ -90,12 +90,18 @@ export function checkPage(data: Evidence, complete: boolean, profile: Profile, p
   category = 'Obrázky'; section = 'Images'
   count('Chybějící atribut ALT', d?.images?.missingAlt, warn, 'Čtečka nemá alternativu z atributu alt.', 'Doplňte popis nebo u dekorace prázdný alt.')
   count('Prázdný alternativní text', d?.images?.emptyAlt, unknown, 'Prázdný alt může být správný u dekorace.', 'Posuďte význam těchto obrázků.')
+  count('Chybějící zdroj', d?.images?.missingSource, warn, 'Prvek nemá doložený zdroj ani deklarovaný kandidát.', 'Zkontrolujte src, srcset a zdroje picture.')
   count('Nedoložený zdroj', d?.images?.noSource, unknown, 'Lazy obrázek ještě nemusí mít vybraný zdroj.', 'Načtěte obrázky a zopakujte kontrolu.')
   count('Nedoložené rozměry', d?.images?.noSize, unknown, 'Zdrojové rozměry jsou dostupné až po načtení.', 'Ověřte načtení a přirozené rozměry.')
 
   category = 'Social'; section = 'Social'
   for (const key of ['og:title','og:description','og:image']) {
-    field(key, data.openGraph.find(p => p.name.toLowerCase() === key)?.content ?? '', warn,
+    const value = data.openGraph.find(p => p.name.toLowerCase() === key)?.content ?? ''
+    if (key === 'og:image' && value && !/^https?:\/\//i.test(value)) {
+      add(key, warn, 'Hodnota není absolutní webová URL.', 'Sdílecí robot potřebuje adresu obrázku.', 'Zadejte úplnou HTTPS adresu obrázku.')
+      continue
+    }
+    field(key, value, warn,
       'Sdílecí náhled používá tento údaj.', 'Zkontrolujte hodnotu v náhledu sdílení.')
   }
 

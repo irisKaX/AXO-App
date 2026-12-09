@@ -1,4 +1,4 @@
-import { countLink, documentDiagnostics, imageDiagnostics } from '../src/core/collector/diagnostics'
+import { altDiagnostics, countLink, documentDiagnostics, hasImageSource } from '../src/core/collector/diagnostics'
 import { componentsOf } from '../src/core/domains/inspect'
 import { adapterFor } from '../src/core/domains'
 
@@ -369,7 +369,12 @@ export async function collectMetadata(expectedUrl, bindings) {
   }) : undefined
   if (components && components.length > maxItems) truncated = true
   return {
-    diagnostics: { ...diagnostics, images: imageDiagnostics(images),
+    diagnostics: { ...diagnostics, images: {
+      ...altDiagnostics(images),
+      missingSource: candidates.filter(({image}) => image.isConnected && !image.currentSrc && !hasImageSource(image)).length,
+      noSource: images.filter(image => !image.url).length,
+      noSize: images.filter(image => !image.width || !image.height).length,
+    },
       layout: { width: document.documentElement.clientWidth, content: document.documentElement.scrollWidth } },
     ...(components ? { components: components.slice(0, maxItems) } : {}),
     url: httpUrl(location.href),

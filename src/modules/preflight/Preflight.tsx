@@ -41,7 +41,7 @@ export function Preflight({ page, url, hasQuery, tabId, analyze }: Props) {
   return <section aria-label="Preflight" className="space-y-4">
     <header className="flex items-center gap-4"><h1 className="text-xl font-semibold">Preflight</h1>
       <button className="nav-item border disabled:opacity-50" disabled={!allowed || page.reading}
-        onClick={() => { setSource('snapshot'); analyze() }}>{page.reading ? 'Probíhá kontrola…' : 'Zkontrolovat znovu'}</button></header>
+        onClick={() => { setSource('snapshot'); analyze() }}>{page.reading ? 'Probíhá kontrola…' : data ? 'Zkontrolovat znovu' : 'Spustit kontrolu'}</button></header>
     {address ? <p>{address}{hasQuery && ' · varianta URL'}{tabId !== undefined && ' · karta ' + tabId}</p> : <p>Vyberte webovou kartu nebo adresu v horní URL liště.</p>}
     {page.connection.label !== 'Connected' || !page.access.managed ? <p role="status">Vyžaduje AXO Data Bridge s přístupem na vyžádání · {page.connection.label}</p>
       : <AccessNotice access={page.access} origins={requiredOrigins}>Pro kontrolu povolte přístup k webu</AccessNotice>}
@@ -68,6 +68,7 @@ export function Preflight({ page, url, hasQuery, tabId, analyze }: Props) {
         {(newer || saved?.current === false) && ' · po snímku proběhl další pokus o sběr'}</p>
         <div className="flex flex-wrap gap-4" aria-label="Souhrn kontrol">{statuses.map(s => <span key={s}>{s} · {findings.filter(f => f.status === s).length}</span>)}</div>
         <label>Výsledek <select value={filter} onChange={e => setFilter(e.target.value)}>{['Vše', ...statuses].map(s => <option key={s}>{s}</option>)}</select></label>
+        {filter !== 'Vše' && !findings.some(f => f.status === filter) && <p>Žádná kontrola s tímto výsledkem.</p>}
         {[...new Set(findings.map(f => f.category))].map(group => {
           const rows = findings.filter(f => f.category === group && (filter === 'Vše' || filter === f.status))
           return rows.length > 0 && <details className="widget" key={group}><summary className="cursor-pointer font-semibold">{group} · {rows.length}</summary>

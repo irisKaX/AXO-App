@@ -14,18 +14,20 @@ export function countLink(diagnostics: ReturnType<typeof documentDiagnostics>, h
   }
 }
 
-export function imageDiagnostics(images: { kind?: string; alt: string | null; url: string; width?: number; height?: number }[]) {
-  const elements = images.filter(i => i.kind !== 'background')
+export function hasImageSource(image: Element) {
+  return Boolean(image.getAttribute('src')?.trim() || image.getAttribute('srcset')?.trim() ||
+    (image.parentElement?.tagName === 'PICTURE' && Array.from(image.parentElement.querySelectorAll('source[srcset]'))
+      .some(source => source.getAttribute('srcset')?.trim())))
+}
+
+export function altDiagnostics(images: { alt: string | null }[]) {
   return {
-    total: elements.length,
-    missingAlt: elements.filter(i => i.alt === null).length,
-    emptyAlt: elements.filter(i => i.alt !== null && !i.alt.trim()).length,
-    noSource: elements.filter(i => !i.url).length,
-    noSize: elements.filter(i => !i.width || !i.height).length,
+    missingAlt: images.filter(i => i.alt === null).length,
+    emptyAlt: images.filter(i => i.alt !== null && !i.alt.trim()).length,
   }
 }
 
 export type Diagnostics = ReturnType<typeof documentDiagnostics> & {
   layout?: { width: number; content: number }
-  images?: ReturnType<typeof imageDiagnostics>
+  images?: ReturnType<typeof altDiagnostics> & { missingSource: number; noSource?: number; noSize?: number }
 }

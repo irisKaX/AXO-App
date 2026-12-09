@@ -2167,7 +2167,7 @@ async function checkPreflightRules(app) {
     '<html lang="cs"><head><title>Fixture</title><link rel="canonical" href="https://live.test/page">' +
     '<meta name="robots" content="noindex"><meta name="viewport" content="width=device-width">' +
     '<script type="application/ld+json">{bad}</script><script type="application/ld+json">{"@graph":[{"@type":"Product"}]}</script></head>' +
-    '<body><h1>Produkt</h1><h3></h3><a href="">A</a><a href="http://[">B</a><a href="mailto:test@example.test">C</a></body></html>'
+    '<body><h1>Produkt</h1><h3></h3><a href="">A</a><a href="http://[">B</a><a href="mailto:test@example.test">C</a><img><img alt="" src="/image"></body></html>'
   ), 'https://preview.test/page')`)
   const check = (profile, purpose, complete, changes = {}, config) => evaluate(app,
     `Object.fromEntries(preflightRules.checkPage(${JSON.stringify({ ...evidence, url:'https://preview.test/page', ...changes })},
@@ -2177,9 +2177,9 @@ async function checkPreflightRules(app) {
   assert.equal(preview.Canonical, 'V pořádku')
   assert.equal(preview.Robots, 'V pořádku')
   for (const name of ['Syntaxe JSON-LD', 'Neplatné cíle']) assert.equal(preview[name], 'Chyba')
-  for (const name of ['Prázdné cíle', 'Hierarchie H1–H6', 'Prázdné nadpisy']) assert.equal(preview[name], 'Varování')
+  for (const name of ['Prázdné cíle', 'Hierarchie H1–H6', 'Prázdné nadpisy', 'Chybějící atribut ALT', 'Chybějící zdroj']) assert.equal(preview[name], 'Varování')
   for (const name of ['H1','Typy JSON-LD','Jazyk dokumentu','Viewport']) assert.equal(preview[name], 'V pořádku')
-  for (const name of ['HTTP dostupnost odkazů','Chybějící atribut ALT','Vodorovný přesah']) assert.equal(preview[name], 'Neověřeno')
+  for (const name of ['HTTP dostupnost odkazů','Prázdný alternativní text','Nedoložené rozměry','Vodorovný přesah']) assert.equal(preview[name], 'Neověřeno')
   assert.equal((await check('Live Web','indexed',true)).Robots, 'Chyba')
   assert.equal((await check('Live Web','private',true)).Robots, 'V pořádku')
   assert.equal((await check('Live Web','unknown',true)).Robots, 'Neověřeno')
@@ -3227,6 +3227,7 @@ async function checkXray(app, panelView) {
   await layer('Components')
   await inOverlay(`root.querySelector('[aria-label="Další výskyt"]').click()`)
   await until(async () => (await panelText()).includes('a1234'), 'component selected before Inspector handoff')
+  assert.equal(await panel(`querySelector('a[href*="/preflight?tab="]').href`), nativeUrl + '#/preflight?tab=' + id, 'Side Panel links Preflight to its exact tab')
   const inspectorUrl = nativeUrl + '#/inspector?tab=' + id
   await panel('querySelector("a[target=_blank]").click()')
   let inspectorTarget
@@ -3258,11 +3259,20 @@ async function checkXray(app, panelView) {
   await evaluate(target, "history.pushState(null,'','?q=third')")
   await until(async () => (await text()).includes('chybí snímek') && !(await text()).includes('Fresh Preflight title'), 'same-path query navigation invalidates the report')
   assert.equal(await evaluate(inspector, `document.querySelectorAll('${module} details').length`), 0)
+  const otherTab = await settle(app, `chrome.tabs.query({}).then(ts => ts.find(t => t.id !== ${id} && t.url?.startsWith(${JSON.stringify(fixture)})).id)`)
+  await evaluate(inspector, `location.hash = '#/preflight?tab=${otherTab}'`)
+  await until(async () => (await text()).includes(fixture) && !(await text()).includes('Fresh Preflight title'), 'switching tab deep links isolates the report')
+  await evaluate(inspector, `location.hash = '#/preflight?tab=${id}'`)
+  await until(async () => (await text()).includes('www.o2.cz/xray-fixture') && (await text()).includes('chybí snímek'), 'return requires a new variant capture')
+  await recheck()
+  await until(async () => (await text()).includes('Fresh Preflight title'), 'explicitly restored current variant')
   await call('Page.bringToFront',{},target)
   await until(async () => (await panelText()).includes('Spustit X-Ray'),'panel ready before revocation')
   await start()
   await settle(app,"chrome.permissions.remove({origins:['https://www.o2.cz/*']})")
   await until(async () => !await shown() && (await panelText()).includes('Povolit přístup'),'permission removal ends inspection')
+  await until(async () => !(await text()).includes('Fresh Preflight title') && await evaluate(inspector, `document.querySelector('${module} header button').disabled`), 'revocation hides Preflight evidence')
+  console.log('Verified packaged Preflight refresh, Inspector navigation, tab isolation, query navigation and revocation.')
   console.log('Verified five native X-Ray layers, exact occurrences, DOM identity, selection, cleanup and access.')
 }
 
