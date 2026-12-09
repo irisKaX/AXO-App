@@ -214,8 +214,10 @@ export async function collectMetadata(expectedUrl, bindings) {
       // A hidden plain img can have a declared source without an active candidate.
       const source = image.currentSrc || (!visible && !image.srcset && image.parentElement?.tagName !== 'PICTURE'
         ? image.getAttribute('src') : '')
+      const url = imageUrl(source)
+      if (bindings && loading === 'lazy' && !url) truncated = true
       return bind(image, {
-        url: imageUrl(source),
+        url,
         kind: /** @type {const} */ ('image'),
         visible,
         alt: image.getAttribute('alt') === null ? null : text(image.getAttribute('alt')),

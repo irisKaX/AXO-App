@@ -17,9 +17,14 @@ export function layersOf(data: PageMetadata, bindings: WeakMap<object, Element>)
     const kind = new URL(l.url).origin === location.origin ? 'Interní' : 'Externí'
     add(l, 'Links', kind, l.url, 'Text · ' + (l.anchor || '—'), 'rel · ' + (l.rel || '—'), 'target · ' + (l.target || '—'))
   }
-  for (const [i, image] of data.images.entries()) {
+  const occurrences = new Map<string, number>()
+  for (const image of data.images) {
     const id = /^https?:\/\//i.test(image.url) ? identifyAsset(new URL(image.url), location.hostname) : undefined
-    if (id) add(image, 'Assets', id.key, id.key, id.kind, 'Zdroj · ' + id.source, 'Výskyt ve sběru · ' + (i + 1))
+    if (id) {
+      const occurrence = (occurrences.get(id.key) ?? 0) + 1
+      occurrences.set(id.key, occurrence)
+      add(image, 'Assets', id.key, id.key, id.kind, 'Zdroj · ' + id.source, 'Výskyt · ' + occurrence)
+    }
     add(image, 'Images', image.kind === 'background' ? 'Pozadí CSS' : 'Obrázek', image.url.startsWith('data:') ? 'Vložený obrázek' : image.url,
       'ALT · ' + (image.kind === 'background' ? 'nepoužívá se' : image.alt === null ? 'chybí' : image.alt || 'prázdný'), 'Zdroj · ' + (image.width ?? '?') + ' × ' + (image.height ?? '?'),
       'Vykresleno · ' + (image.renderedWidth ?? '?') + ' × ' + (image.renderedHeight ?? '?'),

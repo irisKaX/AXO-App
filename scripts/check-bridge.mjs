@@ -19,7 +19,7 @@ const fixturePng = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAwAAAAICAIAAABChommAAAA
 const xrayHtml = '<!doctype html><title>X-Ray fixture</title><style>body{padding:80px 0 120vh} img{width:24px;height:24px}</style>' +
       '<section class="d3-banner" id="mod-a1234"><div class="d3-card"><h2>Fixture heading</h2>' +
       '<a href="/unused" rel="nofollow" target="_self">Fixture anchor</a>' +
-      '<img src="/-a4321" alt="First"><img src="/-a4321" alt="Second"></div></section><aside class="d3-other"></aside>'
+      '<img src="/-a9999" alt="Other"><img src="/-a4321" alt="First"><img src="/-a4321" alt="Second"></div></section><aside class="d3-other"></aside>'
 const server = createServer((request, response) => {
   const address = new URL(request.url, 'http://localhost')
   const page = address.pathname
@@ -206,7 +206,7 @@ browser.stdio[4].setEncoding('utf8').on('data', (chunk) => {
 async function serveApp({ params, sessionId }) {
   const url = new URL(params.request.url)
   if (sessionId === xrayFixtureSession) {
-    const png = url.pathname === '/-a4321'
+    const png = /^\/-a\d+$/.test(url.pathname)
     return call('Fetch.fulfillRequest', {requestId:params.requestId,responseCode:200,
       responseHeaders:[{name:'Content-Type',value:png ? 'image/png' : 'text/html'}],
       body:(png ? fixturePng : Buffer.from(xrayHtml)).toString('base64')},sessionId)
@@ -3054,7 +3054,8 @@ async function checkXray(app, panelView) {
   const host = '[aria-label="AXO X-Ray"][popover]'
   const shown = () => evaluate(target, `Boolean(document.querySelector('${host}:popover-open'))`)
   const inOverlay = expr => settle(app, `chrome.scripting.executeScript({target:{tabId:${id}},func:()=>{
-    const root=chrome.dom.openOrClosedShadowRoot(document.querySelector('${host}'))
+    const shell=chrome.dom.openOrClosedShadowRoot(document.querySelector('${host}'))
+    const root=chrome.dom.openOrClosedShadowRoot(shell.querySelector('iframe').contentDocument.body)
     return ${expr}
   }}).then(r=>r[0].result)`)
   const start = async () => {
@@ -3074,10 +3075,15 @@ async function checkXray(app, panelView) {
   const tables = ['collections','assets','occurrences','captures']
   await evaluate(target,"window.fixtureClicks=0;document.querySelector('h2').addEventListener('click',()=>window.fixtureClicks++)")
   const prior = await readDatabase(app, 'axo', tables)
+  await evaluate(target, `window.pageEvents = [];
+    for (const type of ['pointermove','pointerdown','pointerup','mousemove','mousedown','mouseup','click','keydown','keyup','wheel'])
+      window.addEventListener(type, () => window.pageEvents.push(type), true);
+    document.body.insertAdjacentHTML('beforeend','<div id="counter">3</div><div style="height:6000px"></div><img loading="lazy" src="/-a8123" alt="Lazy">')`)
   await start()
-  assert.equal(await inOverlay("root.querySelectorAll('.box').length"), 2, 'two occurrences of one real asset')
-  await clickAt('img:nth-of-type(2)')
-  await until(async () => (await panelText()).includes('Výskyt ve sběru · 2') && (await panelText()).includes('a4321'), 'second asset occurrence locked')
+  await until(async () => (await panelText()).includes('Částečná data'), 'unloaded lazy identity is partial')
+  assert.equal(await inOverlay("root.querySelectorAll('.box').length"), 3, 'pending lazy image has no invented asset')
+  await clickAt('img[alt=Second]')
+  await until(async () => (await panelText()).includes('Výskyt · 2') && (await panelText()).includes('a4321'), 'second asset occurrence locked')
   // Give the real docked document keyboard focus before exercising Chrome's clipboard.
   const panelFocus = await evaluate(target,'({x:screenX+outerWidth-32,y:screenY+outerHeight-48})')
   execFileSync('xdotool',['mousemove',String(panelFocus.x),String(panelFocus.y),'click','1'])
@@ -3086,7 +3092,7 @@ async function checkXray(app, panelView) {
   const secondWindow = await settle(app, "chrome.windows.create({url:'about:blank',focused:false}).then(w=>w.id)")
   try {
     await settle(app,`chrome.tabs.create({windowId:${secondWindow},url:'about:blank',active:true})`)
-    assert(await shown() && (await panelText()).includes('Výskyt ve sběru · 2'), 'unrelated window preserves selection')
+    assert(await shown() && (await panelText()).includes('Výskyt · 2'), 'unrelated window preserves selection')
   } finally { await settle(app,`chrome.windows.remove(${secondWindow})`) }
   await layer('Components')
   assert.equal(await inOverlay("root.querySelectorAll('.box').length"), 3)
@@ -3097,7 +3103,9 @@ async function checkXray(app, panelView) {
   await layer('Headings')
   await clickAt('h2')
   await until(async () => (await panelText()).includes('Fixture heading'), 'heading detail')
-  await evaluate(target,'window.scrollBy(0,40)')
+  await evaluate(target,`document.addEventListener('scroll', () => document.body.classList.toggle('sticky', scrollY > 0));
+    document.querySelector('#counter').textContent = '2';window.scrollBy(0,40)`)
+  await until(async () => await evaluate(target, "document.body.classList.contains('sticky')") && (await panelText()).includes('Fixture heading'), 'sticky header and countdown preserve selection')
   await until(async () => Math.abs(await inOverlay("root.querySelector('.box').getBoundingClientRect().top") -
     await evaluate(target,"document.querySelector('h2').getBoundingClientRect().top")) < 2, 'outline follows scroll')
   await setViewport(target, {width:700,height:520})
@@ -3109,17 +3117,50 @@ async function checkXray(app, panelView) {
   await until(async () => (await panelText()).includes('Fixture anchor') && (await panelText()).includes('nofollow'), 'link attributes')
   assert.equal(await evaluate(target,'location.href'), url, 'selection did not navigate')
   await layer('Images')
-  await clickAt('img')
+  await clickAt('img[alt=First]')
   await until(async () => (await panelText()).includes('ALT · First'), 'image detail')
   assert.deepEqual(await readDatabase(app,'axo',tables),prior,'inspection has no database writes')
-  await call('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27},target)
+  const key = async (key, code, windowsVirtualKeyCode) => {
+    for (const type of ['keyDown','keyUp']) await call('Input.dispatchKeyEvent',{type,key,code,windowsVirtualKeyCode},target)
+  }
+  await key('Tab','Tab',9)
+  assert(await inOverlay("!!root.activeElement"),'Tab stays in the toolbar')
+  await key('k','KeyK',75)
+  await evaluate(target,"document.querySelector('[alt=Lazy]').scrollIntoView()")
+  await until(async () => await evaluate(target,"!!document.querySelector('[alt=Lazy]').naturalWidth") &&
+    !(await panelText()).includes('Částečná data'), 'first lazy load refreshes partial identity')
+  await layer('Assets')
+  await clickAt('img[alt=Lazy]')
+  await until(async () => (await panelText()).includes('a8123'), 'loaded lazy asset selectable')
+  await evaluate(target,"document.querySelector('[alt=Lazy]').replaceWith(document.querySelector('[alt=Lazy]').cloneNode())")
+  await until(async () => !(await panelText()).includes('a8123') && await shown(), 'replacement clears selection without rebinding')
+  await evaluate(target,"window.scrollTo(0,0)")
+  await layer('Links')
+  await clickAt('a')
+  await until(async () => (await panelText()).includes('Fixture anchor'), 'link selected before identity change')
+  await evaluate(target,"document.querySelector('a').href='/new'")
+  await until(async () => !(await panelText()).includes('Fixture anchor') && await shown(),'changed identity clears selection')
+  await key('Escape','Escape',27)
   await until(async () => !await shown(),'Escape removes overlay')
-  assert.equal(await evaluate(target,'window.fixtureClicks'),0,'inspecting a heading did not trigger its handler')
+  assert.deepEqual(await evaluate(target,'window.pageEvents'), [], 'page capture listeners did not receive inspection input')
   await clickAt('h2')
   assert.equal(await evaluate(target,'window.fixtureClicks'),1,'normal page click restored')
+  await evaluate(target,`const dialog=document.createElement('dialog');
+    dialog.innerHTML='<div style="height:100px;width:200px;overflow:auto"><h2>Modal heading</h2><p style="height:600px"></p></div>';
+    document.body.append(dialog);dialog.showModal()`)
   await start()
-  await evaluate(target,"document.querySelector('h2').textContent='Updated'")
-  await until(async () => !await shown(),'mutation invalidates snapshot')
+  await layer('Headings')
+  const point = await evaluate(target,`(()=>{const r=document.querySelector('dialog div').getBoundingClientRect();return {x:r.x+80,y:r.y+70}})()`)
+  const scrollBefore = await evaluate(target,'scrollY')
+  await call('Input.dispatchMouseEvent',{type:'mouseWheel',...point,deltaX:0,deltaY:30},target)
+  await until(async () => (await evaluate(target,"document.querySelector('dialog div').scrollTop")) > 0,'wheel scrolls modal content')
+  await until(async () => Math.abs(await inOverlay("root.querySelector('.box:last-child').getBoundingClientRect().top") -
+    await evaluate(target,"document.querySelector('dialog h2').getBoundingClientRect().top")) < 2,'outline follows inner scroll')
+  assert.equal(await evaluate(target,'scrollY'),scrollBefore,'outer page stays in place')
+  assert(!await evaluate(target,"window.pageEvents.includes('wheel')"),'page did not receive wheel')
+  await key('Escape','Escape',27)
+  await until(async () => !await shown(),'Escape removes modal overlay')
+  await evaluate(target,"document.querySelector('dialog').remove()")
   await start()
   await evaluate(target,"history.pushState(null,'','?q=two')")
   await until(async () => !await shown(),'query change ends inspection')
