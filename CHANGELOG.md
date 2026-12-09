@@ -1,6 +1,7 @@
 # AXO Changelog
 
 ## 0.3 – ve vývoji (nevydáno)
+- #22 Preflight: pravidla předpublikační kontroly nad společným Collectorem, profily CMS Preview/Live Web, O2 Rules, důkazy a čtyři stavy výsledků. Sedm nálezů opraveno, CI a Claude re-review PASS (`2ea3f31`); převzato Iris 9. 12. 2026, PR #23 merge do axo-0.3 (`1657198`). L1–L4 a omezení viz #22. Nevydáno.
 - #20 X-Ray: nativní inspekce živého DOM, pět vrstev a detail v Side Panelu nad společným Collectorem. Všech pět původních nálezů opraveno, CI a [Claude re-review PASS](https://github.com/irisKaX/AXO-App/issues/20#issuecomment-7549538728) (`0286ee9`); Iris převzala 9. 12. 2026, PR #21 sloučen do axo-0.3 (`997ed80`), integrační CI PASS (48292329324). Schválený P3: nově otevřený dialog vyžaduje restart X-Ray. Nevydáno; omezení viz #20.
 - #18 Page Inspector: detail URL s devíti sekcemi, sdílený explicitní sběr a evidence, vstup z Dashboardu/Side Panelu, původní Tools zachovány. Obě P3 opraveny, CI a Claude review PASS (`fdeddbc`); Iris převzala 9. 12. 2026, PR #19 sloučen do axo-0.3 (`16b8fde`). Nevydáno; omezení viz #18.
 - #16 Side Panel: nativní panel Chrome nad sdíleným Collectorem/Bridge/Dexie, explicitní obnova a oprávnění na vyžádání, rozlišení aktuální/starší/částečné evidence bez falešných nul. CI a finální Claude review PASS (`dbda3df`); Iris převzala 9. 12. 2026, PR #17 sloučen do axo-0.3 (`89a1671`). Omezení a P3 viz #16; nevydáno.
