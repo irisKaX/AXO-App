@@ -71,7 +71,7 @@ export const secretParameter = /password|credential|secret|token|cookie|authoriz
  * their canonical was resolved against the redirect, so the origin of an equal query is unknown and it is
  * dropped. New writes store a clean final address, so the page's own SEO parameters (e.g. `?page=2`) stay.
  */
-function storableCanonical(value: string, finalUrl?: string) {
+export function storableCanonical(value: string, finalUrl?: string) {
   let url: URL
   try { url = new URL(value) } catch { return undefined }
   if (url.protocol !== 'https:' && url.protocol !== 'http:') return undefined
@@ -81,7 +81,9 @@ function storableCanonical(value: string, finalUrl?: string) {
   let redirectQuery = ''
   try { redirectQuery = finalUrl ? new URL(finalUrl).search : '' } catch { /* no final address */ }
   if (url.search && url.search === redirectQuery) url.search = ''
-  const secrets = Array.from(url.searchParams.keys()).filter((name) => secretParameter.test(name))
+  const secrets = Array.from(url.searchParams.keys()).filter(name =>
+    secretParameter.test(name.replace(/[-_.]/g, '')) ||
+    /(?:^|[-_.])(?:sig|signature|auth|jwt|sid|session|code|privatekey|accesskey)(?:$|[-_.])/i.test(name))
   for (const name of secrets) url.searchParams.delete(name)
   return url.href
 }

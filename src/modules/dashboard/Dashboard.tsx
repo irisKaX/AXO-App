@@ -16,7 +16,7 @@ const catalog = {
   radar: { title: 'Content Radar', detail: 'Kontrola problémů v obsahu' },
   impact: { title: 'Impact', detail: 'Dopady změn na webu' },
   intelligence: { title: 'SEO Intelligence', detail: 'Analýza výkonu ve vyhledávání' },
-  preflight: { title: 'Preflight', detail: 'Předpublikační kontrola' },
+  preflight: { title: 'Preflight', path: '/preflight', action: 'Otevřít předpublikační kontrolu' },
   metadata: { title: 'Metadata', path: '/tools/seo/metadata' },
   og: { title: 'Open Graph', path: '/tools/seo/og' },
   headings: { title: 'Nadpisy', path: '/tools/seo/headings' },

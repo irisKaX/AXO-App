@@ -1,3 +1,4 @@
+import { altDiagnostics, canonicalOf, countLink, documentDiagnostics, hasImageSource, headingName, robotsContent, trackAreas } from '../src/core/collector/diagnostics'
 import { componentsOf } from '../src/core/domains/inspect'
 import { adapterFor } from '../src/core/domains'
 
@@ -15,12 +16,12 @@ export async function collectMetadata(expectedUrl, bindings) {
   }
 
   const maxItems = 250
-  let truncated = false
+  let cuts = 0
 
   /** @param {string | null | undefined} value */
   function text(value, limit = 2048) {
     const cleaned = (value ?? '').trim()
-    if (cleaned.length > limit) truncated = true
+    if (cleaned.length > limit) cuts++
     return cleaned.slice(0, limit)
   }
 
@@ -34,7 +35,8 @@ export async function collectMetadata(expectedUrl, bindings) {
       url.password = ''
       url.search = ''
       url.hash = ''
-      return url.href.length <= 2048 ? url.href : ''
+      if (url.href.length > 2048) { cuts++; return '' }
+      return url.href
     } catch {
       return ''
     }
@@ -48,7 +50,7 @@ export async function collectMetadata(expectedUrl, bindings) {
    */
   function collect(selector, read, limit = maxItems) {
     const elements = document.querySelectorAll(selector)
-    if (elements.length > limit) truncated = true
+    if (elements.length > limit) cuts++
     return Array.from({ length: Math.min(elements.length, limit) }, (_, index) => read(/** @type {E} */ (elements[index])))
   }
 
@@ -87,7 +89,7 @@ export async function collectMetadata(expectedUrl, bindings) {
     if (!source?.trim()) return ''
     if (/^data:image\/[a-z0-9.+-]+[;,]/i.test(source)) {
       if (source.length > 96000 || inlineBytes + source.length > 1024 * 1024) {
-        truncated = true
+        cuts++
         return ''
       }
       inlineBytes += source.length
@@ -164,7 +166,7 @@ export async function collectMetadata(expectedUrl, bindings) {
   }
 
   const imageElements = Array.from(document.images)
-  if (imageElements.length > maxItems) truncated = true
+  if (imageElements.length > maxItems) cuts++
   const candidates = imageElements.slice(0, maxItems).map((image) => ({
     image, visible: isVisible(image), loading: /** @type {'lazy' | 'eager'} */ (image.loading === 'lazy' ? 'lazy' : 'eager'),
   }))
@@ -215,7 +217,7 @@ export async function collectMetadata(expectedUrl, bindings) {
       const source = image.currentSrc || (!visible && !image.srcset && image.parentElement?.tagName !== 'PICTURE'
         ? image.getAttribute('src') : '')
       const url = imageUrl(source)
-      if (bindings && loading === 'lazy' && !url) truncated = true
+      if (bindings && loading === 'lazy' && !url) cuts++
       return bind(image, {
         url,
         kind: /** @type {const} */ ('image'),
@@ -237,7 +239,7 @@ export async function collectMetadata(expectedUrl, bindings) {
   const backgrounds = []
   const elements = document.querySelectorAll('html, body, body *')
   const limit = Math.min(elements.length, 12000)
-  if (limit < elements.length) truncated = true
+  if (limit < elements.length) cuts++
   for (let index = 0; index < limit; index++) {
     const element = elements[index]
     if (componentElements && element.hasAttribute('class')) componentElements.push(element)
@@ -252,7 +254,7 @@ export async function collectMetadata(expectedUrl, bindings) {
       }))
     }
   }
-  if (backgrounds.length > maxItems) truncated = true
+  if (backgrounds.length > maxItems) cuts++
   backgrounds.sort((left, right) => Number(right.visible) - Number(left.visible))
 
   const secretName = /password|credential|secret|token|cookie|authorization|apikey|sessionid/i
@@ -273,10 +275,13 @@ export async function collectMetadata(expectedUrl, bindings) {
     }
   }
 
-  const structured = collect('script[type="application/ld+json" i]', (element) => {
+  const diagnostics = documentDiagnostics(document)
+  if (imageElements.length > maxItems) diagnostics.incomplete.push('images')
+  const measure = trackAreas(diagnostics, () => cuts)
+  const structured = measure('structured', () => collect('script[type="application/ld+json" i]', (element) => {
     const source = element.textContent ?? ''
     if (source.length > 200000) {
-      truncated = true
+      cuts++
       return ''
     }
     try {
@@ -286,9 +291,10 @@ export async function collectMetadata(expectedUrl, bindings) {
       })
       return JSON.stringify(data)
     } catch {
+      diagnostics.invalidJson++
       return ''
     }
-  }, 20).filter(Boolean)
+  }, 20).filter(Boolean))
 
   // Visible product and tariff cards (O2 d3-tariff components) for comparison with JSON-LD.
   const cardElements = Array.from(document.querySelectorAll('.d3-tariff')).slice(0, 60)
@@ -351,41 +357,55 @@ export async function collectMetadata(expectedUrl, bindings) {
     }
   })
 
-  const linkDetails = collect('a[href]', (element) => bind(element, {
-    url: httpUrl(element.getAttribute('href')),
-    anchor: element.closest('form, [contenteditable]') ? '' : text(element.textContent, 256),
-    rel: text(element.getAttribute('rel'), 128), target: text(element.getAttribute('target'), 64),
-  })).filter(link => link.url)
+  const linkDetails = measure('links', () => collect('a[href]', (element) => {
+    const href = element.getAttribute('href') ?? ''
+    countLink(diagnostics, href, document.baseURI)
+    return bind(element, {
+      url: httpUrl(href),
+      anchor: element.closest('form, [contenteditable]') ? '' : text(element.textContent, 256),
+      rel: text(element.getAttribute('rel'), 128), target: text(element.getAttribute('target'), 64),
+    })
+  }).filter(link => link.url))
 
   const components = componentElements ? componentsOf(document, location.hostname, {
     elements: componentElements, limit: maxItems + 1, bind: (row, element) => bindings?.set(row, element),
   }) : undefined
-  if (components && components.length > maxItems) truncated = true
+  if (components && components.length > maxItems) cuts++
+  const canonical = canonicalOf(document, document.baseURI, diagnostics)
   return {
+    diagnostics: { ...diagnostics, images: {
+      ...altDiagnostics(images),
+      missingSource: candidates.filter(({image}) => image.isConnected && !image.currentSrc && !hasImageSource(image)).length,
+      noSource: images.filter(image => !image.url).length,
+      noSize: images.filter(image => !image.width || !image.height).length,
+    },
+      layout: { width: document.documentElement.clientWidth, content: document.documentElement.scrollWidth } },
     ...(components ? { components: components.slice(0, maxItems) } : {}),
     url: httpUrl(location.href),
     // The query is removed from url; this only says whether one existed, so pages that differ only by
     // their query are known to share one url without revealing the query itself.
     hasQuery: location.search.length > 1,
-    title: text(document.title),
+    title: measure('title', () => text(document.title)),
     metaTitle: meta('title') || text(document.title),
-    description: meta('description'),
-    canonical: httpUrl(document.head?.querySelector('link[rel~="canonical" i]')?.getAttribute('href')),
-    robots: collect('head meta[name][content]', (element) => ({
-      name: text(element.getAttribute('name')), content: text(element.getAttribute('content')),
-    })).filter(({ name }) => /^(robots|[\w-]*bot[\w-]*|slurp|baiduspider|yandex)$/i.test(name)),
-    headings: collect('h1,h2,h3,h4,h5,h6', (element) => bind(element, {
-      level: Number(element.tagName[1]), text: element.closest('form, [contenteditable]')
-        ? '' : text(/** @type {HTMLElement} */ (element).innerText),
-    })),
+    description: measure('description', () => meta('description')),
+    canonical,
+    robots: measure('robots', () => collect('head meta[name][content]', (element) => ({
+      name: text(element.getAttribute('name')), content: robotsContent(element.getAttribute('content'), text),
+    })).filter(({ name }) => /^(robots|[\w-]*bot[\w-]*|slurp|baiduspider|yandex)$/i.test(name))),
+    headings: measure('headings', () => collect('h1,h2,h3,h4,h5,h6', (element) => bind(element, {
+      level: Number(element.tagName[1]),
+      ...(element.closest('form, [contenteditable]') ? { textUnavailable: true } : {}),
+      text: element.closest('form, [contenteditable]')
+        ? '' : text(headingName(element, /** @type {HTMLElement} */ (element).innerText)),
+    }))),
     links: linkDetails.map(link => link.url), linkDetails,
     images: [...images, ...backgrounds.slice(0, maxItems)],
     imageVisibility: /** @type {const} */ (true),
-    openGraph: collect('head meta[property^="og:" i], head meta[name^="og:" i]', (element) => {
+    openGraph: measure('social', () => collect('head meta[property^="og:" i], head meta[name^="og:" i]', (element) => {
       const name = text(element.getAttribute('property') || element.getAttribute('name'))
       const value = element.getAttribute('content') ?? ''
       return { name, content: /^https?:\/\//i.test(value) ? httpUrl(value) : text(value) }
-    }),
+    })),
     structured,
     offerCards,
     structuredMarkup: collect('[itemscope], [itemprop], [typeof], [property]:not(meta)', (element) => ({
@@ -395,6 +415,6 @@ export async function collectMetadata(expectedUrl, bindings) {
         httpUrl(element.getAttribute('href') || element.getAttribute('src')) ||
         text(element.getAttribute('datetime')),
     })),
-    truncated,
+    truncated: cuts > 0 || diagnostics.incomplete.length > 0,
   }
 }

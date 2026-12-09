@@ -52,8 +52,9 @@ export const CAPABILITIES = Object.freeze(['metadata', 'tabs', 'images', 'screen
  *   url: string,
  *   hasQuery?: boolean,
  *   title: string, metaTitle: string, description: string, canonical: string,
- *   robots: Pair[], headings: { level: number, text: string }[], links: string[],
+ *   robots: Pair[], headings: { level: number, text: string, textUnavailable?: boolean }[], links: string[],
  *   linkDetails?: { url: string, anchor: string, rel: string, target: string }[],
+ *   diagnostics?: import('../src/core/collector/diagnostics').Diagnostics,
  *   imageVisibility?: true, images: PageImage[], openGraph: Pair[], structured: string[],
  *   components?: import('../src/core/domains/adapter').ComponentIdentity[],
  *   offerCards?: OfferCard[], structuredMarkup: { type: string, property: string, value: string }[],
@@ -99,7 +100,7 @@ export const CAPABILITIES = Object.freeze(['metadata', 'tabs', 'images', 'screen
 // --- Data Bridge → app -----------------------------------------------------------------------------------
 
 /**
- * @typedef {{ type: 'AXO_TABS', tabs: BrowserTab[] } | { type: 'AXO_TAB_CHANGED', tabId: number }
+ * @typedef {{ type: 'AXO_TABS', tabs: BrowserTab[] } | { type: 'AXO_TAB_CHANGED', tabId: number, reload?: boolean }
  *   | { type: 'AXO_RESULT', id: number, result: Capture }
  *   | { type: 'AXO_IMAGE_RESULT', id: number, image?: ImageResponse, error?: string, access?: string }
  *   | { type: 'AXO_SITE_RESULT', id: number, page?: FetchedPage, error?: string, kind?: 'blocked' | 'error' | 'stopped' | 'access', status?: number, access?: string }

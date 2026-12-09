@@ -68,6 +68,8 @@ function Panel() {
     {subject ? <>
       <a className="underline" target="_blank" rel="noopener noreferrer"
         href={chrome.runtime.getURL('app/index.html') + '#/inspector?tab=' + subject.id}>Page Inspector</a>
+      <a className="ml-3 underline" target="_blank" rel="noopener noreferrer"
+        href={chrome.runtime.getURL('app/index.html') + '#/preflight?tab=' + subject.id}>Preflight</a>
       <p className="break-all">{subject.address}{subject.variant && ' · varianta URL'}</p>
       {allowed && bridge.port
         ? <Evidence key={generation.current} subject={subject} port={bridge.port} valid={() => generation.current === revision} />

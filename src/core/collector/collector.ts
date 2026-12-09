@@ -59,7 +59,8 @@ export type Collection = {
   description: string
   canonical: string
   robots: Pair[]
-  headings: { level: number; text: string }[]
+  headings: PageMetadata['headings']
+  diagnostics?: PageMetadata['diagnostics']
   linkDetails?: PageMetadata['linkDetails']
   links: string[]
   openGraph: Pair[]
@@ -123,7 +124,7 @@ export async function collectRendered(data: PageMetadata, capturedAt: number) {
     ...(data.components ? { components: data.components } : {}),
     title: data.title, metaTitle: data.metaTitle, description: data.description, canonical: data.canonical,
     robots: data.robots, headings: data.headings, links: data.links, linkDetails: data.linkDetails, openGraph: data.openGraph, structured: data.structured,
-    images: data.images.length,
+    images: data.images.length, diagnostics: data.diagnostics,
   }
   const db = await database()
   return db.transaction('rw', [db.assets, db.occurrences, db.captures, db.collections], async () => {

@@ -329,7 +329,8 @@ async function checkDashboard(app) {
       ['Web Brain', 'X-Ray', 'Content Radar', 'Impact', 'SEO Intelligence', 'Preflight'])
     assert.equal(layout.cards[0].links, 1)
     assert(!layout.cards[1].unavailable)
-    assert(layout.cards.slice(2).every(card => card.unavailable && !card.links))
+    assert(layout.cards.slice(2, 5).every(card => card.unavailable && !card.links))
+    assert(!layout.cards[5].unavailable && layout.cards[5].links === 1)
     assert.deepEqual(layout.quickLinks, [
       '#/tools/images/web', '#/tools/images/converter', '#/tools/images/screenshot',
       '#/tools/images/editor', '#/tools/qr', '#/tools/color-picker',
@@ -2159,6 +2160,71 @@ async function checkOccurrenceWrites(app) {
   console.log(`Occurrence rules held in all ${orders} delivery orders: incomplete, late, empty and equal-time captures, clean and query variants, shared assets, empty sources and rotating signatures; no secret parameter was stored.`)
 }
 
+async function checkPreflightRules(app) {
+  await evaluate(app, await bundle('src/core/collector/html.ts', 'preflightHtml'))
+  await evaluate(app, await bundle('src/modules/preflight/rules.ts', 'preflightRules'))
+  const evidence = await evaluate(app, `preflightHtml.servedFields(preflightHtml.servedDocument(
+    '<html lang="cs"><head><title>Fixture</title><link rel="canonical" href="https://live.test/page">' +
+    '<meta name="robots" content="noindex"><meta name="viewport" content="width=device-width">' +
+    '<script type="application/ld+json">{bad}</script><script type="application/ld+json">{"@graph":[{"@type":"Product"}]}</script></head>' +
+    '<body><h1>Produkt</h1><h3></h3><a href="">A</a><a href="http://[">B</a><a href="mailto:test@example.test">C</a><img><img alt="" src="/image"></body></html>'
+  ), 'https://preview.test/page')`)
+  const check = (profile, purpose, complete, changes = {}, config) => evaluate(app,
+    `Object.fromEntries(preflightRules.checkPage(${JSON.stringify({ ...evidence, url:'https://preview.test/page', ...changes })},
+      ${complete}, ${JSON.stringify(profile)}, ${JSON.stringify(purpose)}, ${JSON.stringify(config) ?? 'undefined'})
+      .map(f => [f.title, f.status]))`)
+  const preview = await check('CMS Preview', 'unknown', true)
+  assert.equal(preview.Canonical, 'V pořádku')
+  assert.equal(preview.Robots, 'V pořádku')
+  for (const name of ['Syntaxe JSON-LD', 'Neplatné cíle']) assert.equal(preview[name], 'Chyba')
+  for (const name of ['Prázdné cíle', 'Hierarchie H1–H6', 'Prázdné nadpisy', 'Chybějící atribut ALT', 'Chybějící zdroj']) assert.equal(preview[name], 'Varování')
+  for (const name of ['H1','Typy JSON-LD','Jazyk dokumentu','Viewport']) assert.equal(preview[name], 'V pořádku')
+  for (const name of ['HTTP dostupnost odkazů','Prázdný alternativní text','Nedoložené rozměry','Vodorovný přesah']) assert.equal(preview[name], 'Neověřeno')
+  assert.equal((await check('Live Web','indexed',true)).Robots, 'Chyba')
+  assert.equal((await check('Live Web','private',true)).Robots, 'V pořádku')
+  assert.equal((await check('Live Web','unknown',true)).Robots, 'Neověřeno')
+  const partial = await check('Live Web','indexed',false, {description:'',headings:[],robots:[],diagnostics:undefined})
+  for (const name of ['Description','H1','Robots','Syntaxe JSON-LD','Neplatné cíle','Viewport']) assert.equal(partial[name], 'Neověřeno')
+  const configured = await check('Live Web','indexed',true,{
+    diagnostics:{ ...evidence.diagnostics, images:{total:3,missingAlt:1,emptyAlt:1,noSource:1,noSize:0},layout:{width:360,content:420} }
+  },{ avoid:'Fixture',required:'Produkt',urlPrefix:'https://preview.test/other' })
+  for (const name of ['Chybějící atribut ALT','Vodorovný přesah','Terminologie','Rozsah URL']) assert.equal(configured[name], 'Varování')
+  assert.equal(configured['Prázdný alternativní text'], 'Neověřeno')
+  assert.equal(configured['Nedoložený zdroj'], 'Neověřeno')
+  assert.equal(configured['Povinný text'], 'V pořádku')
+  const htmlReport = html => evaluate(app, `(()=>{
+    const doc = preflightHtml.servedDocument(${JSON.stringify(html)})
+    const url = 'https://preview.test/page'
+    const d = preflightHtml.servedFields(doc, url + '?token=private')
+    const record = {...d, url, method:'served-html', channel:'page', collectedAt:1, finalUrl:url}
+    const page = {...preflightHtml.parsePage(doc,url), url, finalUrl:url, fetchedAt:1, status:'ok', source:'html'}
+    const config = {avoid:'body-only', required:'body-only', urlPrefix:''}
+    const report = body => Object.fromEntries(preflightRules.checkPage(record, !d.truncated, 'Live Web','indexed',config,body)
+      .map(f => [f.title, [f.status,f.evidence]]))
+    return {snapshot:report(), indexed:report(preflightRules.indexedText(record,page)),
+      stale:report(preflightRules.indexedText(record,{...page,fetchedAt:2}))}
+  })()`)
+  const clipped = await htmlReport('<meta name="robots" content="' + 'follow,'.repeat(291) + 'ab, noindexable">')
+  assert.equal(clipped.snapshot.Robots[0], 'Neověřeno', 'a clipped token cannot establish noindex')
+  const big = await htmlReport('<html lang="cs"><title>T</title><link rel="canonical" href="?page=2&access_token=secret&api_key=private&X-Amz-Signature=signed#section"><meta name="viewport" content="width=device-width"><meta property="og:title" content="T"><h2>Úvod</h2><h1><img alt="Produkt"></h1><p>body-only</p>' + '<a href="/ok">odkaz</a>'.repeat(300))
+  for (const name of ['H1','Hierarchie H1–H6','Prázdné nadpisy','Robots','Canonical','Viewport','Jazyk dokumentu','og:title']) assert.equal(big.snapshot[name][0], 'V pořádku', name)
+  assert.equal(big.snapshot.Canonical[1], 'https://preview.test/page?page=2')
+  assert.equal(big.snapshot.Description[0], 'Varování')
+  assert.equal(big.snapshot['Neplatné cíle'][0], 'Neověřeno')
+  assert.deepEqual(big.snapshot['Syntaxe JSON-LD'], ['Neověřeno','Ve snímku není žádný blok JSON-LD.'])
+  for (const name of ['Terminologie','Povinný text']) {
+    assert.equal(big.snapshot[name][0], 'Neověřeno')
+    assert.equal(big.stale[name][0], 'Neověřeno')
+    assert.match(big.snapshot[name][1], /title, description a nadpisy/)
+  }
+  assert.equal(big.indexed.Terminologie[0], 'Varování')
+  assert.equal(big.indexed['Povinný text'][0], 'V pořádku')
+  assert.equal((await htmlReport('<link rel="canonical" href="mailto:test@example.test"><h1></h1><h3>Skok</h3>')).snapshot.Canonical[0], 'Chyba')
+  assert.equal((await htmlReport('<title>T</title>')).snapshot.Canonical[0], 'Varování')
+  assert.equal((await check('Live Web','indexed',true,{diagnostics:{ ...evidence.diagnostics,layout:{width:1280,content:1280} }}))['Vodorovný přesah'], 'Neověřeno')
+  console.log('Verified Preflight profiles, purpose, configured rules, served HTML and incomplete evidence.')
+}
+
 const collectorModule = () => bundle('src/core/collector/collector.ts', 'axoCollector')
 
 /**
@@ -2167,6 +2233,7 @@ const collectorModule = () => bundle('src/core/collector/collector.ts', 'axoColl
  * data nor leave it marked current, in any delivery order; Hledání keeps content after a failed fetch.
  */
 async function checkCollector(app) {
+  await checkPreflightRules(app)
   // The pages read live earlier in this run were recorded as rendered-DOM evidence with their assets.
   const live = await settle(app, `(async () => {
     ${await collectorModule()}
@@ -2252,7 +2319,7 @@ async function checkCollector(app) {
   state = await run(`return c.readPage(${JSON.stringify(served)})`)
   record = state.collections.find(({ method }) => method === 'served-html')
   assert.deepEqual([record.current, record.data.reliability, record.data.description, record.data.canonical, record.data.links],
-    [true, 'complete', 'Popis', served, ['https://www.o2.cz/a']])
+    [true, 'complete', 'Popis', served + '?x=1', ['https://www.o2.cz/a']])
   assert.deepEqual(record.data.robots, [{ name: 'robots', content: 'noindex' }])
   assert.deepEqual(record.data.components.map(({ kind, id }) => `${kind} ${id}`), ['real a100030', 'derived a100030/d3-btn#0', 'unknown undefined'])
   assert.deepEqual([record.data.alts, record.data.images, state.occurrences.length], [['Obrázek'], undefined, 0], 'served images are not stored as assets')
@@ -3190,6 +3257,7 @@ async function checkXray(app, panelView) {
   await layer('Components')
   await inOverlay(`root.querySelector('[aria-label="Další výskyt"]').click()`)
   await until(async () => (await panelText()).includes('a1234'), 'component selected before Inspector handoff')
+  assert.equal(await panel(`querySelector('a[href*="/preflight?tab="]').href`), nativeUrl + '#/preflight?tab=' + id, 'Side Panel links Preflight to its exact tab')
   const inspectorUrl = nativeUrl + '#/inspector?tab=' + id
   await panel('querySelector("a[target=_blank]").click()')
   let inspectorTarget
@@ -3204,11 +3272,67 @@ async function checkXray(app, panelView) {
   await until(() => evaluate(inspector,`[...document.querySelectorAll('details')].some(d => d.querySelector('summary')?.textContent.includes('a4321') && d.textContent.includes('Výskyt 2 · ALT Second'))`), 'Inspector matches the X-Ray ordinal within the asset')
   await inspectButton('Components')
   await until(() => evaluate(inspector,`document.querySelector('[aria-label="Page Inspector"]').innerText.includes('a1234/d3-card#0')`),'Inspector shows shared derived component identity')
+  // Continue with the same tab/variant and its in-memory Collector response.
+  await evaluate(inspector, `document.querySelector('[aria-label="Page Inspector"] a[href*=preflight]').click()`)
+  const module = 'section[aria-label=Preflight]'
+  const text = () => evaluate(inspector, `document.querySelector('${module}')?.textContent ?? ''`)
+  const recheck = () => evaluate(inspector, `document.querySelector('${module} header button').click()`)
+  await until(async () => (await text()).includes('X-Ray fixture'), 'Preflight reuses the selected tab snapshot')
+  assert(!await evaluate(inspector, `!!document.querySelector('${module} a[href*=xray]')`), 'no invented live binding')
+  const settings = () => evaluate(inspector, `(()=>{const form=document.querySelector('${module} .widget');
+    return [...form.querySelectorAll('select, input, textarea')].map(e=>e.type==='checkbox'?e.checked:e.value)})()`)
+  const selectSetting = (index,value) => evaluate(inspector, `(()=>{const s=document.querySelectorAll('${module} .widget select')[${index}];
+    s.value=${JSON.stringify(value)};s.dispatchEvent(new Event('change',{bubbles:true}))})()`)
+  await selectSetting(0,'Live Web')
+  await selectSetting(1,'indexed')
+  await evaluate(inspector, `document.querySelector('${module} input[type=checkbox]').click()`)
+  await evaluate(inspector, `(()=>{const t=document.querySelector('${module} textarea');
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(t,'Fixture');
+    t.dispatchEvent(new Event('input',{bubbles:true}))})()`)
+  const configured = await settings()
+  assert.deepEqual(configured, ['Live Web','indexed',true,'Fixture','',''])
+  const originTime = await evaluate(target,'performance.timeOrigin')
+  await call('Page.reload',{},target)
+  await until(async () => await evaluate(target,`performance.timeOrigin !== ${originTime} && document.readyState==='complete'`) &&
+    (await text()).includes('chybí snímek') && await evaluate(inspector,`document.querySelector('${module} header button').disabled===false`),'reload clears evidence only')
+  assert.deepEqual(await settings(), configured, 'same-tab reload preserves profile, purpose and O2 configuration')
+  await evaluate(target, `document.documentElement.lang='cs';document.head.insertAdjacentHTML('beforeend',
+    '<link rel="canonical" href="?page=2&access_token=secret&api_key=private&X-Amz-Signature=signed#section"><meta name="viewport" content="width=device-width"><meta property="og:title" content="Fixture">');
+    document.body.insertAdjacentHTML('beforeend','<h1>Fixture</h1>'+'<a href="/valid">link</a>'.repeat(300))`)
+  await recheck()
+  await until(async () => (await text()).includes('částečný sběr') && (await text()).includes('Robots · V pořádku'), 'complete robots on page with 300 links')
+  for (const name of ['Canonical','Viewport','Jazyk dokumentu','og:title','H1']) assert((await text()).includes(name+' · V pořádku'),name)
+  assert((await text()).includes('Neplatné cíle · Neověřeno'))
+  assert(!(await text()).includes('access_token'))
+  await evaluate(target, `document.head.insertAdjacentHTML('beforeend','<meta name="robots" content="noindex">')`)
+  await evaluate(target, `document.querySelector('h2').textContent='Updated Preflight heading'; document.title='Fresh Preflight title';
+    document.head.insertAdjacentHTML('beforeend','<script type="application/ld+json">{invalid}</script>')`)
+  await recheck()
+  await until(async () => (await text()).includes('Fresh Preflight title') && (await text()).includes('Syntaxe JSON-LD · Chyba'), 'explicit fresh DOM check')
+  assert((await text()).includes('Robots · Chyba'), 'repeat uses Live Web indexing expectation')
+  await evaluate(inspector, `document.querySelector('${module} a[href*="detail=Headings"]').click()`)
+  await until(() => evaluate(inspector,`document.querySelector('[aria-label="Page Inspector"] article h2')?.textContent==='Headings' && document.body.textContent.includes('Updated Preflight heading')`), 'finding opens matching Inspector detail')
+  await evaluate(inspector, `document.querySelector('[aria-label="Page Inspector"] a[href*=preflight]').click()`)
+  await until(async () => (await text()).includes('Fresh Preflight title'), 'Preflight reopened')
+  await selectSetting(0,'Live Web')
+  await evaluate(target, "history.pushState(null,'','?q=third')")
+  await until(async () => (await text()).includes('chybí snímek') && !(await text()).includes('Fresh Preflight title'), 'same-path query navigation invalidates the report')
+  assert.equal(await evaluate(inspector, `document.querySelectorAll('${module} details').length`), 0)
+  assert.deepEqual(await settings(), ['CMS Preview',false], 'changing query discards prior context configuration')
+  const otherTab = await settle(app, `chrome.tabs.query({}).then(ts => ts.find(t => t.id !== ${id} && t.url?.startsWith(${JSON.stringify(fixture)})).id)`)
+  await evaluate(inspector, `location.hash = '#/preflight?tab=${otherTab}'`)
+  await until(async () => (await text()).includes(fixture) && !(await text()).includes('Fresh Preflight title'), 'switching tab deep links isolates the report')
+  await evaluate(inspector, `location.hash = '#/preflight?tab=${id}'`)
+  await until(async () => (await text()).includes('www.o2.cz/xray-fixture') && (await text()).includes('chybí snímek'), 'return requires a new variant capture')
+  await recheck()
+  await until(async () => (await text()).includes('Fresh Preflight title'), 'explicitly restored current variant')
   await call('Page.bringToFront',{},target)
   await until(async () => (await panelText()).includes('Spustit X-Ray'),'panel ready before revocation')
   await start()
   await settle(app,"chrome.permissions.remove({origins:['https://www.o2.cz/*']})")
   await until(async () => !await shown() && (await panelText()).includes('Povolit přístup'),'permission removal ends inspection')
+  await until(async () => !(await text()).includes('Fresh Preflight title') && await evaluate(inspector, `document.querySelector('${module} header button').disabled`), 'revocation hides Preflight evidence')
+  console.log('Verified packaged Preflight refresh, Inspector navigation, tab isolation, query navigation and revocation.')
   console.log('Verified five native X-Ray layers, exact occurrences, DOM identity, selection, cleanup and access.')
 }
 
@@ -3347,6 +3471,7 @@ async function checkSidePanel() {
 const cutoff = setTimeout(() => browser.kill('SIGTERM'), 120000)
 try {
   const checks = async () => {
+    if (process.env.AXO_PREFLIGHT_ONLY) return checkPreflightRules(await newPage('about:blank'))
     if (process.env.AXO_PANEL_ONLY) return checkSidePanel()
     if (process.env.AXO_CORE_ONLY) {
       await checkTransfer()

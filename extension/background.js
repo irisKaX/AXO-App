@@ -254,7 +254,7 @@ function serve(port) {
   function onTabUpdated(tabId, change) {
     if (temporaryTabs.has(tabId)) return
     if (change.url !== undefined || change.status === 'loading') {
-      send({ type: 'AXO_TAB_CHANGED', tabId })
+      send({ type: 'AXO_TAB_CHANGED', tabId, reload: change.url === undefined })
     }
     if (change.url !== undefined || change.title !== undefined || change.status === 'complete') scheduleList()
   }

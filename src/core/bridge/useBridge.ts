@@ -7,7 +7,7 @@ import {
   type PageSelection,
 } from './bridge'
 
-export function useBridge(selection: PageSelection | null, onInvalidate?: () => void) {
+export function useBridge(selection: PageSelection | null, onInvalidate?: () => void, onAddressChange?: (tabId?: number) => void) {
   const [status, setStatus] = useState<BridgeStatus>({ label: 'Not connected' })
   const [port, setPort] = useState<chrome.runtime.Port>()
   const [tabs, setTabs] = useState<BrowserTab[]>([])
@@ -45,6 +45,7 @@ export function useBridge(selection: PageSelection | null, onInvalidate?: () => 
       }) ? current : message.tabs)
     }
     if (message.type === 'AXO_TAB_CHANGED' && onInvalidate) {
+      if (!message.reload) onAddressChange?.(message.tabId)
       // Wait for the refreshed URL and query flag before showing stored evidence.
       setTabs(current => current.filter(tab => tab.id !== message.tabId))
     }
@@ -81,7 +82,7 @@ export function useBridge(selection: PageSelection | null, onInvalidate?: () => 
     }
   })
 
-  const invalidateInspector = useEffectEvent(() => onInvalidate?.())
+  const invalidateInspector = useEffectEvent(() => { onInvalidate?.(); onAddressChange?.() })
 
   useEffect(() => {
     let disposed = false
