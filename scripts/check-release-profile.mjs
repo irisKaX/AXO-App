@@ -36,7 +36,7 @@ export async function checkReleaseProfile({ root, stage, nativeUrl, bridgeId, ve
     try {
       await until(async () => (await registered()).length > 0, 'persistent unpacked install')
     } catch (error) {
-      console.log('RC_PICKER_IMAGE', execFileSync('import', ['-window', 'root', '-resize', '800x', '-quality', '70', 'jpg:-']).toString('base64'))
+      console.log('RC_PICKER_IMAGE', execFileSync('python3', ['scripts/rc-picker-diagnostic.py']).toString('base64'))
       console.log('Visible synthetic test windows:', execFileSync('xdotool',
         ['search', '--onlyvisible', '--name', '.*', 'getwindowname', '%@'], { encoding: 'utf8' }))
       console.log('Extension manager:', await evaluate(manager, `document.querySelector('extensions-manager')?.shadowRoot
