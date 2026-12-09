@@ -63,10 +63,12 @@ Preview slouží k práci s rozhraním a lokálními nástroji. Bridge 0.6.0 pod
 
 ## Instalace a sběr metadat
 
-1. Stáhněte ZIP z [GitHub Releases](https://github.com/irisKaX/AXO-App/releases) nebo jej vytvořte příkazem `npm run package`. Rozbalte ho. Při vývoji můžete použít přímo složku `extension/`.
+1. Stáhněte ZIP z [GitHub Releases](https://github.com/irisKaX/AXO-App/releases) nebo jej vytvořte příkazem `npm run package`. Rozbalte ho. Při vývoji lze po `npm run build` načíst přímo složku `extension/`.
 2. V `chrome://extensions` nebo `edge://extensions` zapněte režim pro vývojáře a načtěte složku s manifestem jako rozbalené rozšíření. Verze před 0.4.0 používaly ID závislé na instalační cestě. Při přechodu na Data Bridge starou instalaci nahraďte. Veřejný klíč v manifestu zachovává ID nových verzí. Při aktualizaci nahraďte soubory v instalační složce a rozšíření znovu načtěte.
 3. Kliknutím na ikonu otevřete nebo aktivujte samostatnou kartu nativního AXO. V nabídce **Choose URL** vyberte otevřenou kartu nebo zadejte adresu. V **Tools → SEO/GEO → Metadata** se zobrazí stav připojení, verze rozšíření a výsledky.
 4. Výsledky se načítají automaticky pro vybranou kartu a aktualizují se při její navigaci. Ručně zadaná adresa se vykreslí v dočasné neaktivní kartě, která se po zpracování, zrušení nebo vypršení limitu zavře. AXO zobrazí výslednou URL i po přesměrování.
+
+X-Ray otevřete z widgetu na Dashboardu, ze Side Panelu nebo na aktivní webové kartě zkratkou **Alt+Shift+X**. V toolbaru vyberte vrstvu a klikněte na výskyt. Klávesnicí lze mezi výskyty přecházet tlačítky se šipkami. Side Panel ukáže hodnotu a její zdroj a umožní otevřít stejnou kartu v Page Inspectoru. Escape nebo Vypnout inspekci ukončí. Po změně stránky lze spustit novou inspekci.
 
 Data Bridge potřebuje přístup ke kartám a k HTTP(S) stránkám. Seznam vynechává interní a anonymní karty. DOM se čte jen z hlavního rámce stránky vybrané v AXO. U URL stránek a odkazů odstraňujeme uživatelské údaje, query a fragment. Při navigaci na ručně zadanou adresu zachováváme query a fragment, aby se otevřela správná stránka. Výsledky existují v paměti rozšíření během zpracování a v paměti otevřeného AXO Web. Žádné výsledky se neukládají ani neposílají na server.
 

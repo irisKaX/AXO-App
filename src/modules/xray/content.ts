@@ -59,6 +59,7 @@ async function inspect(port: chrome.runtime.Port, url: string) {
     const bindings = new WeakMap<object, Element>()
     const data = await collectMetadata(url, bindings)
     if (!data || signal.aborted || document.hidden || location.href !== url) return stop()
+    const partial = data.truncated
     const layers = layersOf(data, bindings)
     const sources = data.images.flatMap(row => {
       const element = bindings.get(row)
@@ -137,8 +138,8 @@ async function inspect(port: chrome.runtime.Port, url: string) {
         resize?.observe(entry.element)
       }
       status.textContent = !boxes.size ? 'Výskyty nejsou dostupné' : 'Výskyty · ' + boxes.size
-      if (data?.truncated) status.textContent += ' · částečná data'
-      port.postMessage({ layer, partial: data?.truncated })
+      if (partial) status.textContent += ' · částečná data'
+      port.postMessage({ layer, partial })
       schedule()
     }
     function hit(x: number, y: number) {
@@ -153,7 +154,7 @@ async function inspect(port: chrome.runtime.Port, url: string) {
       if (!entry || !entry.element.isConnected) return
       locked = entry
       const {element: _, ...detail} = entry
-      port.postMessage({ detail, layer, partial: data?.truncated })
+      port.postMessage({ detail, layer, partial })
       schedule()
     }
     function step(direction: number) {

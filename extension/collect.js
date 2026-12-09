@@ -57,8 +57,9 @@ export async function collectMetadata(expectedUrl, bindings) {
     return text(document.head?.querySelector(`meta[name="${name}" i]`)?.getAttribute('content'))
   }
 
-  // tabs.status=complete does not mean that client-side rendering has settled.
-  await new Promise((resolve) => {
+  // Ordinary reads wait for a settled page. X-Ray binds the current document immediately:
+  // it must not queue a later extraction after the panel disconnects or access is revoked.
+  if (!bindings) await new Promise((resolve) => {
     let quiet = 0
     function finish() {
       clearTimeout(quiet)
