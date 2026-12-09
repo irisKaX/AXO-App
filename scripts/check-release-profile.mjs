@@ -38,17 +38,7 @@ export async function checkReleaseProfile({ root, stage, nativeUrl, bridgeId, ve
     const height = Number(geometry.match(/^HEIGHT=(\d+)/m)[1])
     execFileSync('xdotool', ['mousemove', '--window', window, String(width - 45), String(height - 20), 'click', '1'])
     await click
-    try {
-      await until(async () => (await registered()).length > 0, 'persistent unpacked install')
-    } catch (error) {
-      console.log('RC_PICKER_IMAGE', execFileSync('python3', ['scripts/rc-picker-diagnostic.py']).toString('base64'))
-      console.log('Visible synthetic test windows:', execFileSync('xdotool',
-        ['search', '--onlyvisible', '--name', '.*', 'getwindowname', '%@'], { encoding: 'utf8' }))
-      console.log('Extension manager:', await evaluate(manager, `document.querySelector('extensions-manager')?.shadowRoot
-        ?.querySelector('extensions-load-error')?.shadowRoot?.textContent?.trim().slice(-1200)`))
-      throw error
-    }
-
+    await until(async () => (await registered()).length > 0, 'persistent unpacked install')
   } else {
     const [existing] = await registered()
     assert.equal(existing?.id, bridgeId, 'existing registration before reload')
