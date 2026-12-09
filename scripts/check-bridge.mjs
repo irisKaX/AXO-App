@@ -2206,7 +2206,7 @@ async function checkPreflightRules(app) {
   })()`)
   const clipped = await htmlReport('<meta name="robots" content="' + 'follow,'.repeat(291) + 'ab, noindexable">')
   assert.equal(clipped.snapshot.Robots[0], 'Neověřeno', 'a clipped token cannot establish noindex')
-  const big = await htmlReport('<html lang="cs"><title>T</title><link rel="canonical" href="?page=2&access_token=secret"><meta name="viewport" content="width=device-width"><meta property="og:title" content="T"><h2>Úvod</h2><h1><img alt="Produkt"></h1><p>body-only</p>' + '<a href="/ok">odkaz</a>'.repeat(300))
+  const big = await htmlReport('<html lang="cs"><title>T</title><link rel="canonical" href="?page=2&access_token=secret&api_key=private&X-Amz-Signature=signed#section"><meta name="viewport" content="width=device-width"><meta property="og:title" content="T"><h2>Úvod</h2><h1><img alt="Produkt"></h1><p>body-only</p>' + '<a href="/ok">odkaz</a>'.repeat(300))
   for (const name of ['H1','Hierarchie H1–H6','Prázdné nadpisy','Robots','Canonical','Viewport','Jazyk dokumentu','og:title']) assert.equal(big.snapshot[name][0], 'V pořádku', name)
   assert.equal(big.snapshot.Canonical[1], 'https://preview.test/page?page=2')
   assert.equal(big.snapshot.Description[0], 'Varování')
@@ -3297,7 +3297,7 @@ async function checkXray(app, panelView) {
     (await text()).includes('chybí snímek') && await evaluate(inspector,`document.querySelector('${module} header button').disabled===false`),'reload clears evidence only')
   assert.deepEqual(await settings(), configured, 'same-tab reload preserves profile, purpose and O2 configuration')
   await evaluate(target, `document.documentElement.lang='cs';document.head.insertAdjacentHTML('beforeend',
-    '<link rel="canonical" href="?page=2&access_token=secret"><meta name="viewport" content="width=device-width"><meta property="og:title" content="Fixture">');
+    '<link rel="canonical" href="?page=2&access_token=secret&api_key=private&X-Amz-Signature=signed#section"><meta name="viewport" content="width=device-width"><meta property="og:title" content="Fixture">');
     document.body.insertAdjacentHTML('beforeend','<h1>Fixture</h1>'+'<a href="/valid">link</a>'.repeat(300))`)
   await recheck()
   await until(async () => (await text()).includes('částečný sběr') && (await text()).includes('Robots · V pořádku'), 'complete robots on page with 300 links')

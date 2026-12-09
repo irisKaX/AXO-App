@@ -81,7 +81,9 @@ export function storableCanonical(value: string, finalUrl?: string) {
   let redirectQuery = ''
   try { redirectQuery = finalUrl ? new URL(finalUrl).search : '' } catch { /* no final address */ }
   if (url.search && url.search === redirectQuery) url.search = ''
-  const secrets = Array.from(url.searchParams.keys()).filter((name) => secretParameter.test(name))
+  const secrets = Array.from(url.searchParams.keys()).filter(name =>
+    secretParameter.test(name.replace(/[-_.]/g, '')) ||
+    /(?:^|[-_.])(?:sig|signature|auth|jwt|sid|session|code|privatekey|accesskey)(?:$|[-_.])/i.test(name))
   for (const name of secrets) url.searchParams.delete(name)
   return url.href
 }
