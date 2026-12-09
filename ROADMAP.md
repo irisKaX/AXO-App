@@ -23,7 +23,7 @@ Codex implementuje frontend a migraci; Claude technickou architekturu, data a Br
 2. Side Panel – zobrazení společných dat.
 3. Page Inspector – detail jedné URL a sjednocení analytických nástrojů.
 4. X-Ray – [#20](https://github.com/irisKaX/AXO-App/issues/20), vizualizace společných dat přímo na webu; pět vrstev, toolbar a detail v Side Panelu. UX/rozsah i zahájení schváleny 9. 12. 2026; implementováno, opravy CI PASS; čeká na cílené re-review Claude.
-5. Preflight – kontrola společných dat podle pravidel.
+5. Preflight – [#22](https://github.com/irisKaX/AXO-App/issues/22), kontrola společných dat podle pravidel. UX a funkční rozsah schváleny Iris 9. 12. 2026; implementaci nezahajovat bez dalšího souhlasu.
 
 AXO 0.4 rozšíří stejnou službu o hromadnou indexaci, nikoli nový nezávislý systém sběru. Podrobnosti viz DECISIONS.md. Etapa 0.2 dokončena a převzata 8. 12. 2026; Iris schválila zahájení 0.3 a Collector Foundation. Další etapy čekají na samostatné schválení.
 
@@ -43,4 +43,6 @@ Po dokončení #16 Side Panel naplánovat sjednocení samostatných analytickýc
 
 - **#18 Page Inspector:** finální revize `fdeddbc`, push/PR CI a finální Claude review PASS, obě P3 opraveny. Iris převzala 9. 12. 2026, PR #19 sloučen do axo-0.3 (`16b8fde`). Integrační CI: [48279824062](https://github.com/irisKaX/AXO-App/actions/runs/48279824062): PASS. AXO 0.3: 3/5 (60 %), X-Ray následně schválen k implementaci; Preflight nezahajovat. Před vydáním prověřit nestabilitu nativního CI. Viz #18.
 
-- **#20 X-Ray:** [PR #21](https://github.com/irisKaX/AXO-App/pull/21) otevřen do axo-0.3. [Review Claude](https://github.com/irisKaX/AXO-App/issues/20#issuecomment-7548947736) na `29ad70c` FAIL (P1, P2, tři P3). Codex doložil všech pět oprav na `0286ee9` ([handoff](https://github.com/irisKaX/AXO-App/issues/20#issuecomment-7549236768)); push/PR CI PASS (48289241793, 48289251338). Čeká na cílené re-review Claude a následně převzetí Iris; nepřevzato. Živý O2/CMS a uživatelský test neověřeny. Preflight nezahajovat.
+- **#20 X-Ray:** převzato Iris, PR #21 merge do `axo-0.3` (`997ed80`), head `0286ee9`, push/PR CI a Claude re-review PASS. P3 dialog jako technický dluh. Viz #20. 4/5 etap (80 %).
+
+- **#22 Preflight:** UX a funkční rozsah schváleny 9. 12. 2026. Implementace nezahájena a neautorizována. Viz [#22](https://github.com/irisKaX/AXO-App/issues/22).
