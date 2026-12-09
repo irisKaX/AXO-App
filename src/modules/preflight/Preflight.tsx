@@ -74,9 +74,9 @@ export function Preflight({ page, url, hasQuery, tabId, analyze }: Props) {
           return rows.length > 0 && <details className="widget" key={group}><summary className="cursor-pointer font-semibold">{group} · {rows.length}</summary>
             <ul className="space-y-3">{rows.map((f,i) => <li className="break-words" key={i}><strong>{f.title} · {f.status}</strong>
               <p>{f.evidence}</p><p>{f.reason}</p><p>{f.advice}</p>
-              <a className="underline" href={'#/inspector?' + new URLSearchParams({
+              {f.section && <a className="underline" href={'#/inspector?' + new URLSearchParams({
                 ...(tabId === undefined ? {} : {tab:String(tabId)}), detail:f.section, ...(saved ? {source:saved.method} : {}),
-              })}>Page Inspector · {f.section}</a></li>)}</ul></details>
+              })}>Page Inspector · {f.section}</a>}</li>)}</ul></details>
         })}</>}
     </>}
   </section>

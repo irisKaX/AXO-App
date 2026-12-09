@@ -3,8 +3,8 @@ import type { Collection } from '../../core/collector/collector'
 
 export const statuses = ['Chyba', 'Varování', 'V pořádku', 'Neověřeno'] as const
 type Status = typeof statuses[number]
-export type InspectorSection = 'SEO' | 'Headings' | 'Structured Data' | 'Links' | 'Images' | 'Social' | 'Overview'
-export type Finding = { category: string; title: string; status: Status; evidence: string; reason: string; advice: string; section: InspectorSection }
+export type InspectorSection = 'SEO' | 'Headings' | 'Structured Data' | 'Links' | 'Images' | 'Social'
+export type Finding = { category: string; title: string; status: Status; evidence: string; reason: string; advice: string; section?: InspectorSection }
 export type Profile = 'CMS Preview' | 'Live Web'
 export type Purpose = 'unknown' | 'indexed' | 'private'
 export type O2Rules = { avoid: string; required: string; urlPrefix: string }
@@ -13,7 +13,7 @@ type Evidence = Pick<Collection, 'url' | 'title' | 'description' | 'canonical' |
 export function checkPage(data: Evidence, complete: boolean, profile: Profile, purpose: Purpose, o2?: O2Rules): Finding[] {
   const findings: Finding[] = []
   let category = 'SEO'
-  let section: InspectorSection = 'SEO'
+  let section: InspectorSection | undefined = 'SEO'
   const ok = 'V pořádku', unknown = 'Neověřeno', warn = 'Varování', error = 'Chyba'
   function add(title: string, status: Status, evidence: string, reason: string, advice: string) {
     findings.push({ category, section, title, status, evidence, reason, advice })
@@ -106,7 +106,7 @@ export function checkPage(data: Evidence, complete: boolean, profile: Profile, p
       'Sdílecí náhled používá tento údaj.', 'Zkontrolujte hodnotu v náhledu sdílení.')
   }
 
-  category = 'Přístupnost'; section = 'Overview'
+  category = 'Přístupnost'; section = undefined
   if (d) field('Jazyk dokumentu', d.lang, error, 'Čtečky používají jazyk dokumentu pro výslovnost.', 'Nastavte lang odpovídající obsahu.')
   else add('Jazyk dokumentu', unknown, 'Jazyk není součástí evidence.', 'Starší sběr jazyk neukládal.', 'Spusťte novou kontrolu.')
   add('Klávesnice a fokus', unknown, 'Interakce nebyly testovány.', 'Pořadí fokusu vyžaduje průchod stránkou.', 'Projděte interaktivní prvky klávesnicí.')
