@@ -8,6 +8,14 @@ export function useCurrentPage(inspecting: boolean, initialTab?: number) {
   const [selection, setSelection] = useState<PageSelection | null>(null)
   const [subject, setSubject] = useState<PageSelection | null>(() =>
     initialTab === undefined ? null : { kind: 'tab', tabId: initialTab })
+  const [routeTab, setRouteTab] = useState(initialTab)
+  if (routeTab !== initialTab) {
+    setRouteTab(initialTab)
+    if (initialTab !== undefined && (subject?.kind !== 'tab' || subject.tabId !== initialTab)) {
+      setSubject({ kind: 'tab', tabId: initialTab })
+      setSelection(null)
+    }
+  }
   function selectPage(source: PageSelection) {
     setSubject(source)
     setSelection(inspecting ? null : source)
@@ -43,6 +51,6 @@ export function useCurrentPage(inspecting: boolean, initialTab?: number) {
     : 'Neznámý stav' as const
 
   const pendingPage = !inspecting && !selection && url ? { url, analyze } : undefined
-  return { selectPage, analyze, hasQuery, tabs, port, url, indexStatus, access,
+  return { selectPage, analyze, tabId: selectedTab?.id, hasQuery, tabs, port, url, indexStatus, access,
     page: { connection: status, access, selected: Boolean(selection), pendingPage, reading, capture } }
 }

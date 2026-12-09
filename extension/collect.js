@@ -1,3 +1,4 @@
+import { countLink, documentDiagnostics, imageDiagnostics } from '../src/core/collector/diagnostics'
 import { componentsOf } from '../src/core/domains/inspect'
 import { adapterFor } from '../src/core/domains'
 
@@ -273,6 +274,7 @@ export async function collectMetadata(expectedUrl, bindings) {
     }
   }
 
+  const diagnostics = documentDiagnostics(document)
   const structured = collect('script[type="application/ld+json" i]', (element) => {
     const source = element.textContent ?? ''
     if (source.length > 200000) {
@@ -286,6 +288,7 @@ export async function collectMetadata(expectedUrl, bindings) {
       })
       return JSON.stringify(data)
     } catch {
+      diagnostics.invalidJson++
       return ''
     }
   }, 20).filter(Boolean)
@@ -351,17 +354,23 @@ export async function collectMetadata(expectedUrl, bindings) {
     }
   })
 
-  const linkDetails = collect('a[href]', (element) => bind(element, {
-    url: httpUrl(element.getAttribute('href')),
-    anchor: element.closest('form, [contenteditable]') ? '' : text(element.textContent, 256),
-    rel: text(element.getAttribute('rel'), 128), target: text(element.getAttribute('target'), 64),
-  })).filter(link => link.url)
+  const linkDetails = collect('a[href]', (element) => {
+    const href = element.getAttribute('href') ?? ''
+    countLink(diagnostics, href, document.baseURI)
+    return bind(element, {
+      url: httpUrl(href),
+      anchor: element.closest('form, [contenteditable]') ? '' : text(element.textContent, 256),
+      rel: text(element.getAttribute('rel'), 128), target: text(element.getAttribute('target'), 64),
+    })
+  }).filter(link => link.url)
 
   const components = componentElements ? componentsOf(document, location.hostname, {
     elements: componentElements, limit: maxItems + 1, bind: (row, element) => bindings?.set(row, element),
   }) : undefined
   if (components && components.length > maxItems) truncated = true
   return {
+    diagnostics: { ...diagnostics, images: imageDiagnostics(images),
+      layout: { width: document.documentElement.clientWidth, content: document.documentElement.scrollWidth } },
     ...(components ? { components: components.slice(0, maxItems) } : {}),
     url: httpUrl(location.href),
     // The query is removed from url; this only says whether one existed, so pages that differ only by
@@ -375,7 +384,9 @@ export async function collectMetadata(expectedUrl, bindings) {
       name: text(element.getAttribute('name')), content: text(element.getAttribute('content')),
     })).filter(({ name }) => /^(robots|[\w-]*bot[\w-]*|slurp|baiduspider|yandex)$/i.test(name)),
     headings: collect('h1,h2,h3,h4,h5,h6', (element) => bind(element, {
-      level: Number(element.tagName[1]), text: element.closest('form, [contenteditable]')
+      level: Number(element.tagName[1]),
+      ...(element.closest('form, [contenteditable]') ? { textUnavailable: true } : {}),
+      text: element.closest('form, [contenteditable]')
         ? '' : text(/** @type {HTMLElement} */ (element).innerText),
     })),
     links: linkDetails.map(link => link.url), linkDetails,

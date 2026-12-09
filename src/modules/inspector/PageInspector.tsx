@@ -13,7 +13,7 @@ import { StructuredData } from '../../tools/seo/StructuredData'
 
 const sections = ['Overview', 'SEO', 'Headings', 'Structured Data', 'Social', 'Links', 'Images', 'Assets', 'Components'] as const
 type Section = typeof sections[number]
-type Props = { page: PageCaptureProps; url: string; hasQuery?: boolean; analyze: () => void; onImageHost: (host: HTMLDivElement | null) => void }
+type Props = { detail: string | null; source: string | null; tabId?: number; page: PageCaptureProps; url: string; hasQuery?: boolean; analyze: () => void; onImageHost: (host: HTMLDivElement | null) => void }
 
 export function PageInspector(props: Props) {
   const { page, url } = props
@@ -25,18 +25,19 @@ export function PageInspector(props: Props) {
       <h1 className="text-xl font-semibold">Page Inspector</h1>
       <button className="nav-item border disabled:opacity-50" disabled={!allowed || page.reading}
         onClick={props.analyze}>{page.reading ? 'Probíhá analýza…' : 'Analyzovat'}</button>
+      <a className="underline" href={'#/preflight' + (props.tabId === undefined ? '' : '?tab=' + props.tabId)}>Preflight</a>
     </header>
     {!url && <p>Vyberte webovou kartu nebo zadejte adresu v horní URL liště.</p>}
     {page.connection.label !== 'Connected' && <p role="status">AXO Data Bridge · {page.connection.label}</p>}
     {url && <AccessNotice access={page.access} origins={requiredOrigins}>Pro analýzu povolte přístup k webu</AccessNotice>}
     {failure && <p role="alert">{failure.error}</p>}
-    {allowed && <InspectorEvidence key={JSON.stringify([url, props.hasQuery])} {...props} />}
+    {allowed && <InspectorEvidence key={JSON.stringify([props.tabId,url,props.hasQuery,props.detail,props.source])} {...props} />}
   </section>
 }
 
-function InspectorEvidence({ url, hasQuery, page, onImageHost }: Props) {
-  const [section, select] = useState<Section>('Overview')
-  const [source, setSource] = useState('latest')
+function InspectorEvidence({ url, hasQuery, page, onImageHost, detail, source: initialSource }: Props) {
+  const [section, select] = useState<Section>(sections.find(s => s === detail) ?? 'Overview')
+  const [source, setSource] = useState(initialSource ?? 'latest')
   const [stored, setStored] = useState<PageEvidence>()
   const [error, setError] = useState(false)
   const result = page.capture && 'data' in page.capture ? page.capture : undefined

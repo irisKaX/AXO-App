@@ -1,3 +1,4 @@
+import { countLink, documentDiagnostics } from './diagnostics'
 import type { Section, StoredPage } from '../data/database'
 import { secretParameter } from '../data/identity'
 
@@ -162,6 +163,7 @@ export function servedFields(document: Document, baseUrl: string) {
   }
   const meta = (name: string) => text(document.head?.querySelector(`meta[name="${name}" i]`)?.getAttribute('content'))
 
+  const diagnostics = documentDiagnostics(document)
   const structured = all('script[type="application/ld+json" i]', (element) => {
     const source = element.textContent ?? ''
     if (source.length > 200000) {
@@ -183,19 +185,24 @@ export function servedFields(document: Document, baseUrl: string) {
         }
       }))
     } catch {
+      diagnostics.invalidJson++
       return ''
     }
   }, 20).filter(Boolean)
 
-  const linkDetails = all('a[href]', (element) => ({
-    url: httpUrl(element.getAttribute('href')),
-    anchor: element.closest('form, [contenteditable]') ? '' : text(element.textContent, 256),
-    rel: text(element.getAttribute('rel'), 128), target: text(element.getAttribute('target'), 64),
-  })).filter(link => link.url)
+  const linkDetails = all('a[href]', (element) => {
+    const href = element.getAttribute('href') ?? ''
+    countLink(diagnostics, href, baseUrl)
+    return {
+      url: httpUrl(href),
+      anchor: element.closest('form, [contenteditable]') ? '' : text(element.textContent, 256),
+      rel: text(element.getAttribute('rel'), 128), target: text(element.getAttribute('target'), 64),
+    }
+  }).filter(link => link.url)
 
   const title = text(document.title)
   return {
-    title,
+    diagnostics, title,
     metaTitle: meta('title') || title,
     description: meta('description'),
     canonical: httpUrl(document.head?.querySelector('link[rel~="canonical" i]')?.getAttribute('href')),
@@ -203,7 +210,9 @@ export function servedFields(document: Document, baseUrl: string) {
       name: text(element.getAttribute('name')), content: text(element.getAttribute('content')),
     })).filter(({ name }) => robotsName.test(name)),
     headings: all('h1,h2,h3,h4,h5,h6', (element) => ({
-      level: Number(element.tagName[1]), text: element.closest('form, [contenteditable]') ? '' : text(element.textContent),
+      level: Number(element.tagName[1]),
+      ...(element.closest('form, [contenteditable]') ? { textUnavailable: true } : {}),
+      text: element.closest('form, [contenteditable]') ? '' : text(element.textContent),
     })),
     links: linkDetails.map(link => link.url), linkDetails,
     openGraph: all('head meta[property^="og:" i], head meta[name^="og:" i]', (element) => {
