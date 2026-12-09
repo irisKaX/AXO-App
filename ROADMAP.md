@@ -1,6 +1,6 @@
 # AXO Roadmap
 
-Stav 8. 12. 2026. Skutečné dokončení pouze podle doložených výsledků.
+Stav 9. 12. 2026. Skutečné dokončení pouze podle doložených výsledků.
 
 | Verze | Milník | Rozsah |
 |---|---|---|
@@ -14,7 +14,7 @@ Stav 8. 12. 2026. Skutečné dokončení pouze podle doložených výsledků.
 | 0.8 | Autonomous | Pravidelné skeny přes AXO Collector, monitoring, notifikace, Ask AXO |
 | 1.0 | Web Editor OS | Integrovaná nativní Chrome extension |
 
-AXO 0.2: #1–#6 uzavřeny. Aktuální AXO 0.3: [#13 hlavní checklist](https://github.com/irisKaX/AXO-App/issues/13), [#14 Collector Foundation](https://github.com/irisKaX/AXO-App/issues/14) dokončeno, [#16 Side Panel](https://github.com/irisKaX/AXO-App/issues/16) implementováno (Codex), CI PASS, čeká na cílené review a převzetí, větev axo-0.3.
+AXO 0.2: #1–#6 uzavřeny. Aktuální AXO 0.3: [#13 hlavní checklist](https://github.com/irisKaX/AXO-App/issues/13), [#14 Collector Foundation](https://github.com/irisKaX/AXO-App/issues/14) dokončeno, [#16 Side Panel](https://github.com/irisKaX/AXO-App/issues/16) převzato Iris 9. 12. 2026, integrováno do axo-0.3; 2/4 etap (50 %). Další etapa zatím neschválena.
 Codex implementuje frontend a migraci; Claude technickou architekturu, data a Bridge. Design odložen. Pořadí upravovat podle schválených výsledků. Žádná automatická změna rozsahu.
 
 ### Pořadí AXO 0.3 (schváleno Iris 8. 12. 2026)
@@ -30,7 +30,7 @@ AXO 0.4 rozšíří stejnou službu o hromadnou indexaci, nikoli nový nezávisl
 
 Po dokončení #16 Side Panel naplánovat sjednocení samostatných analytických Tools do jednoho detailu stránky (Page Inspector) nad stejným Collectorem a vhodnými sdílenými komponentami. Zachovat funkční paritu, do převzetí neodstraňovat původní vstupy. Konkrétní rozsah, pořadí vůči X-Ray/Preflight a zahájení vyžadují samostatné schválení Iris. Aktuální čtyři etapy 0.3 a rozsah #16 se zatím nemění. Podrobnosti viz PRODUCT_VISION.md a DECISIONS.md.
 
-## Stav implementace – 8. 12. 2026
+## Stav implementace – 9. 12. 2026
 
 - **#2 Application Foundation:** implementováno ve větvi [axo-0.2](https://github.com/irisKaX/AXO-App/tree/axo-0.2), commit [e3bb40a](https://github.com/irisKaX/AXO-App/commit/e3bb40a636b33adbf972543ef144d56033300847). Shell, hash routing, hlavní navigace, Core/Tools, přenesené nástroje a základ sdílených služeb. Build i [integrační kontroly v Chromu](https://github.com/irisKaX/AXO-App/actions/runs/47805483021) prošly; schváleno Iris. Bez přepnutí produkce.
 - **#3 Dashboard Foundation:** d58f417, CI a nezávislé QA preview PASS, schváleno Iris a integrováno [PR #7](https://github.com/irisKaX/AXO-App/pull/7) do axo-0.2 (fbc33be). Budoucí moduly označené V přípravě.
@@ -38,4 +38,4 @@ Po dokončení #16 Side Panel naplánovat sjednocení samostatných analytickýc
 - **#5 Extension Foundation:** 065acf6, CI a nezávislé review PASS; schváleno Iris 8. 12. 2026, PR #9 integrován do axo-0.2 (2c1a876).
 - **#6 Core Integration:** 2b10e00, CI a nezávislé review PASS; schváleno Iris 8. 12. 2026, PR #10 integrován do axo-0.2 (34f1a1b). Všech pět vývojových etap převzato; souhrn před exportem (PR #11, 2093136, merge 50d65ea), nasazení preview a funkční uživatelský test Iris PASS. Dot QA není povinné. Dot QA také PASS. Iris zvolila čistou instalaci bez migrace. [Release PR #12](https://github.com/irisKaX/AXO-App/pull/12) sloučen do main (a88b11d); [Pages CI PASS po opakování](https://github.com/irisKaX/AXO-App/actions/runs/48040783020). Ručně spuštěná [publikace 48044557024](https://github.com/irisKaX/AXO-App/actions/runs/48044557024) PASS; [v0.6.0](https://github.com/irisKaX/AXO-App/releases/tag/v0.6.0) vydáno. Iris potvrdila instalaci, nativní spuštění a funkční zkoušku PASS 8. 12. 2026. Milník AXO 0.2 dokončen, #6 a #1 uzavřeny. AXO 0.1 zachováno pro návrat.
 - **#14 Collector Foundation:** ffd78e5, CI a nezávislé cílené review PASS; schváleno Iris 8. 12. 2026, PR #15 integrován do axo-0.3 (286407b), issue uzavřeno. Známá omezení viz #14.
-- **#16 Side Panel:** `b6dd608`, [PR #17](https://github.com/irisKaX/AXO-App/pull/17) otevřený do axo-0.3; implementace Codexem, [push CI](https://github.com/irisKaX/AXO-App/actions/runs/48083345787) a [PR CI](https://github.com/irisKaX/AXO-App/actions/runs/48083358266) PASS včetně nativního panelu v Chrome. Čeká na cílené nezávislé review Claude a následné převzetí Iris; omezení viz #16. AXO 0.3: 1/4 etap převzato; stabilní v0.6.0 beze změny.
+- **#16 Side Panel:** finální revize `dbda3df`, [push CI](https://github.com/irisKaX/AXO-App/actions/runs/48262807435), [PR CI](https://github.com/irisKaX/AXO-App/actions/runs/48262815220) a [cílené review Claude](https://github.com/irisKaX/AXO-App/issues/16#issuecomment-7545649719) PASS. Iris převzala 9. 12. 2026 na základě technického ověření; [PR #17](https://github.com/irisKaX/AXO-App/pull/17) sloučen do axo-0.3 (`89a1671`), [integrační CI](https://github.com/irisKaX/AXO-App/actions/runs/48268672856) PASS včetně nativního panelu a screenshotů. Omezení viz #16; samostatný uživatelský funkční test neproveden. AXO 0.3: 2/4 etap převzato; žádná další etapa bez souhlasu Iris. Stabilní v0.6.0 beze změny.
