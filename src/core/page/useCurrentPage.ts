@@ -25,7 +25,7 @@ export function useCurrentPage(inspecting: boolean, initialTab?: number) {
   }
   const [addressRevision, setAddressRevision] = useState(0)
   const { status, tabs, capture, port, access, reading } = useBridge(selection, inspecting ? () => setSelection(null) : undefined, id => {
-    if (subject?.kind === 'tab' && subject.tabId === id) setAddressRevision(n => n + 1)
+    if (subject?.kind === 'tab' && (id === undefined || subject.tabId === id)) setAddressRevision(n => n + 1)
   })
   const configurationKey = JSON.stringify([subject, addressRevision])
   const selectedTab = subject?.kind === 'tab' ? tabs.find((tab) => tab.id === subject.tabId) : undefined

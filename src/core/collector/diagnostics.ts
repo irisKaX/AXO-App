@@ -4,7 +4,7 @@ export type Area = 'title' | 'description' | 'canonical' | 'robots' | 'headings'
 
 // Counts retain evidence that normalization intentionally removes, without retaining raw targets or invalid JSON.
 export function documentDiagnostics(document: Document) {
-  const lang = document.documentElement.lang.trim()
+  const lang = (document.documentElement.getAttribute('lang') ?? '').trim()
   const viewport = (document.head?.querySelector('meta[name="viewport" i]')?.getAttribute('content') ?? '').trim()
   const incomplete: Area[] = []
   if (lang.length > 80) incomplete.push('lang')
@@ -41,10 +41,20 @@ export function canonicalOf(document: Document, base: string, d: ReturnType<type
   return safe ?? ''
 }
 
+// Drop a truncated directive's trailing token: a clipped "noindexable" must not become "noindex".
+export function robotsContent(value: string | null, text: (value: string | null, limit?: number) => string) {
+  const prefix = text(value, 2048)
+  if (prefix.length < 2048) return prefix
+  const next = text(value, 2049)[2048]
+  if (!next || /[,\s]/.test(next)) return prefix
+  return prefix.replace(/[^,\s]+$/, '')
+}
+
 export function headingName(element: Element, text: string) {
   if (text.trim()) return text
   return Array.from(element.querySelectorAll('img[alt]'))
     .filter(img => !img.closest('form, [contenteditable], [hidden], [aria-hidden="true"]'))
+    .filter(img => !element.ownerDocument.defaultView || img.checkVisibility({ checkVisibilityCSS: true }))
     .map(img => img.getAttribute('alt')).join(' ').trim()
 }
 

@@ -1,4 +1,4 @@
-import { altDiagnostics, canonicalOf, countLink, documentDiagnostics, hasImageSource, headingName, trackAreas } from '../src/core/collector/diagnostics'
+import { altDiagnostics, canonicalOf, countLink, documentDiagnostics, hasImageSource, headingName, robotsContent, trackAreas } from '../src/core/collector/diagnostics'
 import { componentsOf } from '../src/core/domains/inspect'
 import { adapterFor } from '../src/core/domains'
 
@@ -35,7 +35,8 @@ export async function collectMetadata(expectedUrl, bindings) {
       url.password = ''
       url.search = ''
       url.hash = ''
-      return url.href.length <= 2048 ? url.href : ''
+      if (url.href.length > 2048) { cuts++; return '' }
+      return url.href
     } catch {
       return ''
     }
@@ -389,7 +390,7 @@ export async function collectMetadata(expectedUrl, bindings) {
     description: measure('description', () => meta('description')),
     canonical,
     robots: measure('robots', () => collect('head meta[name][content]', (element) => ({
-      name: text(element.getAttribute('name')), content: text(element.getAttribute('content')),
+      name: text(element.getAttribute('name')), content: robotsContent(element.getAttribute('content'), text),
     })).filter(({ name }) => /^(robots|[\w-]*bot[\w-]*|slurp|baiduspider|yandex)$/i.test(name))),
     headings: measure('headings', () => collect('h1,h2,h3,h4,h5,h6', (element) => bind(element, {
       level: Number(element.tagName[1]),

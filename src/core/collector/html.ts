@@ -1,4 +1,4 @@
-import { altDiagnostics, canonicalOf, countLink, documentDiagnostics, hasImageSource, headingName, trackAreas } from './diagnostics'
+import { altDiagnostics, canonicalOf, countLink, documentDiagnostics, hasImageSource, headingName, robotsContent, trackAreas } from './diagnostics'
 import type { Section, StoredPage } from '../data/database'
 import { secretParameter } from '../data/identity'
 
@@ -151,7 +151,8 @@ export function servedFields(document: Document, baseUrl: string) {
       url.password = ''
       url.search = ''
       url.hash = ''
-      return url.href.length <= 2048 ? url.href : ''
+      if (url.href.length > 2048) { cuts++; return '' }
+      return url.href
     } catch {
       return ''
     }
@@ -211,7 +212,7 @@ export function servedFields(document: Document, baseUrl: string) {
     description: measure('description', () => meta('description')),
     canonical,
     robots: measure('robots', () => all('head meta[name][content]', (element) => ({
-      name: text(element.getAttribute('name')), content: text(element.getAttribute('content')),
+      name: text(element.getAttribute('name')), content: robotsContent(element.getAttribute('content'), text),
     })).filter(({ name }) => robotsName.test(name))),
     headings: measure('headings', () => all('h1,h2,h3,h4,h5,h6', (element) => ({
       level: Number(element.tagName[1]),

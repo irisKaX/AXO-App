@@ -2204,6 +2204,8 @@ async function checkPreflightRules(app) {
     return {snapshot:report(), indexed:report(preflightRules.indexedText(record,page)),
       stale:report(preflightRules.indexedText(record,{...page,fetchedAt:2}))}
   })()`)
+  const clipped = await htmlReport('<meta name="robots" content="' + 'follow,'.repeat(291) + 'ab, noindexable">')
+  assert.equal(clipped.snapshot.Robots[0], 'Neověřeno', 'a clipped token cannot establish noindex')
   const big = await htmlReport('<html lang="cs"><title>T</title><link rel="canonical" href="?page=2&access_token=secret"><meta name="viewport" content="width=device-width"><meta property="og:title" content="T"><h2>Úvod</h2><h1><img alt="Produkt"></h1><p>body-only</p>' + '<a href="/ok">odkaz</a>'.repeat(300))
   for (const name of ['H1','Hierarchie H1–H6','Prázdné nadpisy','Robots','Canonical','Viewport','Jazyk dokumentu','og:title']) assert.equal(big.snapshot[name][0], 'V pořádku', name)
   assert.equal(big.snapshot.Canonical[1], 'https://preview.test/page?page=2')
@@ -3311,9 +3313,12 @@ async function checkXray(app, panelView) {
   await evaluate(inspector, `document.querySelector('${module} a[href*="detail=Headings"]').click()`)
   await until(() => evaluate(inspector,`document.querySelector('[aria-label="Page Inspector"] article h2')?.textContent==='Headings' && document.body.textContent.includes('Updated Preflight heading')`), 'finding opens matching Inspector detail')
   await evaluate(inspector, `document.querySelector('[aria-label="Page Inspector"] a[href*=preflight]').click()`)
+  await until(async () => (await text()).includes('Fresh Preflight title'), 'Preflight reopened')
+  await selectSetting(0,'Live Web')
   await evaluate(target, "history.pushState(null,'','?q=third')")
   await until(async () => (await text()).includes('chybí snímek') && !(await text()).includes('Fresh Preflight title'), 'same-path query navigation invalidates the report')
   assert.equal(await evaluate(inspector, `document.querySelectorAll('${module} details').length`), 0)
+  assert.deepEqual(await settings(), ['CMS Preview',false], 'changing query discards prior context configuration')
   const otherTab = await settle(app, `chrome.tabs.query({}).then(ts => ts.find(t => t.id !== ${id} && t.url?.startsWith(${JSON.stringify(fixture)})).id)`)
   await evaluate(inspector, `location.hash = '#/preflight?tab=${otherTab}'`)
   await until(async () => (await text()).includes(fixture) && !(await text()).includes('Fresh Preflight title'), 'switching tab deep links isolates the report')

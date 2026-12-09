@@ -43,6 +43,8 @@ export function checkPage(data: Evidence, complete: boolean, profile: Profile, p
   const canonical = pageAddress(data.canonical)
   const crossOrigin = canonical && canonical.origin !== new URL(data.url).origin
   if (data.diagnostics?.canonicalInvalid || (data.canonical && !canonical)) add('Canonical', error, 'Neplatná webová adresa.', 'Canonical má označit webovou stránku.', 'Opravte adresu v šabloně.')
+  else if (!data.canonical && data.diagnostics?.canonicalInvalid === undefined) add('Canonical', unknown,
+    'Starší snímek nerozlišuje chybějící a neplatnou deklaraci.', 'Deklaraci nelze určit.', 'Zopakujte kontrolu.')
   else if (crossOrigin && profile === 'Live Web') add('Canonical', warn, data.canonical, 'Canonical odkazuje na jiný web.', 'Potvrďte záměr konsolidace.')
   else field('canonical', 'Canonical', data.canonical, warn, 'Canonical určuje preferovanou adresu. V preview může mířit na produkci.', 'Ověřte preferovanou veřejnou URL.')
   const directives = data.robots.filter(r => /^(robots|googlebot)$/i.test(r.name))
@@ -65,7 +67,7 @@ export function checkPage(data: Evidence, complete: boolean, profile: Profile, p
     warn, 'Vzestup o více úrovní může narušit orientaci.', 'Projděte pořadí nadpisů v Inspectoru.')
   const blank = data.headings.filter(h => !h.text.trim())
   const confirmed = blank.filter(h => !h.textUnavailable).length
-  const unknownBlanks = blank.length > 0 && (!data.diagnostics || confirmed === 0)
+  const unknownBlanks = blank.length > 0 && (!data.diagnostics?.incomplete || confirmed === 0)
   count('headings', 'Prázdné nadpisy', unknownBlanks ? undefined : confirmed,
     warn, 'Nadpis potřebuje čitelný název. Chráněný text Collector nečte.', 'Zkontrolujte text nadpisů.')
 
