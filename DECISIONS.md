@@ -36,4 +36,4 @@ Nová rozhodnutí zapisovat s datem a odkazem na relevantní issue nebo PR. Hist
 
 - 9. 12. 2026: Iris 9. 12. 2026 schválila UX a funkční rozsah Page Inspectoru: lokální levá navigace, společná URL lišta, jeden explicitní sběr a přepínání sekcí, Dashboard/Side Panel vstup, zdroj/čas/úplnost, zachování parity a starých vstupů do schválení. Detailní kritéria v #18. Zahájení implementace čeká na výslovný souhlas. Viz [#18](https://github.com/irisKaX/AXO-App/issues/18).
 
-- 9. 12. 2026: Iris 9. 12. 2026 výslovně schválila zahájení implementace Page Inspectoru #18 prostřednictvím Codexu. Schválený rozsah beze změny, PR do axo-0.3, bez merge, stabilní release a další etapy beze změny. Codex má převzít úkol a doložit handoff; spuštění agenta zatím nepotvrzeno. Viz [#18](https://github.com/irisKaX/AXO-App/issues/18).
+- 9. 12. 2026: Iris 9. 12. 2026 výslovně schválila zahájení implementace Page Inspectoru #18 prostřednictvím Codexu. Schválený rozsah beze změny, PR do axo-0.3, bez merge, stabilní release a další etapy beze změny. Codex má převzít úkol a doložit handoff; převzetí potvrzeno komentářem v #18. Viz [#18](https://github.com/irisKaX/AXO-App/issues/18).
