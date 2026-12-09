@@ -156,7 +156,7 @@ await new Promise((done) => server.listen(0, '127.0.0.1', done))
 const fixture = `http://127.0.0.1:${server.address().port}`
 const profile = await mkdtemp(join(tmpdir(), 'axo-browser-'))
 const browser = spawn(process.env.AXO_CHROME || 'google-chrome', [
-  ...(process.env.AXO_SCREENSHOT_ONLY ? ['--window-size=1000,700'] : ['--headless']), '--no-sandbox', '--disable-gpu', '--disable-background-networking',
+  ...((process.env.AXO_SCREENSHOT_ONLY || process.env.AXO_PANEL_ONLY) ? ['--window-size=1000,700'] : ['--headless']), '--no-sandbox', '--disable-gpu', '--disable-background-networking',
   '--no-first-run', '--no-proxy-server', '--remote-debugging-pipe',
   '--enable-unsafe-extension-debugging', `--user-data-dir=${profile}`, 'about:blank',
 ], { stdio: ['ignore', 'ignore', 'inherit', 'pipe', 'pipe'] })
@@ -855,18 +855,17 @@ async function checkColorPicker() {
   console.log('Verified native screen sampling across Chrome windows, formats, automatic and manual clipboard, history and Escape.')
 }
 
-async function checkColorPickerOnTab() {
-  const shortcut = manifest.commands['pick-color'].suggested_key.default
-  assert.equal(shortcut, 'Alt+Shift+C')
+async function bindShortcut(name, shortcut) {
+  assert.equal(manifest.commands[name].suggested_key.default, shortcut)
   const settings = await newPage('chrome://extensions/shortcuts')
   await until(() => evaluate(settings, 'typeof chrome.developerPrivate?.getExtensionsInfo === "function"'), 'Chrome shortcut settings')
-  // Some Chrome versions reserve Alt+Shift+C by default. Assign it in the
+  // Chrome can leave a suggested shortcut unassigned. Assign it in the
   // test profile just as a user would in the extension shortcut settings.
   const { result: binding } = await call('Runtime.evaluate', {
     expression: `(async () => {
       const extensions = await chrome.developerPrivate.getExtensionsInfo({ includeDisabled: true })
       const bridge = extensions.find(extension => extension.name === 'AXO Data Bridge')
-      const command = bridge.commands.find(command => command.name === 'pick-color')
+      const command = bridge.commands.find(command => command.name === ${JSON.stringify(name)})
       if (!command.keybinding) await chrome.developerPrivate.updateExtensionCommand({
         extensionId: bridge.id, commandName: command.name, keybinding: ${JSON.stringify(shortcut)},
       })
@@ -876,8 +875,12 @@ async function checkColorPickerOnTab() {
     awaitPromise: true, returnByValue: true,
   }, settings)
   assert.equal(binding.value, shortcut)
+  await call('Target.closeTarget', { targetId: (await call('Target.getTargetInfo', {}, settings)).targetInfo.targetId })
+}
+
+async function checkColorPickerOnTab() {
+  await bindShortcut('pick-color', 'Alt+Shift+C')
   const targetId = async (session) => (await call('Target.getTargetInfo', {}, session)).targetInfo.targetId
-  await call('Target.closeTarget', { targetId: await targetId(settings) })
 
   const app = await newPage(nativeUrl)
   const target = await newPage(fixture + '/color-fixture?color=114477&scroll')
@@ -2633,7 +2636,7 @@ async function accessPageOpen(extensionId) {
 async function checkSiteAccessHeadless(app, extensionId) {
   assert.equal(manifest.host_permissions, undefined, 'no access to any website by default')
   assert.deepEqual(manifest.optional_host_permissions, ['http://*/*', 'https://*/*'])
-  assert.deepEqual(manifest.permissions, ['tabs', 'scripting', 'activeTab', 'clipboardWrite', 'storage'])
+  assert.deepEqual(manifest.permissions, ['tabs', 'scripting', 'activeTab', 'clipboardWrite', 'sidePanel', 'storage'])
   const other = `http://localhost:${new URL(fixture).port}`
   const subject = await newPage(fixture + '/access-fixture')
   await until(() => evaluate(subject, 'document.title === "Access fixture"'), 'access fixture')
@@ -3020,9 +3023,76 @@ async function checkTransfer() {
   console.log('Verified Pages export, both deletion decisions, edit and sitemap choices, exact native data, preferences, retry, conflict refusal, update and rollback source.')
 }
 
+async function checkSidePanel() {
+  const unpacked = join(profile, 'installed-panel')
+  await mkdir(unpacked)
+  execFileSync('unzip', ['-q', resolve(`AXO-Extension-v${manifest.version}.zip`), '-d', unpacked])
+  assert.equal((await call('Extensions.loadUnpacked', { path: unpacked })).id, bridgeId)
+  await bindShortcut('open-side-panel', 'Alt+Shift+P')
+  const app = await newPage(nativeUrl)
+  await until(() => evaluate(app, 'Boolean(document.querySelector("header nav"))'), 'installed app ready')
+  const subject = await newPage(fixture + '/open')
+  await until(() => evaluate(subject, 'document.title === "Fixture /open"'), 'panel subject ready')
+  await call('Page.bringToFront', {}, subject)
+  await until(() => {
+    try { execFileSync('xdotool', ['search', '--onlyvisible', '--name', 'Fixture /open', 'windowfocus']); return true }
+    catch { return false }
+  }, 'Chrome window shows the panel subject')
+  execFileSync('xdotool', ['key', 'alt+shift+p'])
+  // The docked panel is an extension view, not necessarily a discoverable CDP page target.
+  const panelView = "chrome.extension.getViews().find(view => view.location.pathname === '/app/panel.html')"
+  try {
+    await until(() => evaluate(app, `Boolean(${panelView})`), 'native Side Panel opened via shortcut')
+  } catch (error) {
+    throw new Error(`${error.message}; commands ${JSON.stringify(await settle(app, 'chrome.commands.getAll()'))}; contexts ${JSON.stringify(await settle(app, 'chrome.runtime.getContexts({}).then(list => list.map(c => c.contextType))'))}`)
+  }
+  const inPanel = expression => evaluate(app, `${panelView}.document.${expression}`)
+  const has = text => inPanel(`body?.textContent.includes(${JSON.stringify(text)})`)
+  try {
+    await until(() => has('Povolit přístup'), 'panel requests site permission')
+  } catch (error) { throw new Error(error.message + ' · ' + await inPanel('body.innerText')) }
+  await inPanel('querySelector("[data-access] button").click()')
+  await (await accessPage(bridgeId)).choose('session')
+  await answerChromeDialog(true)
+  await until(() => has('zatím není dostupná evidence'), 'empty panel after grant')
+  await inPanel('querySelector("main button").click()')
+  try {
+    await until(() => has('Rendered heading /open'), 'refresh persisted and displayed DOM evidence')
+  } catch (error) {
+    const { collections } = await readDatabase(app, 'axo', ['collections'])
+    throw new Error(`${error.message}; panel: ${await inPanel('body.innerText')}; stored: ${JSON.stringify(collections.map(r => [r.url, r.data?.title, r.attempt.outcome]))}`)
+  }
+  const addLinks = session => evaluate(session, `document.body.insertAdjacentHTML('beforeend', '<a href="/item">Item</a>'.repeat(251))`)
+  await addLinks(subject)
+  await inPanel('querySelector("main button").click()')
+  await until(() => has('Starší evidence'), 'partial refresh retains older complete evidence')
+  assert(await has('částečná data'))
+  assert(await has('Images · 5'))
+  assert(await has('Výskyty obrázků pro tento sběr nejsou dostupné.'))
+  assert(await has('Seznam assetů pro tento sběr není dostupný.'))
+  assert(!await has('Assets ·'))
+  const other = await newPage(fixture + '/changed')
+  await until(() => has(fixture + '/changed'), 'panel follows active tab')
+  assert(!await has('Rendered heading /open'))
+  await addLinks(other)
+  await until(() => has('Obnovit z karty'), 'second tab ready')
+  await inPanel('querySelector("main button").click()')
+  await until(() => has('částečná data'), 'new partial evidence')
+  await call('Page.bringToFront', {}, subject)
+  await until(() => has('Rendered heading /open'), 'stored evidence on return')
+  await call('Page.navigate', { url: fixture + '/manual' }, subject)
+  await until(() => has(fixture + '/manual'), 'panel follows navigation')
+  assert(!await has('Rendered heading /open'))
+  await settle(app, "chrome.permissions.remove({ origins: ['http://127.0.0.1/*'] })")
+  await until(() => has('Povolit přístup'), 'panel observed permission removal')
+  assert(!await has('Obnovit z karty'))
+  console.log('Verified packaged Chrome Side Panel, shortcut, permission grant/removal, refresh, tab switch and navigation.')
+}
+
 const cutoff = setTimeout(() => browser.kill('SIGTERM'), 120000)
 try {
   const checks = async () => {
+    if (process.env.AXO_PANEL_ONLY) return checkSidePanel()
     if (process.env.AXO_CORE_ONLY) {
       await checkTransfer()
       await checkConverter(nativeUrl)

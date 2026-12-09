@@ -26,12 +26,15 @@ jobs:
         run: |
           npm run package
           AXO_CORE_ONLY=1 node scripts/check-bridge.mjs
+      - name: Test the packaged native Side Panel in Chrome
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y xvfb xauth xdotool
+          AXO_PANEL_ONLY=1 xvfb-run -a -s '-screen 0 1280x900x24' node scripts/check-bridge.mjs
       - name: Test the Data Bridge in Chrome
         run: node scripts/check-bridge.mjs
       - name: Test native screenshots in Chrome
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y xvfb xauth xdotool
           AXO_SCREENSHOT_ONLY=1 xvfb-run -a -s '-screen 0 1280x900x24' node scripts/check-bridge.mjs
       - if: github.event_name == 'pull_request' && (github.base_ref == 'axo-0.2' || github.base_ref == 'main')
         uses: actions/upload-artifact@v6
