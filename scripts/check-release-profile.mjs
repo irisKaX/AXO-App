@@ -25,13 +25,13 @@ export async function checkReleaseProfile({ root, stage, nativeUrl, bridgeId, ve
     }
     await until(picker, 'native extension directory picker')
     execFileSync('xdotool', ['windowfocus', '--sync', picker()])
-    execFileSync('xdotool', ['key', 'ctrl+l'])
-    await delay(250)
-    execFileSync('xdotool', ['type', '--clearmodifiers', join(root, 'install') + '/'])
-    execFileSync('xdotool', ['key', 'Return'])
+    // GTK opens on Recent. Its slash shortcut switches to Browse and starts an absolute pathname.
+    await delay(500)
+    execFileSync('xdotool', ['key', '--clearmodifiers', 'slash'])
+    await delay(350)
+    execFileSync('xdotool', ['type', '--clearmodifiers', join(root, 'install').slice(1)])
     await delay(800)
-    // GTK first enters the typed directory. Alt+O activates the dialog's Open/Select button.
-    if (picker()) execFileSync('xdotool', ['key', 'alt+o'])
+    execFileSync('xdotool', ['key', 'Return'])
     await click
     try {
       await until(async () => (await registered()).length > 0, 'persistent unpacked install')
