@@ -23,7 +23,7 @@ Codex implementuje frontend a migraci; Claude technickou architekturu, data a Br
 2. Side Panel – zobrazení společných dat.
 3. Page Inspector – detail jedné URL a sjednocení analytických nástrojů.
 4. X-Ray – [#20](https://github.com/irisKaX/AXO-App/issues/20), vizualizace společných dat přímo na webu; pět vrstev, toolbar a detail v Side Panelu. UX/rozsah i zahájení schváleny 9. 12. 2026; implementováno, opravy CI PASS; čeká na cílené re-review Claude.
-5. Preflight – [#22](https://github.com/irisKaX/AXO-App/issues/22), kontrola společných dat podle pravidel. UX a funkční rozsah schváleny Iris 9. 12. 2026; implementaci nezahajovat bez dalšího souhlasu.
+5. Preflight – [#22](https://github.com/irisKaX/AXO-App/issues/22), kontrola společných dat podle pravidel. UX, funkční rozsah a zahájení implementace schváleny Iris 9. 12. 2026 (Codex).
 
 AXO 0.4 rozšíří stejnou službu o hromadnou indexaci, nikoli nový nezávislý systém sběru. Podrobnosti viz DECISIONS.md. Etapa 0.2 dokončena a převzata 8. 12. 2026; Iris schválila zahájení 0.3 a Collector Foundation. Další etapy čekají na samostatné schválení.
 
@@ -45,4 +45,4 @@ Po dokončení #16 Side Panel naplánovat sjednocení samostatných analytickýc
 
 - **#20 X-Ray:** převzato Iris, PR #21 merge do `axo-0.3` (`997ed80`), head `0286ee9`, push/PR CI a Claude re-review PASS. P3 dialog jako technický dluh. Viz #20. 4/5 etap (80 %).
 
-- **#22 Preflight:** UX a funkční rozsah schváleny 9. 12. 2026. Implementace nezahájena a neautorizována. Viz [#22](https://github.com/irisKaX/AXO-App/issues/22).
+- **#22 Preflight:** UX a funkční rozsah schváleny 9. 12. 2026. Zahájení implementace schváleno Iris; čeká na převzetí Codexem. Viz [#22](https://github.com/irisKaX/AXO-App/issues/22).
