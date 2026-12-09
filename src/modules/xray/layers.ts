@@ -29,9 +29,15 @@ export function layersOf(data: PageMetadata, bindings: WeakMap<object, Element>)
   for (const c of data.components ?? []) {
     add(c, 'Components', c.type ?? 'Komponenta', c.id ?? '', c.kind, 'Zdroj · ' + c.source)
   }
-  for (const c of layers.Components) {
-    const parent = layers.Components.slice().reverse().find(p => p !== c && p.element.contains(c.element))
-    if (parent) c.fields.push('Nadřazená komponenta · ' + (parent.value || parent.label))
+  const components = new Map(layers.Components.map(row => [row.element, row]))
+  for (const row of layers.Components) {
+    for (let ancestor = row.element.parentElement; ancestor; ancestor = ancestor.parentElement) {
+      const parent = components.get(ancestor)
+      if (parent) {
+        row.fields.push('Nadřazená komponenta · ' + (parent.value || parent.label))
+        break
+      }
+    }
   }
   return layers
 }

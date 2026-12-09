@@ -48,7 +48,7 @@ async function inspect(port: chrome.runtime.Port, url: string) {
     if (records.some(r => !(r.type === 'childList' && r.addedNodes.length === 1 && r.addedNodes[0] === host && !r.removedNodes.length)))
       stop('Stránka se změnila. Spusťte X-Ray znovu.')
   })
-  changes.observe(document.documentElement, { attributes: true, childList: true, characterData: true, subtree: true })
+  changes.observe(document, { attributes: true, childList: true, characterData: true, subtree: true })
   port.onDisconnect.addListener(() => { void chrome.runtime.lastError; stop() })
   const leave = () => stop()
   window.addEventListener('pagehide', leave, { signal })
@@ -60,6 +60,18 @@ async function inspect(port: chrome.runtime.Port, url: string) {
     const data = await collectMetadata(url, bindings)
     if (!data || signal.aborted || document.hidden || location.href !== url) return stop()
     const layers = layersOf(data, bindings)
+    const sources = new Map(layers.Images.map(({ element }) => [element, element instanceof HTMLImageElement
+      ? element.currentSrc : getComputedStyle(element).backgroundImage]))
+    function sameImages() {
+      for (const [el, source] of sources) {
+        if ((el instanceof HTMLImageElement ? el.currentSrc : getComputedStyle(el).backgroundImage) !== source) {
+          stop('Zdroj obrázku se změnil. Spusťte X-Ray znovu.')
+          return false
+        }
+      }
+      return true
+    }
+    document.addEventListener('load', e => { if (e.target instanceof Element && sources.has(e.target)) sameImages() }, {capture:true, signal})
     let layer: Layer = 'Assets'
     let hover: Entry | undefined
     let locked: Entry | undefined
@@ -177,7 +189,7 @@ async function inspect(port: chrome.runtime.Port, url: string) {
     select.focus({preventScroll:true})
     resize = new ResizeObserver(schedule)
     window.addEventListener('scroll', schedule, {capture:true, passive:true, signal})
-    window.addEventListener('resize', schedule, {signal})
+    window.addEventListener('resize', () => { if (sameImages()) schedule() }, {signal})
     changeLayer()
   } catch { stop('X-Ray se na této stránce nepodařilo spustit.') }
 }

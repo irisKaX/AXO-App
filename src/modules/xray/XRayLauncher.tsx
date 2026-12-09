@@ -21,7 +21,7 @@ export function XRayLauncher() {
   }
   return <><button className="nav-item border" onClick={() => void choose()}>Spustit X-Ray</button>
     <dialog className="url-dialog" ref={dialog} aria-label="Vybrat kartu pro X-Ray">
-      <h2>Vybrat kartu pro X-Ray</h2>
+      <h3 className="font-semibold">Vybrat kartu pro X-Ray</h3>
       {tabs.map(t => <button key={t.id} className="nav-item w-full break-all" onClick={() => void launch(t)}>{t.title} · {new URL(t.url!).origin}{new URL(t.url!).pathname}</button>)}
       {!tabs.length && <p>V tomto okně není dostupná webová karta.</p>}
       {error && <p role="alert">{error}</p>}

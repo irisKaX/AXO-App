@@ -3089,6 +3089,10 @@ async function checkXray(app, panelView) {
   await evaluate(target,'window.scrollBy(0,40)')
   await until(async () => Math.abs(await inOverlay("root.querySelector('.box').getBoundingClientRect().top") -
     await evaluate(target,"document.querySelector('h2').getBoundingClientRect().top")) < 2, 'outline follows scroll')
+  await setViewport(target, {width:700,height:520})
+  await until(async () => Math.abs(await inOverlay("root.querySelector('.box').getBoundingClientRect().width") -
+    await evaluate(target,"document.querySelector('h2').getBoundingClientRect().width")) < 2, 'outline follows resize')
+  await setViewport(target)
   await layer('Links')
   await clickAt('a')
   await until(async () => (await panelText()).includes('Fixture anchor') && (await panelText()).includes('nofollow'), 'link attributes')
@@ -3108,6 +3112,12 @@ async function checkXray(app, panelView) {
   await start()
   await call('Page.bringToFront',{},app)
   await until(async () => !await shown(),'tab switch ends inspection')
+  await trustedClick(app, `[...document.querySelectorAll('.dashboard button')].find(b=>b.textContent==='Spustit X-Ray')`)
+  await until(() => evaluate(app, `!!document.querySelector('dialog[aria-label="Vybrat kartu pro X-Ray"][open]')`),'Dashboard tab chooser')
+  await trustedClick(app, `[...document.querySelectorAll('dialog[open] button')].find(b=>b.textContent.includes('X-Ray fixture'))`)
+  await until(shown,'Dashboard launches on chosen tab')
+  await inOverlay("Array.from(root.querySelectorAll('button')).find(b=>b.textContent==='Vypnout').click()")
+  await until(async () => !await shown(),'toolbar off')
   await call('Page.bringToFront',{},target)
   await until(async () => (await panelText()).includes('Spustit X-Ray'),'panel follows original tab')
   execFileSync('xdotool',['key','alt+shift+x'])
