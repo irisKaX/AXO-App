@@ -1,0 +1,137 @@
+import { useEffect, useState } from 'react'
+import { liveQuery } from 'dexie'
+import { linkTo } from '../../app/routes'
+import { AccessNotice } from '../../components/AccessNotice'
+import type { PageCaptureProps } from '../../components/PageCapture'
+import type { PageMetadata } from '../../core/bridge/bridge'
+import { covers, missingOrigins } from '../../core/bridge/siteAccess'
+import { captureOccurrences, readPage, type Collection, type PageEvidence } from '../../core/collector/collector'
+import { pageAddress } from '../../core/data/identity'
+import { Headings } from '../../tools/seo/Headings'
+import { Metadata } from '../../tools/seo/Metadata'
+import { OpenGraph } from '../../tools/seo/OpenGraph'
+import { StructuredData } from '../../tools/seo/StructuredData'
+
+const sections = ['Overview', 'SEO', 'Headings', 'Structured Data', 'Social', 'Links', 'Images', 'Assets', 'Components'] as const
+type Section = typeof sections[number]
+type Props = { page: PageCaptureProps; url: string; hasQuery?: boolean; analyze: () => void }
+
+export function PageInspector(props: Props) {
+  const { page, url } = props
+  const allowed = url && page.connection.label === 'Connected' && covers(page.access, url)
+  return <section aria-label="Page Inspector" className="space-y-4">
+    <header className="flex items-center gap-4">
+      <h1 className="text-xl font-semibold">Page Inspector</h1>
+      <button className="nav-item border disabled:opacity-50" disabled={!allowed || page.reading}
+        onClick={props.analyze}>{page.reading ? 'Probíhá analýza…' : 'Analyzovat'}</button>
+    </header>
+    {!url && <p>Vyberte webovou kartu nebo zadejte adresu v horní URL liště.</p>}
+    {page.connection.label !== 'Connected' && <p role="status">AXO Data Bridge · {page.connection.label}</p>}
+    {url && <AccessNotice access={page.access} origins={missingOrigins(page.access, [url])}>Pro analýzu povolte přístup k webu</AccessNotice>}
+    {page.capture && 'error' in page.capture && <p role="alert">{page.capture.error}</p>}
+    {allowed && <InspectorEvidence key={JSON.stringify([url, props.hasQuery])} {...props} />}
+  </section>
+}
+
+function InspectorEvidence({ url, hasQuery, page }: Props) {
+  const [section, select] = useState<Section>('Overview')
+  const [source, setSource] = useState('latest')
+  const [stored, setStored] = useState<PageEvidence>()
+  const [error, setError] = useState(false)
+  const result = page.capture && 'data' in page.capture ? page.capture : undefined
+  const live = result?.data
+  const address = live?.url ?? pageAddress(url)?.href
+  useEffect(() => {
+    if (!address) return
+    const sub = liveQuery(() => readPage(address)).subscribe({ next: setStored, error: () => setError(true) })
+    return () => sub.unsubscribe()
+  }, [address])
+  // A tab list from an older bridge has no query flag. Only the explicit read identifies its channel.
+  const plain = (live ? live.hasQuery : hasQuery) === false
+  const records = stored?.url === address ? stored?.collections.filter(r => {
+    if (!r.data) return false
+    if (plain) return r.channel === 'page'
+    return r.channel === 'variant' && r.method === 'rendered-dom' && result?.capturedAt === r.data.collectedAt
+  }) ?? [] : []
+  const capturedRecord = records.find(r => r.method === 'rendered-dom' && r.data?.collectedAt === result?.capturedAt)
+  const choices = records.filter(r => r !== capturedRecord)
+  const selected = choices.find(r => r.method === source)
+  const currentLive = selected ? undefined : live
+  const record = currentLive ? capturedRecord : selected ?? choices.find(r => r.method === 'rendered-dom') ?? choices[0]
+  const saved = record?.data
+  const data = currentLive ?? saved
+  const at = currentLive ? result!.capturedAt : saved?.collectedAt
+  const count = currentLive?.images.length ?? saved?.images ?? saved?.alts?.length
+  const attributed = stored && record && saved && saved.scope.includes('images') ? captureOccurrences(stored, record, saved) : undefined
+  const occurrences = attributed?.occurrencesAvailable ? attributed.occurrences : undefined
+  const assets = stored?.assets.filter(a => occurrences?.some(o => o.assetId === a.id))
+  const partial = currentLive ? currentLive.truncated !== false : saved?.reliability === 'partial'
+  return <div className="grid items-start gap-4 sm:grid-cols-[10rem_minmax(0,1fr)]">
+    <nav aria-label="Sekce Page Inspectoru" className="flex flex-wrap gap-1 sm:flex-col">
+      {sections.map(name => <button key={name} className="nav-item text-left" aria-current={section === name ? 'page' : undefined}
+        onClick={() => select(name)}>{name}</button>)}
+    </nav>
+    <article className="widget min-w-0 space-y-3 break-words">
+      <h2 className="text-lg font-semibold">{section}</h2>
+      {choices.length + Number(Boolean(live)) > 1 && <label>Evidence <select className="border" value={currentLive ? 'latest' : record?.method}
+        onChange={event => setSource(event.target.value)}>
+        {live && <option value="latest">Aktuální analýza · DOM</option>}
+        {choices.map(r => <option key={r.method} value={r.method}>Uložená · {r.method === 'served-html' ? 'HTML' : 'DOM'}</option>)}
+      </select></label>}
+      {error && <p role="alert">Uloženou evidenci nelze načíst.</p>}
+      {!data && <p role="status">{!stored && !error ? 'Načítání evidence…' : 'Evidence pro tuto stránku není dostupná.'}</p>}
+      {data && at !== undefined && <>
+        <p>{currentLive ? 'Aktuální analýza' : record?.current ? 'Poslední uložený sběr' : 'Starší evidence'} · {saved?.method === 'served-html' ? 'HTML' : 'DOM'} · {new Date(at).toLocaleString()} · {partial ? 'částečná data' : 'úplná data'}</p>
+        {record && !record.current && <p>Poslední pokus · {record.attempt.outcome === 'failed' ? 'sběr selhal' : 'částečná data'}</p>}
+        {section === 'Overview' && <><p className="font-semibold">{data.title}</p><p>{data.url}</p>
+          <div className="flex flex-wrap gap-3">{(['Headings', 'Links', 'Images'] as const).map((name, i) =>
+            <button className="underline" key={name} onClick={() => select(name)}>{name} · {[data.headings.length, data.links.length, count][i] ?? 'nedostupné'}</button>)}</div></>}
+        {section === 'SEO' && <><Metadata data={data} /><p>Meta title · {data.metaTitle.length} znaků · Description · {data.description.length} znaků</p>
+          <p>Robots · {data.robots.map(r => r.name + ' ' + r.content).join(', ') || 'neuvedeno'}</p></>}
+        {section === 'Headings' && <Headings data={data} />}
+        {section === 'Structured Data' && <StructuredData data={data} />}
+        {section === 'Social' && <><OpenGraph data={data} /><SocialPreview data={data} page={page} /></>}
+        {section === 'Links' && <InspectorLinks data={data} />}
+        {section === 'Images' && <>
+          <p>Obrázky · {count ?? 'nedostupné'}</p>
+          {currentLive ? <><a className="underline" href={linkTo('/tools/images/web')}>Filtry, export a úpravy obrázků</a>
+            <ul>{currentLive.images.map((image, i) => <li className="space-y-1 border-b py-2" key={i}>
+              {image.url && covers(page.access, image.url) && <img className="h-20 max-w-full object-contain" src={image.url} loading="lazy" referrerPolicy="no-referrer" alt={image.alt ?? ''} />}
+              <p>{image.url.startsWith('data:') ? 'Vložený obrázek' : image.url || 'URL nedostupná'}</p>
+              <p>ALT · {image.alt ?? 'chybí'} · {image.width ?? '?'} × {image.height ?? '?'} px · vykresleno {image.renderedWidth ?? '?'} × {image.renderedHeight ?? '?'} px</p>
+            </li>)}</ul></> : saved?.alts ? <ul>{saved.alts.map((alt,i) => <li key={i}>ALT · {alt || 'prázdný'}</li>)}</ul>
+            : occurrences ? <ul>{occurrences.map(o => <li key={o.position}>{assets?.find(a => a.id === o.assetId)?.url} · ALT {o.alt ?? 'chybí'} · {o.width ?? '?'} × {o.height ?? '?'} px</li>)}</ul>
+            : <p>Výskyty obrázků pro tento sběr nejsou dostupné.</p>}
+        </>}
+        {section === 'Assets' && (occurrences && assets ? <><p>Assety · {assets.length}</p><ul>{assets.map(a =>
+          <li key={a.id}>{a.key} · {a.identity === 'real' ? 'ID ze zdroje' : 'odvozená URL'} · {a.identitySource} · výskyty {occurrences.filter(o => o.assetId === a.id).length}</li>)}</ul></>
+          : <p>Seznam assetů pro tento sběr není dostupný.</p>)}
+        {section === 'Components' && (saved?.components?.length ? <ul>{saved.components.map((c,i) =>
+          <li key={i}>{c.type} · {c.id ?? 'ID nedostupné'} · {c.kind} · {c.source}</li>)}</ul> : <p>Evidence komponent není pro tento sběr dostupná.</p>)}
+      </>}
+    </article>
+  </div>
+}
+
+function SocialPreview({ data, page }: { data: Pick<Collection,'openGraph'|'url'>; page: PageCaptureProps }) {
+  const field = (name: string) => data.openGraph.find(p => p.name.toLowerCase() === 'og:' + name)?.content
+  const image = field('image')
+  if (!data.openGraph.length) return <p>Náhled sdílení není dostupný.</p>
+  return <div className="max-w-md rounded border p-3" aria-label="Náhled sdílení">
+    {image && /^https?:\/\//i.test(image) && covers(page.access, image) && <img loading="lazy" referrerPolicy="no-referrer" src={image} alt="" />}
+    <small>{new URL(data.url).host}</small><p className="font-semibold">{field('title')}</p><p>{field('description')}</p>
+  </div>
+}
+
+function InspectorLinks({ data }: { data: Pick<PageMetadata, 'url'|'links'|'linkDetails'> }) {
+  const [filter, setFilter] = useState('')
+  const origin = new URL(data.url).origin
+  const links = data.links.map((url,i) => ({ url, details: data.linkDetails?.[i] }))
+    .filter(({ url, details }) => (url + ' ' + (details?.anchor ?? '')).toLowerCase().includes(filter.toLowerCase()))
+  return <><label>Filtrovat odkazy <input className="border px-2" value={filter} onChange={e => setFilter(e.target.value)} /></label>
+    {!data.linkDetails && <p>Text a atributy odkazů nejsou v této evidenci dostupné.</p>}
+    {[true, false].map(internal => <div key={String(internal)}><h3 className="font-semibold">{internal ? 'Interní' : 'Externí'} odkazy</h3>
+      <ul>{links.filter(l => (new URL(l.url).origin === origin) === internal).map(({ url, details },i) =>
+        <li key={i}>{url} {details?.anchor} {details?.rel && 'rel=' + details.rel} {details?.target && 'target=' + details.target}</li>)}</ul>
+    </div>)}</>
+}

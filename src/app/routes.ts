@@ -32,11 +32,12 @@ const imagePaths = {
   Úpravy: '/tools/images/editor',
 } as const satisfies Record<ImageTab, string>
 
-type SectionPath = (typeof sections)[number]['path']
+type SectionPath = '/inspector' | (typeof sections)[number]['path']
 export type ToolPath = (typeof tools)[number]['path']
 export type AppPath = SectionPath | ToolPath | (typeof seoPaths)[PageDataScreen] | (typeof imagePaths)[ImageTab]
 
 const paths = new Set<string>([
+  '/inspector',
   ...sections.map(({ path }) => path),
   ...tools.map(({ path }) => path),
   ...Object.values(seoPaths),
@@ -74,12 +75,13 @@ function activeTab<T extends string>(tabs: Record<T, string>, path: AppPath): T 
 
 export function useRoute() {
   const hash = useSyncExternalStore(subscribe, currentHash)
-  const candidate = hash.slice(1).replace(/\/$/, '')
+  const inspectorTab = /^#\/inspector\?tab=(\d+)$/.exec(hash)
+  const candidate = inspectorTab ? '/inspector' : hash.slice(1).replace(/\/$/, '')
   const path = paths.has(candidate) ? candidate as AppPath : '/dashboard'
   const tool = tools.find((entry) => path === entry.path || path.startsWith(entry.path + '/'))?.path
   const section: SectionPath = tool ? '/tools' : path as SectionPath
 
-  return { section, tool, seoTab: activeTab(seoPaths, path), imageTab: activeTab(imagePaths, path) }
+  return { section, tool, inspectorTab: inspectorTab ? Number(inspectorTab[1]) : undefined, seoTab: activeTab(seoPaths, path), imageTab: activeTab(imagePaths, path) }
 }
 
 export type Route = ReturnType<typeof useRoute>

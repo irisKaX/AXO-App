@@ -60,6 +60,7 @@ export type Collection = {
   canonical: string
   robots: Pair[]
   headings: { level: number; text: string }[]
+  linkDetails?: PageMetadata['linkDetails']
   links: string[]
   openGraph: Pair[]
   /** JSON-LD blocks as JSON, without secret-looking keys and parameters. */
@@ -120,7 +121,7 @@ export async function collectRendered(data: PageMetadata, capturedAt: number) {
     url: page.href, method: 'rendered-dom', channel, collectedAt: capturedAt, reliability,
     scope: ['metadata', 'headings', 'links', 'openGraph', 'structured', 'images'],
     title: data.title, metaTitle: data.metaTitle, description: data.description, canonical: data.canonical,
-    robots: data.robots, headings: data.headings, links: data.links, openGraph: data.openGraph, structured: data.structured,
+    robots: data.robots, headings: data.headings, links: data.links, linkDetails: data.linkDetails, openGraph: data.openGraph, structured: data.structured,
     images: data.images.length,
   }
   const db = await database()
@@ -230,4 +231,13 @@ export async function readPage(address: string): Promise<PageEvidence | undefine
       collections: records.map((record) => ({ ...record, current: isCurrent(record) })),
     }
   })
+}
+
+export function captureOccurrences(evidence: PageEvidence, record: PageEvidence['collections'][number], d: Collection) {
+  const channelOccurrences = evidence.occurrences.filter(o => o.channel === record.channel)
+  const occurrences = channelOccurrences.filter(o => o.seenAt === d.collectedAt)
+  // A later capture can move shared occurrences away from the stored snapshot.
+  const occurrencesAvailable = occurrences.length === d.images ||
+    (record.current && !channelOccurrences.some(o => o.seenAt > d.collectedAt))
+  return { occurrences, occurrencesAvailable }
 }

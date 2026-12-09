@@ -1,6 +1,6 @@
 import type { PageMetadata } from '../../core/bridge/bridge'
 
-export function Metadata({ data }: { data: PageMetadata }) {
+export function Metadata({ data }: { data: Pick<PageMetadata, 'url' | 'title' | 'metaTitle' | 'description' | 'canonical'> }) {
   return (
     <dl className="space-y-2">
       {Object.entries({

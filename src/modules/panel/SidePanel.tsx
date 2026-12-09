@@ -4,7 +4,7 @@ import { AccessNotice } from '../../components/AccessNotice'
 import { post, type BridgeEvent } from '../../core/bridge/bridge'
 import { covers } from '../../core/bridge/siteAccess'
 import { useBridge } from '../../core/bridge/useBridge'
-import { collectRendered, readPage, recordFailure, type PageEvidence } from '../../core/collector/collector'
+import { captureOccurrences, collectRendered, readPage, recordFailure, type PageEvidence } from '../../core/collector/collector'
 import { database } from '../../core/data/database'
 import { finishPreferences } from '../../core/data/transfer'
 import { pageAddress } from '../../core/data/identity'
@@ -65,6 +65,8 @@ function Panel() {
   return <main className="space-y-3 p-4 text-sm">
     <h1 className="text-lg font-bold">AXO Side Panel</h1>
     {subject ? <>
+      <a className="underline" target="_blank" rel="noopener noreferrer"
+        href={chrome.runtime.getURL('app/index.html') + '#/inspector?tab=' + subject.id}>Page Inspector</a>
       <p className="break-all">{subject.address}{subject.variant && ' · varianta URL'}</p>
       {allowed && bridge.port
         ? <Evidence key={generation.current} subject={subject} port={bridge.port} valid={() => generation.current === revision} />
@@ -136,11 +138,7 @@ function Evidence({ subject, port, valid }: { subject: Subject; port: chrome.run
     {records?.map(record => {
       const d = record.data
       if (!d) return <p key={record.method}>Evidence není dostupná.</p>
-      const channelOccurrences = evidence!.occurrences.filter(o => o.channel === record.channel)
-      const occurrences = channelOccurrences.filter(o => o.seenAt === d.collectedAt)
-      // A later capture can move shared occurrences away from the stored snapshot.
-      const occurrencesAvailable = occurrences.length === d.images ||
-        (record.current && !channelOccurrences.some(o => o.seenAt > d.collectedAt))
+      const { occurrences, occurrencesAvailable } = captureOccurrences(evidence!, record, d)
       const alts = d.alts ?? (occurrencesAvailable ? occurrences.map(o => o.alt ?? 'Bez ALT') : undefined)
       const ids = new Set(occurrences.map(o => o.assetId))
       return <article className="widget space-y-3 break-words" key={record.method}>

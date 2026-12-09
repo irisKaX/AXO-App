@@ -1,22 +1,34 @@
 import { useEffect, useState } from 'react'
+import type { Channel } from '../data/database'
 import type { PageSelection } from '../bridge/bridge'
 import { useBridge } from '../bridge/useBridge'
 import { collectRendered, recordFailure } from '../collector/collector'
 
-export function useCurrentPage() {
-  const [selection, selectPage] = useState<PageSelection | null>(null)
-  const { status, tabs, capture, port, access, reading } = useBridge(selection)
-  const selectedTab = selection?.kind === 'tab' ? tabs.find((tab) => tab.id === selection.tabId) : undefined
-  const url = selection?.kind === 'url' ? selection.url : selectedTab?.url ?? ''
+export function useCurrentPage(inspecting: boolean, initialTab?: number) {
+  const [selection, setSelection] = useState<PageSelection | null>(null)
+  const [subject, setSubject] = useState<PageSelection | null>(() =>
+    initialTab === undefined ? null : { kind: 'tab', tabId: initialTab })
+  function selectPage(source: PageSelection) {
+    setSubject(source)
+    setSelection(inspecting ? null : source)
+  }
+  function analyze() {
+    if (subject) setSelection({ ...subject })
+  }
+  const { status, tabs, capture, port, access, reading } = useBridge(selection, inspecting ? () => setSelection(null) : undefined)
+  const selectedTab = subject?.kind === 'tab' ? tabs.find((tab) => tab.id === subject.tabId) : undefined
+  const url = subject?.kind === 'url' ? subject.url : selectedTab?.url ?? ''
 
+  const hasQuery = subject?.kind === 'url' ? Boolean(new URL(subject.url).search) : selectedTab?.hasQuery
   const data = status.label === 'Connected' && capture && 'data' in capture ? capture.data : undefined
   // Every page read is recorded by the AXO Collector: its evidence, assets and occurrences, or the failed attempt.
   useEffect(() => {
     if (!capture) return
+    // Older bridges redact the query without supplying a channel flag.
+    const channels: Channel[] = hasQuery === undefined ? ['page', 'variant'] : [hasQuery ? 'variant' : 'page']
     const stored = 'data' in capture
       ? collectRendered(capture.data, capture.capturedAt)
-      // A tab address carries no query, so both channels of the page are marked.
-      : url ? recordFailure(url, 'rendered-dom', capture.error, Date.now(), selection?.kind === 'tab' ? ['page', 'variant'] : undefined) : undefined
+      : url ? recordFailure(url, 'rendered-dom', capture.error, Date.now(), channels) : undefined
     stored?.catch((error: unknown) => console.warn('AXO: collected page was not stored', error))
     // Recorded once per delivered result; the address belongs to that result.
   }, [capture])
@@ -30,5 +42,6 @@ export function useCurrentPage() {
     ? `${noindex ? 'noindex' : 'index'}/${nofollow ? 'nofollow' : 'follow'}` as const
     : 'Neznámý stav' as const
 
-  return { selectPage, tabs, port, url, indexStatus, access, page: { connection: status, access, selected: Boolean(selection), reading, capture } }
+  return { selectPage, analyze, hasQuery, tabs, port, url, indexStatus, access,
+    page: { connection: status, access, selected: Boolean(selection), reading, capture } }
 }

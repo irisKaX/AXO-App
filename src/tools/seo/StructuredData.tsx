@@ -281,7 +281,7 @@ function OtherCard({ other }: { other: OtherEntity }) {
   )
 }
 
-export function StructuredData({ data }: { data: PageMetadata }) {
+export function StructuredData({ data }: { data: Pick<PageMetadata, 'structured' | 'offerCards' | 'url'> }) {
   const report = useMemo(() => analyze(data.structured, data.offerCards, data.url), [data])
   const [onlyProblems, setOnlyProblems] = useState(false)
   const problems = report.counts.mismatch + report.counts.warning

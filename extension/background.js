@@ -84,9 +84,10 @@ function availableTab(tab) {
   if (tab.id === undefined || tab.incognito || temporaryTabs.has(tab.id)) return
   const url = pageUrl(tab.pendingUrl || tab.url)
   if (!url) return
+  const hasQuery = Boolean(url.search)
   url.search = ''
   url.hash = ''
-  return { id: tab.id, title: tab.title?.slice(0, 512) ?? '', url: url.href }
+  return { id: tab.id, title: tab.title?.slice(0, 512) ?? '', url: url.href, hasQuery }
 }
 
 class PageError extends Error {

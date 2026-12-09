@@ -3062,6 +3062,46 @@ async function checkSidePanel() {
     const { collections } = await readDatabase(app, 'axo', ['collections'])
     throw new Error(`${error.message}; panel: ${await inPanel('body.innerText')}; stored: ${JSON.stringify(collections.map(r => [r.url, r.data?.title, r.attempt.outcome]))}`)
   }
+  assert(await evaluate(app, `Boolean(document.querySelector('a[href="#/inspector"]'))`))
+  const attempt = async () => (await readDatabase(app, 'axo', ['collections'])).collections
+    .find(r => r.url === fixture + '/open' && r.method === 'rendered-dom').attempt.at
+  const panelAt = await attempt()
+  await inPanel('querySelector("a[target=_blank]").click()')
+  let inspectorTarget
+  await until(async () => (inspectorTarget = (await call('Target.getTargets')).targetInfos
+    .find(t => t.url.startsWith(nativeUrl + '#/inspector?tab='))), 'panel opens detail for its tab')
+  const { sessionId: inspector } = await call('Target.attachToTarget', { targetId: inspectorTarget.targetId, flatten: true })
+  const inspectorText = () => evaluate(inspector, `document.querySelector('section[aria-label="Page Inspector"]')?.textContent`)
+  const inspectorClick = label => evaluate(inspector, `Array.from(document.querySelectorAll('section[aria-label="Page Inspector"] button'))
+    .find(b => b.textContent === ${JSON.stringify(label)}).click()`)
+  await until(async () => (await inspectorText())?.includes('Poslední uložený sběr'), 'Inspector reads shared evidence on entry')
+  assert.equal(await attempt(), panelAt)
+  await inspectorClick('Analyzovat')
+  await until(async () => (await inspectorText()).includes('Aktuální analýza'), 'explicit Inspector capture')
+  await until(async () => (await attempt()) > panelAt, 'Inspector capture committed')
+  const inspectorAt = await attempt()
+  for (const [section, evidence] of [['SEO', 'Metadata /open'], ['Headings', 'Rendered heading /open'],
+    ['Structured Data', 'WebPage'], ['Social', 'Social title /open'], ['Links', 'Internal fixture'],
+    ['Images', 'Hidden duplicate'], ['Assets', 'Assety · 4'], ['Components', 'není pro tento sběr dostupná']]) {
+    await inspectorClick(section)
+    await until(async () => (await inspectorText()).includes(evidence), 'Inspector section ' + section)
+  }
+  assert.equal(await attempt(), inspectorAt, 'section navigation reuses the explicit capture')
+  const manual = async url => {
+    await evaluate(inspector, `document.querySelector('.url-trigger').click();
+      document.querySelector('#manual-url').value = ${JSON.stringify(url)};
+      document.querySelector('.url-dialog form').requestSubmit()`)
+    await until(async () => (await inspectorText()).includes('Evidence pro tuto stránku není dostupná.'), 'manual URL isolates query evidence')
+  }
+  await manual(fixture + '/open?variant=first')
+  await inspectorClick('Analyzovat')
+  await until(async () => (await inspectorText()).includes('Aktuální analýza'), 'explicit query capture')
+  await manual(fixture + '/open?variant=second')
+  assert(!(await inspectorText()).includes('Fixture /open'))
+  assert.equal(await attempt(), inspectorAt, 'variant capture leaves page evidence intact')
+  await call('Target.closeTarget', { targetId: inspectorTarget.targetId })
+  await call('Page.bringToFront', {}, subject)
+  await until(() => has('Rendered heading /open'), 'panel returns to the subject')
   const addLinks = session => evaluate(session, `document.body.insertAdjacentHTML('beforeend', '<a href="/item">Item</a>'.repeat(251))`)
   await addLinks(subject)
   await inPanel('querySelector("main button").click()')
