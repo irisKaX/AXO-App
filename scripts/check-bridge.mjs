@@ -3103,7 +3103,6 @@ async function checkSidePanel() {
   await manual(fixture + '/open?variant=second')
   assert(!(await inspectorText()).includes('Fixture /open'))
   assert.equal(await attempt(), inspectorAt, 'variant capture leaves page evidence intact')
-  await call('Target.closeTarget', { targetId: inspectorTarget.targetId })
   await call('Page.bringToFront', {}, subject)
   await until(() => has('Rendered heading /open'), 'panel returns to the subject')
   const addLinks = session => evaluate(session, `document.body.insertAdjacentHTML('beforeend', '<a href="/item">Item</a>'.repeat(251))`)
@@ -3130,6 +3129,8 @@ async function checkSidePanel() {
   await settle(app, "chrome.permissions.remove({ origins: ['http://127.0.0.1/*'] })")
   await until(() => has('Povolit přístup'), 'panel observed permission removal')
   assert(!await has('Obnovit z karty'))
+  await until(async () => (await inspectorText()).includes('Povolit přístup'), 'Inspector observes permission removal')
+  assert(await evaluate(inspector, `document.querySelector('[aria-label="Page Inspector"] header button').disabled`))
   console.log('Verified packaged Chrome Side Panel, shortcut, permission grant/removal, refresh, tab switch and navigation.')
 }
 

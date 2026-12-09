@@ -17,6 +17,8 @@ type Props = { page: PageCaptureProps; url: string; hasQuery?: boolean; analyze:
 
 export function PageInspector(props: Props) {
   const { page, url } = props
+  const failure = page.capture && 'error' in page.capture ? page.capture : undefined
+  const requiredOrigins = missingOrigins(page.access, failure?.access ? [url, failure.access] : [url])
   const allowed = url && page.connection.label === 'Connected' && covers(page.access, url)
   return <section aria-label="Page Inspector" className="space-y-4">
     <header className="flex items-center gap-4">
@@ -26,8 +28,8 @@ export function PageInspector(props: Props) {
     </header>
     {!url && <p>Vyberte webovou kartu nebo zadejte adresu v horní URL liště.</p>}
     {page.connection.label !== 'Connected' && <p role="status">AXO Data Bridge · {page.connection.label}</p>}
-    {url && <AccessNotice access={page.access} origins={missingOrigins(page.access, [url])}>Pro analýzu povolte přístup k webu</AccessNotice>}
-    {page.capture && 'error' in page.capture && <p role="alert">{page.capture.error}</p>}
+    {url && <AccessNotice access={page.access} origins={requiredOrigins}>Pro analýzu povolte přístup k webu</AccessNotice>}
+    {failure && <p role="alert">{failure.error}</p>}
     {allowed && <InspectorEvidence key={JSON.stringify([url, props.hasQuery])} {...props} />}
   </section>
 }
@@ -42,7 +44,8 @@ function InspectorEvidence({ url, hasQuery, page, onImageHost }: Props) {
   const address = live?.url ?? pageAddress(url)?.href
   useEffect(() => {
     if (!address) return
-    const sub = liveQuery(() => readPage(address)).subscribe({ next: setStored, error: () => setError(true) })
+    // Dexie tracks reads across native awaits when the live query callback itself is async.
+    const sub = liveQuery(async () => readPage(address)).subscribe({ next: setStored, error: () => setError(true) })
     return () => sub.unsubscribe()
   }, [address])
   // A tab list from an older bridge has no query flag. Only the explicit read identifies its channel.
@@ -63,7 +66,8 @@ function InspectorEvidence({ url, hasQuery, page, onImageHost }: Props) {
   const count = currentLive?.images.length ?? saved?.images ?? saved?.alts?.length
   const attributed = stored && record && saved && saved.scope.includes('images') ? captureOccurrences(stored, record, saved) : undefined
   const occurrences = attributed?.occurrencesAvailable ? attributed.occurrences : undefined
-  const assets = stored?.assets.filter(a => occurrences?.some(o => o.assetId === a.id))
+  const ids = new Set(occurrences?.map(o => o.assetId))
+  const assets = stored?.assets.filter(a => ids.has(a.id))
   const partial = currentLive ? currentLive.truncated !== false : saved?.reliability === 'partial'
   return <div className="grid items-start gap-4 sm:grid-cols-[10rem_minmax(0,1fr)]">
     <nav aria-label="Sekce Page Inspectoru" className="flex flex-wrap gap-1 sm:flex-col">
@@ -98,7 +102,11 @@ function InspectorEvidence({ url, hasQuery, page, onImageHost }: Props) {
             : <p>Výskyty obrázků pro tento sběr nejsou dostupné.</p>}
         </>}
         {section === 'Assets' && (occurrences && assets ? <><p>Assety · {assets.length}</p><ul>{assets.map(a =>
-          <li key={a.id}>{a.key} · {a.identity === 'real' ? 'ID ze zdroje' : 'odvozená URL'} · {a.identitySource} · výskyty {occurrences.filter(o => o.assetId === a.id).length}</li>)}</ul></>
+          <li key={a.id}><details>
+            <summary>{a.key} · {a.identity === 'real' ? 'ID ze zdroje' : 'odvozená URL'} · {a.identitySource}</summary>
+            <ul>{occurrences.filter(o => o.assetId === a.id).map(o =>
+              <li key={o.ordinal}>Výskyt {o.ordinal + 1} · {o.kind === 'background' ? 'pozadí CSS' : 'ALT ' + (o.alt ?? 'chybí')}</li>)}</ul>
+          </details></li>)}</ul></>
           : <p>Seznam assetů pro tento sběr není dostupný.</p>)}
         {section === 'Components' && (saved?.components?.length ? <ul>{saved.components.map((c,i) =>
           <li key={i}>{c.type} · {c.id ?? 'ID nedostupné'} · {c.kind} · {c.source}</li>)}</ul> : <p>Evidence komponent není pro tento sběr dostupná.</p>)}

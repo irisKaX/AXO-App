@@ -70,10 +70,10 @@ export function ImageWorkspace({ imageHost, hidden, port, url, ref, active, onSe
   }
 
   const webImages = <>
-      <AccessNotice access={page.access} origins={blocked}>Obrázky se bez přístupu načtou, jen pokud to jejich web dovolí. Bez přístupu:</AccessNotice>
-      {/* A change of access loads the previews and file details again. */}
-      <Images key={`${imageCapture ?? data?.url} ${blocked.join(' ')}`} images={images} visibilityAvailable={imageVisibility}
-        request={request} onImport={importImages} onEdit={openEditor} />
+    <AccessNotice access={page.access} origins={blocked}>Obrázky se bez přístupu načtou, jen pokud to jejich web dovolí. Bez přístupu:</AccessNotice>
+    {/* A change of access loads the previews and file details again. */}
+    <Images key={`${imageCapture ?? data?.url} ${blocked.join(' ')}`} images={images} visibilityAvailable={imageVisibility}
+      request={request} onImport={importImages} onEdit={openEditor} />
   </>
   return <>
     {imageHost && createPortal(webImages, imageHost)}
