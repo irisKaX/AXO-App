@@ -18,11 +18,10 @@ export function layersOf(data: PageMetadata, bindings: WeakMap<object, Element>)
     add(l, 'Links', kind, l.url, 'Text · ' + (l.anchor || '—'), 'rel · ' + (l.rel || '—'), 'target · ' + (l.target || '—'))
   }
   for (const [i, image] of data.images.entries()) {
-    const url = URL.canParse(image.url) ? new URL(image.url) : undefined
-    const id = url && /^https?:$/.test(url.protocol) ? identifyAsset(url, location.hostname) : undefined
+    const id = /^https?:\/\//i.test(image.url) ? identifyAsset(new URL(image.url), location.hostname) : undefined
     if (id) add(image, 'Assets', id.key, id.key, id.kind, 'Zdroj · ' + id.source, 'Výskyt ve sběru · ' + (i + 1))
-    add(image, 'Images', image.kind === 'background' ? 'Pozadí CSS' : 'Obrázek', url?.protocol === 'data:' ? 'Vložený obrázek' : image.url,
-      'ALT · ' + (image.alt ?? 'nedostupné'), 'Zdroj · ' + (image.width ?? '?') + ' × ' + (image.height ?? '?'),
+    add(image, 'Images', image.kind === 'background' ? 'Pozadí CSS' : 'Obrázek', image.url.startsWith('data:') ? 'Vložený obrázek' : image.url,
+      'ALT · ' + (image.kind === 'background' ? 'nepoužívá se' : image.alt === null ? 'chybí' : image.alt || 'prázdný'), 'Zdroj · ' + (image.width ?? '?') + ' × ' + (image.height ?? '?'),
       'Vykresleno · ' + (image.renderedWidth ?? '?') + ' × ' + (image.renderedHeight ?? '?'),
       'Identita assetu · ' + (id?.kind ?? 'unknown'))
   }

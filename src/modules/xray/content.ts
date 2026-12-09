@@ -60,18 +60,19 @@ async function inspect(port: chrome.runtime.Port, url: string) {
     const data = await collectMetadata(url, bindings)
     if (!data || signal.aborted || document.hidden || location.href !== url) return stop()
     const layers = layersOf(data, bindings)
-    const sources = new Map(layers.Images.map(({ element }) => [element, element instanceof HTMLImageElement
-      ? element.currentSrc : getComputedStyle(element).backgroundImage]))
+    const sources = data.images.flatMap(row => {
+      const element = bindings.get(row)
+      if (!element) return []
+      const read = row.kind === 'image' && element instanceof HTMLImageElement
+        ? () => element.currentSrc : () => getComputedStyle(element).backgroundImage
+      return [{ read, initial: read() }]
+    })
     function sameImages() {
-      for (const [el, source] of sources) {
-        if ((el instanceof HTMLImageElement ? el.currentSrc : getComputedStyle(el).backgroundImage) !== source) {
-          stop('Zdroj obrázku se změnil. Spusťte X-Ray znovu.')
-          return false
-        }
-      }
-      return true
+      if (sources.every(source => source.read() === source.initial)) return true
+      stop('Zdroj obrázku se změnil. Spusťte X-Ray znovu.')
+      return false
     }
-    document.addEventListener('load', e => { if (e.target instanceof Element && sources.has(e.target)) sameImages() }, {capture:true, signal})
+    document.addEventListener('load', e => { if (e.target instanceof HTMLImageElement) sameImages() }, {capture:true, signal})
     let layer: Layer = 'Assets'
     let hover: Entry | undefined
     let locked: Entry | undefined
@@ -94,14 +95,21 @@ async function inspect(port: chrome.runtime.Port, url: string) {
     const select = root.querySelector('select')!
     const buttons = [...root.querySelectorAll('button')]
     const boxes = new Map<Entry, HTMLElement>()
+    const targets = new Map<Element, Entry>()
     for (const name of Object.keys(colors)) select.add(new Option(name, name))
     function render() {
       frame = 0
       if (location.href !== url || document.hidden || !host.isConnected) return stop()
-      for (const [entry, box] of boxes) {
+      const measured = layers[layer].map(entry => {
         const rect = entry.element.getBoundingClientRect()
-        box.hidden = !entry.element.isConnected || !entry.element.checkVisibility({checkVisibilityCSS:true, checkOpacity:true}) ||
-          !rect.width || !rect.height || rect.bottom < 0 || rect.top > innerHeight || rect.right < 0 || rect.left > innerWidth
+        const hidden = !entry.element.isConnected || !rect.width || !rect.height || rect.bottom < 0 ||
+          rect.top > innerHeight || rect.right < 0 || rect.left > innerWidth ||
+          !entry.element.checkVisibility({ checkVisibilityCSS: true, checkOpacity: true })
+        return { entry, rect, hidden }
+      })
+      for (const { entry, rect, hidden } of measured) {
+        const box = boxes.get(entry)!
+        box.hidden = hidden
         if (!box.hidden) {
           box.style.cssText = `left:${rect.left}px;top:${rect.top}px;width:${rect.width}px;height:${rect.height}px`
           box.classList.toggle('active', entry === (locked ?? hover))
@@ -113,6 +121,7 @@ async function inspect(port: chrome.runtime.Port, url: string) {
       layer = select.value as Layer
       hover = locked = undefined
       boxes.clear()
+      targets.clear()
       outlines.replaceChildren()
       resize?.disconnect()
       outlines.style.setProperty('--layer', colors[layer])
@@ -124,6 +133,7 @@ async function inspect(port: chrome.runtime.Port, url: string) {
         box.append(label)
         outlines.append(box)
         boxes.set(entry, box)
+        if (!targets.has(entry.element)) targets.set(entry.element, entry)
         resize?.observe(entry.element)
       }
       status.textContent = !boxes.size ? 'Výskyty nejsou dostupné' : 'Výskyty · ' + boxes.size
@@ -135,7 +145,7 @@ async function inspect(port: chrome.runtime.Port, url: string) {
       // The transparent overlay owns the click. Hit-test the actual painted page beneath it.
       const target = document.elementsFromPoint(x, y).find(el => el !== host)
       for (let el = target; el; el = el.parentElement ?? undefined) {
-        const entry = layers[layer].find(row => row.element === el)
+        const entry = targets.get(el)
         if (entry) return entry
       }
     }
@@ -158,7 +168,7 @@ async function inspect(port: chrome.runtime.Port, url: string) {
     select.onchange = changeLayer
     buttons[0].onclick = () => step(-1)
     buttons[1].onclick = () => step(1)
-    buttons[2].onclick = () => lock(hover ?? layers[layer].find(e => !boxes.get(e)?.hidden))
+    buttons[2].onclick = () => lock(locked ?? hover ?? layers[layer].find(e => !boxes.get(e)?.hidden))
     buttons[3].onclick = leave
     bar.addEventListener('pointermove', e => e.stopPropagation())
     host.addEventListener('pointermove', e => {

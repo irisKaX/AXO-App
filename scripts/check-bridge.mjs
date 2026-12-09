@@ -3077,6 +3077,16 @@ async function checkXray(app, panelView) {
   assert.equal(await inOverlay("root.querySelectorAll('.box').length"), 2, 'two occurrences of one real asset')
   await clickAt('img:nth-of-type(2)')
   await until(async () => (await panelText()).includes('Výskyt ve sběru · 2') && (await panelText()).includes('a4321'), 'second asset occurrence locked')
+  // Give the real docked document keyboard focus before exercising Chrome's clipboard.
+  const panelFocus = await evaluate(target,'({x:screenX+outerWidth-32,y:screenY+outerHeight-48})')
+  execFileSync('xdotool',['mousemove',String(panelFocus.x),String(panelFocus.y),'click','1'])
+  await panelButton('Kopírovat hodnotu')
+  await until(async () => (await panelText()).includes('Zkopírováno.'),'panel copies selected asset identity')
+  const secondWindow = await settle(app, "chrome.windows.create({url:'about:blank',focused:false}).then(w=>w.id)")
+  try {
+    await settle(app,`chrome.tabs.create({windowId:${secondWindow},url:'about:blank',active:true})`)
+    assert(await shown() && (await panelText()).includes('Výskyt ve sběru · 2'), 'unrelated window preserves selection')
+  } finally { await settle(app,`chrome.windows.remove(${secondWindow})`) }
   await layer('Components')
   assert.equal(await inOverlay("root.querySelectorAll('.box').length"), 3)
   for (const expected of ['real','derived','unknown']) {
@@ -3112,6 +3122,8 @@ async function checkXray(app, panelView) {
   await start()
   await call('Page.bringToFront',{},app)
   await until(async () => !await shown(),'tab switch ends inspection')
+  await call('Browser.grantPermissions', {origin:await evaluate(app,'location.origin'), permissions:['clipboardReadWrite','clipboardSanitizedWrite']})
+  assert.equal(await settle(app,'navigator.clipboard.readText()'),'a4321','copied real asset ID')
   await trustedClick(app, `[...document.querySelectorAll('.dashboard button')].find(b=>b.textContent==='Spustit X-Ray')`)
   await until(() => evaluate(app, `!!document.querySelector('dialog[aria-label="Vybrat kartu pro X-Ray"][open]')`),'Dashboard tab chooser')
   const targetButton = `[...document.querySelectorAll('dialog[open] button')].find(b=>b.textContent.includes('/xray-fixture'))`
