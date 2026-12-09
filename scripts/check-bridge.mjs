@@ -9,6 +9,7 @@ import { pathToFileURL } from 'node:url'
 import { setTimeout as delay } from 'node:timers/promises'
 
 import { unzipSync } from 'fflate'
+import { checkReleaseProfile } from './check-release-profile.mjs'
 import { checkQr } from './check-qr.mjs'
 
 const appUrl = 'https://iriskax.github.io/AXO-App/'
@@ -160,9 +161,9 @@ await new Promise((done) => server.listen(0, '127.0.0.1', done))
 const fixture = `http://127.0.0.1:${server.address().port}`
 const profile = await mkdtemp(join(tmpdir(), 'axo-browser-'))
 const browser = spawn(process.env.AXO_CHROME || 'google-chrome', [
-  ...((process.env.AXO_SCREENSHOT_ONLY || process.env.AXO_PANEL_ONLY) ? ['--window-size=1000,700'] : ['--headless']), '--no-sandbox', '--disable-gpu', '--disable-background-networking',
+  ...((process.env.AXO_SCREENSHOT_ONLY || process.env.AXO_PANEL_ONLY || process.env.AXO_RC_STAGE) ? ['--window-size=1000,700'] : ['--headless']), '--no-sandbox', '--disable-gpu', '--disable-background-networking',
   '--no-first-run', '--no-proxy-server', '--remote-debugging-pipe',
-  '--enable-unsafe-extension-debugging', `--user-data-dir=${profile}`, 'about:blank',
+  '--enable-unsafe-extension-debugging', `--user-data-dir=${process.env.AXO_RC_ROOT ? join(process.env.AXO_RC_ROOT, 'active') : profile}`, 'about:blank',
 ], { stdio: ['ignore', 'ignore', 'inherit', 'pipe', 'pipe'] })
 
 let xrayFixtureSession
@@ -282,7 +283,9 @@ function readDatabase(session, name, stores) {
   })`)
 }
 
+let lastCheckpoint = 'starting Chrome'
 async function until(check, label) {
+  lastCheckpoint = label
   const end = Date.now() + 20000
   while (Date.now() < end) {
     if (await check()) return
@@ -298,7 +301,7 @@ async function setViewport(app, size) {
   else await call('Emulation.clearDeviceMetricsOverride', {}, app)
   await until(() => evaluate(app, size ? `innerWidth === ${size.width} && innerHeight === ${size.height}` : `[innerWidth, innerHeight].join() !== '${before}'`),
     'viewport resize')
-  await evaluate(app, 'new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))')
+  await settle(app, 'new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))')
 }
 
 async function checkDashboard(app) {
@@ -1220,7 +1223,7 @@ async function checkScreenshots() {
   const subject = await newPage(fixture + '/screenshot-fixture')
   await until(() => evaluate(subject, 'document.title === "Screenshot fixture"'), 'screenshot fixture')
   const preview = await newPage(appUrl, true)
-  await until(() => evaluate(preview, `document.body.textContent.includes('Connected · v${manifest.version}')`), 'extension ready before toolbar action')
+  await until(() => evaluate(preview, `document.body?.textContent.includes('Connected · v${manifest.version}')`), 'extension ready before toolbar action')
   await call('Page.bringToFront', {}, preview)
   execFileSync('xdotool', ['search', '--onlyvisible', '--name', 'AXO', 'windowfocus'])
   execFileSync('xdotool', ['key', 'alt+shift+s'])
@@ -1976,6 +1979,13 @@ async function checkSiteSearch(app, click) {
   assert(csv.includes('URL,Title,Počet výskytů,Umístění,Úryvek,Načteno,Zdroj obsahu'))
   assert.equal(csv.split('\r\n').filter((line) => line.startsWith('https://www.o2.cz/a,')).length, 6)
   console.log('Site search found phrases in stored pages with case, diacritics, whole-word, scope and URL filters, and exported CSV.')
+  await evaluate(app, `(() => {
+    const field = document.querySelector('textarea[aria-label="Vlastní seznam URL"]')
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(field, 'https://www.o2.cz/example?opaque=fixture24')
+    field.dispatchEvent(new Event('input', { bubbles: true }))
+    field.form.requestSubmit()
+  })()`)
+  await until(() => evaluate(app, 'document.body.textContent.includes("1 adres bylo vynecháno")'), 'preview address rejected before indexing')
   await checkMigration(app, seed, sitemapState)
 }
 
@@ -2206,7 +2216,7 @@ async function checkPreflightRules(app) {
   })()`)
   const clipped = await htmlReport('<meta name="robots" content="' + 'follow,'.repeat(291) + 'ab, noindexable">')
   assert.equal(clipped.snapshot.Robots[0], 'Neověřeno', 'a clipped token cannot establish noindex')
-  const big = await htmlReport('<html lang="cs"><title>T</title><link rel="canonical" href="?page=2&access_token=secret&api_key=private&X-Amz-Signature=signed#section"><meta name="viewport" content="width=device-width"><meta property="og:title" content="T"><h2>Úvod</h2><h1><img alt="Produkt"></h1><p>body-only</p>' + '<a href="/ok">odkaz</a>'.repeat(300))
+  const big = await htmlReport('<html lang="cs"><title>T</title><link rel="canonical" href="?page=2&access_token=secret&api_key=private&X-Amz-Signature=signed&preview=canary24&opaque=canary24#section"><meta name="viewport" content="width=device-width"><meta property="og:title" content="T"><h2>Úvod</h2><h1><img alt="Produkt"></h1><p>body-only</p>' + '<a href="/ok">odkaz</a>'.repeat(300))
   for (const name of ['H1','Hierarchie H1–H6','Prázdné nadpisy','Robots','Canonical','Viewport','Jazyk dokumentu','og:title']) assert.equal(big.snapshot[name][0], 'V pořádku', name)
   assert.equal(big.snapshot.Canonical[1], 'https://preview.test/page?page=2')
   assert.equal(big.snapshot.Description[0], 'Varování')
@@ -2248,7 +2258,7 @@ async function checkCollector(app) {
   const run = (expression) => settle(app, `(async () => { const c = window.axoCollector; ${expression} })()`)
   const page = 'https://www.o2.cz/collector-test'
   const capture = (at, truncated, images) => ({ url: page, hasQuery: false, title: 'Rendered ' + at, metaTitle: '', description: 'D',
-    canonical: page, robots: [{ name: 'robots', content: 'index' }], headings: [{ level: 1, text: 'H' }], links: [page + '/next'],
+    canonical: page + '?opaque=canary24&preview=canary24', robots: [{ name: 'robots', content: 'index' }], headings: [{ level: 1, text: 'H' }], links: [page + '/next'],
     openGraph: [], structured: ['{"@type":"Product"}'], structuredMarkup: [], truncated,
     images: images.map(([name, alt]) => ({ url: 'https://www.o2.cz/' + name, alt, kind: 'image', visible: true })) })
 
@@ -2257,6 +2267,7 @@ async function checkCollector(app) {
   await run(`await c.collectRendered(${JSON.stringify(capture(100, false, shared))}, 100)
     await c.collectRendered(${JSON.stringify(capture(100, false, shared))}, 100)`)
   let state = await run(`return c.readPage(${JSON.stringify(page)})`)
+  assert.equal(state.collections[0].data.canonical, page)
   assert.equal(state.collections.length, 1, 'a repeated collection adds no record')
   assert.deepEqual(state.assets.map(({ key, identity }) => `${key} ${identity}`), ['a100021 real'], 'one O2 asset with its real ID')
   assert.deepEqual(state.occurrences.map(({ alt, variant }) => `${alt} ${variant}`), ['První data', 'Druhý data2x'], 'occurrences keep ALT and rendition')
@@ -2309,7 +2320,7 @@ async function checkCollector(app) {
   // Served HTML: normalized fields and components under the O2 rules; images by ALT only.
   const served = 'https://www.o2.cz/collector-served'
   const html = `<html><head><title>Served</title><meta name="description" content="Popis"><meta name="robots" content="noindex">
-    <link rel="canonical" href="/collector-served?x=1"><script type="application/ld+json">{"@type":"Product","token":"canary14"}</script></head>
+    <link rel="canonical" href="/collector-served?page=2&opaque=canary14&preview=canary14"><script type="application/ld+json">{"@type":"Product","token":"canary14"}</script></head>
     <body><h1>Nadpis</h1><div id="m-sample-a100030" class="d3-headline"><div class="d3-btn"></div></div><div class="d3-faq"></div>
     <a href="/a?private=1">A</a><img src="/-a100031" alt="Obrázek"></body></html>`
   // A redirect may end on an address with a token; only the page address is stored as evidence.
@@ -2319,17 +2330,19 @@ async function checkCollector(app) {
   state = await run(`return c.readPage(${JSON.stringify(served)})`)
   record = state.collections.find(({ method }) => method === 'served-html')
   assert.deepEqual([record.current, record.data.reliability, record.data.description, record.data.canonical, record.data.links],
-    [true, 'complete', 'Popis', served + '?x=1', ['https://www.o2.cz/a']])
+    [true, 'complete', 'Popis', served + '?page=2', ['https://www.o2.cz/a']])
   assert.deepEqual(record.data.robots, [{ name: 'robots', content: 'noindex' }])
   assert.deepEqual(record.data.components.map(({ kind, id }) => `${kind} ${id}`), ['real a100030', 'derived a100030/d3-btn#0', 'unknown undefined'])
   assert.deepEqual([record.data.alts, record.data.images, state.occurrences.length], [['Obrázek'], undefined, 0], 'served images are not stored as assets')
   assert.equal(record.data.finalUrl, served)
   const indexed = (url) => readDatabase(app, 'axo', ['pages']).then(({ pages }) => pages.find((row) => row.url === url))
   assert.equal((await indexed(served)).finalUrl, served, 'the index keeps no redirect token')
-  assert.deepEqual((await indexed(served)).meta.find(({ name }) => name === 'canonical').value, served + '?x=1', 'own SEO query of the canonical kept')
+  assert.deepEqual((await indexed(served)).meta.find(({ name }) => name === 'canonical').value, served + '?page=2', 'own SEO query of the canonical kept')
   // A relative canonical resolves against the page address, not the redirect with its token; secret-looking
   // parameters of the page's own canonical are dropped, its SEO parameters stay.
   for (const [path, href, expected] of [['/collector-hash', '#section', '/collector-hash'],
+    ['/collector-duplicate', '?page=1&page=2', '/collector-duplicate'],
+    ['/collector-invalid', '?page=synthetic17', '/collector-invalid'],
     ['/collector-seo', '/collector-seo?page=2&access_token=synthetic17', '/collector-seo?page=2']]) {
     const address = 'https://www.o2.cz' + path
     await run(`return c.collectServed(${JSON.stringify(address)}, 'custom', { page: { finalUrl: ${JSON.stringify(address + '?token=synthetic16')}, status: 200,
@@ -2782,7 +2795,7 @@ async function checkSiteAccessHeadless(app, extensionId) {
 
   // AXO offers the request where access is missing and lists the granted sites with their removal.
   await call('Page.bringToFront', {}, app)
-  await until(() => evaluate(app, `document.body.textContent.includes('Connected · v${manifest.version}')`), 'AXO connected in front')
+  await until(() => evaluate(app, `document.body?.textContent.includes('Connected · v${manifest.version}')`), 'AXO connected in front')
   await evaluate(app, 'document.querySelector(".url-trigger").click()')
   await evaluate(app, `const input = document.querySelector('#manual-url')
     input.value = ${JSON.stringify(other + '/open')}; input.form.requestSubmit()`)
@@ -2961,7 +2974,7 @@ async function checkTransfer() {
   const legacy = { ...page('a', 'legacy'), finalUrl: raw, meta: [{ name: 'canonical', value: raw }] }
   // A current row keeps its explicitly declared pagination; only the secret parameter goes.
   const shared = { ...page('a', 'core'), finalUrl: 'https://example.test/a',
-    meta: [{ name: 'canonical', value: 'https://example.test/a?page=2&token=synthetic15#part' }] }
+    meta: [{ name: 'canonical', value: 'https://example.test/a?page=2&opaque=synthetic15&preview=synthetic15#part' }] }
   const sharedClean = { ...shared, meta: [{ name: 'canonical', value: 'https://example.test/a?page=2' }] }
   const oldOnly = page('b', 'removed in core'), coreOnly = page('c', 'removed in legacy')
   const old = [legacy, oldOnly]
@@ -2994,7 +3007,7 @@ async function checkTransfer() {
     occurrences: [{ pageUrl: shared.url, assetId: 'asset', ordinal: 0, channel: 'page' }],
     pages: [shared, coreOnly], meta: [{ key: 'search.state', value: { updatedAt: 4 } }],
     // AXO Collector evidence exists only here: its title, attempt and components are not rebuilt from other tables.
-    collections: [{ url: shared.url, method: 'rendered-dom', channel: 'page', data: { title: 'only in DOM evidence' },
+    collections: [{ url: shared.url, method: 'rendered-dom', channel: 'page', data: { title: 'only in DOM evidence', canonical: raw.replace('token=', 'opaque=') },
       attempt: { at: 12, outcome: 'complete' } }],
   }
   await settle(source, `new Promise((resolve, reject) => {
@@ -3034,6 +3047,13 @@ async function checkTransfer() {
     await until(() => evaluate(dest, `document.querySelector('[role=status]').textContent.includes(${JSON.stringify(status)})`), status)
   }
   await upload(damaged, 'poškozený')
+  const unsafeIndex = JSON.parse(envelope.data)
+  unsafeIndex.tables.pages[0].url += '?preview=fixture24'
+  const unsafeData = JSON.stringify(unsafeIndex)
+  const unsafeFile = join(profile, 'unsafe-key.json')
+  await writeFile(unsafeFile, JSON.stringify({ ...envelope, sha256: createHash('sha256').update(unsafeData).digest('hex'), data: unsafeData }))
+  await upload(unsafeFile, 'nepovolenými parametry')
+  assert(!await evaluate(dest, 'document.body.textContent.includes("fixture24")'))
   // An archive from AXO 0.2 (axo-transfer-1, five tables) still imports, with empty Collector evidence.
   assert.equal(envelope.format, 'axo-transfer-2')
   const { tables: { collections: _evidence, ...v1Tables }, ...v1Rest } = JSON.parse(envelope.data)
@@ -3050,13 +3070,21 @@ async function checkTransfer() {
     const request = indexedDB.deleteDatabase('axo')
     request.onsuccess = () => resolve(true); request.onerror = request.onblocked = () => reject(new Error('target not reset'))
   })`)
+  // A checksum-valid older v2 file can also contain an unfiltered DOM canonical.
+  const legacySnapshot = JSON.parse(envelope.data)
+  const cleanCollections = structuredClone(legacySnapshot.tables.collections)
+  assert.equal(cleanCollections[0].data.canonical, shared.url)
+  legacySnapshot.tables.collections[0].data.canonical = raw.replace('token=', 'preview=')
+  const data = JSON.stringify(legacySnapshot)
+  const legacyFile = join(profile, 'legacy-collection.json')
+  await writeFile(legacyFile, JSON.stringify({ ...envelope, sha256: createHash('sha256').update(data).digest('hex'), data }))
   await evaluate(dest, `Storage.prototype.setItem = () => { throw new Error('test interruption') }`)
-  await upload(file, 'test interruption')
+  await upload(legacyFile, 'test interruption')
   assert((await readDatabase(dest, 'axo', ['meta'])).meta.some(row => row.key === 'transfer.pending-preferences'))
   await call('Page.navigate', { url: nativeUrl }, dest)
   await until(() => evaluate(dest, 'Boolean(document.querySelector("header nav"))'), 'preferences recovered before native app mounted')
 
-  const expected = { ...evidence, pages: [sharedClean], meta: [{ key: 'search.state', value: state }] }
+  const expected = { ...evidence, collections: cleanCollections, pages: [sharedClean], meta: [{ key: 'search.state', value: state }] }
   assert.deepEqual(await readDatabase(dest, 'axo', Object.keys(expected)), expected)
   assert.equal(await evaluate(dest, 'localStorage.getItem("axo.color-picker.history")'), '["#abcdef"]')
   await call('Page.navigate', { url: nativeUrl + '?transfer' }, dest)
@@ -3080,7 +3108,7 @@ async function checkTransfer() {
   await writeFile(index, (await readFile(index, 'utf8')).replace('<title>AXO</title>', '<title>AXO update fixture</title>'))
   assert.equal((await call('Extensions.loadUnpacked', { path: unpacked })).id, bridgeId)
   const updated = await newPage(nativeUrl)
-  await until(() => evaluate(updated, `document.title === 'AXO update fixture' && document.body.textContent.includes('Connected · v${nextVersion}')`), 'updated packaged app')
+  await until(() => evaluate(updated, `document.title === 'AXO update fixture' && document.body?.textContent.includes('Connected · v${nextVersion}')`), 'updated packaged app')
   assert.deepEqual(await readDatabase(updated, 'axo', Object.keys(expected)), { ...expected, pages: [sharedClean, coreOnly] })
   assert.equal(await evaluate(updated, 'localStorage.getItem("axo.color-picker.history")'), '["#abcdef"]')
   await call('Page.reload', {}, source)
@@ -3297,7 +3325,7 @@ async function checkXray(app, panelView) {
     (await text()).includes('chybí snímek') && await evaluate(inspector,`document.querySelector('${module} header button').disabled===false`),'reload clears evidence only')
   assert.deepEqual(await settings(), configured, 'same-tab reload preserves profile, purpose and O2 configuration')
   await evaluate(target, `document.documentElement.lang='cs';document.head.insertAdjacentHTML('beforeend',
-    '<link rel="canonical" href="?page=2&access_token=secret&api_key=private&X-Amz-Signature=signed#section"><meta name="viewport" content="width=device-width"><meta property="og:title" content="Fixture">');
+    '<link rel="canonical" href="?page=2&access_token=secret&api_key=private&X-Amz-Signature=signed&preview=canary24&opaque=canary24#section"><meta name="viewport" content="width=device-width"><meta property="og:title" content="Fixture">');
     document.body.insertAdjacentHTML('beforeend','<h1>Fixture</h1>'+'<a href="/valid">link</a>'.repeat(300))`)
   await recheck()
   await until(async () => (await text()).includes('částečný sběr') && (await text()).includes('Robots · V pořádku'), 'complete robots on page with 300 links')
@@ -3468,9 +3496,14 @@ async function checkSidePanel() {
   console.log('Verified packaged Chrome Side Panel, shortcut, permission grant/removal, refresh, tab switch and navigation.')
 }
 
-const cutoff = setTimeout(() => browser.kill('SIGTERM'), 120000)
+let cutoff
+const deadline = new Promise((_, reject) => {
+  cutoff = setTimeout(() => reject(new Error(`Native Chrome check exceeded its 120s deadline (last checkpoint: ${lastCheckpoint})`)), 120000)
+})
 try {
   const checks = async () => {
+    if (process.env.AXO_RC_STAGE) return checkReleaseProfile({ root: process.env.AXO_RC_ROOT, stage: process.env.AXO_RC_STAGE,
+      nativeUrl, bridgeId, version: manifest.version, trustedClick, newPage, evaluate, settle, until, allowSite, readDatabase })
     if (process.env.AXO_PREFLIGHT_ONLY) return checkPreflightRules(await newPage('about:blank'))
     if (process.env.AXO_PANEL_ONLY) return checkSidePanel()
     if (process.env.AXO_CORE_ONLY) {
@@ -3500,7 +3533,7 @@ try {
       await run()
     }
   }
-  await Promise.race([checks(), waitingForBrowser])
+  await Promise.race([checks(), waitingForBrowser, deadline])
 } catch (error) {
   if (process.env.GITHUB_ACTIONS) {
     console.error(`::error::${String(error).replace(/[\r\n]+/g, ' ')}`)
@@ -3508,7 +3541,8 @@ try {
   throw error
 } finally {
   clearTimeout(cutoff)
-  browser.kill('SIGTERM')
+  if (process.env.AXO_RC_STAGE && browser.exitCode === null && !browser.signalCode) void call('Browser.close').catch(() => {})
+  else browser.kill('SIGTERM')
   await closed
   await new Promise((done) => server.close(done))
   await rm(profile, { recursive: true, force: true, maxRetries: 3 })

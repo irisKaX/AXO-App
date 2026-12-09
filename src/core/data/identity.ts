@@ -1,5 +1,5 @@
 import { adapterFor } from '../domains'
-import type { StoredPage } from './database'
+import type { CollectionRecord, StoredPage } from './database'
 
 /** Identity of an asset within its domain, and where it comes from. */
 export type IdentityResult = {
@@ -65,12 +65,7 @@ export function pageAddress(value: string) {
 /** Parameter names that may hold a secret (the same rule as extension/collect.js for JSON-LD). */
 export const secretParameter = /password|credential|secret|token|cookie|authorization|apikey|sessionid/i
 
-/**
- * A canonical address as it may be stored: no user info or fragment, no secret-looking parameter, and no query
- * that only repeats the query of a stored final address. Only rows written before #14 keep such a final address:
- * their canonical was resolved against the redirect, so the origin of an equal query is unknown and it is
- * dropped. New writes store a clean final address, so the page's own SEO parameters (e.g. `?page=2`) stay.
- */
+/** Only explicitly declared numeric pagination is safe to persist. Older redirects can supply an inherited query. */
 export function storableCanonical(value: string, finalUrl?: string) {
   let url: URL
   try { url = new URL(value) } catch { return undefined }
@@ -81,11 +76,24 @@ export function storableCanonical(value: string, finalUrl?: string) {
   let redirectQuery = ''
   try { redirectQuery = finalUrl ? new URL(finalUrl).search : '' } catch { /* no final address */ }
   if (url.search && url.search === redirectQuery) url.search = ''
-  const secrets = Array.from(url.searchParams.keys()).filter(name =>
-    secretParameter.test(name.replace(/[-_.]/g, '')) ||
-    /(?:^|[-_.])(?:sig|signature|auth|jwt|sid|session|code|privatekey|accesskey)(?:$|[-_.])/i.test(name))
-  for (const name of secrets) url.searchParams.delete(name)
+  const pages = url.searchParams.getAll('page')
+  url.search = ''
+  if (pages.length === 1 && /^[1-9]\d{0,8}$/.test(pages[0])) url.searchParams.set('page', pages[0])
   return url.href
+}
+
+// The index key identifies an exact fetch. Removing an unknown parameter could silently merge two pages.
+export const unsafeIndexMessage = 'Index obsahuje adresu s nepovolenými parametry. Zachovejte zálohu profilu a ověřte převod adres před aktualizací.'
+
+export function safeIndexAddress(value: string) {
+  const url = new URL(value)
+  url.hash = ''
+  return !url.search || storableCanonical(url.href) === url.href
+}
+
+export function checkSitemapAddresses(state: unknown) {
+  if (state && typeof state === 'object' && 'sitemaps' in state && Array.isArray(state.sitemaps) &&
+    state.sitemaps.some(value => typeof value === 'string' && !safeIndexAddress(value))) throw new Error(unsafeIndexMessage)
 }
 
 /**
@@ -94,15 +102,21 @@ export function storableCanonical(value: string, finalUrl?: string) {
  * on the one-time copy of AXO 0.1, in the transfer preview, export and import. The page key stays.
  */
 export function storablePage(page: StoredPage): StoredPage {
+  if (!safeIndexAddress(page.url)) throw new Error(unsafeIndexMessage)
   let next = page
-  const canonical = page.meta?.find(({ name }) => name === 'canonical')
-  if (canonical) {
-    const value = storableCanonical(canonical.value, page.finalUrl)
-    if (value !== canonical.value) next = { ...next, meta: page.meta!.flatMap((entry) => entry.name !== 'canonical' ? [entry] : value ? [{ ...entry, value }] : []) }
-  }
+  if (page.meta) next = { ...page, meta: page.meta.flatMap(entry => {
+    if (entry.name !== 'canonical') return [entry]
+    const value = storableCanonical(entry.value, page.finalUrl)
+    return value ? [{ ...entry, value }] : []
+  }) }
   if (page.finalUrl === undefined) return next
   const finalUrl = pageAddress(page.finalUrl)?.href
   if (finalUrl) return finalUrl === page.finalUrl ? next : { ...next, finalUrl }
   const { finalUrl: _unsafe, ...rest } = next
   return rest
+}
+
+export function storableCollection(record: CollectionRecord): CollectionRecord {
+  if (!record.data?.canonical) return record
+  return { ...record, data: { ...record.data, canonical: storableCanonical(record.data.canonical, record.data.finalUrl) ?? '' } }
 }

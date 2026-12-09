@@ -1,5 +1,5 @@
 import Dexie, { type EntityTable, type Table } from 'dexie'
-import { assetId, identifyAsset } from './identity'
+import { assetId, identifyAsset, storablePage, storableCollection, checkSitemapAddresses } from './identity'
 import { migrateLegacySearch } from './legacyMigration'
 
 /**
@@ -137,6 +137,11 @@ export class AxoDatabase extends Dexie {
       transaction.table('assets'), transaction.table('occurrences')))
     // Version 3 (#14): normalized page evidence of the AXO Collector. A new table only; nothing is converted.
     this.version(3).stores({ ...schema, collections: '[url+method+channel], url' })
+    this.version(4).stores({}).upgrade(async tx => {
+      checkSitemapAddresses((await tx.table('meta').get('search.state'))?.value)
+      await tx.table<StoredPage>('pages').toCollection().modify(function (this: { value: StoredPage }, page) { this.value = storablePage(page) })
+      await tx.table<CollectionRecord>('collections').toCollection().modify(function (this: { value: CollectionRecord }, record) { this.value = storableCollection(record) })
+    })
   }
 }
 
