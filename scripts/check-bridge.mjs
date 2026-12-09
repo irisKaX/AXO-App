@@ -283,7 +283,9 @@ function readDatabase(session, name, stores) {
   })`)
 }
 
+let lastCheckpoint = 'starting Chrome'
 async function until(check, label) {
+  lastCheckpoint = label
   const end = Date.now() + 20000
   while (Date.now() < end) {
     if (await check()) return
@@ -2998,7 +3000,7 @@ async function checkTransfer() {
     occurrences: [{ pageUrl: shared.url, assetId: 'asset', ordinal: 0, channel: 'page' }],
     pages: [shared, coreOnly], meta: [{ key: 'search.state', value: { updatedAt: 4 } }],
     // AXO Collector evidence exists only here: its title, attempt and components are not rebuilt from other tables.
-    collections: [{ url: shared.url, method: 'rendered-dom', channel: 'page', data: { title: 'only in DOM evidence' },
+    collections: [{ url: shared.url, method: 'rendered-dom', channel: 'page', data: { title: 'only in DOM evidence', canonical: raw.replace('token=', 'opaque=') },
       attempt: { at: 12, outcome: 'complete' } }],
   }
   await settle(source, `new Promise((resolve, reject) => {
@@ -3054,13 +3056,21 @@ async function checkTransfer() {
     const request = indexedDB.deleteDatabase('axo')
     request.onsuccess = () => resolve(true); request.onerror = request.onblocked = () => reject(new Error('target not reset'))
   })`)
+  // A checksum-valid older v2 file can also contain an unfiltered DOM canonical.
+  const legacySnapshot = JSON.parse(envelope.data)
+  const cleanCollections = structuredClone(legacySnapshot.tables.collections)
+  assert.equal(cleanCollections[0].data.canonical, shared.url)
+  legacySnapshot.tables.collections[0].data.canonical = raw.replace('token=', 'preview=')
+  const data = JSON.stringify(legacySnapshot)
+  const legacyFile = join(profile, 'legacy-collection.json')
+  await writeFile(legacyFile, JSON.stringify({ ...envelope, sha256: createHash('sha256').update(data).digest('hex'), data }))
   await evaluate(dest, `Storage.prototype.setItem = () => { throw new Error('test interruption') }`)
-  await upload(file, 'test interruption')
+  await upload(legacyFile, 'test interruption')
   assert((await readDatabase(dest, 'axo', ['meta'])).meta.some(row => row.key === 'transfer.pending-preferences'))
   await call('Page.navigate', { url: nativeUrl }, dest)
   await until(() => evaluate(dest, 'Boolean(document.querySelector("header nav"))'), 'preferences recovered before native app mounted')
 
-  const expected = { ...evidence, pages: [sharedClean], meta: [{ key: 'search.state', value: state }] }
+  const expected = { ...evidence, collections: cleanCollections, pages: [sharedClean], meta: [{ key: 'search.state', value: state }] }
   assert.deepEqual(await readDatabase(dest, 'axo', Object.keys(expected)), expected)
   assert.equal(await evaluate(dest, 'localStorage.getItem("axo.color-picker.history")'), '["#abcdef"]')
   await call('Page.navigate', { url: nativeUrl + '?transfer' }, dest)
@@ -3474,7 +3484,7 @@ async function checkSidePanel() {
 
 let cutoff
 const deadline = new Promise((_, reject) => {
-  cutoff = setTimeout(() => reject(new Error('Native Chrome check exceeded its 120s deadline')), 120000)
+  cutoff = setTimeout(() => reject(new Error(`Native Chrome check exceeded its 120s deadline (last checkpoint: ${lastCheckpoint})`)), 120000)
 })
 try {
   const checks = async () => {
