@@ -119,7 +119,8 @@ export async function collectRendered(data: PageMetadata, capturedAt: number) {
   const reliability = data.truncated === false ? 'complete' : 'partial'
   const collection: Collection = {
     url: page.href, method: 'rendered-dom', channel, collectedAt: capturedAt, reliability,
-    scope: ['metadata', 'headings', 'links', 'openGraph', 'structured', 'images'],
+    scope: ['metadata', 'headings', 'links', 'openGraph', 'structured', 'images', ...(data.components ? ['components' as const] : [])],
+    ...(data.components ? { components: data.components } : {}),
     title: data.title, metaTitle: data.metaTitle, description: data.description, canonical: data.canonical,
     robots: data.robots, headings: data.headings, links: data.links, linkDetails: data.linkDetails, openGraph: data.openGraph, structured: data.structured,
     images: data.images.length,

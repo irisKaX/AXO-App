@@ -43,6 +43,10 @@
       "suggested_key": { "default": "Alt+Shift+P" },
       "description": "Open AXO Side Panel"
     },
+    "start-xray": {
+      "suggested_key": { "default": "Alt+Shift+X" },
+      "description": "Spustit AXO X-Ray na této kartě"
+    },
     "pick-color": {
       "suggested_key": { "default": "Alt+Shift+C" },
       "description": "Pick a screen color with AXO"

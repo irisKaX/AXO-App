@@ -1,6 +1,7 @@
 import { useRef, useState, type PointerEvent } from 'react'
 import { linkTo, type AppPath } from '../../app/routes'
-import type { BridgeStatus } from '../../core/bridge/bridge'
+import { XRayLauncher } from '../xray/XRayLauncher'
+import { nativeApp, type BridgeStatus } from '../../core/bridge/bridge'
 import { readPreference, savePreference } from '../../core/data/preferences'
 import type { SearchIndex } from '../../tools/search/siteSearch'
 import { GlobalSearch, Office, QuickTools, quickTools, searchIndexSummary } from './DashboardPanels'
@@ -191,10 +192,11 @@ export function Dashboard({ connection, searchIndex, onSearch }: {
                   <p>Rozšířený index je v přípravě.</p>
                 </div>
               )}
-              {tool?.detail && (
+              {id === 'xray' && nativeApp && <XRayLauncher />}
+              {tool?.detail && (id !== 'xray' || !nativeApp) && (
                 <div className="dashboard-detail space-y-1">
                   <p>{tool.detail}</p>
-                  <p className="font-medium">V přípravě</p>
+                  <p className="font-medium">{id === 'xray' ? 'Dostupné v nativním rozšíření' : 'V přípravě'}</p>
                 </div>
               )}
               {editing && (

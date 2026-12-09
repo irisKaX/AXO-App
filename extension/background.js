@@ -1,5 +1,5 @@
 import { attachColorPicker, grantColorPicker } from './colorPicker.js'
-import { collectMetadata } from './collect.js'
+import { installXrayLaunch } from './xrayLaunch.js'
 import { attachScreenshots, grantScreenshot } from './screenshots.js'
 import { readImage } from './webImages.js'
 import { fetchSitePage, SiteError, siteOrigin } from './sitePages.js'
@@ -35,6 +35,8 @@ chrome.commands.onCommand.addListener((command, tab) => {
     void chrome.sidePanel.open({ windowId: tab.windowId }).catch(() => console.error('AXO Side Panel could not be opened.'))
   }
 })
+
+installXrayLaunch(isNativeAppSender, pageUrl)
 
 chrome.action.onClicked.addListener((tab) => {
   if (grantScreenshot(tab) || grantColorPicker(tab)) return
@@ -115,9 +117,10 @@ async function readTab(tabId, signal, waitForNavigation = false) {
       if (access.blocked && access.origin) throw noAccess(access.origin)
       let injection
       try {
-        [injection] = await chrome.scripting.executeScript({
-          target: { tabId },
-          func: collectMetadata,
+        const [loaded] = await chrome.scripting.executeScript({ target: { tabId }, files: ['app/content.js'] })
+        ;[injection] = await chrome.scripting.executeScript({
+          target: { tabId, documentIds: [loaded.documentId] },
+          func: (url) => window.axoContent.read(url),
           args: [tab.url],
         })
       } catch (error) {
@@ -189,6 +192,7 @@ chrome.runtime.onConnectExternal.addListener((port) => {
   else serve(port)
 })
 chrome.runtime.onConnect.addListener((port) => {
+  if (port.name === 'axo-xray-panel' && isNativeAppSender(port.sender) && !port.sender?.tab) return
   if (port.name !== PORT_NAME || !isNativeAppSender(port.sender)) port.disconnect()
   else serve(port)
 })

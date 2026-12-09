@@ -1,0 +1,80 @@
+import { accessLost, accessState, onAccessRemoved } from './siteAccess.js'
+import { patternCovers } from './protocol.js'
+
+/** @param {(sender?:chrome.runtime.MessageSender)=>boolean} trusted @param {(value:unknown)=>URL|undefined} pageUrl */
+export function installXrayLaunch(trusted, pageUrl) {
+  /** @type {Map<number,{id:number,url:string,expires:number}>} */
+  const intents = new Map()
+  /** @param {chrome.tabs.Tab} tab */
+  async function arm(tab) {
+    if (tab.incognito || tab.id === undefined || !tab.url || !pageUrl(tab.url) || tab.pendingUrl) return
+    const intent = { id: tab.id, url: tab.url, expires: Date.now() + 10000 }
+    intents.set(tab.windowId, intent)
+    setTimeout(() => { if (intents.get(tab.windowId) === intent) intents.delete(tab.windowId) }, 10000)
+    await chrome.tabs.update(tab.id, { active: true })
+    await chrome.runtime.sendMessage({ type: 'AXO_XRAY_ARMED', id: tab.id }).catch(() => {})
+  }
+  chrome.tabs.onActivated.addListener(({tabId,windowId}) => {
+    if (intents.get(windowId)?.id !== tabId) intents.delete(windowId)
+  })
+  chrome.tabs.onUpdated.addListener((id, change, tab) => {
+    if ((change.url || change.status === 'loading') && intents.get(tab.windowId)?.id === id) intents.delete(tab.windowId)
+  })
+  chrome.commands.onCommand.addListener((command, tab) => {
+    if (command === 'start-xray' && tab && !tab.incognito && pageUrl(tab.url)) {
+      void chrome.sidePanel.open({windowId:tab.windowId}).then(() => arm(tab)).catch(() => {})
+    }
+  })
+  chrome.runtime.onMessage.addListener((m, sender, reply) => {
+    if (!trusted(sender) || !m || typeof m !== 'object') return
+    if (m.type === 'AXO_XRAY_LAUNCH' && sender.tab && Number.isInteger(m.id)) {
+      chrome.tabs.get(m.id).then(async tab => {
+        if (tab.windowId !== sender.tab?.windowId || tab.url !== m.url) return false
+        await arm(tab)
+        return true
+      }).then(reply, () => reply(false))
+      return true
+    }
+    if (m.type === 'AXO_XRAY_TAKE' && !sender.tab) {
+      const intent = intents.get(m.windowId)
+      const match = intent && intent.id === m.id && intent.url === m.url && intent.expires > Date.now()
+      if (match) intents.delete(m.windowId)
+      reply(Boolean(match))
+    }
+  })
+  chrome.runtime.onConnect.addListener(port => {
+    if (port.name !== 'axo-xray-panel' || !trusted(port.sender) || port.sender?.tab) return
+    let closed = false
+    let started = false
+    let address = ''
+    const unwatch = onAccessRemoved(patterns => {
+      if (patterns.some(p => patternCovers(p, address))) close()
+    })
+    function close() {
+      closed = true
+      unwatch()
+      port.disconnect()
+    }
+    port.onDisconnect.addListener(() => { closed = true; unwatch() })
+    port.onMessage.addListener(async m => {
+      if (started || !Number.isInteger(m.id) || !pageUrl(m.url)) return close()
+      started = true
+      address = m.url
+      const valid = async () => {
+        const tab = await chrome.tabs.get(m.id)
+        return !closed && tab.active && !tab.incognito && !tab.pendingUrl && tab.status === 'complete' &&
+          tab.windowId === m.windowId && tab.url === address
+      }
+      try {
+        const grant = await accessState(address)
+        if (!grant.granted || !await valid()) return close()
+        const [loaded] = await chrome.scripting.executeScript({target:{tabId:m.id},files:['app/content.js']})
+        const nonce = crypto.randomUUID()
+        const [ready] = await chrome.scripting.executeScript({target:{tabId:m.id,documentIds:[loaded.documentId]},
+          func:(url, token) => window.axoContent.prepare(url, token),args:[address,nonce]})
+        if (!ready.result || await accessLost(grant) || !await valid()) return close()
+        port.postMessage({ documentId: loaded.documentId, nonce })
+      } catch { close() }
+    })
+  })
+}

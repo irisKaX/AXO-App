@@ -108,8 +108,8 @@ function InspectorEvidence({ url, hasQuery, page, onImageHost }: Props) {
               <li key={o.ordinal}>Výskyt {o.ordinal + 1} · {o.kind === 'background' ? 'pozadí CSS' : 'ALT ' + (o.alt ?? 'chybí')}</li>)}</ul>
           </details></li>)}</ul></>
           : <p>Seznam assetů pro tento sběr není dostupný.</p>)}
-        {section === 'Components' && (saved?.components?.length ? <ul>{saved.components.map((c,i) =>
-          <li key={i}>{c.type} · {c.id ?? 'ID nedostupné'} · {c.kind} · {c.source}</li>)}</ul> : <p>Evidence komponent není pro tento sběr dostupná.</p>)}
+        {section === 'Components' && (data.components?.length ? <ul>{data.components.map((c,i) =>
+          <li key={i}>{c.type} · {c.id ?? 'ID nedostupné'} · {c.kind} · {c.source}</li>)}</ul> : <p>{data.components && !partial ? 'Ve sběru nejsou rozpoznané komponenty.' : 'Evidence komponent není pro tento sběr dostupná.'}</p>)}
       </>}
     </article>
   </div>
