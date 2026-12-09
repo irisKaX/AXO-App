@@ -36,6 +36,21 @@ jobs:
       - name: Test native screenshots in Chrome
         run: |
           AXO_SCREENSHOT_ONLY=1 xvfb-run -a -s '-screen 0 1280x900x24' node scripts/check-bridge.mjs
+      - name: Verify the stable profile update and cold rollback
+        if: github.head_ref == 'codex/24-release-prep' || github.ref_name == 'codex/24-release-prep'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v0.6.0 --pattern AXO-Extension-v0.6.0.zip --dir "$RUNNER_TEMP"
+          xvfb-run -a -s '-screen 0 1280x900x24' bash scripts/check-release-profile.sh "$RUNNER_TEMP/AXO-Extension-v0.6.0.zip" AXO-Extension-v0.6.1.zip
+          sha256sum AXO-Extension-v0.6.1.zip
+      - if: github.event_name == 'pull_request' && github.head_ref == 'codex/24-release-prep' && github.base_ref == 'axo-0.3'
+        uses: actions/upload-artifact@v6
+        with:
+          name: AXO-0.3-candidate
+          path: AXO-Extension-v0.6.1.zip
+          retention-days: 30
+          if-no-files-found: error
       - if: github.event_name == 'pull_request' && (github.base_ref == 'axo-0.2' || github.base_ref == 'main')
         uses: actions/upload-artifact@v6
         with:

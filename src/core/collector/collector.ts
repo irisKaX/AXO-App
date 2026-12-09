@@ -6,7 +6,7 @@ import {
   type OccurrenceRecord, type StoredPage,
 } from '../data/database'
 import type { ComponentIdentity } from '../domains/adapter'
-import { storablePage } from '../data/pages'
+import { storablePage, storableCanonical } from '../data/identity'
 import { componentsOf } from '../domains/inspect'
 import { parsePage, servedDocument, servedFields } from './html'
 
@@ -122,7 +122,7 @@ export async function collectRendered(data: PageMetadata, capturedAt: number) {
     url: page.href, method: 'rendered-dom', channel, collectedAt: capturedAt, reliability,
     scope: ['metadata', 'headings', 'links', 'openGraph', 'structured', 'images', ...(data.components ? ['components' as const] : [])],
     ...(data.components ? { components: data.components } : {}),
-    title: data.title, metaTitle: data.metaTitle, description: data.description, canonical: data.canonical,
+    title: data.title, metaTitle: data.metaTitle, description: data.description, canonical: storableCanonical(data.canonical) ?? '',
     robots: data.robots, headings: data.headings, links: data.links, linkDetails: data.linkDetails, openGraph: data.openGraph, structured: data.structured,
     images: data.images.length, diagnostics: data.diagnostics,
   }

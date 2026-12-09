@@ -1,0 +1,52 @@
+import assert from 'node:assert/strict'
+import { readFile, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+
+/** One real Chrome process per stage. The shell driver owns the synthetic profile and cold backup. */
+export async function checkReleaseProfile({ root, stage, nativeUrl, bridgeId, version, call, newPage, evaluate, settle, until, allowSite, readDatabase }) {
+  const { id } = await call('Extensions.loadUnpacked', { path: join(root, 'install') })
+  assert.equal(id, bridgeId)
+  const app = await newPage(nativeUrl)
+  await until(() => evaluate(app, 'Boolean(document.querySelector("header nav"))'), 'installed native app')
+  const baseline = stage === 'baseline'
+  const candidate = stage === 'candidate'
+  const installed = await evaluate(app, 'chrome.runtime.getManifest().version')
+  assert.equal(installed, candidate ? version : '0.6.0')
+  const stores = ['pages', 'assets', 'occurrences', 'captures', 'meta']
+  const preference = 'axo.color-picker.history'
+  const history = '["#abc123"]'
+  const url = 'https://example.test/rc'
+  const permission = origin => settle(app, `chrome.permissions.contains({ origins: [${JSON.stringify(origin)}] })`)
+  if (baseline) {
+    const rows = {
+      pages: { url, title: 'Release fixture', origin: 'custom', status: 'ok', meta: [{ name: 'canonical', value: url + '?page=2&opaque=fixture24' }] },
+      assets: { id: 'release-image', key: 'release-image', domain: 'example.test', identity: 'derived', identitySource: 'url', type: 'image', url: url + '.png', source: 'dom', firstSeenAt: 1, lastSeenAt: 1 },
+      captures: { pageUrl: url, replacedAt: 1 },
+      occurrences: { pageUrl: url, assetId: 'release-image', ordinal: 0, channel: 'page', kind: 'image', position: 0, domain: 'example.test', alt: 'RC', source: 'dom', seenAt: 1 },
+      meta: { key: 'search.state', value: { sitemaps: [], updatedAt: 1 } },
+    }
+    await settle(app, `new Promise((resolve, reject) => {
+      const req = indexedDB.open('axo')
+      req.onerror = () => reject(req.error)
+      req.onsuccess = () => {
+        const db = req.result, rows = ${JSON.stringify(rows)}
+        const tx = db.transaction(Object.keys(rows), 'readwrite')
+        for (const [table,row] of Object.entries(rows)) tx.objectStore(table).put(row)
+        tx.oncomplete = () => { db.close(); resolve(true) }
+        tx.onabort = () => reject(tx.error)
+      }
+    })`)
+    await evaluate(app, `localStorage.setItem('${preference}', '${history}')`)
+    await allowSite(app, 'http://localhost', 'persistent')
+    await allowSite(app, 'http://127.0.0.1', 'session')
+    assert(await permission('http://127.0.0.1/*'))
+    await writeFile(join(root, 'expected.json'), JSON.stringify(await readDatabase(app, 'axo', stores)))
+  }
+  assert(await permission('http://localhost/*'), 'persistent grant')
+  if (!baseline) await until(async () => !(await permission('http://127.0.0.1/*')), 'session grant expired')
+  const expected = JSON.parse(await readFile(join(root, 'expected.json'), 'utf8'))
+  if (candidate) expected.pages.find(p => p.url === url).meta[0].value = url + '?page=2'
+  assert.deepEqual(await readDatabase(app, 'axo', stores), expected)
+  assert.equal(await evaluate(app, `localStorage.getItem('${preference}')`), history)
+  console.log(`Verified ${stage} v${installed}, extension ID ${id}, five stores, preference and native grants.`)
+}

@@ -1,6 +1,6 @@
 import { AxoDatabase, type StoredPage, type MetaRecord, type AssetRecord, type CaptureRecord, type CollectionRecord, type OccurrenceRecord } from './database'
 import { legacySearchMarker, readLegacy, searchStateKey } from './legacyMigration'
-import { storablePage } from './pages'
+import { storablePage, storableCollection } from './identity'
 
 const keys = ['axo.dashboard.layout.v1', 'axo.dashboard.layout.v2', 'axo.color-picker.history'] as const
 const pending = 'transfer.pending-preferences'
@@ -25,7 +25,7 @@ async function rows(db: AxoDatabase): Promise<Tables> {
   const [pages, assets, captures, occurrences, meta, collections] = await Promise.all([
     db.pages.toArray(), db.assets.toArray(), db.captures.toArray(), db.occurrences.toArray(), db.meta.toArray(), db.collections.toArray(),
   ])
-  return { pages, assets, captures, occurrences, meta, collections }
+  return { pages: pages.map(storablePage), assets, captures, occurrences, meta, collections: collections.map(storableCollection) }
 }
 
 const equal = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
@@ -121,6 +121,7 @@ export async function importArchive(file: string) {
       tables.meta.some(row => row.key === pending)) throw new Error('Neplatné tabulky AXO.')
   // Archives of every version are imported without a token in `finalUrl`, after their checksum was verified.
   tables.pages = tables.pages.map(storablePage)
+  tables.collections = tables.collections.map(storableCollection)
   const db = new AxoDatabase()
   try {
     if (await readLegacy(true)) throw new Error('Cíl obsahuje starý index. Použijte čistý profil.')

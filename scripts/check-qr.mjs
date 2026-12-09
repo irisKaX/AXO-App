@@ -159,6 +159,7 @@ export async function checkQr({ appUrl, profile, newPage, evaluate, call, until,
     if (format === 'png') assert.equal(file.subarray(1, 4).toString(), 'PNG')
     if (format === 'webp') assert.equal(file.subarray(8, 12).toString(), 'WEBP')
     assert.equal(await decode(expected, JSON.stringify(`data:${mime};base64,${file.toString('base64')}`), [640, 480]), 0)
+    console.log(`Verified downloaded qr-ověření.${format}, ${file.length} bytes, decoded 640 × 480.`)
   }
 
   await call('Page.bringToFront', {}, app)
