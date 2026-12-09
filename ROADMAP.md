@@ -14,7 +14,7 @@ Stav 9. 12. 2026. Skutečné dokončení pouze podle doložených výsledků.
 | 0.8 | Autonomous | Pravidelné skeny přes AXO Collector, monitoring, notifikace, Ask AXO |
 | 1.0 | Web Editor OS | Integrovaná nativní Chrome extension |
 
-AXO 0.2: #1–#6 uzavřeny. Aktuální AXO 0.3: [#13 hlavní checklist](https://github.com/irisKaX/AXO-App/issues/13), [#14 Collector Foundation](https://github.com/irisKaX/AXO-App/issues/14) dokončeno, [#16 Side Panel](https://github.com/irisKaX/AXO-App/issues/16) převzato Iris 9. 12. 2026, integrováno do axo-0.3; 3/5 etap (60 %). Page Inspector #18 převzat a integrován; UX a rozsah X-Ray #20 schváleny, implementace čeká na samostatný souhlas.
+AXO 0.2: #1–#6 uzavřeny. Aktuální AXO 0.3: [#13 hlavní checklist](https://github.com/irisKaX/AXO-App/issues/13), [#14 Collector Foundation](https://github.com/irisKaX/AXO-App/issues/14) dokončeno, [#16 Side Panel](https://github.com/irisKaX/AXO-App/issues/16) převzato Iris 9. 12. 2026, integrováno do axo-0.3; 3/5 etap (60 %). Page Inspector #18 převzat a integrován; UX, rozsah a implementace X-Ray #20 schváleny; čeká na převzetí Codexem.
 Codex implementuje frontend a migraci; Claude technickou architekturu, data a Bridge. Design odložen. Pořadí upravovat podle schválených výsledků. Žádná automatická změna rozsahu.
 
 ### Pořadí AXO 0.3 (aktualizace schválena Iris 9. 12. 2026)
@@ -22,7 +22,7 @@ Codex implementuje frontend a migraci; Claude technickou architekturu, data a Br
 1. Collector Foundation – sjednocení existující extrakce, společné rozhraní pro živou stránku při použití AXO a ruční sken URL, využití stávající datové vrstvy.
 2. Side Panel – zobrazení společných dat.
 3. Page Inspector – detail jedné URL a sjednocení analytických nástrojů.
-4. X-Ray – [#20](https://github.com/irisKaX/AXO-App/issues/20), vizualizace společných dat přímo na webu; pět vrstev, toolbar a detail v Side Panelu. UX/rozsah schváleny, implementace neschválena.
+4. X-Ray – [#20](https://github.com/irisKaX/AXO-App/issues/20), vizualizace společných dat přímo na webu; pět vrstev, toolbar a detail v Side Panelu. UX/rozsah i zahájení schváleny 9. 12. 2026; čeká na převzetí Codexem.
 5. Preflight – kontrola společných dat podle pravidel.
 
 AXO 0.4 rozšíří stejnou službu o hromadnou indexaci, nikoli nový nezávislý systém sběru. Podrobnosti viz DECISIONS.md. Etapa 0.2 dokončena a převzata 8. 12. 2026; Iris schválila zahájení 0.3 a Collector Foundation. Další etapy čekají na samostatné schválení.
