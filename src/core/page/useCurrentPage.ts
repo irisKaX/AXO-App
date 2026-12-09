@@ -42,6 +42,7 @@ export function useCurrentPage(inspecting: boolean, initialTab?: number) {
     ? `${noindex ? 'noindex' : 'index'}/${nofollow ? 'nofollow' : 'follow'}` as const
     : 'Neznámý stav' as const
 
+  const pendingPage = !inspecting && !selection && url ? { url, analyze } : undefined
   return { selectPage, analyze, hasQuery, tabs, port, url, indexStatus, access,
-    page: { connection: status, access, selected: Boolean(selection), reading, capture } }
+    page: { connection: status, access, selected: Boolean(selection), pendingPage, reading, capture } }
 }

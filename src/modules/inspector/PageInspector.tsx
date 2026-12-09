@@ -92,7 +92,7 @@ function InspectorEvidence({ url, hasQuery, page, onImageHost }: Props) {
         {section === 'SEO' && <><Metadata data={data} /><p>Meta title · {data.metaTitle.length} znaků · Description · {data.description.length} znaků</p>
           <p>Robots · {data.robots.map(r => r.name + ' ' + r.content).join(', ') || 'neuvedeno'}</p></>}
         {section === 'Headings' && <Headings data={data} />}
-        {section === 'Structured Data' && <StructuredData data={data} />}
+        {section === 'Structured Data' && <StructuredData data={data} stored={!currentLive} />}
         {section === 'Social' && <><OpenGraph data={data} /><SocialPreview data={data} page={page} /></>}
         {section === 'Links' && <InspectorLinks data={data} />}
         {section === 'Images' && <>

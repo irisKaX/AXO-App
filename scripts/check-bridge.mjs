@@ -3075,10 +3075,30 @@ async function checkSidePanel() {
   const inspectorClick = label => evaluate(inspector, `Array.from(document.querySelectorAll('section[aria-label="Page Inspector"] button'))
     .find(b => b.textContent === ${JSON.stringify(label)}).click()`)
   await until(async () => (await inspectorText())?.includes('Poslední uložený sběr'), 'Inspector reads shared evidence on entry')
-  assert.equal(await attempt(), panelAt)
+  await inspectorClick('Structured Data')
+  assert((await inspectorText()).includes('Uložená evidence neobsahuje obsah produktových karet.'))
+  assert(!(await inspectorText()).includes('AXO Data Bridge 0.4.8'))
+
+  const changeRoute = path => evaluate(inspector, `location.hash = ${JSON.stringify(path)}`)
+  const activePanel = '[role=tabpanel]:not([hidden])'
+  const toolPanel = section => `section[aria-label="${section}"]:not([hidden]) ${activePanel}`
+  for (const [path, section] of [['/tools/images/web', 'Obrázky'], ['/tools/seo/metadata', 'SEO/GEO']]) {
+    await changeRoute(path)
+    await until(() => evaluate(inspector, `document.querySelector('${toolPanel(section)}')?.innerText.includes('Analyzovat')`),
+      'selected Inspector subject available in ' + section)
+    assert(!(await evaluate(inspector, `document.querySelector('${toolPanel(section)}').innerText`)).includes('Use Choose URL'))
+  }
+  assert.equal(await attempt(), panelAt, 'opening original tools keeps the subject without collecting')
+  await evaluate(inspector, `document.querySelector('${toolPanel('SEO/GEO')} button').click()`)
+  await until(() => evaluate(inspector, `document.querySelector('${toolPanel('SEO/GEO')}').innerText.includes('Metadata /open')`),
+    'original Metadata analyzes the selected tab without choosing it again')
+  await until(async () => (await attempt()) > panelAt, 'tool capture committed')
+  const toolAt = await attempt()
+  await changeRoute('/inspector')
+  await until(async () => (await inspectorText())?.includes('Aktuální analýza'), 'Inspector reuses the tool capture')
   await inspectorClick('Analyzovat')
   await until(async () => (await inspectorText()).includes('Aktuální analýza'), 'explicit Inspector capture')
-  await until(async () => (await attempt()) > panelAt, 'Inspector capture committed')
+  await until(async () => (await attempt()) > toolAt, 'Inspector capture committed')
   const inspectorAt = await attempt()
   for (const [section, evidence] of [['SEO', 'Metadata /open'], ['Headings', 'Rendered heading /open'],
     ['Structured Data', 'WebPage'], ['Social', 'Social title /open'], ['Links', 'Internal fixture'],
