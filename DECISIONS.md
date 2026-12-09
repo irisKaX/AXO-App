@@ -35,3 +35,5 @@ Nová rozhodnutí zapisovat s datem a odkazem na relevantní issue nebo PR. Hist
 - 9. 12. 2026: Iris schválila zařazení Page Inspectoru do AXO 0.3 jako třetí etapy před X-Ray a pokračování návrhem UX a funkčního rozsahu. Milník má nyní pět etap, dvě převzaté (40 %). Implementace, změny aplikačního kódu ani zahájení X-Ray/Preflight zatím neschváleny. Viz [#13](https://github.com/irisKaX/AXO-App/issues/13).
 
 - 9. 12. 2026: Iris 9. 12. 2026 schválila UX a funkční rozsah Page Inspectoru: lokální levá navigace, společná URL lišta, jeden explicitní sběr a přepínání sekcí, Dashboard/Side Panel vstup, zdroj/čas/úplnost, zachování parity a starých vstupů do schválení. Detailní kritéria v #18. Zahájení implementace čeká na výslovný souhlas. Viz [#18](https://github.com/irisKaX/AXO-App/issues/18).
+
+- 9. 12. 2026: Iris 9. 12. 2026 výslovně schválila zahájení implementace Page Inspectoru #18 prostřednictvím Codexu. Schválený rozsah beze změny, PR do axo-0.3, bez merge, stabilní release a další etapy beze změny. Codex má převzít úkol a doložit handoff; spuštění agenta zatím nepotvrzeno. Viz [#18](https://github.com/irisKaX/AXO-App/issues/18).
