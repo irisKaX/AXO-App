@@ -24,7 +24,7 @@ export async function checkReleaseProfile({ root, stage, nativeUrl, bridgeId, ve
       } catch { return undefined }
     }
     await until(picker, 'native extension directory picker')
-    execFileSync('xdotool', ['windowfocus', '--sync', picker()])
+    execFileSync('xdotool', ['windowfocus', picker()])
     // GTK opens on Recent. Its slash shortcut switches to Browse and starts an absolute pathname.
     await delay(500)
     execFileSync('xdotool', ['key', '--clearmodifiers', 'slash'])
