@@ -3503,7 +3503,7 @@ const deadline = new Promise((_, reject) => {
 try {
   const checks = async () => {
     if (process.env.AXO_RC_STAGE) return checkReleaseProfile({ root: process.env.AXO_RC_ROOT, stage: process.env.AXO_RC_STAGE,
-      nativeUrl, bridgeId, version: manifest.version, call, newPage, evaluate, settle, until, allowSite, readDatabase })
+      nativeUrl, bridgeId, version: manifest.version, trustedClick, newPage, evaluate, settle, until, allowSite, readDatabase })
     if (process.env.AXO_PREFLIGHT_ONLY) return checkPreflightRules(await newPage('about:blank'))
     if (process.env.AXO_PANEL_ONLY) return checkSidePanel()
     if (process.env.AXO_CORE_ONLY) {

@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { setTimeout as delay } from 'node:timers/promises'
 import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
 /** One real Chrome process per stage. The shell driver owns the synthetic profile and cold backup. */
-export async function checkReleaseProfile({ root, stage, nativeUrl, bridgeId, version, call, newPage, evaluate, settle, until, allowSite, readDatabase }) {
+export async function checkReleaseProfile({ root, stage, nativeUrl, bridgeId, version, trustedClick, newPage, evaluate, settle, until, allowSite, readDatabase }) {
   // Install once. Loading the directory via Extensions.loadUnpacked again is another install,
   // not the user's chrome://extensions reload of an already registered extension.
   const manager = await newPage('chrome://extensions')
@@ -12,14 +14,35 @@ export async function checkReleaseProfile({ root, stage, nativeUrl, bridgeId, ve
   await until(() => evaluate(manager, 'Boolean(chrome.developerPrivate)'), 'extension manager')
   if (stage === 'baseline') {
     await settle(manager, 'chrome.developerPrivate.updateProfileConfiguration({ inDeveloperMode: true })')
-    const overlay = 'document.querySelector("extensions-manager")?.shadowRoot?.querySelector("extensions-drop-overlay")'
-    await until(() => evaluate(manager, `Boolean(${overlay}?.dragEnabled)`), 'extension manager accepts a directory')
-    // Use Chrome's own directory-drop installer so the registration survives a browser restart.
-    const data = { files: [join(root, 'install')], items: [], dragOperationsMask: 1 }
-    for (const type of ['dragEnter', 'dragOver', 'drop']) {
-      await call('Input.dispatchDragEvent', { type, x: 200, y: 180, data }, manager)
+    const load = 'document.querySelector("extensions-manager")?.shadowRoot?.querySelector("extensions-toolbar")?.shadowRoot?.querySelector("#loadUnpacked")'
+    await until(() => evaluate(manager, `Boolean(${load}?.getBoundingClientRect().width)`), 'Load unpacked button')
+    const click = trustedClick(manager, load)
+    const picker = () => {
+      try {
+        return execFileSync('xdotool', ['search', '--onlyvisible', '--name', '([Dd]irectory|[Ff]older)'],
+          { encoding: 'utf8' }).trim().split('\n').at(-1)
+      } catch { return undefined }
     }
-    await until(async () => (await registered()).length > 0, 'persistent unpacked install')
+    await until(picker, 'native extension directory picker')
+    execFileSync('xdotool', ['windowfocus', '--sync', picker()])
+    execFileSync('xdotool', ['key', 'ctrl+l'])
+    await delay(250)
+    execFileSync('xdotool', ['type', '--clearmodifiers', join(root, 'install') + '/'])
+    execFileSync('xdotool', ['key', 'Return'])
+    await delay(800)
+    // GTK first enters the typed directory. Alt+O activates the dialog's Open/Select button.
+    if (picker()) execFileSync('xdotool', ['key', 'alt+o'])
+    await click
+    try {
+      await until(async () => (await registered()).length > 0, 'persistent unpacked install')
+    } catch (error) {
+      console.log('RC_PICKER_IMAGE', execFileSync('import', ['-window', 'root', '-resize', '800x', '-quality', '70', 'jpg:-']).toString('base64'))
+      console.log('Visible synthetic test windows:', execFileSync('xdotool',
+        ['search', '--onlyvisible', '--name', '.*', 'getwindowname', '%@'], { encoding: 'utf8' }))
+      console.log('Extension manager:', await evaluate(manager, `document.querySelector('extensions-manager')?.shadowRoot
+        ?.querySelector('extensions-load-error')?.shadowRoot?.textContent?.trim().slice(-1200)`))
+      throw error
+    }
 
   } else {
     const [existing] = await registered()
