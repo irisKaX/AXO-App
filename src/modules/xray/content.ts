@@ -74,6 +74,7 @@ async function inspect(port: chrome.runtime.Port, url: string) {
     container.append(host)
     host.showPopover()
     const ui = surface.contentDocument!
+    ui.documentElement.style.overflow = 'hidden'
     const root = ui.body.attachShadow({ mode: 'closed' })
     root.innerHTML = `<style>
       :host{font:13px system-ui} *{box-sizing:border-box}
@@ -187,7 +188,7 @@ async function inspect(port: chrome.runtime.Port, url: string) {
       e.stopPropagation()
       lock(hit(e.clientX, e.clientY))
     })
-    // Shadow retargeting hides toolbar internals from a host listener.
+    // Toolbar actions must not also select the page underneath.
     bar.addEventListener('click', e => e.stopPropagation())
     ui.addEventListener('keydown', e => {
       if (e.key === 'Escape') { e.preventDefault(); return }
@@ -195,7 +196,8 @@ async function inspect(port: chrome.runtime.Port, url: string) {
         const controls = [select, ...buttons]
         const i = controls.indexOf(root.activeElement as HTMLButtonElement)
         e.preventDefault()
-        controls[(i + (e.shiftKey ? -1 : 1) + controls.length) % controls.length].focus()
+        const next = i < 0 ? (e.shiftKey ? controls.length - 1 : 0) : (i + (e.shiftKey ? -1 : 1) + controls.length) % controls.length
+        controls[next].focus()
       }
     }, {capture:true, signal})
     ui.addEventListener('keyup', e => { if (e.key === 'Escape') stop() }, { signal })
@@ -228,7 +230,8 @@ async function inspect(port: chrome.runtime.Port, url: string) {
       // markup must require a new selection, even at the same ordinal.
       const previous = locked
       locked = previous && next[layer].find(e => e.element === previous.element &&
-        e.value === previous.value && e.label === previous.label)
+        e.label === previous.label && (e.value === previous.value ||
+          (layer === 'Images' && previous.element instanceof HTMLImageElement && !previous.value)))
       hover = undefined
       layers = next
       partial = updated.truncated
@@ -248,6 +251,9 @@ async function inspect(port: chrome.runtime.Port, url: string) {
     })
     changes.observe(document, { attributes: true, childList: true, characterData: true, subtree: true })
     document.addEventListener('load', e => { if (e.target instanceof HTMLImageElement) queueRefresh() }, {capture:true, signal})
+    document.addEventListener('focusin', e => {
+      if (e.target !== host && host.isConnected) select.focus({preventScroll:true})
+    }, {capture:true, signal})
     select.focus({preventScroll:true})
     resize = new ResizeObserver(schedule)
     window.addEventListener('scroll', schedule, {capture:true, passive:true, signal})

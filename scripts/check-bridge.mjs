@@ -3126,9 +3126,11 @@ async function checkXray(app, panelView) {
   await key('Tab','Tab',9)
   assert(await inOverlay("!!root.activeElement"),'Tab stays in the toolbar')
   await key('k','KeyK',75)
-  await evaluate(target,"document.querySelector('[alt=Lazy]').scrollIntoView()")
+  for (let i = 0; i < 2; i++) await inOverlay(`root.querySelector('[aria-label="Další výskyt"]').click()`)
   await until(async () => await evaluate(target,"!!document.querySelector('[alt=Lazy]').naturalWidth") &&
-    !(await panelText()).includes('Částečná data'), 'first lazy load refreshes partial identity')
+    (await panelText()).includes('/-a8123') && !(await panelText()).includes('Částečná data'), 'first lazy load fills the selected image identity')
+  await evaluate(target,"document.querySelector('[alt=Lazy]').scrollIntoView({block:'center'})")
+  assert.deepEqual(await readDatabase(app,'axo',tables),prior,'lazy load did not save evidence')
   await layer('Assets')
   await clickAt('img[alt=Lazy]')
   await until(async () => (await panelText()).includes('a8123'), 'loaded lazy asset selectable')
@@ -3198,6 +3200,8 @@ async function checkXray(app, panelView) {
   await inspectButton('Analyzovat')
   await until(async () => (await readDatabase(app,'axo',['collections'])).collections.some(r=>
     r.channel==='variant' && r.url==='https://www.o2.cz/xray-fixture' && r.data?.components?.[1]?.parentIndex===0),'shared Collector persists nested DOM components for query capture')
+  await inspectButton('Assets')
+  await until(() => evaluate(inspector,`[...document.querySelectorAll('details')].some(d => d.querySelector('summary')?.textContent.includes('a4321') && d.textContent.includes('Výskyt 2 · ALT Second'))`), 'Inspector matches the X-Ray ordinal within the asset')
   await inspectButton('Components')
   await until(() => evaluate(inspector,`document.querySelector('[aria-label="Page Inspector"]').innerText.includes('a1234/d3-card#0')`),'Inspector shows shared derived component identity')
   await call('Page.bringToFront',{},target)
