@@ -14,7 +14,7 @@ Stav 9. 12. 2026. Skutečné dokončení pouze podle doložených výsledků.
 | 0.8 | Autonomous | Pravidelné skeny přes AXO Collector, monitoring, notifikace, Ask AXO |
 | 1.0 | Web Editor OS | Integrovaná nativní Chrome extension |
 
-AXO 0.2: #1–#6 uzavřeny. Aktuální AXO 0.3: [#13 hlavní checklist](https://github.com/irisKaX/AXO-App/issues/13), [#14 Collector Foundation](https://github.com/irisKaX/AXO-App/issues/14) dokončeno, [#16 Side Panel](https://github.com/irisKaX/AXO-App/issues/16) převzato Iris 9. 12. 2026, integrováno do axo-0.3; 3/5 etap (60 %). Page Inspector #18 převzat a integrován; X-Ray #20 implementován, pět oprav po review FAIL má CI PASS; čeká na cílené re-review Claude.
+AXO 0.2: #1–#6 uzavřeny. Aktuální AXO 0.3: [#13 hlavní checklist](https://github.com/irisKaX/AXO-App/issues/13), [#14 Collector Foundation](https://github.com/irisKaX/AXO-App/issues/14) dokončeno, [#16 Side Panel](https://github.com/irisKaX/AXO-App/issues/16) převzato Iris 9. 12. 2026, integrováno do axo-0.3; 4/5 etap (80 %). Page Inspector #18 a X-Ray #20 převzaty a integrovány; Preflight #22 implementován, review FAIL, probíhají opravy.
 Codex implementuje frontend a migraci; Claude technickou architekturu, data a Bridge. Design odložen. Pořadí upravovat podle schválených výsledků. Žádná automatická změna rozsahu.
 
 ### Pořadí AXO 0.3 (aktualizace schválena Iris 9. 12. 2026)
@@ -22,7 +22,7 @@ Codex implementuje frontend a migraci; Claude technickou architekturu, data a Br
 1. Collector Foundation – sjednocení existující extrakce, společné rozhraní pro živou stránku při použití AXO a ruční sken URL, využití stávající datové vrstvy.
 2. Side Panel – zobrazení společných dat.
 3. Page Inspector – detail jedné URL a sjednocení analytických nástrojů.
-4. X-Ray – [#20](https://github.com/irisKaX/AXO-App/issues/20), vizualizace společných dat přímo na webu; pět vrstev, toolbar a detail v Side Panelu. UX/rozsah i zahájení schváleny 9. 12. 2026; implementováno, opravy CI PASS; čeká na cílené re-review Claude.
+4. X-Ray – [#20](https://github.com/irisKaX/AXO-App/issues/20), vizualizace společných dat přímo na webu; pět vrstev, toolbar a detail v Side Panelu. UX/rozsah i zahájení schváleny 9. 12. 2026; převzato Iris, PR #21 integrován (`997ed80`), CI a re-review PASS.
 5. Preflight – [#22](https://github.com/irisKaX/AXO-App/issues/22), kontrola společných dat podle pravidel. UX, funkční rozsah a zahájení implementace schváleny Iris 9. 12. 2026 (Codex).
 
 AXO 0.4 rozšíří stejnou službu o hromadnou indexaci, nikoli nový nezávislý systém sběru. Podrobnosti viz DECISIONS.md. Etapa 0.2 dokončena a převzata 8. 12. 2026; Iris schválila zahájení 0.3 a Collector Foundation. Další etapy čekají na samostatné schválení.
@@ -43,6 +43,6 @@ Po dokončení #16 Side Panel naplánovat sjednocení samostatných analytickýc
 
 - **#18 Page Inspector:** finální revize `fdeddbc`, push/PR CI a finální Claude review PASS, obě P3 opraveny. Iris převzala 9. 12. 2026, PR #19 sloučen do axo-0.3 (`16b8fde`). Integrační CI: [48279824062](https://github.com/irisKaX/AXO-App/actions/runs/48279824062): PASS. AXO 0.3: 3/5 (60 %), X-Ray následně schválen k implementaci; Preflight nezahajovat. Před vydáním prověřit nestabilitu nativního CI. Viz #18.
 
-- **#20 X-Ray:** převzato Iris, PR #21 merge do `axo-0.3` (`997ed80`), head `0286ee9`, push/PR CI a Claude re-review PASS. P3 dialog jako technický dluh. Viz #20. 4/5 etap (80 %).
+- **#20 X-Ray:** převzato Iris, PR #21 merge do `axo-0.3` (`997ed80`), head `0286ee9`, push/PR CI a Claude re-review PASS. Integrační CI [48292329324](https://github.com/irisKaX/AXO-App/actions/runs/48292329324) PASS. P3 dialog jako technický dluh. Viz #20. 4/5 etap (80 %).
 
-- **#22 Preflight:** UX a funkční rozsah schváleny 9. 12. 2026. Zahájení implementace schváleno Iris; čeká na převzetí Codexem. Viz [#22](https://github.com/irisKaX/AXO-App/issues/22).
+- **#22 Preflight:** UX a funkční rozsah schváleny 9. 12. 2026. Zahájení implementace schváleno Iris; implementováno v [PR #23](https://github.com/irisKaX/AXO-App/pull/23), [review FAIL](https://github.com/irisKaX/AXO-App/issues/22#issuecomment-7550438531) (7 nálezů, 2 blokující), Codex opravuje. Nepřevzato. Viz #22.
