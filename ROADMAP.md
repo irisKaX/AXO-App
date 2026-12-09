@@ -14,7 +14,7 @@ Stav 9. 12. 2026. Skutečné dokončení pouze podle doložených výsledků.
 | 0.8 | Autonomous | Pravidelné skeny přes AXO Collector, monitoring, notifikace, Ask AXO |
 | 1.0 | Web Editor OS | Integrovaná nativní Chrome extension |
 
-AXO 0.2: #1–#6 uzavřeny. Aktuální AXO 0.3: [#13 hlavní checklist](https://github.com/irisKaX/AXO-App/issues/13), [#14 Collector Foundation](https://github.com/irisKaX/AXO-App/issues/14) dokončeno, [#16 Side Panel](https://github.com/irisKaX/AXO-App/issues/16) převzato Iris 9. 12. 2026, integrováno do axo-0.3; 4/5 etap (80 %). Page Inspector #18 a X-Ray #20 převzaty a integrovány; Preflight #22 implementován, review FAIL, probíhají opravy.
+AXO 0.2: #1–#6 uzavřeny. Aktuální AXO 0.3: [#13 hlavní checklist](https://github.com/irisKaX/AXO-App/issues/13), [#14 Collector Foundation](https://github.com/irisKaX/AXO-App/issues/14) dokončeno, [#16 Side Panel](https://github.com/irisKaX/AXO-App/issues/16) převzato Iris 9. 12. 2026, integrováno do axo-0.3; 5/5 etap (100 % převzato), vydání čeká na finální ověření a schválení.
 Codex implementuje frontend a migraci; Claude technickou architekturu, data a Bridge. Design odložen. Pořadí upravovat podle schválených výsledků. Žádná automatická změna rozsahu.
 
 ### Pořadí AXO 0.3 (aktualizace schválena Iris 9. 12. 2026)
@@ -45,4 +45,4 @@ Po dokončení #16 Side Panel naplánovat sjednocení samostatných analytickýc
 
 - **#20 X-Ray:** převzato Iris, PR #21 merge do `axo-0.3` (`997ed80`), head `0286ee9`, push/PR CI a Claude re-review PASS. Integrační CI [48292329324](https://github.com/irisKaX/AXO-App/actions/runs/48292329324) PASS. P3 dialog jako technický dluh. Viz #20. 4/5 etap (80 %).
 
-- **#22 Preflight:** UX a funkční rozsah schváleny 9. 12. 2026. Zahájení implementace schváleno Iris; implementováno v [PR #23](https://github.com/irisKaX/AXO-App/pull/23), [review FAIL](https://github.com/irisKaX/AXO-App/issues/22#issuecomment-7550438531) (7 nálezů, 2 blokující), Codex opravuje. Nepřevzato. Viz #22.
+- **#22 Preflight:** Iris 9. 12. 2026 schválila převzetí Preflightu #22, L1–L4 jako technický dluh a merge PR #23 do axo-0.3 (`1657198`). Head `2ea3f31`, push/PR CI PASS (48300079165 / 48300090435), [Claude re-review PASS](https://github.com/irisKaX/AXO-App/issues/22#issuecomment-7551064722). Integrační CI zatím bez výsledku. Převzetí na základě technického ověření, bez samostatného uživatelského testu. L1 obecné canonical parametry odfiltrovány; L2 lokální ukládání nesenzitivních query, před vydáním ověřit bezpečnost preview parametrů; L3 reset nastavení při změně URL; L4 mobilní kontrola pouze skutečného viewportu. Živý O2/CMS neověřen, HTTP dostupnost odkazů, X-Robots-Tag a ruční kontroly neověřeny. Před vydáním prověřit nestabilitu Chrome CI a lokální selhání QR download testu; příčina nepotvrzena. Všech pět etap převzato, release dosud neautorizován, stabilní v0.6.0 beze změny, 0.4 nezahajovat.
