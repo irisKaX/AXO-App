@@ -136,7 +136,12 @@ function Evidence({ subject, port, valid }: { subject: Subject; port: chrome.run
     {records?.map(record => {
       const d = record.data
       if (!d) return <p key={record.method}>Evidence není dostupná.</p>
-      const occurrences = evidence!.occurrences.filter(o => o.channel === record.channel && o.seenAt === d.collectedAt)
+      const channelOccurrences = evidence!.occurrences.filter(o => o.channel === record.channel)
+      const occurrences = channelOccurrences.filter(o => o.seenAt === d.collectedAt)
+      // A later capture can move shared occurrences away from the stored snapshot.
+      const occurrencesAvailable = occurrences.length === d.images ||
+        (record.current && !channelOccurrences.some(o => o.seenAt > d.collectedAt))
+      const alts = d.alts ?? (occurrencesAvailable ? occurrences.map(o => o.alt ?? 'Bez ALT') : undefined)
       const ids = new Set(occurrences.map(o => o.assetId))
       return <article className="widget space-y-3 break-words" key={record.method}>
         <h2 className="font-bold">Overview · {record.method === 'rendered-dom' ? 'DOM' : 'HTML'}</h2>
@@ -148,9 +153,11 @@ function Evidence({ subject, port, valid }: { subject: Subject; port: chrome.run
           ...d.robots.map(r => [r.name, r.content]), ...d.headings.map(h => ['H' + h.level, h.text])].map(([label, value], i) =>
           <div key={i}><dt className="font-semibold">{label}</dt><dd>{value || '—'}</dd></div>)}</dl></details>
         <details><summary>Links · {d.links.length}</summary><ul>{d.links.map((url, i) => <li key={i}>{url}</li>)}</ul></details>
-        <details><summary>Images · {d.images ?? d.alts?.length}</summary><ul>{(d.alts ?? occurrences.map(o => o.alt ?? 'Bez ALT')).map((alt, i) => <li key={i}>{alt || 'Prázdný ALT'}</li>)}</ul></details>
-        <details><summary>Assets{d.scope.includes('images') && ' · ' + ids.size}</summary>{d.scope.includes('images')
-          ? <ul>{evidence!.assets.filter(a => ids.has(a.id)).map(a => <li key={a.id}>{a.key}</li>)}</ul> : <p>HTML sběr assety neposkytuje.</p>}</details>
+        <details><summary>Images · {d.images ?? d.alts?.length}</summary>{alts
+          ? <ul>{alts.map((alt, i) => <li key={i}>{alt || 'Prázdný ALT'}</li>)}</ul> : <p>Výskyty obrázků pro tento sběr nejsou dostupné.</p>}</details>
+        <details><summary>Assets{d.scope.includes('images') && occurrencesAvailable && ' · ' + ids.size}</summary>{d.scope.includes('images')
+          ? occurrencesAvailable ? <ul>{evidence!.assets.filter(a => ids.has(a.id)).map(a => <li key={a.id}>{a.key}</li>)}</ul> : <p>Seznam assetů pro tento sběr není dostupný.</p>
+          : <p>HTML sběr assety neposkytuje.</p>}</details>
       </article>
     })}
     <p className="text-neutral-600">Analytics a History · plánované funkce</p>
