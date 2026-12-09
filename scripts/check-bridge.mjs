@@ -3114,7 +3114,11 @@ async function checkXray(app, panelView) {
   await until(async () => !await shown(),'tab switch ends inspection')
   await trustedClick(app, `[...document.querySelectorAll('.dashboard button')].find(b=>b.textContent==='Spustit X-Ray')`)
   await until(() => evaluate(app, `!!document.querySelector('dialog[aria-label="Vybrat kartu pro X-Ray"][open]')`),'Dashboard tab chooser')
-  await trustedClick(app, `[...document.querySelectorAll('dialog[open] button')].find(b=>b.textContent.includes('X-Ray fixture'))`)
+  const targetButton = `[...document.querySelectorAll('dialog[open] button')].find(b=>b.textContent.includes('/xray-fixture'))`
+  try {
+    await until(() => evaluate(app, `Boolean(${targetButton})`),'chosen fixture in Dashboard list')
+    await trustedClick(app, targetButton)
+  } catch (e) { throw new Error(e.message + ' · ' + await evaluate(app,"document.querySelector('dialog[open]')?.innerText")) }
   await until(shown,'Dashboard launches on chosen tab')
   await inOverlay("Array.from(root.querySelectorAll('button')).find(b=>b.textContent==='Vypnout').click()")
   await until(async () => !await shown(),'toolbar off')
@@ -3122,6 +3126,24 @@ async function checkXray(app, panelView) {
   await until(async () => (await panelText()).includes('Spustit X-Ray'),'panel follows original tab')
   execFileSync('xdotool',['key','alt+shift+x'])
   await until(shown,'X-Ray shortcut on granted tab')
+  await layer('Components')
+  await inOverlay(`root.querySelector('[aria-label="Další výskyt"]').click()`)
+  await until(async () => (await panelText()).includes('a1234'), 'component selected before Inspector handoff')
+  const inspectorUrl = nativeUrl + '#/inspector?tab=' + id
+  await panel('querySelector("a[target=_blank]").click()')
+  let inspectorTarget
+  await until(async () => (inspectorTarget = (await call('Target.getTargets')).targetInfos.find(t=>t.url===inspectorUrl)), 'Inspector opens for the exact X-Ray tab')
+  const {sessionId:inspector} = await call('Target.attachToTarget',{targetId:inspectorTarget.targetId,flatten:true})
+  const inspectButton = name => evaluate(inspector,`[...document.querySelectorAll('[aria-label="Page Inspector"] button')].find(b=>b.textContent===${JSON.stringify(name)}).click()`)
+  await until(() => evaluate(inspector,`document.querySelector('[aria-label="Page Inspector"] header button')?.disabled===false`),'Inspector ready')
+  await inspectButton('Analyzovat')
+  await until(async () => (await readDatabase(app,'axo',['collections'])).collections.some(r=>
+    r.channel==='variant' && r.url==='https://www.o2.cz/xray-fixture' && r.data?.components?.[1]?.parentIndex===0),'shared Collector persists nested DOM components for query capture')
+  await inspectButton('Components')
+  await until(() => evaluate(inspector,`document.querySelector('[aria-label="Page Inspector"]').innerText.includes('a1234/d3-card#0')`),'Inspector shows shared derived component identity')
+  await call('Page.bringToFront',{},target)
+  await until(async () => (await panelText()).includes('Spustit X-Ray'),'panel ready before revocation')
+  await start()
   await settle(app,"chrome.permissions.remove({origins:['https://www.o2.cz/*']})")
   await until(async () => !await shown() && (await panelText()).includes('Povolit přístup'),'permission removal ends inspection')
   console.log('Verified five native X-Ray layers, exact occurrences, DOM identity, selection, cleanup and access.')

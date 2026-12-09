@@ -27,17 +27,9 @@ export function layersOf(data: PageMetadata, bindings: WeakMap<object, Element>)
       'Identita assetu · ' + (id?.kind ?? 'unknown'))
   }
   for (const c of data.components ?? []) {
-    add(c, 'Components', c.type ?? 'Komponenta', c.id ?? '', c.kind, 'Zdroj · ' + c.source)
-  }
-  const components = new Map(layers.Components.map(row => [row.element, row]))
-  for (const row of layers.Components) {
-    for (let ancestor = row.element.parentElement; ancestor; ancestor = ancestor.parentElement) {
-      const parent = components.get(ancestor)
-      if (parent) {
-        row.fields.push('Nadřazená komponenta · ' + (parent.value || parent.label))
-        break
-      }
-    }
+    const parent = c.parentIndex === undefined ? undefined : data.components?.[c.parentIndex]
+    add(c, 'Components', c.type ?? 'Komponenta', c.id ?? '', c.kind, 'Zdroj · ' + c.source,
+      ...(parent ? ['Nadřazená komponenta · ' + (parent.id ?? parent.type)] : []))
   }
   return layers
 }

@@ -229,12 +229,15 @@ export async function collectMetadata(expectedUrl, bindings) {
     for (const reset of restore.reverse()) reset()
   }
 
+  /** @type {Element[] | undefined} */
+  const componentElements = adapterFor(location.hostname)?.componentRules ? [] : undefined
   const backgrounds = []
   const elements = document.querySelectorAll('html, body, body *')
   const limit = Math.min(elements.length, 12000)
   if (limit < elements.length) truncated = true
   for (let index = 0; index < limit; index++) {
     const element = elements[index]
+    if (componentElements && element.hasAttribute('class')) componentElements.push(element)
     const urls = backgroundUrls(getComputedStyle(element).backgroundImage)
     if (!urls.length) continue
     const visible = isVisible(element)
@@ -351,8 +354,9 @@ export async function collectMetadata(expectedUrl, bindings) {
     rel: text(element.getAttribute('rel'), 128), target: text(element.getAttribute('target'), 64),
   })).filter(link => link.url)
 
-  const components = adapterFor(location.hostname)?.componentRules
-    ? componentsOf(document, location.hostname, (row, element) => bindings?.set(row, element), maxItems + 1) : undefined
+  const components = componentElements ? componentsOf(document, location.hostname, {
+    elements: componentElements, limit: maxItems + 1, bind: (row, element) => bindings?.set(row, element),
+  }) : undefined
   if (components && components.length > maxItems) truncated = true
   return {
     ...(components ? { components: components.slice(0, maxItems) } : {}),
