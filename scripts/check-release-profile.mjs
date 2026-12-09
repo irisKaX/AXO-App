@@ -4,8 +4,21 @@ import { join } from 'node:path'
 
 /** One real Chrome process per stage. The shell driver owns the synthetic profile and cold backup. */
 export async function checkReleaseProfile({ root, stage, nativeUrl, bridgeId, version, call, newPage, evaluate, settle, until, allowSite, readDatabase }) {
-  const { id } = await call('Extensions.loadUnpacked', { path: join(root, 'install') })
-  assert.equal(id, bridgeId)
+  // Install once. Loading the directory via Extensions.loadUnpacked again is another install,
+  // not the user's chrome://extensions reload of an already registered extension.
+  const manager = await newPage('chrome://extensions')
+  const registered = () => settle(manager, `chrome.developerPrivate.getExtensionsInfo().then(list =>
+    list.filter(item => item.id === '${bridgeId}').map(({ id, version, state }) => ({ id, version, state })))`)
+  await until(() => evaluate(manager, 'Boolean(chrome.developerPrivate)'), 'extension manager')
+  if (stage === 'baseline') {
+    const { id } = await call('Extensions.loadUnpacked', { path: join(root, 'install') })
+    assert.equal(id, bridgeId)
+  } else {
+    const [existing] = await registered()
+    assert.equal(existing?.id, bridgeId, 'existing registration before reload')
+    console.log(`Existing registration before ${stage}: v${existing.version}, ${existing.state}`)
+    await settle(manager, `chrome.developerPrivate.reload('${bridgeId}', { failQuietly: true })`)
+  }
   const app = await newPage(nativeUrl)
   await until(() => evaluate(app, 'Boolean(document.querySelector("header nav"))'), 'installed native app')
   const baseline = stage === 'baseline'
@@ -48,5 +61,5 @@ export async function checkReleaseProfile({ root, stage, nativeUrl, bridgeId, ve
   if (candidate) expected.pages.find(p => p.url === url).meta[0].value = url + '?page=2'
   assert.deepEqual(await readDatabase(app, 'axo', stores), expected)
   assert.equal(await evaluate(app, `localStorage.getItem('${preference}')`), history)
-  console.log(`Verified ${stage} v${installed}, extension ID ${id}, five stores, preference and native grants.`)
+  console.log(`Verified ${stage} v${installed}, extension ID ${bridgeId}, five stores, preference and native grants.`)
 }
