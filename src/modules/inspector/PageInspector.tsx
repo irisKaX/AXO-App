@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react'
 import { liveQuery } from 'dexie'
-import { linkTo } from '../../app/routes'
 import { AccessNotice } from '../../components/AccessNotice'
 import type { PageCaptureProps } from '../../components/PageCapture'
 import type { PageMetadata } from '../../core/bridge/bridge'
@@ -14,7 +13,7 @@ import { StructuredData } from '../../tools/seo/StructuredData'
 
 const sections = ['Overview', 'SEO', 'Headings', 'Structured Data', 'Social', 'Links', 'Images', 'Assets', 'Components'] as const
 type Section = typeof sections[number]
-type Props = { page: PageCaptureProps; url: string; hasQuery?: boolean; analyze: () => void }
+type Props = { page: PageCaptureProps; url: string; hasQuery?: boolean; analyze: () => void; onImageHost: (host: HTMLDivElement | null) => void }
 
 export function PageInspector(props: Props) {
   const { page, url } = props
@@ -33,7 +32,7 @@ export function PageInspector(props: Props) {
   </section>
 }
 
-function InspectorEvidence({ url, hasQuery, page }: Props) {
+function InspectorEvidence({ url, hasQuery, page, onImageHost }: Props) {
   const [section, select] = useState<Section>('Overview')
   const [source, setSource] = useState('latest')
   const [stored, setStored] = useState<PageEvidence>()
@@ -94,12 +93,7 @@ function InspectorEvidence({ url, hasQuery, page }: Props) {
         {section === 'Links' && <InspectorLinks data={data} />}
         {section === 'Images' && <>
           <p>Obrázky · {count ?? 'nedostupné'}</p>
-          {currentLive ? <><a className="underline" href={linkTo('/tools/images/web')}>Filtry, export a úpravy obrázků</a>
-            <ul>{currentLive.images.map((image, i) => <li className="space-y-1 border-b py-2" key={i}>
-              {image.url && covers(page.access, image.url) && <img className="h-20 max-w-full object-contain" src={image.url} loading="lazy" referrerPolicy="no-referrer" alt={image.alt ?? ''} />}
-              <p>{image.url.startsWith('data:') ? 'Vložený obrázek' : image.url || 'URL nedostupná'}</p>
-              <p>ALT · {image.alt ?? 'chybí'} · {image.width ?? '?'} × {image.height ?? '?'} px · vykresleno {image.renderedWidth ?? '?'} × {image.renderedHeight ?? '?'} px</p>
-            </li>)}</ul></> : saved?.alts ? <ul>{saved.alts.map((alt,i) => <li key={i}>ALT · {alt || 'prázdný'}</li>)}</ul>
+          {currentLive ? <div ref={onImageHost} /> : saved?.alts ? <ul>{saved.alts.map((alt,i) => <li key={i}>ALT · {alt || 'prázdný'}</li>)}</ul>
             : occurrences ? <ul>{occurrences.map(o => <li key={o.position}>{assets?.find(a => a.id === o.assetId)?.url} · ALT {o.alt ?? 'chybí'} · {o.width ?? '?'} × {o.height ?? '?'} px</li>)}</ul>
             : <p>Výskyty obrázků pro tento sběr nejsou dostupné.</p>}
         </>}

@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom'
 import type { BridgePort } from '../../core/bridge/bridge'
 import { supports } from '../../core/bridge/capabilities'
 import { missingOrigins } from '../../core/bridge/siteAccess'
@@ -20,7 +21,8 @@ export type ImageWorkspaceHandle = {
   openEditor: (image: WorkspaceImage) => void
 }
 
-export function ImageWorkspace({ hidden, port, url, ref, active, onSelect, ...page }: PageCaptureProps & {
+export function ImageWorkspace({ imageHost, hidden, port, url, ref, active, onSelect, ...page }: PageCaptureProps & {
+  imageHost: HTMLDivElement | null
   active: ImageTab | null
   onSelect: (tab: ImageTab) => void
   hidden: boolean
@@ -67,17 +69,19 @@ export function ImageWorkspace({ hidden, port, url, ref, active, onSelect, ...pa
     if (id === editorId) setEditorId(next.at(-1)?.id)
   }
 
-  return (
+  const webImages = <>
+      <AccessNotice access={page.access} origins={blocked}>Obrázky se bez přístupu načtou, jen pokud to jejich web dovolí. Bez přístupu:</AccessNotice>
+      {/* A change of access loads the previews and file details again. */}
+      <Images key={`${imageCapture ?? data?.url} ${blocked.join(' ')}`} images={images} visibilityAvailable={imageVisibility}
+        request={request} onImport={importImages} onEdit={openEditor} />
+  </>
+  return <>
+    {imageHost && createPortal(webImages, imageHost)}
     <CategoryTabs title="Obrázky" tabs={tabs} active={active} onSelect={onSelect} hidden={hidden}
       renderPanel={(tab) => {
         switch (tab) {
           case 'Obrázky z webu':
-            return <PageCapture {...page}>{() => <>
-              <AccessNotice access={page.access} origins={blocked}>Obrázky se bez přístupu načtou, jen pokud to jejich web dovolí. Bez přístupu:</AccessNotice>
-              {/* A change of access loads the previews and file details again. */}
-              <Images key={`${imageCapture ?? data?.url} ${blocked.join(' ')}`} images={images} visibilityAvailable={imageVisibility}
-                request={request} onImport={importImages} onEdit={openEditor} />
-            </>}</PageCapture>
+            return <PageCapture {...page}>{() => imageHost ? null : webImages}</PageCapture>
           case 'Konvertor':
             return <Converter images={converterImages} setImages={setConverterImages} onEdit={openEditor} />
           case 'Screenshot':
@@ -88,5 +92,5 @@ export function ImageWorkspace({ hidden, port, url, ref, active, onSelect, ...pa
               onOpen={openEditor} onSelect={setEditorId} onRemove={removeDraft} onConvert={(image) => importImages([image], true)} />
         }
       }} />
-  )
+  </>
 }

@@ -3064,7 +3064,7 @@ async function checkSidePanel() {
   }
   assert(await evaluate(app, `Boolean(document.querySelector('a[href="#/inspector"]'))`))
   const attempt = async () => (await readDatabase(app, 'axo', ['collections'])).collections
-    .find(r => r.url === fixture + '/open' && r.method === 'rendered-dom').attempt.at
+    .find(r => r.url === fixture + '/open' && r.method === 'rendered-dom' && r.channel === 'page').attempt.at
   const panelAt = await attempt()
   await inPanel('querySelector("a[target=_blank]").click()')
   let inspectorTarget
@@ -3082,9 +3082,13 @@ async function checkSidePanel() {
   const inspectorAt = await attempt()
   for (const [section, evidence] of [['SEO', 'Metadata /open'], ['Headings', 'Rendered heading /open'],
     ['Structured Data', 'WebPage'], ['Social', 'Social title /open'], ['Links', 'Internal fixture'],
-    ['Images', 'Hidden duplicate'], ['Assets', 'Assety · 4'], ['Components', 'není pro tento sběr dostupná']]) {
+    ['Images', 'Kopírovat URL'], ['Assets', 'Assety · 4'], ['Components', 'není pro tento sběr dostupná']]) {
     await inspectorClick(section)
-    await until(async () => (await inspectorText()).includes(evidence), 'Inspector section ' + section)
+    try {
+      await until(async () => (await inspectorText()).includes(evidence), 'Inspector section ' + section)
+    } catch (error) {
+      throw new Error(error.message + ' · ' + await inspectorText())
+    }
   }
   assert.equal(await attempt(), inspectorAt, 'section navigation reuses the explicit capture')
   const manual = async url => {

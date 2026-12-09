@@ -57,9 +57,12 @@ export function useBridge(selection: PageSelection | null, onInvalidate?: () => 
     if (message.type === 'AXO_ACCESS') {
       setGrants(message.grants)
       const address = selection?.kind === 'url' ? selection.url : tabs.find(tab => tab.id === selection?.tabId)?.url
-      if (onInvalidate && address && !message.grants.some(({ pattern }) => patternCovers(pattern, address))) {
+      const capture = resultRef.current?.selection === selection ? resultRef.current?.capture : undefined
+      const resultUrl = capture && 'data' in capture ? capture.data.url : undefined
+      if (onInvalidate && [address, resultUrl].some(url => url && !message.grants.some(({ pattern }) => patternCovers(pattern, url)))) {
         request(channel, null)
         onInvalidate()
+        return
       }
       // A page that failed for lack of access is read again once the user has granted it.
       const failed = resultRef.current?.selection === selection ? resultRef.current?.capture : undefined
