@@ -2192,6 +2192,34 @@ async function checkPreflightRules(app) {
   assert.equal(configured['Prázdný alternativní text'], 'Neověřeno')
   assert.equal(configured['Nedoložený zdroj'], 'Neověřeno')
   assert.equal(configured['Povinný text'], 'V pořádku')
+  const htmlReport = html => evaluate(app, `(()=>{
+    const doc = preflightHtml.servedDocument(${JSON.stringify(html)})
+    const url = 'https://preview.test/page'
+    const d = preflightHtml.servedFields(doc, url + '?token=private')
+    const record = {...d, url, method:'served-html', channel:'page', collectedAt:1, finalUrl:url}
+    const page = {...preflightHtml.parsePage(doc,url), url, finalUrl:url, fetchedAt:1, status:'ok', source:'html'}
+    const config = {avoid:'body-only', required:'body-only', urlPrefix:''}
+    const report = body => Object.fromEntries(preflightRules.checkPage(record, !d.truncated, 'Live Web','indexed',config,body)
+      .map(f => [f.title, [f.status,f.evidence]]))
+    return {snapshot:report(), indexed:report(preflightRules.indexedText(record,page)),
+      stale:report(preflightRules.indexedText(record,{...page,fetchedAt:2}))}
+  })()`)
+  const big = await htmlReport('<html lang="cs"><title>T</title><link rel="canonical" href="?page=2&access_token=secret"><meta name="viewport" content="width=device-width"><meta property="og:title" content="T"><h2>Úvod</h2><h1><img alt="Produkt"></h1><p>body-only</p>' + '<a href="/ok">odkaz</a>'.repeat(300))
+  for (const name of ['H1','Hierarchie H1–H6','Prázdné nadpisy','Robots','Canonical','Viewport','Jazyk dokumentu','og:title']) assert.equal(big.snapshot[name][0], 'V pořádku', name)
+  assert.equal(big.snapshot.Canonical[1], 'https://preview.test/page?page=2')
+  assert.equal(big.snapshot.Description[0], 'Varování')
+  assert.equal(big.snapshot['Neplatné cíle'][0], 'Neověřeno')
+  assert.deepEqual(big.snapshot['Syntaxe JSON-LD'], ['Neověřeno','Ve snímku není žádný blok JSON-LD.'])
+  for (const name of ['Terminologie','Povinný text']) {
+    assert.equal(big.snapshot[name][0], 'Neověřeno')
+    assert.equal(big.stale[name][0], 'Neověřeno')
+    assert.match(big.snapshot[name][1], /title, description a nadpisy/)
+  }
+  assert.equal(big.indexed.Terminologie[0], 'Varování')
+  assert.equal(big.indexed['Povinný text'][0], 'V pořádku')
+  assert.equal((await htmlReport('<link rel="canonical" href="mailto:test@example.test"><h1></h1><h3>Skok</h3>')).snapshot.Canonical[0], 'Chyba')
+  assert.equal((await htmlReport('<title>T</title>')).snapshot.Canonical[0], 'Varování')
+  assert.equal((await check('Live Web','indexed',true,{diagnostics:{ ...evidence.diagnostics,layout:{width:1280,content:1280} }}))['Vodorovný přesah'], 'Neověřeno')
   console.log('Verified Preflight profiles, purpose, configured rules, served HTML and incomplete evidence.')
 }
 
@@ -2289,7 +2317,7 @@ async function checkCollector(app) {
   state = await run(`return c.readPage(${JSON.stringify(served)})`)
   record = state.collections.find(({ method }) => method === 'served-html')
   assert.deepEqual([record.current, record.data.reliability, record.data.description, record.data.canonical, record.data.links],
-    [true, 'complete', 'Popis', served, ['https://www.o2.cz/a']])
+    [true, 'complete', 'Popis', served + '?x=1', ['https://www.o2.cz/a']])
   assert.deepEqual(record.data.robots, [{ name: 'robots', content: 'noindex' }])
   assert.deepEqual(record.data.components.map(({ kind, id }) => `${kind} ${id}`), ['real a100030', 'derived a100030/d3-btn#0', 'unknown undefined'])
   assert.deepEqual([record.data.alts, record.data.images, state.occurrences.length], [['Obrázek'], undefined, 0], 'served images are not stored as assets')
@@ -3249,10 +3277,37 @@ async function checkXray(app, panelView) {
   const recheck = () => evaluate(inspector, `document.querySelector('${module} header button').click()`)
   await until(async () => (await text()).includes('X-Ray fixture'), 'Preflight reuses the selected tab snapshot')
   assert(!await evaluate(inspector, `!!document.querySelector('${module} a[href*=xray]')`), 'no invented live binding')
+  const settings = () => evaluate(inspector, `(()=>{const form=document.querySelector('${module} .widget');
+    return [...form.querySelectorAll('select, input, textarea')].map(e=>e.type==='checkbox'?e.checked:e.value)})()`)
+  const selectSetting = (index,value) => evaluate(inspector, `(()=>{const s=document.querySelectorAll('${module} .widget select')[${index}];
+    s.value=${JSON.stringify(value)};s.dispatchEvent(new Event('change',{bubbles:true}))})()`)
+  await selectSetting(0,'Live Web')
+  await selectSetting(1,'indexed')
+  await evaluate(inspector, `document.querySelector('${module} input[type=checkbox]').click()`)
+  await evaluate(inspector, `(()=>{const t=document.querySelector('${module} textarea');
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(t,'Fixture');
+    t.dispatchEvent(new Event('input',{bubbles:true}))})()`)
+  const configured = await settings()
+  assert.deepEqual(configured, ['Live Web','indexed',true,'Fixture','',''])
+  const originTime = await evaluate(target,'performance.timeOrigin')
+  await call('Page.reload',{},target)
+  await until(async () => await evaluate(target,`performance.timeOrigin !== ${originTime} && document.readyState==='complete'`) &&
+    (await text()).includes('chybí snímek') && await evaluate(inspector,`document.querySelector('${module} header button').disabled===false`),'reload clears evidence only')
+  assert.deepEqual(await settings(), configured, 'same-tab reload preserves profile, purpose and O2 configuration')
+  await evaluate(target, `document.documentElement.lang='cs';document.head.insertAdjacentHTML('beforeend',
+    '<link rel="canonical" href="?page=2&access_token=secret"><meta name="viewport" content="width=device-width"><meta property="og:title" content="Fixture">');
+    document.body.insertAdjacentHTML('beforeend','<h1>Fixture</h1>'+'<a href="/valid">link</a>'.repeat(300))`)
+  await recheck()
+  await until(async () => (await text()).includes('částečný sběr') && (await text()).includes('Robots · V pořádku'), 'complete robots on page with 300 links')
+  for (const name of ['Canonical','Viewport','Jazyk dokumentu','og:title','H1']) assert((await text()).includes(name+' · V pořádku'),name)
+  assert((await text()).includes('Neplatné cíle · Neověřeno'))
+  assert(!(await text()).includes('access_token'))
+  await evaluate(target, `document.head.insertAdjacentHTML('beforeend','<meta name="robots" content="noindex">')`)
   await evaluate(target, `document.querySelector('h2').textContent='Updated Preflight heading'; document.title='Fresh Preflight title';
     document.head.insertAdjacentHTML('beforeend','<script type="application/ld+json">{invalid}</script>')`)
   await recheck()
   await until(async () => (await text()).includes('Fresh Preflight title') && (await text()).includes('Syntaxe JSON-LD · Chyba'), 'explicit fresh DOM check')
+  assert((await text()).includes('Robots · Chyba'), 'repeat uses Live Web indexing expectation')
   await evaluate(inspector, `document.querySelector('${module} a[href*="detail=Headings"]').click()`)
   await until(() => evaluate(inspector,`document.querySelector('[aria-label="Page Inspector"] article h2')?.textContent==='Headings' && document.body.textContent.includes('Updated Preflight heading')`), 'finding opens matching Inspector detail')
   await evaluate(inspector, `document.querySelector('[aria-label="Page Inspector"] a[href*=preflight]').click()`)

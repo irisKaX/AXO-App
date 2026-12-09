@@ -1,32 +1,59 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { liveQuery } from 'dexie'
 import { AccessNotice } from '../../components/AccessNotice'
 import type { PageCaptureProps } from '../../components/PageCapture'
 import { covers, missingOrigins } from '../../core/bridge/siteAccess'
 import { readPage, type PageEvidence } from '../../core/collector/collector'
+import { database, type StoredPage } from '../../core/data/database'
 import { pageAddress } from '../../core/data/identity'
-import { checkPage, statuses, type Profile, type Purpose } from './rules'
+import { checkPage, indexedText, statuses, type Profile, type Purpose, type O2Rules } from './rules'
 
 type Props = { page: PageCaptureProps; url: string; hasQuery?: boolean; tabId?: number; analyze: () => void }
 
-export function Preflight({ page, url, hasQuery, tabId, analyze }: Props) {
+export function Preflight(props: Props) {
   const [profile, setProfile] = useState<Profile>('CMS Preview')
   const [purpose, setPurpose] = useState<Purpose>('unknown')
-  const [filter, setFilter] = useState('Vše')
   const [enabled, enable] = useState(false)
   const [o2, configure] = useState({ avoid: '', required: '', urlPrefix: '' })
+  const controls = (
+    <div className="widget flex flex-wrap items-center gap-4">
+      <label>Profil <select value={profile} onChange={e => setProfile(e.target.value as Profile)}><option>CMS Preview</option><option>Live Web</option></select></label>
+      {profile === 'Live Web' && <label>Účel stránky <select value={purpose} onChange={e => setPurpose(e.target.value as Purpose)}>
+        <option value="unknown">Neurčený</option><option value="indexed">Má být indexována</option><option value="private">Nemá být indexována</option></select></label>}
+      <label><input type="checkbox" checked={enabled} onChange={e => enable(e.target.checked)} /> O2 Rules</label>
+      {enabled && <fieldset className="grid w-full gap-2"><legend>Vlastní pravidla pro tuto kontrolu</legend>
+        <p>Texty se hledají v title, description a nadpisech. U uloženého HTML se zahrne také indexovaný text ze stejného sběru. Každý výraz zadejte na samostatný řádek.</p>
+        <label>Nevhodné výrazy <textarea className="border" value={o2.avoid} onChange={e => configure({...o2, avoid:e.target.value})} /></label>
+        <label>Povinné texty <textarea className="border" value={o2.required} onChange={e => configure({...o2, required:e.target.value})} /></label>
+        <label>Očekávaný prefix URL <input className="border" value={o2.urlPrefix} onChange={e => configure({...o2, urlPrefix:e.target.value})} /></label>
+      </fieldset>}
+    </div>
+  )
+  return <Report key={JSON.stringify([props.tabId, props.url, props.hasQuery])} {...props}
+    profile={profile} purpose={purpose} rules={enabled ? o2 : undefined} controls={controls} />
+}
+
+function Report({ page, url, hasQuery, tabId, analyze, controls, profile, purpose, rules }: Props & {
+  controls: ReactNode; profile: Profile; purpose: Purpose; rules?: O2Rules
+}) {
+  const [filter, setFilter] = useState('Vše')
   const [source, setSource] = useState('snapshot')
-  const [stored, setStored] = useState<PageEvidence>()
+  const [stored, setStored] = useState<PageEvidence & { indexed?: StoredPage }>()
   const [storageError, setStorageError] = useState(false)
   const address = pageAddress(url)?.href
   const allowed = !!address && page.connection.label === 'Connected' && page.access.managed && covers(page.access, url)
   const result = page.capture && 'data' in page.capture && covers(page.access, page.capture.data.url) ? page.capture : undefined
   const failure = page.capture && 'error' in page.capture ? page.capture : undefined
+  const useIndex = source === 'served-html' && !!rules
   useEffect(() => {
     if (!allowed || !address || hasQuery !== false) return
-    const sub = liveQuery(async () => readPage(address)).subscribe({ next: setStored, error: () => setStorageError(true) })
+    const sub = liveQuery(async () => {
+      const evidence = await readPage(address)
+      if (!evidence || !useIndex) return evidence
+      return { ...evidence, indexed: await (await database()).pages.get(address) }
+    }).subscribe({ next: setStored, error: () => setStorageError(true) })
     return () => sub.unsubscribe()
-  }, [address, allowed, hasQuery])
+  }, [address, allowed, hasQuery, useIndex])
   // A redacted variant key cannot identify a specific query or tab. Only its in-memory response is attributable.
   const records = allowed && stored?.url === address && hasQuery === false
     ? stored?.collections.filter(r => r.channel === 'page' && r.data && (!r.data.finalUrl || covers(page.access, r.data.finalUrl))) ?? [] : []
@@ -35,7 +62,7 @@ export function Preflight({ page, url, hasQuery, tabId, analyze }: Props) {
   const data = live?.data ?? saved?.data
   const complete = live ? live.data.truncated === false : saved?.data?.reliability === 'complete'
   const at = live?.capturedAt ?? saved?.data?.collectedAt
-  const findings = data && allowed ? checkPage(data, complete, profile, purpose, enabled ? o2 : undefined) : []
+  const findings = data && allowed ? checkPage(data, complete, profile, purpose, rules, indexedText(saved?.data, stored?.indexed)) : []
   const requiredOrigins = missingOrigins(page.access, failure?.access ? [url, failure.access] : [url])
   const newer = live && records.some(r => r.method === 'rendered-dom' && r.attempt.at > live.capturedAt)
   return <section aria-label="Preflight" className="space-y-4">
@@ -46,18 +73,7 @@ export function Preflight({ page, url, hasQuery, tabId, analyze }: Props) {
     {page.connection.label !== 'Connected' || !page.access.managed ? <p role="status">Vyžaduje AXO Data Bridge s přístupem na vyžádání · {page.connection.label}</p>
       : <AccessNotice access={page.access} origins={requiredOrigins}>Pro kontrolu povolte přístup k webu</AccessNotice>}
     {failure && <p role="alert">{failure.error}</p>}
-    <div className="widget flex flex-wrap items-center gap-4">
-      <label>Profil <select value={profile} onChange={e => setProfile(e.target.value as Profile)}><option>CMS Preview</option><option>Live Web</option></select></label>
-      {profile === 'Live Web' && <label>Účel stránky <select value={purpose} onChange={e => setPurpose(e.target.value as Purpose)}>
-        <option value="unknown">Neurčený</option><option value="indexed">Má být indexována</option><option value="private">Nemá být indexována</option></select></label>}
-      <label><input type="checkbox" checked={enabled} onChange={e => enable(e.target.checked)} /> O2 Rules</label>
-      {enabled && <fieldset className="grid w-full gap-2"><legend>Vlastní pravidla pro tuto kontrolu</legend>
-        <p>Texty se hledají v title, description a nadpisech. Každý výraz zadejte na samostatný řádek.</p>
-        <label>Nevhodné výrazy <textarea className="border" value={o2.avoid} onChange={e => configure({...o2, avoid:e.target.value})} /></label>
-        <label>Povinné texty <textarea className="border" value={o2.required} onChange={e => configure({...o2, required:e.target.value})} /></label>
-        <label>Očekávaný prefix URL <input className="border" value={o2.urlPrefix} onChange={e => configure({...o2, urlPrefix:e.target.value})} /></label>
-      </fieldset>}
-    </div>
+    {controls}
     {allowed && <>
       <label>Zdroj <select value={source} onChange={e => setSource(e.target.value)}>
         <option value="snapshot">Snímek z vybrané stránky · DOM</option>

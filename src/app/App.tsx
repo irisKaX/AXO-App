@@ -14,7 +14,7 @@ import { navigate, useRoute } from './routes'
 
 export function App() {
   const route = useRoute()
-  const { selectPage, analyze, tabId, hasQuery, tabs, port, url, indexStatus, page } = useCurrentPage(route.section === '/inspector' || route.section === '/preflight', route.inspectorTab)
+  const { selectPage, analyze, configurationKey, tabId, hasQuery, tabs, port, url, indexStatus, page } = useCurrentPage(route.section === '/inspector' || route.section === '/preflight', route.inspectorTab)
   const colorBridge = useColorBridge(port)
   const [imageHost, setImageHost] = useState<HTMLDivElement | null>(null)
   const [colorAction, setColorAction] = useState<HTMLDivElement | null>(null)
@@ -37,7 +37,7 @@ export function App() {
     <AppShell colorBridge={colorBridge} colorAction={colorAction} section={route.section} url={url} tabs={tabs}
       onSelectPage={onSelectPage} indexStatus={indexStatus}>
       {route.section === '/dashboard' && <Dashboard connection={page.connection} searchIndex={searchIndex} onSearch={searchFromDashboard} />}
-      {route.section === '/preflight' && <Preflight key={JSON.stringify([tabId,url,hasQuery])} {...{url,hasQuery,tabId,page,analyze}} />}
+      {route.section === '/preflight' && <Preflight key={configurationKey} {...{url,hasQuery,tabId,page,analyze}} />}
       {route.section === '/inspector' && <PageInspector detail={route.detail} source={route.source} tabId={tabId} onImageHost={setImageHost} url={url} hasQuery={hasQuery} page={page} analyze={analyze} />}
       {route.section === '/workspace' && <Workspace />}
       {route.section === '/settings' && <Settings connection={page.connection} access={page.access} />}

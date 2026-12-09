@@ -1,4 +1,4 @@
-import { altDiagnostics, countLink, documentDiagnostics, hasImageSource } from './diagnostics'
+import { altDiagnostics, canonicalOf, countLink, documentDiagnostics, hasImageSource, headingName, trackAreas } from './diagnostics'
 import type { Section, StoredPage } from '../data/database'
 import { secretParameter } from '../data/identity'
 
@@ -136,10 +136,10 @@ const robotsName = /^(robots|[\w-]*bot[\w-]*|slurp|baiduspider|yandex)$/i
 
 /** Metadata, headings, links, Open Graph and JSON-LD of a served document; `truncated` when a limit cut a list. */
 export function servedFields(document: Document, baseUrl: string) {
-  let truncated = false
+  let cuts = 0
   const text = (value: string | null | undefined, limit = 2048) => {
     const cleaned = collapse(value ?? '')
-    if (cleaned.length > limit) truncated = true
+    if (cleaned.length > limit) cuts++
     return cleaned.slice(0, limit)
   }
   const httpUrl = (value: string | null | undefined) => {
@@ -158,16 +158,17 @@ export function servedFields(document: Document, baseUrl: string) {
   }
   const all = <T>(selector: string, read: (element: Element) => T, limit = maxItems) => {
     const elements = Array.from(document.querySelectorAll(selector))
-    if (elements.length > limit) truncated = true
+    if (elements.length > limit) cuts++
     return elements.slice(0, limit).map(read)
   }
   const meta = (name: string) => text(document.head?.querySelector(`meta[name="${name}" i]`)?.getAttribute('content'))
 
   const diagnostics = documentDiagnostics(document)
-  const structured = all('script[type="application/ld+json" i]', (element) => {
+  const measure = trackAreas(diagnostics, () => cuts)
+  const structured = measure('structured', () => all('script[type="application/ld+json" i]', (element) => {
     const source = element.textContent ?? ''
     if (source.length > 200000) {
-      truncated = true
+      cuts++
       return ''
     }
     try {
@@ -188,9 +189,9 @@ export function servedFields(document: Document, baseUrl: string) {
       diagnostics.invalidJson++
       return ''
     }
-  }, 20).filter(Boolean)
+  }, 20).filter(Boolean))
 
-  const linkDetails = all('a[href]', (element) => {
+  const linkDetails = measure('links', () => all('a[href]', (element) => {
     const href = element.getAttribute('href') ?? ''
     countLink(diagnostics, href, baseUrl)
     return {
@@ -198,31 +199,32 @@ export function servedFields(document: Document, baseUrl: string) {
       anchor: element.closest('form, [contenteditable]') ? '' : text(element.textContent, 256),
       rel: text(element.getAttribute('rel'), 128), target: text(element.getAttribute('target'), 64),
     }
-  }).filter(link => link.url)
+  }).filter(link => link.url))
 
-  const images = all('img', image => ({ alt: image.getAttribute('alt'), hasSource: hasImageSource(image) }))
-  const title = text(document.title)
+  const images = measure('images', () => all('img', image => ({ alt: image.getAttribute('alt'), hasSource: hasImageSource(image) })))
+  const title = measure('title', () => text(document.title))
+  const canonical = canonicalOf(document, baseUrl, diagnostics)
   return {
     diagnostics: { ...diagnostics, images: { ...altDiagnostics(images), missingSource: images.filter(i => !i.hasSource).length } },
     title,
     metaTitle: meta('title') || title,
-    description: meta('description'),
-    canonical: httpUrl(document.head?.querySelector('link[rel~="canonical" i]')?.getAttribute('href')),
-    robots: all('head meta[name][content]', (element) => ({
+    description: measure('description', () => meta('description')),
+    canonical,
+    robots: measure('robots', () => all('head meta[name][content]', (element) => ({
       name: text(element.getAttribute('name')), content: text(element.getAttribute('content')),
-    })).filter(({ name }) => robotsName.test(name)),
-    headings: all('h1,h2,h3,h4,h5,h6', (element) => ({
+    })).filter(({ name }) => robotsName.test(name))),
+    headings: measure('headings', () => all('h1,h2,h3,h4,h5,h6', (element) => ({
       level: Number(element.tagName[1]),
       ...(element.closest('form, [contenteditable]') ? { textUnavailable: true } : {}),
-      text: element.closest('form, [contenteditable]') ? '' : text(element.textContent),
-    })),
+      text: element.closest('form, [contenteditable]') ? '' : text(headingName(element, element.textContent ?? '')),
+    }))),
     links: linkDetails.map(link => link.url), linkDetails,
-    openGraph: all('head meta[property^="og:" i], head meta[name^="og:" i]', (element) => {
+    openGraph: measure('social', () => all('head meta[property^="og:" i], head meta[name^="og:" i]', (element) => {
       const name = text(element.getAttribute('property') || element.getAttribute('name'))
       const value = element.getAttribute('content') ?? ''
       return { name, content: /^https?:\/\//i.test(value) ? httpUrl(value) : text(value) }
-    }),
+    })),
     structured,
-    truncated,
+    truncated: cuts > 0 || diagnostics.incomplete.length > 0,
   }
 }
