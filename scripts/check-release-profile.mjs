@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { setTimeout as delay } from 'node:timers/promises'
 import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
 /** One real Chrome process per stage. The shell driver owns the synthetic profile and cold backup. */
-export async function checkReleaseProfile({ root, stage, nativeUrl, bridgeId, version, call, newPage, evaluate, settle, until, allowSite, readDatabase }) {
+export async function checkReleaseProfile({ root, stage, nativeUrl, bridgeId, version, trustedClick, newPage, evaluate, settle, until, allowSite, readDatabase }) {
   // Install once. Loading the directory via Extensions.loadUnpacked again is another install,
   // not the user's chrome://extensions reload of an already registered extension.
   const manager = await newPage('chrome://extensions')
@@ -11,8 +13,22 @@ export async function checkReleaseProfile({ root, stage, nativeUrl, bridgeId, ve
     list.filter(item => item.id === '${bridgeId}').map(({ id, version, state }) => ({ id, version, state })))`)
   await until(() => evaluate(manager, 'Boolean(chrome.developerPrivate)'), 'extension manager')
   if (stage === 'baseline') {
-    const { id } = await call('Extensions.loadUnpacked', { path: join(root, 'install') })
-    assert.equal(id, bridgeId)
+    await settle(manager, 'chrome.developerPrivate.updateProfileConfiguration({ inDeveloperMode: true })')
+    const load = 'document.querySelector("extensions-manager")?.shadowRoot?.querySelector("extensions-toolbar")?.shadowRoot?.querySelector("#loadUnpacked")'
+    await until(() => evaluate(manager, `Boolean(${load}?.getBoundingClientRect().width)`), 'Load unpacked button')
+    const click = trustedClick(manager, load)
+    const picker = () => execFileSync('xdotool', ['search', '--onlyvisible', '--name', '.*', 'getwindowname', '%@'],
+      { encoding: 'utf8' }).split('\n').some(name => /directory|folder/i.test(name))
+    await until(picker, 'native extension directory picker')
+    execFileSync('xdotool', ['key', 'ctrl+l'])
+    await delay(200)
+    execFileSync('xdotool', ['type', join(root, 'install')])
+    execFileSync('xdotool', ['key', 'Return'])
+    await delay(400)
+    if (picker()) execFileSync('xdotool', ['key', 'Return'])
+    await click
+    await until(async () => (await registered()).some(item => item.id === bridgeId), 'persistent unpacked install')
+
   } else {
     const [existing] = await registered()
     assert.equal(existing?.id, bridgeId, 'existing registration before reload')
