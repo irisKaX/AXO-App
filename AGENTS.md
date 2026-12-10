@@ -2,7 +2,7 @@
 
 Před prací čti PROJECT_STATE.md na main, AGENTS.md a příslušné živé GitHub Issue. PRODUCT_VISION.md, DECISIONS.md, ROADMAP.md a ARCHITECTURE_DECISION.md načítej cíleně podle úkolu. Novější schválená rozhodnutí mají přednost. Pracovní postup a handoff: docs/WORKFLOW.md. Práce se řídí stavem úkolů, nikoli časem dne.
 
-- Pracuj jen na konkrétním úkolu, nekoordinované paralelní zásahy do stejných souborů nejsou žádoucí.
+- Pracuj v rámci schváleného balíku s jasnými kritérii. Nezávislé úkoly mohou běžet paralelně; koordinuj sdílené kontrakty a soubory předem.
 - Zachovej stabilní AXO 0.1 a existující funkční logiku. Nový vývoj paralelně; žádný nevyžádaný redesign ani plošný přepis.
 - Finální cílové prostředí je nativní Chrome extension, GitHub Pages je preview.
 - Použij stávající ověřovací infrastrukturu. Nedoplňuj nové CI nebo testovací frameworky bez schválení.
@@ -13,7 +13,7 @@ Před prací čti PROJECT_STATE.md na main, AGENTS.md a příslušné živé Git
 - Claude a Codex nepřebírají práci druhého bez koordinace. Nezačínej další etapu automaticky.
 
 ## Úsporné pracovní postupy
-Použij odpovídající sdílený skill v `.agents/skills/axo-*/SKILL.md` (Claude může soubor načíst přímo, pokud jej jeho prostředí automaticky nerozpozná). Na začátku ověř živý stav issue, na konci ulož stručný handoff do issue. Nevytvářej duplicity a neprováděj další úkol bez schválení.
+Použij odpovídající sdílený skill v `.agents/skills/axo-*/SKILL.md` (Claude může soubor načíst přímo, pokud jej jeho prostředí automaticky nerozpozná). Na začátku ověř živý stav issue, na konci ulož stručný handoff do issue. Nevytvářej duplicity. V rámci schváleného balíku prováděj potřebné dílčí kroky, testy a drobné opravy bez dalších souhlasů, pokud nepřekračují rozsah, riziko či oprávnění.
 
 ## Jednoduchost a kvalita (schváleno Iris 8. 12. 2026)
 
@@ -21,11 +21,19 @@ Použij odpovídající sdílený skill v `.agents/skills/axo-*/SKILL.md` (Claud
 - Kvalita před množstvím funkcí; využívej existující logiku, komponenty, sdílené služby a testovací infrastrukturu před vytvářením nových.
 - Vyhýbej se overengineeringu, předčasným abstrakcím, zbytečným závislostem a refactoringu bez konkrétního přínosu.
 - QA zaměřuj na reálné scénáře, významná rizika a cílené regrese změněných částí. Neopakuj plošné audity ani již doložené kontroly nezměněných oblastí bez důvodu.
-- Nezanedbávej bezpečnost, souhlas uživatele, integritu dat ani funkční paritu. Skutečné závažné chyby blokují převzetí; drobné neblokující nedostatky eviduj jako technický dluh a pokračuj po schválení Iris.
+- Nezanedbávej bezpečnost, souhlas uživatele, integritu dat ani funkční paritu. Skutečné závažné chyby blokují převzetí; drobné neblokující nedostatky eviduj jako technický dluh a pokračuj v rámci schváleného balíku; Iris informuj souhrnně. Nezaměňuj neověřenou závažnou chybu za drobný dluh.
 - Vol nejmenší účelný rozsah změn, šetři čas a AI limity. Rozšiřuj architekturu až při doložené potřebě.
 
-## QA a role týmu (schváleno Iris 8. 12. 2026)
+## QA a role týmu (aktualizace schválena Iris 10. 12. 2026)
 
-- Povinný workflow: Iris (produktové rozhodnutí a uživatelské převzetí), ChatGPT (koordinace, monitoring a evidence), Codex (implementace, relevantní automatické testy a opravy), Claude (architektura a cílené nezávislé review podle rizika).
+- Iris schvaluje ucelený produktový rozsah, zásadní rozhodnutí, skutečné blokace, převzetí výsledku a merge/publikaci podle výslovného souhlasu. ChatGPT koordinuje a eviduje. Codex i Claude jsou plnohodnotní vývojáři a mohou vzájemně provádět cílené nezávislé review. Preferuj Codex pro UI, interakce, rutinní opravy a Claude pro architekturu, Collector, identitu assetů a datovou logiku; rozdělení je flexibilní podle rizika, složitosti a dostupné kapacity. Zbývající limity nejsou automaticky známé.
 - Dot je pouze volitelný asistent pro research nebo doplňkové QA. Jeho report ani automatické spuštění nejsou podmínkou převzetí, vydání nebo další etapy. Nečekej na Dot a nezadávej mu duplicitní kontroly.
 - Zachovej potřebné ověření nativních funkcí, integrity dat, bezpečnosti a rollbacku; zrušení povinného Dot QA neznamená jejich vynechání.
+
+## Efektivní vývoj (schváleno Iris 10. 12. 2026)
+
+- Měř pokrok prakticky použitelným výsledkem, nikoli počtem PR, zelených kontrol nebo dokumentů. Jeden schválený balík má jasný uživatelský výsledek, vlastníky, kritéria a hranice; jeden souhrnný handoff a převzetí, pokud nejsou zásadní blokace.
+- V rámci autorizace balíku není nutné žádat Iris o každý commit, rutinní test, lokální opravu či technickou volbu splňující kritéria. Nový rozsah, významné riziko, bezpečnostní oprávnění, destruktivní změna, merge bez předem udělené výslovné autorizace, publikace a další etapa vyžadují souhlas. Schválení procesu samo o sobě neautorizuje merge, publikaci ani zahájení balíku.
+- P0 řeš urgentně a izoluj dopad; P1 blokuje vydání; P2 posuzuj podle dopadu na funkčnost a integritu (blokující řeš před vydáním, ostatní transparentně eviduj); P3 řeš v balíku, P4 v backlogu. P0/P1 nezakládají oprávnění k neautorizovaným zásahům.
+- Review podle rizika: nezávislé cílené review u změn oprávnění, ochrany dat, migrace, release gates, sdílených datových kontraktů a závažných regresí; u drobných nízkorizikových změn stačí doložené relevantní testy a PM kontrola. Žádné oslabení existujících CI či release kontrol. Cílené testy během práce, kompletní relevantní CI při integraci/vydání; stejný výsledek znovu neověřuj bez změny nebo důvodu. Opakované FAIL vyšetři, nečekej na náhodný PASS.
+- ChatGPT rozlišuje připravené zadání, předání a potvrzené převzetí agentem. Komentář na GitHubu sám o sobě agenta nespouští. Šetři Claudeovy limity krátkými úkoly s vysokým přínosem a bez duplicitních kontrol.
