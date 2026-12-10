@@ -1,6 +1,10 @@
 // Checks of the domain adapters with synthetic identifiers, bundled by check-bridge.mjs and run in Chrome.
 import { componentIdentity } from '../src/core/domains'
-import { inspectIdentifiers } from '../src/core/domains/inspect'
+import { currentComponent } from '../src/core/domains/adapter'
+import { pageContent } from '../src/core/collector/relevance'
+import { storableCollection } from '../src/core/data/identity'
+import { layersOf } from '../src/modules/xray/layers'
+import { componentsOf, inspectIdentifiers } from '../src/core/domains/inspect'
 import { o2 } from '../src/core/domains/o2'
 
 export { inspectIdentifiers }
@@ -17,6 +21,25 @@ export function run(): Case[] {
     <div class="d3-faq"></div><div class="d3-component--hidden"></div>
     <img src="https://www.o2.cz/-a100012?field=data&_linka=a900012"><img src="https://cdn.example.test/icon.svg"><img src="">`
   const sample = new DOMParser().parseFromString(markup, 'text/html')
+  // #30: a content module without a type class is a section with a real ID; other `-a<N>` ids are not.
+  // Tracking values: own attribute or the only link, never one of several; an ID only for a documented button.
+  const sections = new DOMParser().parseFromString(`
+    <section id="m-offer-a100020"><div class="d3-tariff"><a class="d3-btn" data-tracking-button-id="a100021">x</a></div>
+    <div class="d3-tariff"><a data-tracking-button-id="a100022">x</a><a data-tracking-button-id="a100023">y</a></div>
+    <div class="d3-infobox"><p><a data-tracking-button-id="a100025">z</a></p></div></section>
+    <div id="o-other-a100024"><div class="d3-text"></div></div>`, 'text/html')
+  // Reference evidence (#30), synthetic: page token chain, outer container, tariff card, FAQ item, button.
+  const reference = new DOMParser().parseFromString(`<head><meta name="lbxid" content="a100030a100031"></head><body>
+    <div class="d3-tariffs__container" id="tariffs-a100032"><div class="d3-tariffs">
+      <div class="d3-tariff" id="tariff-a100033"><img src="https://www.o2.cz/-a100032?field=data">
+        <div class="d3-btn"><a href="/x/-a100039" data-tracking-button-id="a100034">x</a></div>
+        <div class="d3-update" data-d3update-url="/x/-a100035.xml?result_mode=page_element"></div></div></div></div>
+    <div class="d3-faq"><div class="d3-faq__question" id="q-a100036"></div><div class="d3-faq__answer" id="x-a100037"></div>
+      <div class="d3-faq__item__container"></div></div>
+    <a class="d3-btn" data-tracking-button-id="track-1">y</a><div class="d3-infobox" data-tracking-button-id="a100038"></div></body>`, 'text/html')
+  const evidence = componentsOf(reference, 'www.o2.cz').map(({ kind, id, type, source, reference: ref }) => [kind, id, type, source, ref ?? ''].join(' '))
+  const page = (content: string) => componentsOf(new DOMParser().parseFromString(`<meta name="lbxid" content="${content}">`, 'text/html'), 'www.o2.cz')[0]?.id ?? null
+  const rows = componentsOf(sections, 'www.o2.cz').map(({ kind, id, type, tracking, parentIndex }) => ({ kind, id, type, tracking, parentIndex }))
   return [
     ['O2 asset ID with rendition', asset('https://www.o2.cz/osobni/-a100001?field=data2x&_linka=a900001'), { key: 'a100001', source: 'url-path', variant: 'data2x' }],
     ['O2 asset ID without a valid rendition', asset('https://www.o2.cz/-a100001?field=%3Cscript%3E'), { key: 'a100001', source: 'url-path' }],
@@ -25,8 +48,9 @@ export function run(): Case[] {
     ['no ID on another host', asset('https://cdn.example.test/-a100001'), null],
     ['component with its own ID', component({ id: 'm-sample-a100010', classes: ['d3-headline'], index: 0 }),
       { kind: 'real', id: 'a100010', type: 'd3-headline', source: 'element-id' }],
+    // #30: an update address names content the element loads, so it is a reference and not the element's ID.
     ['page element with an update address', component({ classes: ['d3-update'], updateUrl: '/x/-a100011.xml?result_mode=page_element', index: 0 }),
-      { kind: 'real', id: 'a100011', type: 'd3-update', source: 'update-url' }],
+      { kind: 'unknown', type: 'd3-update', source: 'none', reference: 'a100011' }],
     ['component inside a module', component({ classes: ['d3-btn'], moduleId: 'a100010', index: 1 }),
       { kind: 'derived', id: 'a100010/d3-btn#1', type: 'd3-btn', source: 'module-position' }],
     ['component without any ID', component({ classes: ['d3-faq', 'd3-faq__item'], index: 0 }), { kind: 'unknown', type: 'd3-faq', source: 'none' }],
@@ -34,7 +58,64 @@ export function run(): Case[] {
     ['public and private O2 pages', ['https://www.o2.cz/osobni/oneplay', 'https://www.o2.cz/kosik', 'http://www.o2.cz/', 'https://www.o2.cz.example.test/']
       .map((address) => o2.isPublicUrl(new URL(address))), [true, false, false, false]],
     ['identifier counts of a page', inspectIdentifiers(sample, 'www.o2.cz'), {
-      adapter: 'o2', images: { real: 1, derived: 1, unknown: 1 }, components: { real: 2, derived: 2, unknown: 1 },
+      adapter: 'o2', images: { real: 1, derived: 1, unknown: 1 }, components: { real: 1, derived: 2, unknown: 2 },
     }],
+    ['reference evidence: page, containers, items, buttons; references are not IDs', evidence, [
+      'real a100031 page meta-lbxid ',
+      'real a100032 d3-tariffs__container element-id ',
+      'derived a100032/d3-tariffs#0 d3-tariffs module-position ',
+      'real a100033 d3-tariff element-id ',
+      'real a100034 d3-btn tracking-id ',
+      'derived a100033/d3-update#0 d3-update module-position a100035',
+      'unknown  d3-faq none ',
+      'real a100036 d3-faq__question element-id ',
+      'unknown  d3-btn none ',
+      'unknown  d3-infobox none ',
+    ]],
+    // Review of #39, P3: separators only between tokens.
+    ['page ID only from a plain token chain', ['a100040', 'a1 a100041', 'a1a100044', 'x-a100042', 'a100043 <b>', '', 'a1a22/-', '/a1a22', 'a1  a22'].map(page),
+      ['a100040', 'a100041', 'a100044', null, null, null, null, null, null]],
+    // Review of #39, P2: a button class anywhere in the class list.
+    ['button ID whatever the class order', ['d3-text d3-btn', 'd3-btn d3-text'].map((classes) => componentsOf(new DOMParser().parseFromString(
+      `<div id="m-x-a100050"><a class="${classes}" data-tracking-button-id="a100051">x</a></div>`, 'text/html'), 'www.o2.cz')[1]).map(({ kind, id, source }) => `${kind} ${id} ${source}`),
+      ['real a100051 tracking-id', 'real a100051 tracking-id']],
+    // Review of #39, P2: only the last path segment of the parsed update address names loaded content.
+    ['update reference from the requested path only', ['/loader?return=/-a100060.xml', '/x/-a100061.xml?result_mode=page_element', '/x/-a100062.xml/next', '/x/-a100063.xml#-a1.xml']
+      .map((updateUrl) => component({ classes: ['d3-update'], updateUrl, index: 0 }).reference ?? null), [null, 'a100061', null, 'a100063']],
+    // Review of #39, P2: evidence stored before #30 reads its update address as a reference, also on import.
+    ['stored update address before #30', [
+      currentComponent({ kind: 'real', id: 'a77', type: 'd3-text', source: 'update-url', parentIndex: 0, global: true }),
+      pageContent({ headings: [], links: [], components: [{ kind: 'real', id: 'a77', type: 'd3-text', source: 'update-url' }] }).components,
+      storableCollection({ url: 'https://www.o2.cz/x', method: 'served-html', channel: 'page', attempt: { at: 1, outcome: 'complete' },
+        data: { components: [{ kind: 'real', id: 'a77', type: 'd3-text', source: 'update-url' }, { kind: 'real', id: 'a78', source: 'element-id' }] } } as never).data?.components,
+    ], [
+      { type: 'd3-text', parentIndex: 0, global: true, kind: 'unknown', source: 'none', reference: 'a77' },
+      [{ type: 'd3-text', kind: 'unknown', source: 'none', reference: 'a77' }],
+      [{ type: 'd3-text', kind: 'unknown', source: 'none', reference: 'a77' }, { kind: 'real', id: 'a78', source: 'element-id' }],
+    ]],
+    // Review of #39, P2: the page row never advances a component's occurrence number in X-Ray.
+    ['page does not count as an occurrence', xrayOccurrences(), ['a100070 · Výskyt · 1']],
+    ['sections and tracking IDs', rows, [
+      { kind: 'real', id: 'a100020', type: 'module', tracking: undefined, parentIndex: undefined },
+      { kind: 'derived', id: 'a100020/d3-tariff#0', type: 'd3-tariff', tracking: undefined, parentIndex: 0 },
+      { kind: 'real', id: 'a100021', type: 'd3-btn', tracking: 'a100021', parentIndex: 1 },
+      { kind: 'derived', id: 'a100020/d3-tariff#1', type: 'd3-tariff', tracking: undefined, parentIndex: 0 },
+      { kind: 'derived', id: 'a100020/d3-infobox#0', type: 'd3-infobox', tracking: 'a100025', parentIndex: 0 },
+      { kind: 'derived', id: 'a100024/d3-text#0', type: 'd3-text', tracking: undefined, parentIndex: undefined },
+    ]],
   ]
+}
+
+/** X-Ray Assets of a page whose ID equals its only container's ID: the container is occurrence 1. */
+function xrayOccurrences() {
+  const document = new DOMParser().parseFromString(`<meta name="lbxid" content="a100070"><div class="d3-x__container" id="x-a100070"></div>`, 'text/html')
+  const container = document.querySelector('div')!
+  // X-Ray reads live elements; the parsed document is attached to nothing, so a connected stand-in carries the box.
+  const element = globalThis.document.body.appendChild(globalThis.document.createElement('div'))
+  const bindings = new WeakMap<object, Element>()
+  const components = componentsOf(document, 'www.o2.cz', { elements: [container], limit: 10, bind: (row) => bindings.set(row, element) })
+  try {
+    const data = { headings: [], images: [], components } as unknown as Parameters<typeof layersOf>[0]
+    return layersOf(data, bindings).Assets.map((entry) => entry.label + ' · ' + entry.fields.find((field) => field.startsWith('Výskyt')))
+  } finally { element.remove() }
 }
