@@ -3301,6 +3301,9 @@ async function checkXray(app, panelView) {
   await (await accessPage(bridgeId)).choose('session')
   await answerChromeDialog(true)
   await until(async () => (await panelText()).includes('Spustit X-Ray'), 'X-Ray permission granted')
+  await panelButton('Obnovit z karty')
+  await until(() => panel(`querySelector('article details:last-child summary')?.textContent === 'Assets · 3'`),
+    'panel counts two image identities and one real component, excluding repeated occurrences and the page ID')
   const id = await settle(app, `chrome.tabs.query({}).then(ts => ts.find(t=>t.url===${JSON.stringify(url)}).id)`)
   const host = '[aria-label="AXO X-Ray"][popover]'
   const shown = () => evaluate(target, `Boolean(document.querySelector('${host}:popover-open'))`)
@@ -3456,6 +3459,8 @@ async function checkXray(app, panelView) {
   await until(async () => (await readDatabase(app,'axo',['collections'])).collections.some(r=>
     r.channel==='variant' && r.url==='https://www.o2.cz/xray-fixture' && r.data?.components?.[0]?.type==='page' && r.data?.components?.[2]?.parentIndex===1),'shared Collector persists the page ID and nested DOM components for query capture')
   await inspectButton('Assets')
+  await until(() => evaluate(inspector, `document.querySelector('[aria-label="Page Inspector"] article')?.textContent.includes('Assety · 3')`),
+    'Inspector and Side Panel report the same number of assets')
   await until(() => evaluate(inspector,`[...document.querySelectorAll('details')].some(d => d.querySelector('summary')?.textContent.includes('a4321') && d.textContent.includes('Výskyt 3 · ALT Second') && !d.textContent.includes('Menu offer'))`), 'Inspector matches the X-Ray ordinal within the asset')
   await until(() => evaluate(inspector,`document.querySelector('[aria-label="Page Inspector"]').innerText.includes('a1234 · komponenta d3-banner · ID ze zdroje') && document.body.innerText.includes('ID stránky v CMS · a7001 · ID ze zdroje · meta-lbxid')`), 'Inspector Assets lists the real component CMS ID')
   await inspectButton('Components')
