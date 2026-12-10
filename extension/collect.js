@@ -252,7 +252,7 @@ export async function collectMetadata(expectedUrl, bindings) {
   if (limit < elements.length) cuts++
   for (let index = 0; index < limit; index++) {
     const element = elements[index]
-    if (componentElements && element.hasAttribute('class')) componentElements.push(element)
+    if (componentElements && (element.hasAttribute('class') || element.id)) componentElements.push(element)
     const urls = backgroundUrls(getComputedStyle(element).backgroundImage)
     if (!urls.length) continue
     const visible = isVisible(element)

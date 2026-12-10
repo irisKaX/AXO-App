@@ -32,7 +32,11 @@ export type ComponentInput = {
   index: number
 }
 
-export type ComponentIdentity = { kind: IdentifierKind; id?: string; type?: string; source: string; parentIndex?: number; global?: boolean }
+export type ComponentIdentity = {
+  kind: IdentifierKind; id?: string; type?: string; source: string; parentIndex?: number; global?: boolean
+  /** Analytics identifier of the element or its only link (#30). Never a CMS ID and never its identity. */
+  tracking?: string
+}
 
 /** Declarative rules: plain data, so the extension can apply them without site code (X-Ray, later). */
 export type ComponentRules = {
@@ -45,6 +49,10 @@ export type ComponentRules = {
   updatePattern?: string
   /** Prefix of the identifiers, so `123` reads as `a123`. */
   idPrefix: string
+  /** Element `id` of a content module (section) that has no type class; it is listed with type `module`. */
+  moduleIdPattern?: string
+  /** Attribute of an analytics identifier, shown apart from the identity. */
+  trackingAttribute?: string
 }
 
 export interface DomainAdapter {

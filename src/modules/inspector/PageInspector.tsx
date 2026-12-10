@@ -114,7 +114,7 @@ function InspectorEvidence({ url, hasQuery, page, onImageHost, detail, source: i
           : <p>Seznam assetů pro tento sběr není dostupný.</p>)}
         {section === 'Assets' && <CmsComponents components={data.components} />}
         {section === 'Components' && (data.components?.length ? <ul>{data.components.map((c,i) =>
-          <li key={i}>{c.type} · {c.id ?? 'ID nedostupné'} · {c.kind} · {c.source}{c.kind === 'derived' ? ' · odvozeno AXO, není CMS ID' : ''}</li>)}</ul> : <p>{data.components && !partial ? 'Ve sběru nejsou rozpoznané komponenty.' : 'Evidence komponent není pro tento sběr dostupná.'}</p>)}
+          <li key={i}>{c.type} · {c.id ?? 'ID nedostupné'} · {c.kind} · {c.source}{c.kind === 'derived' ? ' · odvozeno AXO, není CMS ID' : ''}{c.tracking ? ' · tracking ' + c.tracking + ' (není CMS ID)' : ''}</li>)}</ul> : <p>{data.components && !partial ? 'Ve sběru nejsou rozpoznané komponenty.' : 'Evidence komponent není pro tento sběr dostupná.'}</p>)}
       </>}
     </article>
   </div>
@@ -154,5 +154,5 @@ function CmsComponents({ components }: { components?: { kind: string; id?: strin
   }
   if (!ids.size) return <p>Komponenty ani sekce nenesou ve sběru skutečné CMS ID.</p>
   return <><p>CMS ID komponent a sekcí · {ids.size}</p><ul>{Array.from(ids, ([id, c]) =>
-    <li key={id}>{id} · komponenta {c.type ?? '—'} · ID ze zdroje · {c.source}{c.count > 1 ? ' · výskytů ' + c.count : ''}</li>)}</ul></>
+    <li key={id}>{id} · {c.type === 'module' ? 'sekce (modul)' : 'komponenta ' + (c.type ?? '—')} · ID ze zdroje · {c.source}{c.count > 1 ? ' · výskytů ' + c.count : ''}</li>)}</ul></>
 }

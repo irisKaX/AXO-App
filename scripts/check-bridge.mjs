@@ -23,7 +23,7 @@ const xrayHtml = '<!doctype html><title>X-Ray fixture</title><style>body{padding
       // A closed global menu (#32): collected and counted in the asset's occurrences, never outlined.
       '<header><nav style="visibility:hidden;height:0;overflow:hidden"><img src="/-a4321" alt="Menu offer"></nav></header>' +
       '<section class="d3-banner" id="mod-a1234"><div class="d3-card"><h2>Fixture heading</h2>' +
-      '<a href="/unused" rel="nofollow" target="_self">Fixture anchor</a>' +
+      '<a href="/unused" rel="nofollow" target="_self" data-tracking-button-id="a5555">Fixture anchor</a>' +
       '<img src="/-a9999" alt="Other"><img src="/-a4321" alt="First"><img src="/-a4321" alt="Second"></div></section><aside class="d3-other"></aside>'
 const server = createServer((request, response) => {
   const address = new URL(request.url, 'http://localhost')
@@ -3329,7 +3329,7 @@ async function checkXray(app, panelView) {
   } finally { await settle(app,`chrome.windows.remove(${secondWindow})`) }
   await layer('Components')
   assert.equal(await inOverlay("root.querySelectorAll('.box').length"), 3)
-  for (const expected of [['real'], ['derived', 'Odvozeno AXO, není CMS ID', 'Nejbližší CMS ID · a1234'], ['unknown', 'CMS ID nedostupné']]) {
+  for (const expected of [['real'], ['derived', 'Odvozeno AXO, není CMS ID', 'Nejbližší CMS ID · a1234', 'Tracking ID · a5555 (analytika, není CMS ID)'], ['unknown', 'CMS ID nedostupné']]) {
     await inOverlay(`root.querySelector('[aria-label="Další výskyt"]').click()`)
     await until(async () => { const t = await panelText(); return expected.every(part => t.includes(part)) }, 'component identity ' + expected[0])
   }

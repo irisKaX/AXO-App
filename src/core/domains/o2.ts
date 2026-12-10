@@ -9,6 +9,9 @@ import type { DomainAdapter } from './adapter'
  * - Components: content modules carry `id="…-a<digits>"` (e.g. `m-<slug>-a<digits>`), and updatable
  *   page elements an address `…/-a<digits>.xml?result_mode=page_element`. Real where present; most
  *   `d3-*` components have neither and are identified only by their module and position (derived).
+ * - Sections: content modules `m-<slug>-a<digits>` without a `d3-*` class are listed as type `module` (live
+ *   `/osobni/internet`, 10 Dec 2026: 9 such elements). Other ids that merely contain `-a<digits>` are not.
+ * - `data-tracking-button-id` (104 on `/osobni/internet`) is an analytics identifier: shown apart, never an ID.
  * Only these patterns are recorded here; no page content is stored in the repository.
  */
 const privatePath = /^\/(o2service|osobni\/ccc|telefony-a-zarizeni\/(basket|api)|kosik|objednavka|prihlaseni|login|moje-o2)(\/|$)/i
@@ -34,5 +37,7 @@ export const o2 = {
     updateAttribute: 'data-d3update-url',
     updatePattern: '/-a(\\d{1,12})\\.xml(?:\\?|$)',
     idPrefix: 'a',
+    moduleIdPattern: '^m-[\\w-]+?-a\\d{1,12}(?:-|$)',
+    trackingAttribute: 'data-tracking-button-id',
   },
 } satisfies DomainAdapter

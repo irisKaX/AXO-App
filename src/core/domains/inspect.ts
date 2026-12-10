@@ -37,13 +37,14 @@ export function componentsOf(document: Document, host: string, options?: {
   if (!rules) return []
   const typeClass = new RegExp(rules.typeClass)
   const module = new RegExp(rules.idPattern)
+  const section = rules.moduleIdPattern ? new RegExp(rules.moduleIdPattern) : undefined
   const seen = new Map<string, number>()
   const result: ComponentIdentity[] = []
   const positions = new WeakMap<Element, number>()
-  for (const element of options?.elements ?? document.querySelectorAll('[class]')) {
+  for (const element of options?.elements ?? document.querySelectorAll('[class], [id]')) {
     if (options && result.length >= options.limit) break
     const classes = Array.from(element.classList)
-    const type = classes.find((name) => typeClass.test(name))
+    const type = classes.find((name) => typeClass.test(name)) ?? (section?.test(element.id) ? 'module' : undefined)
     if (!type) continue
     let parentIndex: number | undefined
     let moduleId: string | undefined
@@ -60,10 +61,26 @@ export function componentsOf(document: Document, host: string, options?: {
       updateUrl: rules.updateAttribute ? element.getAttribute(rules.updateAttribute) ?? undefined : undefined,
       moduleId: moduleId ? rules.idPrefix + moduleId : undefined, index,
     })
+    if (type === 'module') identity.type = type
     if (parentIndex !== undefined) identity.parentIndex = parentIndex
+    const typed = (node: Element) => node.classList && (Array.from(node.classList).some((name) => typeClass.test(name)) || Boolean(section?.test(node.id)))
+    const tracking = rules.trackingAttribute && trackingOf(element, rules.trackingAttribute, typed)
+    if (tracking) identity.tracking = tracking
     positions.set(element, result.length)
     result.push(identity)
     options?.bind(identity, element)
   }
   return result
+}
+
+/**
+ * The element's own analytics identifier, or that of its only link or button when no closer component holds
+ * that control (a section never takes its button's); plain short values only.
+ */
+function trackingOf(element: Element, attribute: string, typed: (node: Element) => boolean) {
+  const controls = element.matches('a, button') ? [] : element.querySelectorAll('a, button')
+  let owner: Element | null = controls.length === 1 ? controls[0] : null
+  while (owner && owner !== element && !typed(owner)) owner = owner.parentElement
+  const value = element.getAttribute(attribute) ?? (owner === element ? controls[0].getAttribute(attribute) : null)
+  return value && /^[\w.:-]{1,64}$/.test(value) ? value : undefined
 }
