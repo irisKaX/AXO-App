@@ -1,3 +1,4 @@
+import { panelTabId } from '../../../extension/tabPanel.js'
 import { hasUrlVariant } from '../../../extension/protocol.js'
 import { useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
@@ -34,7 +35,7 @@ function Panel() {
   useEffect(() => {
     let closed = false
     let windowId: number | undefined
-    let tabId: number | undefined
+    const tabId = panelTabId(location.href)
     async function sync() {
       const current = ++generation.current
       setSubject(undefined)
@@ -43,8 +44,7 @@ function Panel() {
         const [tab] = await chrome.tabs.query({ currentWindow: true, active: true })
         if (closed || current !== generation.current) return
         windowId = tab?.windowId
-        tabId = tab?.id
-        setSubject(subjectOf(tab))
+        setSubject(tab?.id === tabId ? subjectOf(tab) : undefined)
         setError(false)
       } catch {
         if (!closed && current === generation.current) setError(true)
@@ -53,7 +53,7 @@ function Panel() {
       }
     }
     const activated = (info: chrome.tabs.OnActivatedInfo) => {
-      if (windowId === undefined || info.windowId === windowId) { tabId = info.tabId; void sync() }
+      if (windowId === undefined || info.windowId === windowId) void sync()
     }
     const updated = (id: number, change: chrome.tabs.OnUpdatedInfo) => {
       if ((tabId === undefined || id === tabId) && (change.url || change.status)) void sync()

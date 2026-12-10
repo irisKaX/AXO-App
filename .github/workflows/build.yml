@@ -32,9 +32,10 @@ jobs:
           sudo apt-get install -y xvfb xauth xdotool
       - name: Verify the release archive, stable update and cold rollback
         id: candidate
-        if: github.base_ref == 'main' || github.base_ref == 'axo-0.3' || github.ref_name == 'axo-0.3'
+        if: github.base_ref == 'main' || github.base_ref == 'axo-0.3' || github.ref_name == 'axo-0.3' || github.base_ref == 'axo-0.3-polish' || github.ref_name == 'axo-0.3-polish'
         timeout-minutes: 8
         env:
+          AXO_POLISH_REVIEW: ${{ github.base_ref == 'axo-0.3-polish' || (github.event_name == 'push' && github.ref_name == 'axo-0.3-polish') }}
           GH_TOKEN: ${{ github.token }}
         run: bash scripts/check-release-archive.sh
       - name: Test the packaged native Side Panel in Chrome

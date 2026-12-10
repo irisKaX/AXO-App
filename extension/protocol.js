@@ -76,7 +76,7 @@ export const CAPABILITIES = Object.freeze(['metadata', 'tabs', 'images', 'screen
  * may not read; AXO then offers to request access to it.
  * @typedef {{ data: PageMetadata, capturedAt: number, imageCapture?: string } | { error: string, access?: string }} Capture
  */
-/** @typedef {{ id: number, title: string, url: string, hasQuery?: boolean }} BrowserTab */
+/** @typedef {{ id: number, windowId?: number, title: string, url: string, hasQuery?: boolean }} BrowserTab */
 /** @typedef {{ kind: 'tab', tabId: number } | { kind: 'url', url: string }} PageSelection */
 /** @typedef {'full' | 'viewport' | 'element' | 'area'} ScreenshotMode */
 /**
@@ -96,6 +96,7 @@ export const CAPABILITIES = Object.freeze(['metadata', 'tabs', 'images', 'screen
 
 /**
  * @typedef {{ type: 'AXO_METADATA', id: number, source: PageSelection }
+ *   | { type: 'AXO_SELECT_SOURCE', source: PageSelection }
  *   | { type: 'AXO_CANCEL' } | { type: 'AXO_SYNC' }
  *   | { type: 'AXO_IMAGE', id: number, capture: string, index: number, mode: 'metadata' | 'file' }
  *   | { type: 'AXO_SITE_FETCH', id: number, url: string } | { type: 'AXO_SITE_CANCEL' }
@@ -193,16 +194,18 @@ export function parseAppMessage(message) {
   if (bare.has(type)) return size === 1 ? /** @type {AppMessage} */ ({ type }) : undefined
   // Older AXO versions sent extra fields with a screenshot cancel; it is accepted in any shape.
   if (type === 'AXO_SCREENSHOT_CANCEL') return { type }
-  if (type === 'AXO_METADATA') {
+  if (type === 'AXO_METADATA' || type === 'AXO_SELECT_SOURCE') {
     const { id, source } = message
-    if (size !== 3 || !positiveId(id) || !record(source) || Object.keys(source).length !== 2) return undefined
+    if (type === 'AXO_METADATA' ? size !== 3 || !positiveId(id) : size !== 2) return undefined
+    if (!record(source) || Object.keys(source).length !== 2) return undefined
+    /** @type {PageSelection} */
+    let target
     if (source.kind === 'tab' && Number.isSafeInteger(source.tabId) && /** @type {number} */ (source.tabId) >= 0) {
-      return { type, id: /** @type {number} */ (id), source: { kind: 'tab', tabId: /** @type {number} */ (source.tabId) } }
-    }
-    if (source.kind === 'url' && typeof source.url === 'string') {
-      return { type, id: /** @type {number} */ (id), source: { kind: 'url', url: source.url } }
-    }
-    return undefined
+      target = { kind: 'tab', tabId: /** @type {number} */ (source.tabId) }
+    } else if (source.kind === 'url' && typeof source.url === 'string') {
+      target = { kind: 'url', url: source.url }
+    } else return undefined
+    return type === 'AXO_SELECT_SOURCE' ? { type, source: target } : { type, id: /** @type {number} */ (id), source: target }
   }
   if (type === 'AXO_IMAGE') {
     const { id, capture, index, mode } = message

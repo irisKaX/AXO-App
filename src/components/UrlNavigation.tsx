@@ -57,6 +57,8 @@ export function UrlNavigation({ url, indexStatus, tabs, onSelectPage }: {
               <button type="button" className="nav-item w-full items-start justify-items-start text-left"
                 onClick={() => selectPage({ kind: 'tab', tabId: tab.id })}>
                 <span className="max-w-full break-all">{tab.title || tab.url}</span>
+                {tabs.some(other => other.id !== tab.id && other.url === tab.url) &&
+                  <span className="text-xs">Karta {tab.id}{tab.windowId !== undefined && ` · okno ${tab.windowId}`}</span>}
                 {tab.title && <span className="max-w-full break-all text-xs text-neutral-500">{tab.url}</span>}
               </button>
             </li>

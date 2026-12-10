@@ -1,3 +1,4 @@
+import { panelTabId } from '../../../extension/tabPanel.js'
 import { collectMetadata } from '../../../extension/collect'
 import { colors, layersOf, type Entry, type Layer } from './layers'
 
@@ -10,7 +11,7 @@ function prepare(url: string, nonce: string) {
   if (location.href !== url || document.hidden) return false
   function accept(port: chrome.runtime.Port) {
     if (port.name !== nonce || port.sender?.id !== chrome.runtime.id ||
-        port.sender.url !== chrome.runtime.getURL('app/panel.html') || port.sender.tab) return
+        panelTabId(port.sender.url) === undefined || port.sender.tab) return
     clearTimeout(timer)
     chrome.runtime.onConnect.removeListener(accept)
     void inspect(port, url)

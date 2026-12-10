@@ -1,11 +1,11 @@
 import { hasUrlVariant } from '../../../extension/protocol.js'
 import { useEffect, useState } from 'react'
 import type { Channel } from '../data/database'
-import type { PageSelection } from '../bridge/bridge'
+import { nativeApp, type PageSelection } from '../bridge/bridge'
 import { useBridge } from '../bridge/useBridge'
 import { collectRendered, recordFailure } from '../collector/collector'
 
-export function useCurrentPage(inspecting: boolean, initialTab?: number) {
+export function useCurrentPage(inspecting: boolean, initialTab?: number, selectOnly = false) {
   const [selection, setSelection] = useState<PageSelection | null>(null)
   const [subject, setSubject] = useState<PageSelection | null>(() =>
     initialTab === undefined ? null : { kind: 'tab', tabId: initialTab })
@@ -19,7 +19,7 @@ export function useCurrentPage(inspecting: boolean, initialTab?: number) {
   }
   function selectPage(source: PageSelection) {
     setSubject(source)
-    setSelection(inspecting ? null : source)
+    setSelection(inspecting || selectOnly ? null : source)
   }
   function analyze() {
     if (subject) setSelection({ ...subject })
@@ -27,7 +27,7 @@ export function useCurrentPage(inspecting: boolean, initialTab?: number) {
   const [addressRevision, setAddressRevision] = useState(0)
   const { status, tabs, capture, port, access, reading } = useBridge(selection, inspecting ? () => setSelection(null) : undefined, id => {
     if (subject?.kind === 'tab' && (id === undefined || subject.tabId === id)) setAddressRevision(n => n + 1)
-  })
+  }, nativeApp ? subject : undefined)
   const configurationKey = JSON.stringify([subject, addressRevision])
   const selectedTab = subject?.kind === 'tab' ? tabs.find((tab) => tab.id === subject.tabId) : undefined
   const url = subject?.kind === 'url' ? subject.url : selectedTab?.url ?? ''
@@ -56,6 +56,6 @@ export function useCurrentPage(inspecting: boolean, initialTab?: number) {
     : 'Neznámý stav' as const
 
   const pendingPage = !inspecting && !selection && url ? { url, analyze } : undefined
-  return { selectPage, analyze, configurationKey, tabId: selectedTab?.id, hasQuery, tabs, port, url, indexStatus, access,
+  return { selectPage, analyze, configurationKey, selectedTab, tabId: selectedTab?.id, hasQuery, tabs, port, url, indexStatus, access,
     page: { connection: status, access, selected: Boolean(selection), pendingPage, reading, capture } }
 }
