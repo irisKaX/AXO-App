@@ -76,7 +76,7 @@ export const CAPABILITIES = Object.freeze(['metadata', 'tabs', 'images', 'screen
  * may not read; AXO then offers to request access to it.
  * @typedef {{ data: PageMetadata, capturedAt: number, imageCapture?: string } | { error: string, access?: string }} Capture
  */
-/** @typedef {{ id: number, title: string, url: string, hasQuery?: boolean }} BrowserTab */
+/** @typedef {{ id: number, windowId?: number, title: string, url: string, hasQuery?: boolean }} BrowserTab */
 /** @typedef {{ kind: 'tab', tabId: number } | { kind: 'url', url: string }} PageSelection */
 /** @typedef {'full' | 'viewport' | 'element' | 'area'} ScreenshotMode */
 /**

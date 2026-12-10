@@ -3274,6 +3274,8 @@ async function checkXray(app, panelView) {
   const panel = expr => evaluate(app, `${panelView}.document.${expr}`)
   const panelText = () => panel('body.textContent')
   const panelButton = label => evaluate(app, `[...${panelView}.document.querySelectorAll('button')].find(b=>b.textContent===${JSON.stringify(label)}).click()`)
+  await call('Page.bringToFront', {}, target)
+  execFileSync('xdotool', ['key', 'alt+shift+p'])
   await until(async () => (await panelText()).includes('/xray-fixture') && (await panelText()).includes('Povolit přístup'), 'fixture requires permission')
   await panel('querySelector("[data-access] button").click()')
   await (await accessPage(bridgeId)).choose('session')
@@ -3404,12 +3406,11 @@ async function checkXray(app, panelView) {
   await call('Browser.grantPermissions', {origin:await evaluate(app,'location.origin'), permissions:['clipboardReadWrite','clipboardSanitizedWrite']})
   assert.equal(await settle(app,'navigator.clipboard.readText()'),'a4321','copied real asset ID')
   await trustedClick(app, `[...document.querySelectorAll('.dashboard button')].find(b=>b.textContent==='Spustit X-Ray')`)
-  await until(() => evaluate(app, `!!document.querySelector('dialog[aria-label="Vybrat kartu pro X-Ray"][open]')`),'Dashboard tab chooser')
-  const targetButton = `[...document.querySelectorAll('dialog[open] button')].find(b=>b.textContent.includes('/xray-fixture'))`
-  try {
-    await until(() => evaluate(app, `Boolean(${targetButton})`),'chosen fixture in Dashboard list')
-    await trustedClick(app, targetButton)
-  } catch (e) { throw new Error(e.message + ' · ' + await evaluate(app,"document.querySelector('dialog[open]')?.innerText")) }
+  await until(() => evaluate(app, `!!document.querySelector('[aria-labelledby=url-picker-title][open]')`), 'X-Ray without a target opens the header picker')
+  const targetButton = `[...document.querySelectorAll('.url-dialog[open] button')].find(b=>b.textContent.includes('/xray-fixture'))`
+  await until(() => evaluate(app, `Boolean(${targetButton})`),'target tab in header')
+  await trustedClick(app, targetButton)
+  await trustedClick(app, `[...document.querySelectorAll('.dashboard button')].find(b=>b.textContent==='Spustit X-Ray')`)
   await until(shown,'Dashboard launches on chosen tab')
   await inOverlay("Array.from(root.querySelectorAll('button')).find(b=>b.textContent==='Vypnout').click()")
   await until(async () => !await shown(),'toolbar off')
@@ -3576,7 +3577,7 @@ async function checkSidePanel() {
   }, 'Chrome window shows the panel subject')
   execFileSync('xdotool', ['key', 'alt+shift+p'])
   // The docked panel is an extension view, not necessarily a discoverable CDP page target.
-  const panelView = "chrome.extension.getViews().find(view => view.location.pathname === '/app/panel.html')"
+  const panelView = "chrome.extension.getViews().find(view => view.location.pathname === '/app/panel.html' && !view.document.hidden)"
   try {
     await until(() => evaluate(app, `Boolean(${panelView})`), 'native Side Panel opened via shortcut')
   } catch (error) {
@@ -3680,6 +3681,14 @@ async function checkSidePanel() {
   await until(() => has('second image'), 'second fragment capture')
   assert(!await has('first image'))
   const twin = await newPage(fixture + '/open#two-private28')
+  await call('Page.bringToFront', {}, twin)
+  assert.equal(await settle(app, `chrome.tabs.query({active:true,currentWindow:true}).then(async ([tab]) =>
+    (await chrome.sidePanel.getOptions({tabId:tab.id})).path ?? '')`), '', 'new tab has no configured panel')
+  await until(() => evaluate(app, `!${panelView}`), 'panel hidden on an unrelated tab')
+  await call('Page.bringToFront', {}, subject)
+  await until(() => evaluate(app, `Boolean(${panelView})`), 'panel restored on return without the shortcut')
+  await call('Page.bringToFront', {}, twin)
+  execFileSync('xdotool', ['key', 'alt+shift+p'])
   await until(() => has('zatím není dostupná evidence'), 'same URL in a second tab requires its own capture')
   await evaluate(twin, "document.images[0].alt = 'late twin image'")
   // Hold a real response at its active-tab check. Release it after the second tab has navigated away.
@@ -3716,7 +3725,11 @@ async function checkSidePanel() {
   assert(await has('Seznam assetů pro tento sběr není dostupný.'))
   assert(!await has('Assets ·'))
   const other = await newPage(fixture + '/changed')
-  await until(() => has(fixture + '/changed'), 'panel follows active tab')
+  await call('Page.bringToFront', {}, other)
+  assert.equal(await settle(app, `chrome.tabs.query({active:true,currentWindow:true}).then(async ([tab]) =>
+    (await chrome.sidePanel.getOptions({tabId:tab.id})).path ?? '')`), '', 'new tab has no configured panel')
+  execFileSync('xdotool', ['key', 'alt+shift+p'])
+  await until(() => has(fixture + '/changed'), 'explicit panel for second tab')
   assert(!await has('Rendered heading /open'))
   await addLinks(other)
   await until(() => has('Obnovit z karty'), 'second tab ready')

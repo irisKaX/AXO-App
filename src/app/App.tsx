@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import type { PageSelection } from '../core/bridge/bridge'
+import { nativeApp, type PageSelection } from '../core/bridge/bridge'
 import { useColorBridge } from '../core/bridge/colorBridge'
 import { useCurrentPage } from '../core/page/useCurrentPage'
 import { Dashboard } from '../modules/dashboard/Dashboard'
@@ -14,7 +14,9 @@ import { navigate, useRoute } from './routes'
 
 export function App() {
   const route = useRoute()
-  const { selectPage, analyze, configurationKey, tabId, hasQuery, tabs, port, url, indexStatus, page } = useCurrentPage(route.section === '/inspector' || route.section === '/preflight', route.inspectorTab)
+  const inspecting = route.section === '/inspector' || route.section === '/preflight'
+  const nativeDashboard = nativeApp && route.section === '/dashboard'
+  const { selectPage, analyze, configurationKey, selectedTab, tabId, hasQuery, tabs, port, url, indexStatus, page } = useCurrentPage(inspecting, route.inspectorTab, nativeDashboard)
   const colorBridge = useColorBridge(port)
   const [imageHost, setImageHost] = useState<HTMLDivElement | null>(null)
   const [colorAction, setColorAction] = useState<HTMLDivElement | null>(null)
@@ -28,15 +30,15 @@ export function App() {
 
   function onSelectPage(source: PageSelection) {
     selectPage(source)
-    if (route.section === '/inspector' || route.section === '/preflight') {
+    if (inspecting) {
       window.location.hash = route.section + (source.kind === 'tab' ? '?tab=' + source.tabId : '')
-    } else if (route.section === '/dashboard' || route.section === '/settings') navigate('/tools/seo')
+    } else if ((route.section === '/dashboard' && !nativeApp) || route.section === '/settings') navigate('/tools/seo')
   }
 
   return (
     <AppShell colorBridge={colorBridge} colorAction={colorAction} section={route.section} url={url} tabs={tabs}
       onSelectPage={onSelectPage} indexStatus={indexStatus}>
-      {route.section === '/dashboard' && <Dashboard connection={page.connection} searchIndex={searchIndex} onSearch={searchFromDashboard} />}
+      {route.section === '/dashboard' && <Dashboard selectedTab={selectedTab} connection={page.connection} searchIndex={searchIndex} onSearch={searchFromDashboard} />}
       {route.section === '/preflight' && <Preflight key={configurationKey} {...{url,hasQuery,tabId,page,analyze}} />}
       {route.section === '/inspector' && <PageInspector detail={route.detail} source={route.source} tabId={tabId} onImageHost={setImageHost} url={url} hasQuery={hasQuery} page={page} analyze={analyze} />}
       {route.section === '/workspace' && <Workspace />}

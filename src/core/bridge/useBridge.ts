@@ -41,7 +41,7 @@ export function useBridge(selection: PageSelection | null, onInvalidate?: () => 
       // The bridge resends the list on every keep-alive; an unchanged list must not re-render the app.
       setTabs((current) => current.length === message.tabs.length && current.every((tab, index) => {
         const next = message.tabs[index]
-        return tab.id === next.id && tab.url === next.url && tab.title === next.title && tab.hasQuery === next.hasQuery
+        return tab.id === next.id && tab.windowId === next.windowId && tab.url === next.url && tab.title === next.title && tab.hasQuery === next.hasQuery
       }) ? current : message.tabs)
     }
     if (message.type === 'AXO_TAB_CHANGED' && onInvalidate) {
