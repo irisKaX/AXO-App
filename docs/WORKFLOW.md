@@ -32,3 +32,7 @@ Always read AGENTS.md, PROJECT_STATE.md and assigned issue; load PRODUCT_VISION.
 
 ## Cloud setup
 Use Codex Cloud with irisKaX/AXO-App, select the current integration branch from PROJECT_STATE.md as base (currently axo-0.3), use existing package scripts and dependency lockfile. Claude can use its connected GitHub environment or separate local worktree. Check actual connectivity and permissions on both computers; do not bypass employer controls. Cloud tasks may not exercise native extension APIs; distinguish preview tests from actual Chrome tests.
+
+## Release candidates after v0.6.1
+
+Use the intended next manifest version for polish builds. The integration CI checks the ZIP, manifest, native behavior, update and cold rollback and retains the PR archive for review. Download the inner installation ZIP and hash its bytes. After Iris approves that exact version and SHA-256, record its lowercase digest in `scripts/release-pins/vX.Y.Z.sha256` and review the pin change independently. Re-run the release checks against the approved bytes before publication. Keep the historical v0.6.1 pin. Only development CI for axo-0.3-polish can measure an unapproved version. Main-target PRs and publication require a matching approval file. A changed candidate requires renewed acceptance.
