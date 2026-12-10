@@ -45,14 +45,6 @@ jobs:
       - name: Test native screenshots in Chrome
         run: |
           AXO_SCREENSHOT_ONLY=1 xvfb-run -a -s '-screen 0 1280x900x24' node scripts/check-bridge.mjs
-      - name: Retain the tested issue 32 build for review (remove when the accepted archive is pinned)
-        if: github.event_name == 'push' && github.ref_name == 'claude/project-thread-u6tihh'
-        uses: actions/upload-artifact@v6
-        with:
-          name: AXO-32-review-only
-          path: AXO-Extension-v0.6.1.zip
-          retention-days: 7
-          if-no-files-found: error
       - if: github.event_name == 'pull_request' && steps.candidate.outcome == 'success'
         uses: actions/upload-artifact@v6
         with:

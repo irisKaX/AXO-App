@@ -10,8 +10,8 @@ cmp extension/manifest.json <(unzip -p "$archive" manifest.json)
 digest=$(sha256sum "$archive" | cut -d' ' -f1)
 echo "$digest  $archive"
 if [[ $tag == v0.6.1 ]]; then
-  # Iris accepted this exact native archive for v0.6.1 in #28 (PR #31).
-  echo "761a72e4abe96cf52808a2f9dde8540510530a3bdae1bbd75f837632b7055d2e  $archive" | sha256sum --check
+  # Iris accepted this exact native archive for v0.6.1 in #32 (PR #35, a820e02).
+  echo "c17d3271277cd20e8a91c6a6217c26295f91e927d38adeda52436ee024db18cd  $archive" | sha256sum --check
 fi
 
 baseline=$(mktemp -d)
