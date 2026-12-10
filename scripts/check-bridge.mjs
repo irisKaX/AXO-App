@@ -3436,7 +3436,7 @@ async function checkXray(app, panelView) {
     r.channel==='variant' && r.url==='https://www.o2.cz/xray-fixture' && r.data?.components?.[1]?.parentIndex===0),'shared Collector persists nested DOM components for query capture')
   await inspectButton('Assets')
   await until(() => evaluate(inspector,`[...document.querySelectorAll('details')].some(d => d.querySelector('summary')?.textContent.includes('a4321') && d.textContent.includes('Výskyt 3 · ALT Second') && !d.textContent.includes('Menu offer'))`), 'Inspector matches the X-Ray ordinal within the asset')
-  await until(() => evaluate(inspector,`document.querySelector('[aria-label="Page Inspector"]').innerText.includes('a1234 · komponenta d3-banner · ID ze zdroje')`), 'Inspector Assets lists the real component CMS ID')
+  await until(() => evaluate(inspector,`document.querySelector('[aria-label="Page Inspector"]').innerText.includes('a1234 · komponenta d3-banner · ID ze zdroje') && document.body.innerText.includes('ID stránky v CMS · na veřejném webu nedostupné')`), 'Inspector Assets lists the real component CMS ID')
   await inspectButton('Components')
   await until(() => evaluate(inspector,`document.querySelector('[aria-label="Page Inspector"]').innerText.includes('a1234/d3-card#0')`),'Inspector shows shared derived component identity')
   // Continue with the same tab/variant and its in-memory Collector response.

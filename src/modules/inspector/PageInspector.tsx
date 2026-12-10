@@ -152,7 +152,9 @@ function CmsComponents({ components }: { components?: { kind: string; id?: strin
     row.count++
     ids.set(c.id, row)
   }
-  if (!ids.size) return <p>Komponenty ani sekce nenesou ve sběru skutečné CMS ID.</p>
-  return <><p>CMS ID komponent a sekcí · {ids.size}</p><ul>{Array.from(ids, ([id, c]) =>
+  // Components exist only under a domain adapter; none documents a page ID on the public website (#30).
+  const page = <p>ID stránky v CMS · na veřejném webu nedostupné</p>
+  if (!ids.size) return <>{page}<p>Komponenty ani sekce nenesou ve sběru skutečné CMS ID.</p></>
+  return <>{page}<p>CMS ID komponent a sekcí · {ids.size}</p><ul>{Array.from(ids, ([id, c]) =>
     <li key={id}>{id} · {c.type === 'module' ? 'sekce (modul)' : 'komponenta ' + (c.type ?? '—')} · ID ze zdroje · {c.source}{c.count > 1 ? ' · výskytů ' + c.count : ''}</li>)}</ul></>
 }
