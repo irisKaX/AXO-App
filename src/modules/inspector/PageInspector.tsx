@@ -112,8 +112,9 @@ function InspectorEvidence({ url, hasQuery, page, onImageHost, detail, source: i
               <li key={o.ordinal}>Výskyt {o.ordinal + 1} · {o.kind === 'background' ? 'pozadí CSS' : 'ALT ' + (o.alt ?? 'chybí')}</li>)}</ul>
           </details></li>)}</ul></>
           : <p>Seznam assetů pro tento sběr není dostupný.</p>)}
+        {section === 'Assets' && <CmsComponents components={data.components} />}
         {section === 'Components' && (data.components?.length ? <ul>{data.components.map((c,i) =>
-          <li key={i}>{c.type} · {c.id ?? 'ID nedostupné'} · {c.kind} · {c.source}</li>)}</ul> : <p>{data.components && !partial ? 'Ve sběru nejsou rozpoznané komponenty.' : 'Evidence komponent není pro tento sběr dostupná.'}</p>)}
+          <li key={i}>{c.type} · {c.id ?? 'ID nedostupné'} · {c.kind} · {c.source}{c.kind === 'derived' ? ' · odvozeno AXO, není CMS ID' : ''}</li>)}</ul> : <p>{data.components && !partial ? 'Ve sběru nejsou rozpoznané komponenty.' : 'Evidence komponent není pro tento sběr dostupná.'}</p>)}
       </>}
     </article>
   </div>
@@ -140,4 +141,18 @@ function InspectorLinks({ data }: { data: Pick<PageMetadata, 'url'|'links'|'link
       <ul>{links.filter(l => (new URL(l.url).origin === origin) === internal).map(({ url, details },i) =>
         <li key={i}>{url} {details?.anchor} {details?.rel && 'rel=' + details.rel} {details?.target && 'target=' + details.target}</li>)}</ul>
     </div>)}</>
+}
+
+/** Real CMS IDs of components and sections (#30); derived identities stay in Components. Occurrences per ID. */
+function CmsComponents({ components }: { components?: { kind: string; id?: string; type?: string; source: string }[] }) {
+  if (!components) return <p>Evidence CMS ID komponent není pro tento sběr dostupná.</p>
+  const ids = new Map<string, { type?: string; source: string; count: number }>()
+  for (const c of components) if (c.kind === 'real' && c.id) {
+    const row = ids.get(c.id) ?? { type: c.type, source: c.source, count: 0 }
+    row.count++
+    ids.set(c.id, row)
+  }
+  if (!ids.size) return <p>Komponenty ani sekce nenesou ve sběru skutečné CMS ID.</p>
+  return <><p>CMS ID komponent a sekcí · {ids.size}</p><ul>{Array.from(ids, ([id, c]) =>
+    <li key={id}>{id} · komponenta {c.type ?? '—'} · ID ze zdroje · {c.source}{c.count > 1 ? ' · výskytů ' + c.count : ''}</li>)}</ul></>
 }

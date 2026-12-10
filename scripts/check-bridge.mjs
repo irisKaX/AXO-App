@@ -3310,7 +3310,10 @@ async function checkXray(app, panelView) {
     document.body.insertAdjacentHTML('beforeend','<div id="counter">3</div><div style="height:6000px"></div><img loading="lazy" src="/-a8123" alt="Lazy">')`)
   await start()
   await until(async () => (await panelText()).includes('Částečná data'), 'unloaded lazy identity is partial')
-  assert.equal(await inOverlay("root.querySelectorAll('.box').length"), 3, 'pending lazy image has no invented asset')
+  assert.equal(await inOverlay("root.querySelectorAll('.box').length"), 4, 'pending lazy image has no invented asset; the real module ID is an asset')
+  // #30: a component's own real CMS ID is an asset, never one of the image's; derived d3-card stays out of Assets.
+  await clickAt('h2')
+  await until(async () => { const t = await panelText(); return t.includes('a1234') && t.includes('Druh · komponenta d3-banner') && t.includes('Výskyt · 1') && !t.includes('d3-card') }, 'real component ID selectable in Assets')
   await clickAt('img[alt=Second]')
   // Numbered over the complete evidence like stored occurrences: the hidden menu holds the first use (#32).
   await until(async () => (await panelText()).includes('Výskyt · 3') && (await panelText()).includes('a4321'), 'second asset occurrence locked')
@@ -3326,9 +3329,9 @@ async function checkXray(app, panelView) {
   } finally { await settle(app,`chrome.windows.remove(${secondWindow})`) }
   await layer('Components')
   assert.equal(await inOverlay("root.querySelectorAll('.box').length"), 3)
-  for (const expected of ['real','derived','unknown']) {
+  for (const expected of [['real'], ['derived', 'Odvozeno AXO, není CMS ID', 'Nejbližší CMS ID · a1234'], ['unknown', 'CMS ID nedostupné']]) {
     await inOverlay(`root.querySelector('[aria-label="Další výskyt"]').click()`)
-    await until(async () => (await panelText()).includes(expected), 'component identity ' + expected)
+    await until(async () => { const t = await panelText(); return expected.every(part => t.includes(part)) }, 'component identity ' + expected[0])
   }
   await layer('Headings')
   await clickAt('h2')
@@ -3433,6 +3436,7 @@ async function checkXray(app, panelView) {
     r.channel==='variant' && r.url==='https://www.o2.cz/xray-fixture' && r.data?.components?.[1]?.parentIndex===0),'shared Collector persists nested DOM components for query capture')
   await inspectButton('Assets')
   await until(() => evaluate(inspector,`[...document.querySelectorAll('details')].some(d => d.querySelector('summary')?.textContent.includes('a4321') && d.textContent.includes('Výskyt 3 · ALT Second') && !d.textContent.includes('Menu offer'))`), 'Inspector matches the X-Ray ordinal within the asset')
+  await until(() => evaluate(inspector,`document.querySelector('[aria-label="Page Inspector"]').innerText.includes('a1234 · komponenta d3-banner · ID ze zdroje')`), 'Inspector Assets lists the real component CMS ID')
   await inspectButton('Components')
   await until(() => evaluate(inspector,`document.querySelector('[aria-label="Page Inspector"]').innerText.includes('a1234/d3-card#0')`),'Inspector shows shared derived component identity')
   // Continue with the same tab/variant and its in-memory Collector response.

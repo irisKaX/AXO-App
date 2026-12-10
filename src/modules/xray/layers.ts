@@ -25,16 +25,28 @@ export function layersOf(data: PageMetadata, bindings: WeakMap<object, Element>)
     if (id) {
       const occurrence = (occurrences.get(id.key) ?? 0) + 1
       occurrences.set(id.key, occurrence)
-      add(image, 'Assets', id.key, id.key, id.kind, 'Zdroj · ' + id.source, 'Výskyt · ' + occurrence)
+      add(image, 'Assets', id.key, id.key, id.kind, 'Druh · obrázek', 'Zdroj · ' + id.source, 'Výskyt · ' + occurrence)
     }
     add(image, 'Images', image.kind === 'background' ? 'Pozadí CSS' : 'Obrázek', image.url.startsWith('data:') ? 'Vložený obrázek' : image.url,
       'ALT · ' + (image.kind === 'background' ? 'nepoužívá se' : image.alt === null ? 'chybí' : image.alt || 'prázdný'), 'Zdroj · ' + (image.width ?? '?') + ' × ' + (image.height ?? '?'),
       'Vykresleno · ' + (image.renderedWidth ?? '?') + ' × ' + (image.renderedHeight ?? '?'),
       'Identita assetu · ' + (id?.kind ?? 'unknown'))
   }
+  // Assets hold only identities read from the page (#30): a component's own real ID joins the image assets,
+  // numbered separately, so an image and a component never share occurrences. Derived and unknown stay in Components.
+  const componentOccurrences = new Map<string, number>()
   for (const c of data.components ?? []) {
     const parent = c.parentIndex === undefined ? undefined : data.components?.[c.parentIndex]
+    if (c.kind === 'real' && c.id) {
+      const occurrence = (componentOccurrences.get(c.id) ?? 0) + 1
+      componentOccurrences.set(c.id, occurrence)
+      add(c, 'Assets', c.id, c.id, c.kind, 'Druh · komponenta' + (c.type ? ' ' + c.type : ''), 'Zdroj · ' + c.source, 'Výskyt · ' + occurrence)
+    }
+    // A derived ID is AXO's own (module ID plus position); its module part is the closest real CMS ID.
+    const closest = c.kind === 'derived' && c.source === 'module-position' ? c.id?.split('/')[0] : undefined
     add(c, 'Components', c.type ?? 'Komponenta', c.id ?? '', c.kind, 'Zdroj · ' + c.source,
+      ...(c.kind === 'real' ? [] : [c.kind === 'derived' ? 'Odvozeno AXO, není CMS ID' : 'CMS ID nedostupné']),
+      ...(closest ? ['Nejbližší CMS ID · ' + closest] : []),
       ...(parent ? ['Nadřazená komponenta · ' + (parent.id ?? parent.type)] : []))
   }
   return layers
