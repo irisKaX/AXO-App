@@ -24,7 +24,8 @@ export type WorkspaceImage = {
   status: 'ready' | 'processing' | 'complete' | 'error'
 }
 
-type ImageOccurrence = ImageMetadata & { visible?: boolean; kind?: 'image' | 'background' }
+/** `number`: 1-based order of this file's use over the complete capture, global uses included. */
+type ImageOccurrence = ImageMetadata & { visible?: boolean; kind?: 'image' | 'background'; number?: number }
 
 export type WebWorkspaceImage = WorkspaceImage & {
   captureIndex: number
@@ -33,14 +34,17 @@ export type WebWorkspaceImage = WorkspaceImage & {
 
 export function webWorkspaceImages(data: PageMetadata): WebWorkspaceImage[] {
   const groups = new Map<string, WebWorkspaceImage>()
+  const uses = new Map<string, number>()
   data.images.forEach(({ url, visible, kind, global, ...metadata }, index) => {
-    // Global images stay in the capture (and its indexes for Data Bridge) but are not listed (#32).
-    if (!isPageContent({ global })) return
     const sourceUrl = url || undefined
     const address = sourceUrl ? new URL(sourceUrl) : undefined
     if (address) address.hash = ''
     const id = address?.href ?? JSON.stringify([data.url, index])
-    const occurrence = { ...metadata, visible, kind }
+    const number = (uses.get(id) ?? 0) + 1
+    uses.set(id, number)
+    // Global images stay in the capture (and its indexes for Data Bridge) and in the numbering, but are not listed (#32).
+    if (!isPageContent({ global })) return
+    const occurrence = { ...metadata, visible, kind, number }
     const group = groups.get(id)
     if (group) {
       if (visible && !group.occurrences.some((entry) => entry.visible)) {

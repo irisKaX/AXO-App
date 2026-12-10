@@ -5,41 +5,60 @@
  * content carries `global: true`. Side Panel, Page Inspector and X-Ray present only page content through
  * `isPageContent` / `pageContent`; stored evidence stays complete for later analysis.
  *
- * A row is global when its element lies in
- * 1. a site-wide landmark: banner (`header` or `role=banner`), contentinfo (`footer` or `role=contentinfo`)
- *    or navigation (`nav` or `role=navigation`). As in the browser's accessibility mapping (HTML-AAM), a
- *    `header` or `footer` inside `main`, `article`, `aside`, `nav` or `section` belongs to that section, and a
- *    `nav` inside `main` or `article` (breadcrumbs, table of contents) belongs to the page;
- * 2. or a hidden element outside the visible `main` of a page that declares one (closed menus, drawers,
- *    dialogs). Hidden content inside `main` (tabs, accordions, carousels) and anything below the viewport or
- *    loaded lazily stays page content: hidden means hidden in the rendered layout, not off screen.
- * A page without these landmarks has no global rows, so nothing is removed on a guess.
+ * Only documented evidence makes a row global; when in doubt it stays page content:
+ * 1. Linked content is page content wherever it is and whether it is shown or not: an element (or its
+ *    ancestor) named by a control of the page content through `popovertarget`, `commandfor`,
+ *    `aria-controls`, `aria-owns` or `aria-details` (galleries, dialogs, drawers opened from the page).
+ * 2. Everything inside a visible `main` is page content (tabs, accordions, carousels, breadcrumbs).
+ * 3. A site navigation landmark (`nav` or `role=navigation` outside `main` and `article`) is global.
+ * 4. A visible element outside these is page content, also in a page `header` or `footer` (a product intro
+ *    with the H1 beside `main`); content below the viewport and lazy images count as visible.
+ * 5. A hidden element is global when it lies outside the visible `main` of a page that declares one, or,
+ *    on a page without `main`, inside a site `header`/`footer` (`role=banner|contentinfo`) outside
+ *    `article` (closed menus and drawers of the shared header). Other hidden elements stay page content.
  */
 
-const landmark = 'header, footer, nav, [role="banner" i], [role="contentinfo" i], [role="navigation" i]'
+const navigation = 'nav, [role="navigation" i]'
+const siteRegion = 'header, footer, [role="banner" i], [role="contentinfo" i]'
 const pageRegion = 'main, [role="main" i], article, [role="article" i]'
-const sectionRegion = pageRegion + ', aside, section, nav, [role="complementary" i], [role="region" i], [role="navigation" i]'
+const relations = ['popovertarget', 'commandfor', 'aria-controls', 'aria-owns', 'aria-details']
 
-/** Rule 1: the element lies in a site-wide banner, contentinfo or navigation landmark. */
-export function inGlobalLandmark(element: Element) {
-  for (let region = element.closest(landmark); region; region = region.parentElement?.closest(landmark) ?? null) {
-    if (region.matches('[role="banner" i], [role="contentinfo" i]')) return true
-    const navigation = region.matches('nav, [role="navigation" i]')
-    if (!region.parentElement?.closest(navigation ? pageRegion : sectionRegion)) return true
+/** Whether the element lies in a region matching `selector` that is not itself inside `main` or `article`. */
+function inSiteRegion(element: Element, selector: string) {
+  for (let region = element.closest(selector); region; region = region.parentElement?.closest(selector) ?? null) {
+    if (!region.parentElement?.closest(pageRegion)) return true
   }
   return false
 }
 
-/** Visible `main` regions of a rendered document; empty when the page declares none. */
-export function visibleMains(document: Document) {
-  return Array.from(document.querySelectorAll('main, [role="main" i]'))
+export type Relevance = { mains: Element[]; linked: Set<Element> }
+
+/** What the rules need from a rendered document: its visible `main` regions and the content they control. */
+export function relevanceOf(document: Document): Relevance {
+  const mains = Array.from(document.querySelectorAll('main, [role="main" i]'))
     .filter(main => main.checkVisibility({ checkVisibilityCSS: true }))
+  const linked = new Set<Element>()
+  for (const control of Array.from(document.querySelectorAll(relations.map(name => `[${name}]`).join(', ')))) {
+    const inContent = mains.length ? mains.some(main => main.contains(control))
+      : !inSiteRegion(control, navigation) && !inSiteRegion(control, siteRegion)
+    if (!inContent) continue
+    for (const name of relations) {
+      for (const id of control.getAttribute(name)?.split(/\s+/) ?? []) {
+        const target = id && document.getElementById(id)
+        if (target) linked.add(target)
+      }
+    }
+  }
+  return { mains, linked }
 }
 
-/** Rules 1 and 2 for an element of the rendered page; `visible` is read only when rule 2 needs it. */
-export function isGlobalElement(element: Element, mains: Element[], visible: () => boolean) {
-  if (inGlobalLandmark(element)) return true
-  return mains.length > 0 && !mains.some(main => main.contains(element)) && !visible()
+/** Rules 1–5 for an element of the rendered page; `visible` is read only when rule 5 needs it. */
+export function isGlobalElement(element: Element, { mains, linked }: Relevance, visible: () => boolean) {
+  for (let node: Element | null = element; node && linked.size; node = node.parentElement) if (linked.has(node)) return false
+  if (mains.some(main => main.contains(element))) return false
+  if (inSiteRegion(element, navigation)) return true
+  if (visible()) return false
+  return mains.length > 0 || inSiteRegion(element, siteRegion)
 }
 
 type Row = { global?: boolean } | undefined

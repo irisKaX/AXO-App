@@ -1,7 +1,7 @@
 import { hasUrlVariant } from './protocol.js'
 import { altDiagnostics, canonicalOf, countLink, documentDiagnostics, hasImageSource, headingName, robotsContent, trackAreas } from '../src/core/collector/diagnostics'
 import { componentsOf } from '../src/core/domains/inspect'
-import { isGlobalElement, visibleMains } from '../src/core/collector/relevance'
+import { isGlobalElement, relevanceOf } from '../src/core/collector/relevance'
 import { adapterFor } from '../src/core/domains'
 
 /** One DOM read for Bridge and X-Ray. Optional bindings never leave the isolated world.
@@ -168,10 +168,10 @@ export async function collectMetadata(expectedUrl, bindings) {
   }
 
   // Every row is kept; rows outside the page's own content are marked for presentation (#32).
-  const mains = visibleMains(document)
+  const relevance = relevanceOf(document)
   /** @param {Element} element @param {boolean} [visible] @returns {{ global?: true }} */
   function scope(element, visible) {
-    return isGlobalElement(element, mains, () => visible ?? isVisible(element)) ? { global: true } : {}
+    return isGlobalElement(element, relevance, () => visible ?? isVisible(element)) ? { global: true } : {}
   }
 
   const imageElements = Array.from(document.images)

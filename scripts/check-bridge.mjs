@@ -20,8 +20,8 @@ const nativeUrl = `chrome-extension://${bridgeId}/app/index.html`
 const manifest = JSON.parse(await readFile('extension/manifest.json', 'utf8'))
 const fixturePng = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAwAAAAICAIAAABChommAAAAEUlEQVR4nGNQcukgiBhGFQEAduVZQWv1vNAAAAAASUVORK5CYII=', 'base64')
 const xrayHtml = '<!doctype html><title>X-Ray fixture</title><style>body{padding:80px 0 120vh} img{width:24px;height:24px}</style>' +
-      // A closed global menu (#32): collected, never outlined.
-      '<header><nav style="visibility:hidden;height:0;overflow:hidden"><img src="/-a7777" alt="Menu offer"></nav></header>' +
+      // A closed global menu (#32): collected and counted in the asset's occurrences, never outlined.
+      '<header><nav style="visibility:hidden;height:0;overflow:hidden"><img src="/-a4321" alt="Menu offer"></nav></header>' +
       '<section class="d3-banner" id="mod-a1234"><div class="d3-card"><h2>Fixture heading</h2>' +
       '<a href="/unused" rel="nofollow" target="_self">Fixture anchor</a>' +
       '<img src="/-a9999" alt="Other"><img src="/-a4321" alt="First"><img src="/-a4321" alt="Second"></div></section><aside class="d3-other"></aside>'
@@ -34,23 +34,35 @@ const server = createServer((request, response) => {
     response.end(ok ? fixturePng : undefined)
     return
   }
-  if (page === '/relevance') {
-    // #32: global and hidden menus versus page content kept below the fold, lazy, clipped or collapsed.
+  if (page === '/relevance' || page === '/relevance-plain') {
+    // #32: global menus and drawers versus page content in a header, linked from main, below the fold, lazy,
+    // clipped or collapsed; `/relevance-plain` has no main.
     const image = (name, alt, extra = '') => `<img src="/image/${name}?variant=original" alt="${alt}"${extra}>`
     response.writeHead(200, { 'Content-Type': 'text/html' })
+    if (page === '/relevance-plain') {
+      response.end(`<!doctype html><title>Relevance plain</title><style>img{width:12px;height:8px}</style><body><section>
+        <header><a href="/brand">Brand</a><div style="display:none">${image('plain-menu', 'Plain menu image')}<a href="/plain-menu">Menu</a></div></header>
+        <h1>Plain heading</h1>${image('plain', 'Plain image')}
+        <nav style="display:none">${image('plain-nav', 'Plain nav image')}<a href="/plain-nav">Nav</a></nav>
+        <div style="display:none">${image('plain-tab', 'Plain tab image')}</div></section>`)
+      return
+    }
     response.end(`<!doctype html><title>Relevance fixture</title>
       <style>img{width:12px;height:8px} .slides{width:12px;overflow:hidden;white-space:nowrap}</style><body>
-      <header><a href="/home">Logo</a>${image('logo', 'Site logo')}<nav><h2>Menu heading</h2>
-        <div style="visibility:hidden;height:0;overflow:hidden">${image('phone', 'Menu phone offer')}<a href="/menu-offer">Offer</a></div></nav></header>
+      <header><a href="/home">Logo</a>${image('logo', 'Site logo')}<h1>Product intro</h1>${image('intro', 'Intro image')}<a href="/order">Order</a>
+        <div style="display:none">${image('promo', 'Header promo')}</div>
+        <nav><h2>Menu heading</h2><div style="visibility:hidden;height:0;overflow:hidden">${image('phone', 'Menu phone offer')}<a href="/menu-offer">Offer</a></div></nav></header>
       <div style="display:none">${image('drawer', 'Drawer image')}<a href="/drawer-link">Drawer</a></div>
+      <div id="gallery" popover><h2>Gallery heading</h2>${image('gallery', 'Gallery image')}<a href="/gallery-link">Gallery</a></div>
       <main><nav aria-label="Breadcrumb"><a href="/parent">Parent</a></nav>
-        <article><header><h1>Relevance heading</h1></header>${image('hero', 'Hero image')}</article>
+        <button popovertarget="gallery" aria-controls="gallery">Gallery</button>
+        <article><header><h2>Relevance heading</h2></header>${image('hero', 'Hero image')}</article>
         <section><header><h2>Section heading</h2></header>
           <div class="slides">${image('slide-1', 'Slide one')}${image('slide-2', 'Slide two')}</div>
           <details><summary>More</summary>${image('accordion', 'Accordion image')}</details>
           <div role="tabpanel" hidden>${image('tab', 'Tab image')}</div></section>
         <div style="height:3000px"></div>${image('lazy', 'Lazy image', ' loading="lazy"')}<a href="/content-link">Content</a></main>
-      <footer><h2>Footer heading</h2>${image('payment', 'Footer logo')}<a href="/contact">Contact</a></footer>`)
+      <footer><h2>Footer heading</h2>${image('payment', 'Footer logo')}<a href="/contact">Contact</a><div hidden>${image('footer-hidden', 'Footer hidden')}</div></footer>`)
     return
   }
   if (page === '/color-fixture') {
@@ -3297,7 +3309,8 @@ async function checkXray(app, panelView) {
   await until(async () => (await panelText()).includes('Částečná data'), 'unloaded lazy identity is partial')
   assert.equal(await inOverlay("root.querySelectorAll('.box').length"), 3, 'pending lazy image has no invented asset')
   await clickAt('img[alt=Second]')
-  await until(async () => (await panelText()).includes('Výskyt · 2') && (await panelText()).includes('a4321'), 'second asset occurrence locked')
+  // Numbered over the complete evidence like stored occurrences: the hidden menu holds the first use (#32).
+  await until(async () => (await panelText()).includes('Výskyt · 3') && (await panelText()).includes('a4321'), 'second asset occurrence locked')
   // Give the real docked document keyboard focus before exercising Chrome's clipboard.
   const panelFocus = await evaluate(target,'({x:screenX+outerWidth-32,y:screenY+outerHeight-48})')
   execFileSync('xdotool',['mousemove',String(panelFocus.x),String(panelFocus.y),'click','1'])
@@ -3306,7 +3319,7 @@ async function checkXray(app, panelView) {
   const secondWindow = await settle(app, "chrome.windows.create({url:'about:blank',focused:false}).then(w=>w.id)")
   try {
     await settle(app,`chrome.tabs.create({windowId:${secondWindow},url:'about:blank',active:true})`)
-    assert(await shown() && (await panelText()).includes('Výskyt · 2'), 'unrelated window preserves selection')
+    assert(await shown() && (await panelText()).includes('Výskyt · 3'), 'unrelated window preserves selection')
   } finally { await settle(app,`chrome.windows.remove(${secondWindow})`) }
   await layer('Components')
   assert.equal(await inOverlay("root.querySelectorAll('.box').length"), 3)
@@ -3416,7 +3429,7 @@ async function checkXray(app, panelView) {
   await until(async () => (await readDatabase(app,'axo',['collections'])).collections.some(r=>
     r.channel==='variant' && r.url==='https://www.o2.cz/xray-fixture' && r.data?.components?.[1]?.parentIndex===0),'shared Collector persists nested DOM components for query capture')
   await inspectButton('Assets')
-  await until(() => evaluate(inspector,`[...document.querySelectorAll('details')].some(d => d.querySelector('summary')?.textContent.includes('a4321') && d.textContent.includes('Výskyt 2 · ALT Second'))`), 'Inspector matches the X-Ray ordinal within the asset')
+  await until(() => evaluate(inspector,`[...document.querySelectorAll('details')].some(d => d.querySelector('summary')?.textContent.includes('a4321') && d.textContent.includes('Výskyt 3 · ALT Second') && !d.textContent.includes('Menu offer'))`), 'Inspector matches the X-Ray ordinal within the asset')
   await inspectButton('Components')
   await until(() => evaluate(inspector,`document.querySelector('[aria-label="Page Inspector"]').innerText.includes('a1234/d3-card#0')`),'Inspector shows shared derived component identity')
   // Continue with the same tab/variant and its in-memory Collector response.
@@ -3496,26 +3509,48 @@ async function checkXray(app, panelView) {
 
 /** #32: the panel lists the page content of the current URL; the stored evidence keeps every element. */
 async function checkPanelRelevance(app, subject, has, inPanel) {
+  const capturedAt = async path => (await readDatabase(app, 'axo', ['collections'])).collections
+    .find(r => r.url === fixture + path && r.method === 'rendered-dom')?.data?.collectedAt ?? 0
+  const capture = async (path, label) => {
+    const before = await capturedAt(path)
+    await inPanel('querySelector("main button").click()')
+    try {
+      await until(async () => await capturedAt(path) > before && await has(label) && await has('Aktuální analýza karty'), 'relevance capture ' + path)
+    } catch (error) { throw new Error(error.message + ' · ' + await inPanel('body.innerText')) }
+  }
+  const verify = async (path, content, global, counts) => {
+    const text = await inPanel('body.textContent')
+    assert.deepEqual([content.filter(value => !text.includes(value)), global.filter(value => text.includes(value))], [[], []],
+      `panel shows page content only on ${path}: ${text}`)
+    const { occurrences, collections } = await readDatabase(app, 'axo', ['occurrences', 'collections'])
+    const stored = occurrences.filter(({ pageUrl }) => pageUrl === fixture + path)
+    const record = collections.find(r => r.url === fixture + path && r.method === 'rendered-dom').data
+    assert.deepEqual([stored.length, stored.filter(({ global }) => global).map(({ alt }) => alt).sort(), record.images,
+      record.contentImages, record.links.length, record.headings.length], counts, 'complete evidence with marked global rows on ' + path)
+  }
   await call('Page.navigate', { url: fixture + '/relevance' }, subject)
   await until(async () => await has(fixture + '/relevance') && await has('zatím není dostupná evidence'), 'panel follows relevance fixture')
-  await inPanel('querySelector("main button").click()')
-  try {
-    await until(() => has('Relevance heading'), 'relevance capture displayed')
-  } catch (error) { throw new Error(error.message + ' · ' + await inPanel('body.innerText')) }
-  const text = await inPanel('body.textContent')
-  const content = ['Relevance heading', 'Section heading', fixture + '/parent', fixture + '/content-link', 'Hero image',
-    'Slide one', 'Slide two', 'Accordion image', 'Tab image', 'Lazy image', 'Images · 6', 'Links · 2']
-  const global = ['Menu heading', 'Footer heading', fixture + '/home', fixture + '/menu-offer', fixture + '/drawer-link',
-    fixture + '/contact', 'Site logo', 'Menu phone offer', 'Drawer image', 'Footer logo']
-  assert.deepEqual([content.filter(value => !text.includes(value)), global.filter(value => text.includes(value))], [[], []],
-    'panel shows page content only: ' + text)
-  const { occurrences, collections } = await readDatabase(app, 'axo', ['occurrences', 'collections'])
-  const stored = occurrences.filter(({ pageUrl }) => pageUrl === fixture + '/relevance')
-  assert.deepEqual(stored.filter(({ global }) => global).map(({ alt }) => alt).sort(),
-    ['Drawer image', 'Footer logo', 'Menu phone offer', 'Site logo'], 'global occurrences are stored and marked')
-  assert.equal(stored.length, 10, 'stored evidence keeps every image')
-  const record = collections.find(r => r.url === fixture + '/relevance' && r.method === 'rendered-dom').data
-  assert.deepEqual([record.images, record.contentImages, record.links.length, record.headings.length], [10, 6, 6, 4])
+  await capture('/relevance', 'Relevance heading')
+  const links = ['/home', '/order', '/parent', '/content-link', '/gallery-link', '/contact'].map(path => fixture + path)
+  const content = ['Product intro', 'Relevance heading', 'Section heading', 'Gallery heading', 'Footer heading', ...links,
+    'Site logo', 'Intro image', 'Hero image', 'Slide one', 'Slide two', 'Accordion image', 'Tab image', 'Lazy image',
+    'Gallery image', 'Footer logo', 'Images · 10', 'Links · 6']
+  const global = ['Menu heading', fixture + '/menu-offer', fixture + '/drawer-link', 'Menu phone offer', 'Header promo',
+    'Drawer image', 'Footer hidden']
+  const counts = [14, ['Drawer image', 'Footer hidden', 'Header promo', 'Menu phone offer'], 14, 10, 8, 6]
+  await verify('/relevance', content, global, counts)
+  // The gallery opened from main is the same page content as before.
+  await evaluate(subject, "document.querySelector('#gallery').showPopover()")
+  await capture('/relevance', 'Relevance heading')
+  assert(await evaluate(subject, "document.querySelector('#gallery').matches(':popover-open')"), 'gallery stayed open')
+  await verify('/relevance', content, global, counts)
+
+  await call('Page.navigate', { url: fixture + '/relevance-plain' }, subject)
+  await until(async () => await has(fixture + '/relevance-plain') && await has('zatím není dostupná evidence'), 'panel follows page without main')
+  await capture('/relevance-plain', 'Plain heading')
+  await verify('/relevance-plain', ['Plain heading', 'Plain image', 'Plain tab image', fixture + '/brand', 'Images · 2', 'Links · 1'],
+    ['Plain menu image', 'Plain nav image', fixture + '/plain-menu', fixture + '/plain-nav'],
+    [4, ['Plain menu image', 'Plain nav image'], 4, 2, 3, 1])
 }
 
 async function checkSidePanel() {
