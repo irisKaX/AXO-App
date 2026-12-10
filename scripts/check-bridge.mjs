@@ -3445,7 +3445,12 @@ async function checkXray(app, panelView) {
   await until(async () => (await text()).includes('chybí snímek') && !(await text()).includes('Fresh Preflight title'), 'same-path query navigation invalidates the report')
   assert.equal(await evaluate(inspector, `document.querySelectorAll('${module} details').length`), 0)
   assert.deepEqual(await settings(), ['CMS Preview',false], 'changing query discards prior context configuration')
+  // Give the query a report so its empty state cannot satisfy the fragment wait.
+  await recheck()
+  await until(async () => (await text()).includes('Fresh Preflight title'), 'query report present before fragment navigation')
   await evaluate(target, "history.pushState(null,'',location.pathname+'#preflight-one')")
+  await until(() => evaluate(inspector, `document.querySelector('${module} [role=status]')?.textContent.includes('chybí snímek') &&
+    document.querySelector('${module} header button')?.disabled === false`), 'fragment invalidates the query report and enables capture')
   await recheck()
   await until(async () => (await text()).includes('Fresh Preflight title'), 'explicit Preflight fragment capture')
   await evaluate(target, "location.hash='preflight-two'")
