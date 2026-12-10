@@ -3448,6 +3448,10 @@ async function checkXray(app, panelView) {
   await inOverlay(`root.querySelector('[aria-label="Další výskyt"]').click()`)
   await until(async () => (await panelText()).includes('a1234'), 'component selected before Inspector handoff')
   assert.equal(await panel(`querySelector('a[href*="/preflight?tab="]').href`), nativeUrl + '#/preflight?tab=' + id, 'Side Panel links Preflight to its exact tab')
+  // The fixture now also contains the loaded lazy image. Compare the same page state across views.
+  await panelButton('Obnovit z karty')
+  await until(() => panel(`querySelector('article details:last-child summary')?.textContent === 'Assets · 4'`),
+    'panel includes the newly loaded image identity')
   const inspectorUrl = nativeUrl + '#/inspector?tab=' + id
   await panel('querySelector("a[target=_blank]").click()')
   let inspectorTarget
@@ -3459,7 +3463,7 @@ async function checkXray(app, panelView) {
   await until(async () => (await readDatabase(app,'axo',['collections'])).collections.some(r=>
     r.channel==='variant' && r.url==='https://www.o2.cz/xray-fixture' && r.data?.components?.[0]?.type==='page' && r.data?.components?.[2]?.parentIndex===1),'shared Collector persists the page ID and nested DOM components for query capture')
   await inspectButton('Assets')
-  await until(() => evaluate(inspector, `document.querySelector('[aria-label="Page Inspector"] article')?.textContent.includes('Assety · 3')`),
+  await until(() => evaluate(inspector, `document.querySelector('[aria-label="Page Inspector"] article')?.textContent.includes('Assety · 4')`),
     'Inspector and Side Panel report the same number of assets')
   await until(() => evaluate(inspector,`[...document.querySelectorAll('details')].some(d => d.querySelector('summary')?.textContent.includes('a4321') && d.textContent.includes('Výskyt 3 · ALT Second') && !d.textContent.includes('Menu offer'))`), 'Inspector matches the X-Ray ordinal within the asset')
   await until(() => evaluate(inspector,`document.querySelector('[aria-label="Page Inspector"]').innerText.includes('a1234 · komponenta d3-banner · ID ze zdroje') && document.body.innerText.includes('ID stránky v CMS · a7001 · ID ze zdroje · meta-lbxid')`), 'Inspector Assets lists the real component CMS ID')
