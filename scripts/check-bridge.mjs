@@ -3292,6 +3292,13 @@ async function checkXray(app, panelView) {
   const panelText = () => panel('body.textContent')
   const panelButton = label => evaluate(app, `[...${panelView}.document.querySelectorAll('button')].find(b=>b.textContent===${JSON.stringify(label)}).click()`)
   await call('Page.bringToFront', {}, target)
+  // The command handler reads the active tab URL, and xdotool sends the key to the focused window.
+  await until(() => settle(app, `chrome.tabs.query({active:true,currentWindow:true})
+    .then(([tab]) => tab?.url === ${JSON.stringify(url)})`), 'X-Ray fixture is the active web tab')
+  await until(() => {
+    try { execFileSync('xdotool', ['search', '--onlyvisible', '--name', '^X-Ray fixture', 'windowfocus']); return true }
+    catch { return false }
+  }, 'Chrome window shows the X-Ray fixture')
   execFileSync('xdotool', ['key', 'alt+shift+p'])
   await until(async () => {
     const text = await evaluate(app, `${panelView}?.document.body?.textContent ?? ''`)
