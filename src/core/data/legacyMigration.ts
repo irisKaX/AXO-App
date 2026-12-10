@@ -1,4 +1,5 @@
 import type { AxoDatabase, StoredPage } from './database'
+import { storablePage, checkSitemapAddresses } from './identity'
 
 /**
  * One-time copy of the AXO 0.1 search index (IndexedDB `axo-site-search`) into the shared database.
@@ -86,11 +87,13 @@ export async function migrateLegacySearch(db: AxoDatabase): Promise<LegacyMigrat
     const urls = pages.map(({ url }) => url)
     const existing = await db.pages.bulkGet(urls)
     const missing = pages.filter((_, index) => !existing[index])
-    await db.pages.bulkAdd(missing)
+    // The copy keeps no redirect token; the AXO 0.1 database itself stays unchanged for rollback.
+    await db.pages.bulkAdd(missing.map(storablePage))
     if ((await db.pages.bulkGet(urls)).some((page) => !page)) {
       throw new Error('Migrace lokálního indexu neověřila všechna URL.')
     }
     if (legacy.state && typeof legacy.state === 'object' && !(await db.meta.get(searchStateKey))) {
+      checkSitemapAddresses(legacy.state)
       await db.meta.add({ key: searchStateKey, value: legacy.state })
     }
     const result: LegacyMigration = {

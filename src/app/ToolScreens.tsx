@@ -8,7 +8,8 @@ import { Search } from '../tools/search/Search'
 import { PageDataView } from '../tools/seo/PageDataView'
 import { linkTo, selectImageTab, selectSeoTab, tools, type Route } from './routes'
 
-export function ToolScreens({ route, page, url, port, colorAction, dashboardSearch, onIndexChange }: {
+export function ToolScreens({ imageHost, route, page, url, port, colorAction, dashboardSearch, onIndexChange }: {
+  imageHost: HTMLDivElement | null
   route: Route
   page: PageCaptureProps
   url: string
@@ -30,7 +31,7 @@ export function ToolScreens({ route, page, url, port, colorAction, dashboardSear
         </nav>
       )}
       <PageDataView {...page} hidden={route.tool !== '/tools/seo'} active={route.seoTab} onSelect={selectSeoTab} />
-      <ImageWorkspace {...page} ref={imageWorkspace} url={url} port={port} hidden={route.tool !== '/tools/images'}
+      <ImageWorkspace imageHost={imageHost} {...page} ref={imageWorkspace} url={url} port={port} hidden={route.tool !== '/tools/images'}
         active={route.imageTab} onSelect={selectImageTab} />
       <Qr url={url} hidden={route.tool !== '/tools/qr'} onEdit={(image) => imageWorkspace.current?.openEditor(image)} />
       <Search hidden={route.tool !== '/tools/search'} port={port} connection={page.connection} access={page.access}

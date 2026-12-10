@@ -1,9 +1,10 @@
 {
   "manifest_version": 3,
   "name": "AXO Data Bridge",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "description": "Opens the native AXO app and reads page metadata on request.",
   "minimum_chrome_version": "116",
+  "side_panel": { "default_path": "app/panel.html" },
   "action": {
     "default_title": "Open AXO",
     "default_icon": {
@@ -27,6 +28,7 @@
     "scripting",
     "activeTab",
     "clipboardWrite",
+    "sidePanel",
     "storage"
   ],
   "optional_host_permissions": [
@@ -36,6 +38,14 @@
   "commands": {
     "_execute_action": {
       "suggested_key": { "default": "Alt+Shift+S" }
+    },
+    "open-side-panel": {
+      "suggested_key": { "default": "Alt+Shift+P" },
+      "description": "Open AXO Side Panel"
+    },
+    "start-xray": {
+      "suggested_key": { "default": "Alt+Shift+X" },
+      "description": "Spustit AXO X-Ray na této kartě"
     },
     "pick-color": {
       "suggested_key": { "default": "Alt+Shift+C" },

@@ -7,7 +7,7 @@ import {
   type PageSelection,
 } from './bridge'
 
-export function useBridge(selection: PageSelection | null) {
+export function useBridge(selection: PageSelection | null, onInvalidate?: () => void, onAddressChange?: (tabId?: number) => void) {
   const [status, setStatus] = useState<BridgeStatus>({ label: 'Not connected' })
   const [port, setPort] = useState<chrome.runtime.Port>()
   const [tabs, setTabs] = useState<BrowserTab[]>([])
@@ -41,18 +41,34 @@ export function useBridge(selection: PageSelection | null) {
       // The bridge resends the list on every keep-alive; an unchanged list must not re-render the app.
       setTabs((current) => current.length === message.tabs.length && current.every((tab, index) => {
         const next = message.tabs[index]
-        return tab.id === next.id && tab.url === next.url && tab.title === next.title
+        return tab.id === next.id && tab.url === next.url && tab.title === next.title && tab.hasQuery === next.hasQuery
       }) ? current : message.tabs)
     }
+    if (message.type === 'AXO_TAB_CHANGED' && onInvalidate) {
+      if (!message.reload) onAddressChange?.(message.tabId)
+      // Wait for the refreshed URL and query flag before showing stored evidence.
+      setTabs(current => current.filter(tab => tab.id !== message.tabId))
+    }
     if (message.type === 'AXO_TAB_CHANGED' && selection?.kind === 'tab' && selection.tabId === message.tabId) {
-      request(channel, selection)
+      if (onInvalidate) {
+        request(channel, null)
+        onInvalidate()
+      } else request(channel, selection)
     }
     if (message.type === 'AXO_ACCESS') {
       setGrants(message.grants)
+      const address = selection?.kind === 'url' ? selection.url : tabs.find(tab => tab.id === selection?.tabId)?.url
+      const capture = resultRef.current?.selection === selection ? resultRef.current?.capture : undefined
+      const resultUrl = capture && 'data' in capture ? capture.data.url : undefined
+      if (onInvalidate && [address, resultUrl].some(url => url && !message.grants.some(({ pattern }) => patternCovers(pattern, url)))) {
+        request(channel, null)
+        onInvalidate()
+        return
+      }
       // A page that failed for lack of access is read again once the user has granted it.
       const failed = resultRef.current?.selection === selection ? resultRef.current?.capture : undefined
       const missing = failed && 'access' in failed ? failed.access : undefined
-      if (missing && selection && message.grants.some(({ pattern }) => patternCovers(pattern, missing + '/'))) {
+      if (!onInvalidate && missing && selection && message.grants.some(({ pattern }) => patternCovers(pattern, missing + '/'))) {
         request(channel, selection)
       }
     }
@@ -65,6 +81,8 @@ export function useBridge(selection: PageSelection | null) {
       setResult({ selection, capture: message.result })
     }
   })
+
+  const invalidateInspector = useEffectEvent(() => { onInvalidate?.(); onAddressChange?.() })
 
   useEffect(() => {
     let disposed = false
@@ -90,6 +108,7 @@ export function useBridge(selection: PageSelection | null) {
           void globalThis.chrome?.runtime?.lastError
           if (disposed) return
           channel = undefined
+          invalidateInspector()
           pending.current = null
           setResult(undefined)
           setPort(undefined)

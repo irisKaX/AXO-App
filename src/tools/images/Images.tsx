@@ -109,7 +109,7 @@ function WebImageRow({ image, filter, checked, onCheck, name, onRename, request,
             <summary className="cursor-pointer">Výskyty ({image.occurrences.length})</summary>
             <ul className="mt-1 space-y-1">
               {image.occurrences.map((entry, order) => (
-                <li key={order}>{order + 1}. {visibility(entry.visible)} · {entry.kind === 'background' ? 'Pozadí CSS' : `ALT: ${altLabel(entry.alt)}`} · {dimensions(entry.renderedWidth, entry.renderedHeight)}</li>
+                <li key={order}>{entry.number ?? order + 1}. {visibility(entry.visible)} · {entry.kind === 'background' ? 'Pozadí CSS' : `ALT: ${altLabel(entry.alt)}`} · {dimensions(entry.renderedWidth, entry.renderedHeight)}</li>
               ))}
             </ul>
           </details>

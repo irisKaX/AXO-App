@@ -1,5 +1,5 @@
 import Dexie, { type EntityTable, type Table } from 'dexie'
-import { assetId, identifyAsset } from './identity'
+import { assetId, identifyAsset, storablePage, storableCollection, checkSitemapAddresses } from './identity'
 import { migrateLegacySearch } from './legacyMigration'
 
 /**
@@ -76,6 +76,8 @@ export type OccurrenceRecord = {
   kind: 'image' | 'background'
   alt: string | null
   visible?: boolean
+  /** Outside the page's own content (src/core/collector/relevance.ts); kept as evidence, not presented. */
+  global?: boolean
   width?: number
   height?: number
   renderedWidth?: number
@@ -94,6 +96,23 @@ export type CaptureRecord = {
 
 export type MetaRecord = { key: string; value: unknown }
 
+/** How the AXO Collector read a page (src/core/collector). */
+export type CollectionMethod = 'rendered-dom' | 'served-html'
+
+/**
+ * The latest collected evidence of one page per method and channel, and the latest attempt to collect it.
+ * `data` changes only by the rules in src/core/collector; `attempt` always records the newest attempt, so a
+ * failed or partial attempt after `data` shows that the stored evidence is not current.
+ */
+export type CollectionRecord = {
+  /** Page address without query and fragment. */
+  url: string
+  method: CollectionMethod
+  channel: Channel
+  data?: import('../collector/collector').Collection
+  attempt: { at: number; outcome: 'complete' | 'partial' | 'failed'; error?: string }
+}
+
 export const databaseName = 'axo'
 
 export class AxoDatabase extends Dexie {
@@ -102,6 +121,7 @@ export class AxoDatabase extends Dexie {
   occurrences!: Table<OccurrenceRecord, [string, Channel, string, number]>
   captures!: EntityTable<CaptureRecord, 'pageUrl'>
   meta!: EntityTable<MetaRecord, 'key'>
+  collections!: Table<CollectionRecord, [string, CollectionMethod, Channel]>
 
   constructor() {
     super(databaseName)
@@ -117,6 +137,13 @@ export class AxoDatabase extends Dexie {
     // replace addresses where it recognizes them. Same tables; the data is converted, nothing is lost.
     this.version(2).stores(schema).upgrade((transaction) => upgradeIdentities(
       transaction.table('assets'), transaction.table('occurrences')))
+    // Version 3 (#14): normalized page evidence of the AXO Collector. A new table only; nothing is converted.
+    this.version(3).stores({ ...schema, collections: '[url+method+channel], url' })
+    this.version(4).stores({}).upgrade(async tx => {
+      checkSitemapAddresses((await tx.table('meta').get('search.state'))?.value)
+      await tx.table<StoredPage>('pages').toCollection().modify(function (this: { value: StoredPage }, page) { this.value = storablePage(page) })
+      await tx.table<CollectionRecord>('collections').toCollection().modify(function (this: { value: CollectionRecord }, record) { this.value = storableCollection(record) })
+    })
   }
 }
 

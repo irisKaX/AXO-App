@@ -26,14 +26,33 @@ jobs:
         run: |
           npm run package
           AXO_CORE_ONLY=1 node scripts/check-bridge.mjs
+      - name: Install native Chrome test utilities
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y xvfb xauth xdotool
+      - name: Verify the release archive, stable update and cold rollback
+        id: candidate
+        if: github.base_ref == 'main' || github.base_ref == 'axo-0.3' || github.ref_name == 'axo-0.3'
+        timeout-minutes: 8
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/check-release-archive.sh
+      - name: Test the packaged native Side Panel in Chrome
+        run: |
+          AXO_PANEL_ONLY=1 xvfb-run -a -s '-screen 0 1280x900x24' node scripts/check-bridge.mjs
       - name: Test the Data Bridge in Chrome
         run: node scripts/check-bridge.mjs
       - name: Test native screenshots in Chrome
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y xvfb xauth xdotool
           AXO_SCREENSHOT_ONLY=1 xvfb-run -a -s '-screen 0 1280x900x24' node scripts/check-bridge.mjs
-      - if: github.event_name == 'pull_request' && (github.base_ref == 'axo-0.2' || github.base_ref == 'main')
+      - if: github.event_name == 'pull_request' && steps.candidate.outcome == 'success'
+        uses: actions/upload-artifact@v6
+        with:
+          name: AXO-native-review
+          path: ${{ steps.candidate.outputs.archive }}
+          retention-days: 30
+          if-no-files-found: error
+      - if: github.event_name == 'pull_request' && github.base_ref == 'axo-0.2'
         uses: actions/upload-artifact@v6
         with:
           name: AXO-native-review

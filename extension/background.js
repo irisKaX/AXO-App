@@ -1,5 +1,6 @@
+import { hasUrlVariant } from './protocol.js'
 import { attachColorPicker, grantColorPicker } from './colorPicker.js'
-import { collectMetadata } from './collect.js'
+import { installXrayLaunch } from './xrayLaunch.js'
 import { attachScreenshots, grantScreenshot } from './screenshots.js'
 import { readImage } from './webImages.js'
 import { fetchSitePage, SiteError, siteOrigin } from './sitePages.js'
@@ -30,6 +31,14 @@ function openApp() {
   return pendingOpen
 }
 
+chrome.commands.onCommand.addListener((command, tab) => {
+  if (command === 'open-side-panel' && tab && !tab.incognito) {
+    void chrome.sidePanel.open({ windowId: tab.windowId }).catch(() => console.error('AXO Side Panel could not be opened.'))
+  }
+})
+
+installXrayLaunch(isNativeAppSender, pageUrl)
+
 chrome.action.onClicked.addListener((tab) => {
   if (grantScreenshot(tab) || grantColorPicker(tab)) return
   void openApp().catch(() => console.error('AXO could not be opened.'))
@@ -54,6 +63,9 @@ function isAppSender(sender) {
 
 /** AXO packaged in this extension, in the top frame of a normal tab. @param {chrome.runtime.MessageSender | undefined} sender */
 function isNativeAppSender(sender) {
+  // A native panel has no containing tab. Only the exact packaged panel document is trusted here.
+  if (sender?.id === chrome.runtime.id && sender.url === chrome.runtime.getURL('app/panel.html') &&
+      !sender.tab && !chrome.extension.inIncognitoContext) return true
   if (sender?.id !== chrome.runtime.id || sender.frameId !== 0 || !sender.tab || sender.tab.incognito || !sender.url) return false
   try {
     const url = new URL(sender.url)
@@ -75,9 +87,10 @@ function availableTab(tab) {
   if (tab.id === undefined || tab.incognito || temporaryTabs.has(tab.id)) return
   const url = pageUrl(tab.pendingUrl || tab.url)
   if (!url) return
+  const hasQuery = hasUrlVariant(url)
   url.search = ''
   url.hash = ''
-  return { id: tab.id, title: tab.title?.slice(0, 512) ?? '', url: url.href }
+  return { id: tab.id, title: tab.title?.slice(0, 512) ?? '', url: url.href, hasQuery }
 }
 
 class PageError extends Error {
@@ -105,9 +118,10 @@ async function readTab(tabId, signal, waitForNavigation = false) {
       if (access.blocked && access.origin) throw noAccess(access.origin)
       let injection
       try {
-        [injection] = await chrome.scripting.executeScript({
-          target: { tabId },
-          func: collectMetadata,
+        const [loaded] = await chrome.scripting.executeScript({ target: { tabId }, files: ['app/content.js'] })
+        ;[injection] = await chrome.scripting.executeScript({
+          target: { tabId, documentIds: [loaded.documentId] },
+          func: (url) => window.axoContent.read(url),
           args: [tab.url],
         })
       } catch (error) {
@@ -179,6 +193,7 @@ chrome.runtime.onConnectExternal.addListener((port) => {
   else serve(port)
 })
 chrome.runtime.onConnect.addListener((port) => {
+  if (port.name === 'axo-xray-panel' && isNativeAppSender(port.sender) && !port.sender?.tab) return
   if (port.name !== PORT_NAME || !isNativeAppSender(port.sender)) port.disconnect()
   else serve(port)
 })
@@ -240,7 +255,7 @@ function serve(port) {
   function onTabUpdated(tabId, change) {
     if (temporaryTabs.has(tabId)) return
     if (change.url !== undefined || change.status === 'loading') {
-      send({ type: 'AXO_TAB_CHANGED', tabId })
+      send({ type: 'AXO_TAB_CHANGED', tabId, reload: change.url === undefined })
     }
     if (change.url !== undefined || change.title !== undefined || change.status === 'complete') scheduleList()
   }

@@ -1,22 +1,50 @@
+import { hasUrlVariant } from '../../../extension/protocol.js'
 import { useEffect, useState } from 'react'
+import type { Channel } from '../data/database'
 import type { PageSelection } from '../bridge/bridge'
 import { useBridge } from '../bridge/useBridge'
-import { recordPageAssets } from '../data/assets'
+import { collectRendered, recordFailure } from '../collector/collector'
 
-export function useCurrentPage() {
-  const [selection, selectPage] = useState<PageSelection | null>(null)
-  const { status, tabs, capture, port, access, reading } = useBridge(selection)
-  const selectedTab = selection?.kind === 'tab' ? tabs.find((tab) => tab.id === selection.tabId) : undefined
-  const url = selection?.kind === 'url' ? selection.url : selectedTab?.url ?? ''
-
-  const data = status.label === 'Connected' && capture && 'data' in capture ? capture.data : undefined
-  // Each capture is recorded in the shared database as domain assets and their occurrences.
-  const capturedAt = data && capture && 'capturedAt' in capture ? capture.capturedAt : undefined
-  useEffect(() => {
-    if (data && capturedAt !== undefined) {
-      recordPageAssets(data, capturedAt).catch((error: unknown) => console.warn('AXO: assets were not stored', error))
+export function useCurrentPage(inspecting: boolean, initialTab?: number) {
+  const [selection, setSelection] = useState<PageSelection | null>(null)
+  const [subject, setSubject] = useState<PageSelection | null>(() =>
+    initialTab === undefined ? null : { kind: 'tab', tabId: initialTab })
+  const [routeTab, setRouteTab] = useState(initialTab)
+  if (routeTab !== initialTab) {
+    setRouteTab(initialTab)
+    if (initialTab !== undefined && (subject?.kind !== 'tab' || subject.tabId !== initialTab)) {
+      setSubject({ kind: 'tab', tabId: initialTab })
+      setSelection(null)
     }
-  }, [data, capturedAt])
+  }
+  function selectPage(source: PageSelection) {
+    setSubject(source)
+    setSelection(inspecting ? null : source)
+  }
+  function analyze() {
+    if (subject) setSelection({ ...subject })
+  }
+  const [addressRevision, setAddressRevision] = useState(0)
+  const { status, tabs, capture, port, access, reading } = useBridge(selection, inspecting ? () => setSelection(null) : undefined, id => {
+    if (subject?.kind === 'tab' && (id === undefined || subject.tabId === id)) setAddressRevision(n => n + 1)
+  })
+  const configurationKey = JSON.stringify([subject, addressRevision])
+  const selectedTab = subject?.kind === 'tab' ? tabs.find((tab) => tab.id === subject.tabId) : undefined
+  const url = subject?.kind === 'url' ? subject.url : selectedTab?.url ?? ''
+
+  const hasQuery = subject?.kind === 'url' ? hasUrlVariant(new URL(subject.url)) : selectedTab?.hasQuery
+  const data = status.label === 'Connected' && capture && 'data' in capture ? capture.data : undefined
+  // Every page read is recorded by the AXO Collector: its evidence, assets and occurrences, or the failed attempt.
+  useEffect(() => {
+    if (!capture) return
+    // Older bridges redact the query without supplying a channel flag.
+    const channels: Channel[] = hasQuery === undefined ? ['page', 'variant'] : [hasQuery ? 'variant' : 'page']
+    const stored = 'data' in capture
+      ? collectRendered(capture.data, capture.capturedAt)
+      : url ? recordFailure(url, 'rendered-dom', capture.error, Date.now(), channels) : undefined
+    stored?.catch((error: unknown) => console.warn('AXO: collected page was not stored', error))
+    // Recorded once per delivered result; the address belongs to that result.
+  }, [capture])
 
   const directives = new Set(data?.robots.flatMap(({ name, content }) =>
     /^(robots|googlebot)$/i.test(name.trim()) ? content.toLowerCase().split(/[\s,]+/) : []))
@@ -27,5 +55,7 @@ export function useCurrentPage() {
     ? `${noindex ? 'noindex' : 'index'}/${nofollow ? 'nofollow' : 'follow'}` as const
     : 'Neznámý stav' as const
 
-  return { selectPage, tabs, port, url, indexStatus, access, page: { connection: status, access, selected: Boolean(selection), reading, capture } }
+  const pendingPage = !inspecting && !selection && url ? { url, analyze } : undefined
+  return { selectPage, analyze, configurationKey, tabId: selectedTab?.id, hasQuery, tabs, port, url, indexStatus, access,
+    page: { connection: status, access, selected: Boolean(selection), pendingPage, reading, capture } }
 }

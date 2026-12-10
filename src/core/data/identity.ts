@@ -1,4 +1,5 @@
 import { adapterFor } from '../domains'
+import type { CollectionRecord, StoredPage } from './database'
 
 /** Identity of an asset within its domain, and where it comes from. */
 export type IdentityResult = {
@@ -44,4 +45,78 @@ export const identifyAsset: AssetIdentity = (url) => {
 
 export function assetId(domain: string, key: string) {
   return JSON.stringify([domain, key])
+}
+
+/** A page address: http(s) without query, fragment or user info. */
+export function pageAddress(value: string) {
+  try {
+    const url = new URL(value)
+    if (url.protocol !== 'https:' && url.protocol !== 'http:') return undefined
+    url.username = ''
+    url.password = ''
+    url.search = ''
+    url.hash = ''
+    return url
+  } catch {
+    return undefined
+  }
+}
+
+/** Parameter names that may hold a secret (the same rule as extension/collect.js for JSON-LD). */
+export const secretParameter = /password|credential|secret|token|cookie|authorization|apikey|sessionid/i
+
+/** Only explicitly declared numeric pagination is safe to persist. Older redirects can supply an inherited query. */
+export function storableCanonical(value: string, finalUrl?: string) {
+  let url: URL
+  try { url = new URL(value) } catch { return undefined }
+  if (url.protocol !== 'https:' && url.protocol !== 'http:') return undefined
+  url.username = ''
+  url.password = ''
+  url.hash = ''
+  let redirectQuery = ''
+  try { redirectQuery = finalUrl ? new URL(finalUrl).search : '' } catch { /* no final address */ }
+  if (url.search && url.search === redirectQuery) url.search = ''
+  const pages = url.searchParams.getAll('page')
+  url.search = ''
+  if (pages.length === 1 && /^[1-9]\d{0,8}$/.test(pages[0])) url.searchParams.set('page', pages[0])
+  return url.href
+}
+
+// The index key identifies an exact fetch. Removing an unknown parameter could silently merge two pages.
+export const unsafeIndexMessage = 'Index obsahuje adresu s nepovolenými parametry. Zachovejte zálohu profilu a ověřte převod adres před aktualizací.'
+
+export function safeIndexAddress(value: string) {
+  const url = new URL(value)
+  url.hash = ''
+  return !url.search || storableCanonical(url.href) === url.href
+}
+
+export function checkSitemapAddresses(state: unknown) {
+  if (state && typeof state === 'object' && 'sitemaps' in state && Array.isArray(state.sitemaps) &&
+    state.sitemaps.some(value => typeof value === 'string' && !safeIndexAddress(value))) throw new Error(unsafeIndexMessage)
+}
+
+/**
+ * A page of the Hledání index as it may be stored or transferred: its final address after a redirect and its
+ * canonical address keep no token (Data Bridge keeps the query of an allowed redirect). Applied on every write,
+ * on the one-time copy of AXO 0.1, in the transfer preview, export and import. The page key stays.
+ */
+export function storablePage(page: StoredPage): StoredPage {
+  if (!safeIndexAddress(page.url)) throw new Error(unsafeIndexMessage)
+  let next = page
+  if (page.meta) next = { ...page, meta: page.meta.flatMap(entry => {
+    if (entry.name !== 'canonical') return [entry]
+    const value = storableCanonical(entry.value, page.finalUrl)
+    return value ? [{ ...entry, value }] : []
+  }) }
+  if (page.finalUrl === undefined) return next
+  const finalUrl = pageAddress(page.finalUrl)?.href
+  if (finalUrl) return finalUrl === page.finalUrl ? next : { ...next, finalUrl }
+  const { finalUrl: _unsafe, ...rest } = next
+  return rest
+}
+
+export function storableCollection(record: CollectionRecord): CollectionRecord {
+  if (!record.data?.canonical) return record
+  return { ...record, data: { ...record.data, canonical: storableCanonical(record.data.canonical, record.data.finalUrl) ?? '' } }
 }

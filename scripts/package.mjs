@@ -1,5 +1,5 @@
-import { execFileSync } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync, renameSync, rmSync } from 'node:fs'
+import { zipSync } from 'fflate'
+import { existsSync, mkdtempSync, readFileSync, readdirSync, statSync, writeFileSync, renameSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -23,15 +23,16 @@ const staging = mkdtempSync(join(root, '.package-'))
 const archive = join(staging, filename)
 
 try {
-  if (process.platform === 'win32') {
-    execFileSync('powershell.exe', [
-      '-NoProfile', '-NonInteractive', '-Command',
-      'Compress-Archive -Path * -DestinationPath $env:AXO_ARCHIVE -ErrorAction Stop',
-    ], { cwd: extension, env: { ...process.env, AXO_ARCHIVE: archive }, stdio: 'inherit' })
-  } else {
-    execFileSync('zip', ['-q', '-r', archive, '.'], { cwd: extension, stdio: 'inherit' })
+  const files = {}
+  function collect(directory = '') {
+    for (const entry of readdirSync(join(extension, directory)).sort()) {
+      const path = directory ? directory + '/' + entry : entry
+      if (statSync(join(extension, path)).isDirectory()) collect(path)
+      else files[path] = readFileSync(join(extension, path))
+    }
   }
-
+  collect()
+  writeFileSync(archive, zipSync(files, { level: 9, mtime: new Date(2000, 0, 1) }))
   renameSync(archive, join(root, filename))
   console.log(filename)
 } finally {

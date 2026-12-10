@@ -2,6 +2,12 @@
 // The service worker validates every message from the app with parseAppMessage; AXO imports the
 // same types (TypeScript reads this JSDoc), so both sides change together. No Chrome APIs here.
 
+/** Query and fragment can both select a different document view. Only this bit leaves the tab.
+ * @param {{search: string, hash: string}} url */
+export function hasUrlVariant(url) {
+  return Boolean(url.search || url.hash)
+}
+
 export const PROTOCOL = 2
 export const PORT_NAME = 'AXO_DATA_V2'
 /** Hosted preview of AXO (GitHub Pages). */
@@ -44,6 +50,7 @@ export const CAPABILITIES = Object.freeze(['metadata', 'tabs', 'images', 'screen
  * @typedef {{
  *   url: string, alt: string | null, visible?: boolean, kind?: 'image' | 'background',
  *   width?: number, height?: number, renderedWidth?: number, renderedHeight?: number, loading?: 'lazy' | 'eager',
+ *   global?: boolean,
  * }} PageImage
  */
 /**
@@ -52,20 +59,24 @@ export const CAPABILITIES = Object.freeze(['metadata', 'tabs', 'images', 'screen
  *   url: string,
  *   hasQuery?: boolean,
  *   title: string, metaTitle: string, description: string, canonical: string,
- *   robots: Pair[], headings: { level: number, text: string }[], links: string[],
+ *   robots: Pair[], headings: { level: number, text: string, textUnavailable?: boolean, global?: boolean }[], links: string[],
+ *   linkDetails?: { url: string, anchor: string, rel: string, target: string, global?: boolean }[],
+ *   diagnostics?: import('../src/core/collector/diagnostics').Diagnostics,
  *   imageVisibility?: true, images: PageImage[], openGraph: Pair[], structured: string[],
+ *   components?: import('../src/core/domains/adapter').ComponentIdentity[],
  *   offerCards?: OfferCard[], structuredMarkup: { type: string, property: string, value: string }[],
  *   truncated: boolean,
  * }} PageMetadata
- * `url` has no query or fragment; `hasQuery` (Data Bridge 0.5.1 and newer) says whether the page had a query.
+ * `url` has no query or fragment; `hasQuery` (Data Bridge 0.5.1 and newer) is the historical wire name for a variant (query, or fragment since #28).
  * `offerCards` is absent in Data Bridge 0.4.7 and older.
+ * `global` (Data Bridge 0.6.1 and newer, src/core/collector/relevance.ts) marks a row outside the page's own content.
  */
 /**
  * `access` (Data Bridge with `site-access`) names the origin, e.g. `https://example.com`, that the bridge
  * may not read; AXO then offers to request access to it.
  * @typedef {{ data: PageMetadata, capturedAt: number, imageCapture?: string } | { error: string, access?: string }} Capture
  */
-/** @typedef {{ id: number, title: string, url: string }} BrowserTab */
+/** @typedef {{ id: number, title: string, url: string, hasQuery?: boolean }} BrowserTab */
 /** @typedef {{ kind: 'tab', tabId: number } | { kind: 'url', url: string }} PageSelection */
 /** @typedef {'full' | 'viewport' | 'element' | 'area'} ScreenshotMode */
 /**
@@ -97,7 +108,7 @@ export const CAPABILITIES = Object.freeze(['metadata', 'tabs', 'images', 'screen
 // --- Data Bridge → app -----------------------------------------------------------------------------------
 
 /**
- * @typedef {{ type: 'AXO_TABS', tabs: BrowserTab[] } | { type: 'AXO_TAB_CHANGED', tabId: number }
+ * @typedef {{ type: 'AXO_TABS', tabs: BrowserTab[] } | { type: 'AXO_TAB_CHANGED', tabId: number, reload?: boolean }
  *   | { type: 'AXO_RESULT', id: number, result: Capture }
  *   | { type: 'AXO_IMAGE_RESULT', id: number, image?: ImageResponse, error?: string, access?: string }
  *   | { type: 'AXO_SITE_RESULT', id: number, page?: FetchedPage, error?: string, kind?: 'blocked' | 'error' | 'stopped' | 'access', status?: number, access?: string }

@@ -1,6 +1,8 @@
 import type { BridgePort } from '../../core/bridge/bridge'
 import { FetchError, requestSitePage } from '../../core/bridge/sitePages'
-import type { Section, StoredPage } from '../../core/data/pages'
+import type { StoredPage } from '../../core/data/pages'
+import { collapse } from '../../core/collector/html'
+import { safeIndexAddress } from '../../core/data/identity'
 import { o2 } from '../../core/domains/o2'
 
 /** Local full-text search over pages fetched by Data Bridge and stored in the shared AXO database. */
@@ -16,123 +18,9 @@ export const scopeLabels: Record<Scope, string> = {
   alts: 'ALT texty', structured: 'Strukturovaná data',
 }
 
-// --- Parsing ----------------------------------------------------------------------------------------------
+// --- Parsing: shared with the AXO Collector (src/core/collector/html.ts) -----------------------------------
 
-const skipped = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE', 'SVG', 'IFRAME', 'OBJECT', 'CANVAS', 'HEAD'])
-const inline = new Set(['A', 'ABBR', 'B', 'BDI', 'BDO', 'CITE', 'CODE', 'DATA', 'DFN', 'EM', 'I', 'KBD', 'MARK', 'Q', 'S',
-  'SAMP', 'SMALL', 'SPAN', 'STRONG', 'SUB', 'SUP', 'TIME', 'U', 'VAR', 'WBR', 'FONT', 'LABEL'])
-
-export function collapse(value: string) {
-  return value.replace(/[\s  ​]+/g, ' ').trim().normalize('NFC')
-}
-
-function hiddenInHtml(element: Element) {
-  if (element.hasAttribute('hidden') || element.getAttribute('aria-hidden') === 'true' && element.tagName === 'svg') return true
-  const style = element.getAttribute('style')?.replace(/\s/g, '').toLowerCase() ?? ''
-  return style.includes('display:none') || style.includes('visibility:hidden')
-}
-
-/** Splits the served HTML into searchable fields. Styles and scripts do not run, so this is the HTML state. */
-export function parsePage(html: string, url: string): Pick<StoredPage, 'title' | 'sections' | 'layout' | 'meta' | 'headings' | 'alts' | 'structured'> {
-  const document = new DOMParser().parseFromString(html, 'text/html')
-  const meta: { name: string; value: string }[] = []
-  const title = collapse(document.title)
-  if (title) meta.push({ name: 'title', value: title })
-  for (const element of Array.from(document.querySelectorAll('meta[content]'))) {
-    const name = (element.getAttribute('name') || element.getAttribute('property') || '').toLowerCase()
-    if (/^(description|keywords|robots|og:title|og:description|twitter:title|twitter:description)$/.test(name)) {
-      meta.push({ name, value: collapse(element.getAttribute('content') ?? '') })
-    }
-  }
-  const canonical = document.querySelector('link[rel~="canonical" i]')?.getAttribute('href')
-  if (canonical) {
-    try { meta.push({ name: 'canonical', value: new URL(canonical, url).href }) } catch { /* invalid canonical */ }
-  }
-
-  // JSON-LD is stored as readable text: string values without markup, labelled by the block's type.
-  const decoder = document.createElement('div')
-  const readable = (value: string) => {
-    if (!/[<&]/.test(value)) return collapse(value)
-    decoder.innerHTML = value.replace(/<(script|style)[\s\S]*?<\/\1>/gi, ' ').replace(/<[^>]+>/g, ' ')
-    return collapse(decoder.textContent ?? '')
-  }
-  const structured = Array.from(document.querySelectorAll('script[type="application/ld+json" i]'), (script) => {
-    const values: string[] = []
-    const walk = (value: unknown, key = ''): void => {
-      if (typeof value === 'string') {
-        if (!key.startsWith('@') && !/^https?:\/\//.test(value)) values.push(readable(value))
-      } else if (typeof value === 'number') values.push(String(value))
-      else if (Array.isArray(value)) value.forEach((item) => walk(item, key))
-      else if (value && typeof value === 'object') for (const [child, item] of Object.entries(value)) walk(item, child)
-    }
-    try {
-      const data: unknown = JSON.parse(script.textContent ?? '')
-      walk(data)
-      const type = [data].flat().map((item) => (item as Record<string, unknown> | null)?.['@type']).flat().filter((item) => typeof item === 'string').join(', ')
-      return `${type || 'JSON-LD'}\u0000${values.filter(Boolean).join(' · ')}`
-    } catch {
-      return ''
-    }
-  }).filter(Boolean)
-
-  const sections: Section[] = [{ heading: '', text: '' }]
-  const layout: string[] = []
-  const headings: { level: number; text: string }[] = []
-  const alts: string[] = []
-  const parts: string[] = []
-  let layoutDepth = 0
-
-  const flush = () => {
-    const text = collapse(parts.join(''))
-    parts.length = 0
-    if (!text) return
-    const current = sections[sections.length - 1]
-    current.text = current.text ? `${current.text} ${text}` : text
-  }
-
-  const walk = (node: Node) => {
-    if (node.nodeType === Node.TEXT_NODE) {
-      if (layoutDepth) layout.push(node.textContent ?? '')
-      else parts.push(node.textContent ?? '')
-      return
-    }
-    if (node.nodeType !== Node.ELEMENT_NODE) return
-    const element = node as Element
-    const tag = element.tagName.toUpperCase()
-    if (skipped.has(tag) || hiddenInHtml(element)) return
-    if (tag === 'IMG' || (tag === 'INPUT' && element.getAttribute('type') === 'image')) {
-      const alt = collapse(element.getAttribute('alt') ?? '')
-      if (alt) alts.push(alt)
-      return
-    }
-    const isLayout = tag === 'HEADER' || tag === 'FOOTER' || tag === 'NAV' || element.getAttribute('role') === 'navigation'
-    const heading = /^H[1-6]$/.test(tag)
-    if (heading) {
-      const text = collapse(element.textContent ?? '')
-      if (text) headings.push({ level: Number(tag[1]), text })
-      if (!layoutDepth && text) {
-        // The heading is its own field; the section body follows it.
-        flush()
-        sections.push({ heading: text, level: Number(tag[1]), text: '' })
-        return
-      }
-    }
-    if (isLayout) layoutDepth++
-    const block = !inline.has(tag)
-    if (block) (layoutDepth ? layout : parts).push(' ')
-    for (const child of Array.from(element.childNodes)) walk(child)
-    if (block) (layoutDepth ? layout : parts).push(' ')
-    if (isLayout) layoutDepth--
-  }
-  if (document.body) walk(document.body)
-  flush()
-
-  return {
-    title, meta, structured, headings, alts: Array.from(new Set(alts)),
-    sections: sections.filter(({ heading, text }) => heading || text),
-    layout: collapse(layout.join('')),
-  }
-}
+export { collapse, parsePage } from '../../core/collector/html'
 
 // --- Sitemaps and URLs ------------------------------------------------------------------------------------
 
@@ -142,6 +30,8 @@ export function eligibleUrl(value: string): string | undefined {
     const url = new URL(value.trim())
     if (!o2.isPublicUrl(url)) return undefined
     url.hash = ''
+    // The full address becomes the index key. Dropping a query here would index a different page.
+    if (!safeIndexAddress(url.href)) return undefined
     return url.href
   } catch {
     return undefined
