@@ -12,6 +12,9 @@ import type { DomainAdapter } from './adapter'
  * - Sections: content modules `m-<slug>-a<digits>` without a `d3-*` class are listed as type `module` (live
  *   `/osobni/internet`, 10 Dec 2026: 9 such elements). Other ids that merely contain `-a<digits>` are not.
  * - `data-tracking-button-id` (104 on `/osobni/internet`) is an analytics identifier: shown apart, never an ID.
+ * - Not identities (live relations, 10 Dec 2026): `meta[lbxid]` and `data-icms-content-id` match no element,
+ *   update address or image of their page, and `/-a<N>` of them does not lead back to it. Their meaning is not
+ *   documented, so they are not read; a page has no real CMS ID on the public website.
  * Only these patterns are recorded here; no page content is stored in the repository.
  */
 const privatePath = /^\/(o2service|osobni\/ccc|telefony-a-zarizeni\/(basket|api)|kosik|objednavka|prihlaseni|login|moje-o2)(\/|$)/i
