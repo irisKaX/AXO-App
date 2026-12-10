@@ -64,7 +64,9 @@ export function componentsOf(document: Document, host: string, options?: {
     const index = seen.get(scope) ?? 0
     seen.set(scope, index + 1)
     const tracking = rules.trackingAttribute ? trackingOf(element, rules.trackingAttribute, (node) => Boolean(typeOf(node))) : undefined
-    const trackingId = tracking && rules.trackingIdTypes?.includes(type) && new RegExp(`^${rules.idPrefix}\\d{1,12}$`).test(tracking) ? tracking : undefined
+    // A documented button type anywhere in the class list, whatever the order of the classes.
+    const button = classes.some((name) => rules.trackingIdTypes?.includes(name))
+    const trackingId = tracking && button && new RegExp(`^${rules.idPrefix}\\d{1,12}$`).test(tracking) ? tracking : undefined
     const identity = componentIdentity(rules, {
       id: element.id || undefined, classes,
       updateUrl: rules.updateAttribute ? element.getAttribute(rules.updateAttribute) ?? undefined : undefined,
@@ -99,7 +101,8 @@ function trackingOf(element: Element, attribute: string, typed: (node: Element) 
 function pageIdentity(document: Document, name: string, prefix: string): ComponentIdentity | undefined {
   const meta = Array.from(document.querySelectorAll('meta')).find((element) => element.getAttribute('name')?.toLowerCase() === name)
   const value = meta?.getAttribute('content')?.trim() ?? ''
-  if (!new RegExp(`^(?:${prefix}\\d{1,12}[\\s,;:/._-]*){1,8}$`).test(value)) return undefined
+  // Tokens with at most one separator between them; nothing before the first or after the last.
+  if (!new RegExp(`^${prefix}\\d{1,12}(?:[\\s,;:/._-]?${prefix}\\d{1,12}){0,7}$`).test(value)) return undefined
   const tokens = value.match(new RegExp(`${prefix}\\d{1,12}`, 'g'))!
   return { kind: 'real', id: tokens[tokens.length - 1], type: 'page', source: 'meta-' + name }
 }

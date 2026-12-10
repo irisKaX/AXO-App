@@ -41,7 +41,7 @@ export const o2 = {
     typeClass: '^d3-[a-z0-9]+(?:-[a-z0-9]+)*$',
     idPattern: '-a(\\d{1,12})(?:-|$)',
     updateAttribute: 'data-d3update-url',
-    updatePattern: '/-a(\\d{1,12})\\.xml(?:\\?|$)',
+    updatePattern: '^-a(\\d{1,12})\\.xml$',
     idPrefix: 'a',
     moduleIdPattern: '^m-[\\w-]+?-a\\d{1,12}(?:-|$)',
     ownIdTypeClass: '^d3-[a-z0-9]+(?:-[a-z0-9]+)*__container$|^d3-faq__question$',

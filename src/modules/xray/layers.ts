@@ -1,6 +1,7 @@
 import type { PageMetadata } from '../../core/bridge/bridge'
 import { identifyAsset } from '../../core/data/identity'
 import { isPageContent } from '../../core/collector/relevance'
+import { currentComponent } from '../../core/domains/adapter'
 
 export const colors = { Assets: '#7e22ce', Components: '#1d4ed8', Headings: '#b45309', Links: '#0f766e', Images: '#15803d' }
 export type Layer = keyof typeof colors
@@ -35,21 +36,23 @@ export function layersOf(data: PageMetadata, bindings: WeakMap<object, Element>)
   // Assets hold only identities read from the page (#30): a component's own real ID joins the image assets,
   // numbered separately, so an image and a component never share occurrences. Derived and unknown stay in Components.
   const componentOccurrences = new Map<string, number>()
-  for (const c of data.components ?? []) {
+  for (const row of data.components ?? []) {
+    const c = currentComponent(row)
     const parent = c.parentIndex === undefined ? undefined : data.components?.[c.parentIndex]
-    if (c.kind === 'real' && c.id) {
+    // The page is no occurrence on screen: it never counts towards a component's occurrences.
+    if (c.kind === 'real' && c.id && c.type !== 'page') {
       const occurrence = (componentOccurrences.get(c.id) ?? 0) + 1
       componentOccurrences.set(c.id, occurrence)
-      add(c, 'Assets', c.id, c.id, c.kind, c.type === 'module' ? 'Druh · sekce (modul)' : 'Druh · komponenta' + (c.type ? ' ' + c.type : ''), 'Zdroj · ' + c.source, 'Výskyt · ' + occurrence)
+      add(row, 'Assets', c.id, c.id, c.kind, c.type === 'module' ? 'Druh · sekce (modul)' : 'Druh · komponenta' + (c.type ? ' ' + c.type : ''), 'Zdroj · ' + c.source, 'Výskyt · ' + occurrence)
     }
     // A derived ID is AXO's own (module ID plus position); its module part is the closest real CMS ID.
     const closest = c.kind === 'derived' && c.source === 'module-position' ? c.id?.split('/')[0] : undefined
-    add(c, 'Components', c.type ?? 'Komponenta', c.id ?? '', c.kind, 'Zdroj · ' + c.source,
+    add(row, 'Components', c.type ?? 'Komponenta', c.id ?? '', c.kind, 'Zdroj · ' + c.source,
       ...(c.kind === 'real' ? [] : [c.kind === 'derived' ? 'Odvozeno AXO, není CMS ID' : 'CMS ID nedostupné']),
       ...(closest ? ['Nejbližší CMS ID · ' + closest] : []),
       ...(c.tracking && c.source !== 'tracking-id' ? ['Tracking ID · ' + c.tracking + ' (analytika, není CMS ID)'] : []),
       ...(c.reference ? ['Načítá obsah · ' + c.reference + ' (odkaz, není vlastní ID)'] : []),
-      ...(parent ? ['Nadřazená komponenta · ' + (parent.id ?? parent.type)] : []))
+      ...(parent ? ['Nadřazená komponenta · ' + (currentComponent(parent).id ?? parent.type)] : []))
   }
   return layers
 }

@@ -1,5 +1,9 @@
 // Checks of the domain adapters with synthetic identifiers, bundled by check-bridge.mjs and run in Chrome.
 import { componentIdentity } from '../src/core/domains'
+import { currentComponent } from '../src/core/domains/adapter'
+import { pageContent } from '../src/core/collector/relevance'
+import { storableCollection } from '../src/core/data/identity'
+import { layersOf } from '../src/modules/xray/layers'
 import { componentsOf, inspectIdentifiers } from '../src/core/domains/inspect'
 import { o2 } from '../src/core/domains/o2'
 
@@ -68,7 +72,29 @@ export function run(): Case[] {
       'unknown  d3-btn none ',
       'unknown  d3-infobox none ',
     ]],
-    ['page ID only from a plain token chain', ['a100040', 'a1 a100041', 'x-a100042', 'a100043 <b>', ''].map(page), ['a100040', 'a100041', null, null, null]],
+    // Review of #39, P3: separators only between tokens.
+    ['page ID only from a plain token chain', ['a100040', 'a1 a100041', 'a1a100044', 'x-a100042', 'a100043 <b>', '', 'a1a22/-', '/a1a22', 'a1  a22'].map(page),
+      ['a100040', 'a100041', 'a100044', null, null, null, null, null, null]],
+    // Review of #39, P2: a button class anywhere in the class list.
+    ['button ID whatever the class order', ['d3-text d3-btn', 'd3-btn d3-text'].map((classes) => componentsOf(new DOMParser().parseFromString(
+      `<div id="m-x-a100050"><a class="${classes}" data-tracking-button-id="a100051">x</a></div>`, 'text/html'), 'www.o2.cz')[1]).map(({ kind, id, source }) => `${kind} ${id} ${source}`),
+      ['real a100051 tracking-id', 'real a100051 tracking-id']],
+    // Review of #39, P2: only the last path segment of the parsed update address names loaded content.
+    ['update reference from the requested path only', ['/loader?return=/-a100060.xml', '/x/-a100061.xml?result_mode=page_element', '/x/-a100062.xml/next', '/x/-a100063.xml#-a1.xml']
+      .map((updateUrl) => component({ classes: ['d3-update'], updateUrl, index: 0 }).reference ?? null), [null, 'a100061', null, 'a100063']],
+    // Review of #39, P2: evidence stored before #30 reads its update address as a reference, also on import.
+    ['stored update address before #30', [
+      currentComponent({ kind: 'real', id: 'a77', type: 'd3-text', source: 'update-url', parentIndex: 0, global: true }),
+      pageContent({ headings: [], links: [], components: [{ kind: 'real', id: 'a77', type: 'd3-text', source: 'update-url' }] }).components,
+      storableCollection({ url: 'https://www.o2.cz/x', method: 'served-html', channel: 'page', attempt: { at: 1, outcome: 'complete' },
+        data: { components: [{ kind: 'real', id: 'a77', type: 'd3-text', source: 'update-url' }, { kind: 'real', id: 'a78', source: 'element-id' }] } } as never).data?.components,
+    ], [
+      { type: 'd3-text', parentIndex: 0, global: true, kind: 'unknown', source: 'none', reference: 'a77' },
+      [{ type: 'd3-text', kind: 'unknown', source: 'none', reference: 'a77' }],
+      [{ type: 'd3-text', kind: 'unknown', source: 'none', reference: 'a77' }, { kind: 'real', id: 'a78', source: 'element-id' }],
+    ]],
+    // Review of #39, P2: the page row never advances a component's occurrence number in X-Ray.
+    ['page does not count as an occurrence', xrayOccurrences(), ['a100070 · Výskyt · 1']],
     ['sections and tracking IDs', rows, [
       { kind: 'real', id: 'a100020', type: 'module', tracking: undefined, parentIndex: undefined },
       { kind: 'derived', id: 'a100020/d3-tariff#0', type: 'd3-tariff', tracking: undefined, parentIndex: 0 },
@@ -78,4 +104,18 @@ export function run(): Case[] {
       { kind: 'derived', id: 'a100024/d3-text#0', type: 'd3-text', tracking: undefined, parentIndex: undefined },
     ]],
   ]
+}
+
+/** X-Ray Assets of a page whose ID equals its only container's ID: the container is occurrence 1. */
+function xrayOccurrences() {
+  const document = new DOMParser().parseFromString(`<meta name="lbxid" content="a100070"><div class="d3-x__container" id="x-a100070"></div>`, 'text/html')
+  const container = document.querySelector('div')!
+  // X-Ray reads live elements; the parsed document is attached to nothing, so a connected stand-in carries the box.
+  const element = globalThis.document.body.appendChild(globalThis.document.createElement('div'))
+  const bindings = new WeakMap<object, Element>()
+  const components = componentsOf(document, 'www.o2.cz', { elements: [container], limit: 10, bind: (row) => bindings.set(row, element) })
+  try {
+    const data = { headings: [], images: [], components } as unknown as Parameters<typeof layersOf>[0]
+    return layersOf(data, bindings).Assets.map((entry) => entry.label + ' · ' + entry.fields.find((field) => field.startsWith('Výskyt')))
+  } finally { element.remove() }
 }

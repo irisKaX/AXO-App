@@ -49,7 +49,7 @@ export type ComponentRules = {
   /** Pattern of a real ID inside the element `id`; group 1 is the number. */
   idPattern: string
   updateAttribute?: string
-  /** Pattern of a real ID inside the update address; group 1 is the number. */
+  /** Pattern of the last path segment of the update address (parsed, query ignored); group 1 is the number. */
   updatePattern?: string
   /** Prefix of the identifiers, so `123` reads as `a123`. */
   idPrefix: string
@@ -81,11 +81,27 @@ export interface DomainAdapter {
 export function componentIdentity(rules: ComponentRules, input: ComponentInput): ComponentIdentity {
   const typeClass = new RegExp(rules.typeClass)
   const type = input.classes.find((name) => typeClass.test(name))
-  const update = rules.updatePattern ? input.updateUrl?.match(new RegExp(rules.updatePattern)) : undefined
+  const update = rules.updatePattern && input.updateUrl ? lastSegment(input.updateUrl)?.match(new RegExp(rules.updatePattern)) : undefined
   const reference = update ? { reference: rules.idPrefix + update[1] } : {}
   const own = input.id?.match(new RegExp(rules.idPattern))
   if (own) return { kind: 'real', id: rules.idPrefix + own[1], type, source: 'element-id', ...reference }
   if (input.trackingId) return { kind: 'real', id: input.trackingId, type, source: 'tracking-id', ...reference }
   if (input.moduleId) return { kind: 'derived', id: `${input.moduleId}/${type ?? 'element'}#${input.index}`, type, source: 'module-position', ...reference }
   return { kind: 'unknown', type, source: 'none', ...reference }
+}
+
+/** Last path segment of an address as requested: `/loader?return=/-a1.xml` names `loader`, not `-a1.xml`. */
+function lastSegment(address: string) {
+  try { return decodeURIComponent(new URL(address, 'https://invalid.example/').pathname.split('/').pop() ?? '') } catch { return undefined }
+}
+
+/**
+ * A stored component row as AXO reads it now. Evidence collected before #30 marked an update address as
+ * the element's own ID (`real`, `update-url`); it is a reference to loaded content, so it reads as one. The
+ * row keeps its position, type, parent and relevance; nothing else changes, so both generations stay readable.
+ */
+export function currentComponent<T extends ComponentIdentity>(row: T): T {
+  if (row.kind !== 'real' || row.source !== 'update-url') return row
+  const { id, ...rest } = row
+  return { ...rest, kind: 'unknown', source: 'none', ...(id ? { reference: id } : {}) } as T
 }

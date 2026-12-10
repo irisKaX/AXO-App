@@ -3141,7 +3141,9 @@ async function checkTransfer() {
     occurrences: [{ pageUrl: shared.url, assetId: 'asset', ordinal: 0, channel: 'page' }],
     pages: [shared, coreOnly], meta: [{ key: 'search.state', value: { updatedAt: 4 } }],
     // AXO Collector evidence exists only here: its title, attempt and components are not rebuilt from other tables.
-    collections: [{ url: shared.url, method: 'rendered-dom', channel: 'page', data: { title: 'only in DOM evidence', canonical: raw.replace('token=', 'opaque=') },
+    // Its components were stored before #30: an update address as the row's own ID (review of #39).
+    collections: [{ url: shared.url, method: 'rendered-dom', channel: 'page', data: { title: 'only in DOM evidence', canonical: raw.replace('token=', 'opaque='),
+      components: [{ kind: 'real', id: 'a77', type: 'd3-text', source: 'update-url', global: true }, { kind: 'real', id: 'a78', type: 'd3-btn', source: 'element-id', parentIndex: 0 }] },
       attempt: { at: 12, outcome: 'complete' } }],
   }
   await settle(source, `new Promise((resolve, reject) => {
@@ -3209,6 +3211,12 @@ async function checkTransfer() {
   const cleanCollections = structuredClone(legacySnapshot.tables.collections)
   assert.equal(cleanCollections[0].data.canonical, shared.url)
   legacySnapshot.tables.collections[0].data.canonical = raw.replace('token=', 'preview=')
+  // The export reads the stored update address as a reference, keeping the row, its relevance and relations.
+  const referenceRows = [{ kind: 'unknown', type: 'd3-text', source: 'none', reference: 'a77', global: true },
+    { kind: 'real', id: 'a78', type: 'd3-btn', source: 'element-id', parentIndex: 0 }]
+  assert.deepEqual(cleanCollections[0].data.components, referenceRows, 'export reads a stored update address as a reference')
+  // An archive written before #30 still holds it as the row's own ID; the native import reads it the same way.
+  legacySnapshot.tables.collections[0].data.components = evidence.collections[0].data.components
   const data = JSON.stringify(legacySnapshot)
   const legacyFile = join(profile, 'legacy-collection.json')
   await writeFile(legacyFile, JSON.stringify({ ...envelope, sha256: createHash('sha256').update(data).digest('hex'), data }))

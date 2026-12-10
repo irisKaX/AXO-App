@@ -1,3 +1,4 @@
+import { currentComponent, type ComponentIdentity } from '../domains/adapter'
 /**
  * Page content versus global elements (#32).
  *
@@ -79,7 +80,7 @@ type Lists = {
   headings: { global?: boolean }[]
   links: string[]
   linkDetails?: { global?: boolean }[]
-  components?: { global?: boolean }[]
+  components?: ComponentIdentity[]
 }
 
 /**
@@ -92,6 +93,6 @@ export function pageContent<T extends Lists>(data: T): T {
     headings: data.headings.filter(isPageContent),
     links: data.links.filter((_, index) => isPageContent(data.linkDetails?.[index])),
     ...(data.linkDetails ? { linkDetails: data.linkDetails.filter(isPageContent) } : {}),
-    ...(data.components ? { components: data.components.filter(isPageContent) } : {}),
+    ...(data.components ? { components: data.components.filter(isPageContent).map(currentComponent) } : {}),
   }
 }
