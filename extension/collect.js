@@ -1,6 +1,7 @@
 import { hasUrlVariant } from './protocol.js'
 import { altDiagnostics, canonicalOf, countLink, documentDiagnostics, hasImageSource, headingName, robotsContent, trackAreas } from '../src/core/collector/diagnostics'
 import { componentsOf } from '../src/core/domains/inspect'
+import { isGlobalElement, visibleMains } from '../src/core/collector/relevance'
 import { adapterFor } from '../src/core/domains'
 
 /** One DOM read for Bridge and X-Ray. Optional bindings never leave the isolated world.
@@ -166,6 +167,13 @@ export async function collectMetadata(expectedUrl, bindings) {
       left + scrollX < root.scrollWidth && top + scrollY < root.scrollHeight
   }
 
+  // Every row is kept; rows outside the page's own content are marked for presentation (#32).
+  const mains = visibleMains(document)
+  /** @param {Element} element @param {boolean} [visible] @returns {{ global?: true }} */
+  function scope(element, visible) {
+    return isGlobalElement(element, mains, () => visible ?? isVisible(element)) ? { global: true } : {}
+  }
+
   const imageElements = Array.from(document.images)
   if (imageElements.length > maxItems) cuts++
   const candidates = imageElements.slice(0, maxItems).map((image) => ({
@@ -229,6 +237,7 @@ export async function collectMetadata(expectedUrl, bindings) {
         renderedWidth: width,
         renderedHeight: height,
         loading,
+        ...scope(image, visible),
       })
     })
   } finally {
@@ -251,7 +260,7 @@ export async function collectMetadata(expectedUrl, bindings) {
     for (const url of urls) {
       backgrounds.push(bind(element, {
         url, kind: /** @type {const} */ ('background'), visible, alt: null,
-        renderedWidth: width, renderedHeight: height,
+        renderedWidth: width, renderedHeight: height, ...scope(element, visible),
       }))
     }
   }
@@ -365,11 +374,15 @@ export async function collectMetadata(expectedUrl, bindings) {
       url: httpUrl(href),
       anchor: element.closest('form, [contenteditable]') ? '' : text(element.textContent, 256),
       rel: text(element.getAttribute('rel'), 128), target: text(element.getAttribute('target'), 64),
+      ...scope(element),
     })
   }).filter(link => link.url))
 
   const components = componentElements ? componentsOf(document, location.hostname, {
-    elements: componentElements, limit: maxItems + 1, bind: (row, element) => bindings?.set(row, element),
+    elements: componentElements, limit: maxItems + 1, bind: (row, element) => {
+      bindings?.set(row, element)
+      if (scope(element).global) row.global = true
+    },
   }) : undefined
   if (components && components.length > maxItems) cuts++
   const canonical = canonicalOf(document, document.baseURI, diagnostics)
@@ -398,6 +411,7 @@ export async function collectMetadata(expectedUrl, bindings) {
       ...(element.closest('form, [contenteditable]') ? { textUnavailable: true } : {}),
       text: element.closest('form, [contenteditable]')
         ? '' : text(headingName(element, /** @type {HTMLElement} */ (element).innerText)),
+      ...scope(element),
     }))),
     links: linkDetails.map(link => link.url), linkDetails,
     images: [...images, ...backgrounds.slice(0, maxItems)],

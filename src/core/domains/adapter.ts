@@ -32,7 +32,7 @@ export type ComponentInput = {
   index: number
 }
 
-export type ComponentIdentity = { kind: IdentifierKind; id?: string; type?: string; source: string; parentIndex?: number }
+export type ComponentIdentity = { kind: IdentifierKind; id?: string; type?: string; source: string; parentIndex?: number; global?: boolean }
 
 /** Declarative rules: plain data, so the extension can apply them without site code (X-Ray, later). */
 export type ComponentRules = {

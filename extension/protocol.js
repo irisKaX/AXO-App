@@ -50,6 +50,7 @@ export const CAPABILITIES = Object.freeze(['metadata', 'tabs', 'images', 'screen
  * @typedef {{
  *   url: string, alt: string | null, visible?: boolean, kind?: 'image' | 'background',
  *   width?: number, height?: number, renderedWidth?: number, renderedHeight?: number, loading?: 'lazy' | 'eager',
+ *   global?: boolean,
  * }} PageImage
  */
 /**
@@ -58,8 +59,8 @@ export const CAPABILITIES = Object.freeze(['metadata', 'tabs', 'images', 'screen
  *   url: string,
  *   hasQuery?: boolean,
  *   title: string, metaTitle: string, description: string, canonical: string,
- *   robots: Pair[], headings: { level: number, text: string, textUnavailable?: boolean }[], links: string[],
- *   linkDetails?: { url: string, anchor: string, rel: string, target: string }[],
+ *   robots: Pair[], headings: { level: number, text: string, textUnavailable?: boolean, global?: boolean }[], links: string[],
+ *   linkDetails?: { url: string, anchor: string, rel: string, target: string, global?: boolean }[],
  *   diagnostics?: import('../src/core/collector/diagnostics').Diagnostics,
  *   imageVisibility?: true, images: PageImage[], openGraph: Pair[], structured: string[],
  *   components?: import('../src/core/domains/adapter').ComponentIdentity[],
@@ -68,6 +69,7 @@ export const CAPABILITIES = Object.freeze(['metadata', 'tabs', 'images', 'screen
  * }} PageMetadata
  * `url` has no query or fragment; `hasQuery` (Data Bridge 0.5.1 and newer) is the historical wire name for a variant (query, or fragment since #28).
  * `offerCards` is absent in Data Bridge 0.4.7 and older.
+ * `global` (Data Bridge 0.6.1 and newer, src/core/collector/relevance.ts) marks a row outside the page's own content.
  */
 /**
  * `access` (Data Bridge with `site-access`) names the origin, e.g. `https://example.com`, that the bridge

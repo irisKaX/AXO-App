@@ -5,6 +5,7 @@ import type { PageCaptureProps } from '../../components/PageCapture'
 import type { PageMetadata } from '../../core/bridge/bridge'
 import { covers, missingOrigins } from '../../core/bridge/siteAccess'
 import { captureOccurrences, readPage, type Collection, type PageEvidence } from '../../core/collector/collector'
+import { isPageContent, pageContent } from '../../core/collector/relevance'
 import { pageAddress } from '../../core/data/identity'
 import { Headings } from '../../tools/seo/Headings'
 import { Metadata } from '../../tools/seo/Metadata'
@@ -62,11 +63,13 @@ function InspectorEvidence({ url, hasQuery, page, onImageHost, detail, source: i
   const currentLive = selected ? undefined : live
   const record = currentLive ? capturedRecord : selected ?? choices.find(r => r.method === 'rendered-dom') ?? choices[0]
   const saved = record?.data
-  const data = currentLive ?? saved
+  // Headings, links, images, assets and components of the page content only; evidence stays complete (#32).
+  const collected = currentLive ?? saved
+  const data = collected && pageContent(collected)
   const at = currentLive ? result!.capturedAt : saved?.collectedAt
-  const count = currentLive?.images.length ?? saved?.images ?? saved?.alts?.length
+  const count = currentLive?.images.filter(isPageContent).length ?? saved?.contentImages ?? saved?.images ?? saved?.alts?.length
   const attributed = stored && record && saved && saved.scope.includes('images') ? captureOccurrences(stored, record, saved) : undefined
-  const occurrences = attributed?.occurrencesAvailable ? attributed.occurrences : undefined
+  const occurrences = attributed?.occurrencesAvailable ? attributed.occurrences.filter(isPageContent) : undefined
   const ids = new Set(occurrences?.map(o => o.assetId))
   const assets = stored?.assets.filter(a => ids.has(a.id))
   const partial = currentLive ? currentLive.truncated !== false : saved?.reliability === 'partial'

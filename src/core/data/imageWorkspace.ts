@@ -1,4 +1,5 @@
 import type { PageMetadata } from '../bridge/bridge'
+import { isPageContent } from '../collector/relevance'
 
 export type ImageMetadata = {
   alt?: string | null
@@ -32,7 +33,9 @@ export type WebWorkspaceImage = WorkspaceImage & {
 
 export function webWorkspaceImages(data: PageMetadata): WebWorkspaceImage[] {
   const groups = new Map<string, WebWorkspaceImage>()
-  data.images.forEach(({ url, visible, kind, ...metadata }, index) => {
+  data.images.forEach(({ url, visible, kind, global, ...metadata }, index) => {
+    // Global images stay in the capture (and its indexes for Data Bridge) but are not listed (#32).
+    if (!isPageContent({ global })) return
     const sourceUrl = url || undefined
     const address = sourceUrl ? new URL(sourceUrl) : undefined
     if (address) address.hash = ''

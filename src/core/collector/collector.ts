@@ -10,6 +10,7 @@ import type { ComponentIdentity } from '../domains/adapter'
 import { storablePage, storableCanonical } from '../data/identity'
 import { componentsOf } from '../domains/inspect'
 import { parsePage, servedDocument, servedFields } from './html'
+import { isPageContent } from './relevance'
 
 /**
  * AXO Collector: one shared service that turns what Data Bridge reads into stored page evidence.
@@ -69,6 +70,8 @@ export type Collection = {
   structured: string[]
   /** rendered-dom: image elements stored as asset occurrences of this page (readPage). */
   images?: number
+  /** rendered-dom: of `images`, those in the page's own content (relevance.ts); absent in older evidence. */
+  contentImages?: number
   /** served-html: ALT texts of images in the HTML. */
   alts?: string[]
   /** served-html: components under the domain adapter's rules, with real, derived or unknown identity. */
@@ -125,7 +128,7 @@ export async function collectRendered(data: PageMetadata, capturedAt: number) {
     ...(data.components ? { components: data.components } : {}),
     title: data.title, metaTitle: data.metaTitle, description: data.description, canonical: storableCanonical(data.canonical) ?? '',
     robots: data.robots, headings: data.headings, links: data.links, linkDetails: data.linkDetails, openGraph: data.openGraph, structured: data.structured,
-    images: data.images.length, diagnostics: data.diagnostics,
+    images: data.images.length, contentImages: data.images.filter(isPageContent).length, diagnostics: data.diagnostics,
   }
   const db = await database()
   return db.transaction('rw', [db.assets, db.occurrences, db.captures, db.collections], async () => {
