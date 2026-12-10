@@ -1,12 +1,13 @@
 # AXO Roadmap
 
-Stav 9. 12. 2026. Skutečné dokončení pouze podle doložených výsledků.
+Stav 10. 12. 2026. Skutečné dokončení pouze podle doložených výsledků.
 
 | Verze | Milník | Rozsah |
 |---|---|---|
 | 0.1 | Toolbox | Stabilní výchozí verze; [tag axo-0.1-stable](https://github.com/irisKaX/AXO-App/tree/axo-0.1-stable) (9052770) |
 | 0.2 | Core Foundation | App shell, routing, Core/Tools, dashboard, data, Bridge, migrace utilit |
 | 0.3 | Vision | Collector Foundation, Side Panel, Page Inspector, X-Ray, Preflight |
+| 0.3 (stabilizace) | Polish & Fixes | Praktické nálezy, důvěryhodnost evidence, centrální URL kontext, CMS asset identity; po vydání 0.3, před 0.4 |
 | 0.4 | Web Brain | Hromadná indexace přes AXO Collector, fráze, assety, vztahy, Global Search |
 | 0.5 | Workflow | Workspace, Impact, Content Radar |
 | 0.6 | History | Snapshoty, Time Machine, Visual Diff |
@@ -30,6 +31,16 @@ AXO 0.4 rozšíří stejnou službu o hromadnou indexaci, nikoli nový nezávisl
 ### Schválený směr: Page Inspector (8. 12. 2026)
 
 Po dokončení #16 Side Panel naplánovat sjednocení samostatných analytických Tools do jednoho detailu stránky (Page Inspector) nad stejným Collectorem a vhodnými sdílenými komponentami. Zachovat funkční paritu, do převzetí neodstraňovat původní vstupy. Iris 9. 12. 2026 schválila zařazení do 0.3 před X-Ray a návrh UX a funkčního rozsahu. Konkrétní rozsah a zahájení implementace schváleny Iris 9. 12. 2026, viz #18. Rozsah #16 se nemění. Podrobnosti viz PRODUCT_VISION.md a DECISIONS.md.
+
+## Priority schválené 10. 12. 2026
+
+1. Dokončit vydání AXO 0.3 (v0.6.1), včetně již schválené blokující opravy [#28](https://github.com/irisKaX/AXO-App/issues/28) fragmentové evidence a opětovného ověření nového kandidáta.
+2. **0.3 Polish & Fixes:** po vydání vyhodnotit praktické nálezy, zejména správnost a aktuálnost evidence, [#29](https://github.com/irisKaX/AXO-App/issues/29) centrální kontext URL a Side Panel, [#30](https://github.com/irisKaX/AXO-App/issues/30) pokrytí dostupných CMS identit včetně komponent a jednotlivých výskytů; ověřit technické hranice DOM/HTML/CMS. Doplnit další uživatelské nálezy podle závažnosti a schváleného rozsahu. Před dalšími změnami balíčku odstranit nebo omezit dočasný pin SHA v0.6.1 a zdokumentovat release gates (#24). Bez plošného redesignu. Výstupem má být důvěryhodný základ identit a kontextu pro 0.4; nevyžadovat nedostupná CMS ID jako podmínku úplnosti, ale transparentně označit mezery.
+3. **0.4 Web Brain:** hromadná indexace přes společný Collector, rozsah/aktuálnost indexu, fulltext a přesné fráze (včetně cen a terminologie), CMS asset ID, obrázky, příchozí/odchozí odkazy, obsahové duplicity a stránky bez známého příchozího odkazu; Global Search a detail výskytů propojený s X-Ray. Přesná pravidla a rozsah až po samostatném schválení.
+4. **0.5 Workflow:** Impact + Workspace + Content Radar. První ucelený pracovní tok Web Brain → Impact/checklist → X-Ray → CMS → Preflight → opakovaná kontrola; zohlednit ukončené kampaně, staré ceny a terminologii.
+5. Zachovat 0.6 Time Machine (snapshoty a porovnání), 0.7 Intelligence (včetně dostupných analytik pro komponenty), 0.8 Autonomous (pravidelné kontroly a upozornění) a pozdější rozšíření X-Ray o SEO vizualizaci, skryté prvky, obrazové vlastnosti, přístupnost a desktop/mobil. Konkrétní termíny těchto rozšíření samostatně schválit.
+
+Schválena je produktová priorita a pořadí, nikoli zahájení dalších funkcí. Aktuální implementace zůstává pouze #28. Další kritéria vychází z PRODUCT_VISION.md; neduplikovat detailní zadání mimo příslušná Issues.
 
 ## Stav implementace – 9. 12. 2026
 
