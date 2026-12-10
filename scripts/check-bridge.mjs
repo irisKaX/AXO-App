@@ -1346,12 +1346,15 @@ async function checkScreenshots() {
   await openTool(app, 'Obrázky')
   await click('Screenshot')
   assert.equal(await articles(), 0)
+  assert(await evaluate(app, `[...document.querySelectorAll('${activePanel} button:enabled')].some(b => b.textContent === 'Pořídit snímek')`),
+    'header selection enables screenshots before analysis')
   await click('Pořídit snímek')
   await until(async () => {
     const error = await evaluate(app, `document.querySelector('${activePanel} [role=alert]')?.textContent`)
     if (error) throw new Error(error)
     return evaluate(app, 'document.body.textContent.includes("Klikněte na ikonu AXO")')
   }, 'request for activeTab grant')
+  assert.equal((await readDatabase(app, 'axo', ['collections'])).collections.length, 0, 'requesting a screenshot does not collect metadata')
   execFileSync('xdotool', ['search', '--onlyvisible', '--name', 'Screenshot fixture', 'windowfocus'])
   execFileSync('xdotool', ['key', 'alt+shift+s'])
   const [viewportWidth, viewportHeight] = await evaluate(subject, '[innerWidth, innerHeight]')

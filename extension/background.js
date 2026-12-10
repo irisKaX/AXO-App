@@ -369,7 +369,8 @@ function serve(port) {
       return
     }
 
-    if (message.type !== 'AXO_METADATA') return
+    if (message.type !== 'AXO_METADATA' && message.type !== 'AXO_SELECT_SOURCE') return
+    if (message.type === 'AXO_SELECT_SOURCE' && !isNativeAppSender(port.sender)) return
     const { source } = message
     if (source.kind === 'url' && !pageUrl(source.url)) return
 
@@ -377,6 +378,7 @@ function serve(port) {
     if (JSON.stringify(selectedSource) !== JSON.stringify(source)) cancelScreenshot()
     selectedSource = source
     clearImages()
+    if (message.type === 'AXO_SELECT_SOURCE') return
     const controller = new AbortController()
     analysis = controller
     const { signal } = controller
