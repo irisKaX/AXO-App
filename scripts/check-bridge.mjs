@@ -3427,6 +3427,7 @@ async function checkXray(app, panelView) {
   await evaluate(target,`document.body.insertAdjacentHTML('beforeend', '<a href="/unused">entry</a>'.repeat(251))`)
   await start()
   await until(async () => (await panelText()).includes('Částečná data'),'bounded snapshot marked partial')
+  await evaluate(target, `document.querySelectorAll('a[href="/unused"]').forEach(link => link.remove())`)
   await call('Page.bringToFront',{},app)
   await until(async () => !await shown(),'tab switch ends inspection')
   await call('Browser.grantPermissions', {origin:await evaluate(app,'location.origin'), permissions:['clipboardReadWrite','clipboardSanitizedWrite']})
@@ -3448,10 +3449,15 @@ async function checkXray(app, panelView) {
   await inOverlay(`root.querySelector('[aria-label="Další výskyt"]').click()`)
   await until(async () => (await panelText()).includes('a1234'), 'component selected before Inspector handoff')
   assert.equal(await panel(`querySelector('a[href*="/preflight?tab="]').href`), nativeUrl + '#/preflight?tab=' + id, 'Side Panel links Preflight to its exact tab')
-  // The fixture now also contains the loaded lazy image. Compare the same page state across views.
+  // Both views capture the same query after the lazy image has loaded.
+  await evaluate(target, "document.querySelector('[alt=Lazy]').scrollIntoView()")
+  await until(() => evaluate(target, "document.querySelector('[alt=Lazy]').naturalWidth > 0"), 'replacement lazy image loaded')
   await panelButton('Obnovit z karty')
   await until(() => panel(`querySelector('article details:last-child summary')?.textContent === 'Assets · 4'`),
-    'panel includes the newly loaded image identity')
+    'panel includes the newly loaded image identity').catch(async error => {
+      throw new Error(error.message + ' · ' + await panelText())
+    })
+  await evaluate(target, 'window.scrollTo(0,0)')
   const inspectorUrl = nativeUrl + '#/inspector?tab=' + id
   await panel('querySelector("a[target=_blank]").click()')
   let inspectorTarget
