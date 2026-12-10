@@ -30,15 +30,13 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y xvfb xauth xdotool
-      - name: Verify the stable profile update and cold rollback
+      - name: Verify the release archive, stable update and cold rollback
+        id: candidate
+        if: github.base_ref == 'main' || github.base_ref == 'axo-0.3' || github.ref_name == 'axo-0.3'
         timeout-minutes: 8
-        if: github.head_ref == 'codex/24-release-prep' || github.ref_name == 'codex/24-release-prep'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release download v0.6.0 --pattern AXO-Extension-v0.6.0.zip --dir "$RUNNER_TEMP"
-          xvfb-run -a -s '-screen 0 1280x900x24' bash scripts/check-release-profile.sh "$RUNNER_TEMP/AXO-Extension-v0.6.0.zip" AXO-Extension-v0.6.1.zip
-          sha256sum AXO-Extension-v0.6.1.zip
+        run: bash scripts/check-release-archive.sh
       - name: Test the packaged native Side Panel in Chrome
         run: |
           AXO_PANEL_ONLY=1 xvfb-run -a -s '-screen 0 1280x900x24' node scripts/check-bridge.mjs
@@ -47,14 +45,14 @@ jobs:
       - name: Test native screenshots in Chrome
         run: |
           AXO_SCREENSHOT_ONLY=1 xvfb-run -a -s '-screen 0 1280x900x24' node scripts/check-bridge.mjs
-      - if: github.event_name == 'pull_request' && github.head_ref == 'codex/24-release-prep' && github.base_ref == 'axo-0.3'
+      - if: github.event_name == 'pull_request' && steps.candidate.outcome == 'success'
         uses: actions/upload-artifact@v6
         with:
-          name: AXO-0.3-candidate
-          path: AXO-Extension-v0.6.1.zip
+          name: AXO-native-review
+          path: ${{ steps.candidate.outputs.archive }}
           retention-days: 30
           if-no-files-found: error
-      - if: github.event_name == 'pull_request' && (github.base_ref == 'axo-0.2' || github.base_ref == 'main')
+      - if: github.event_name == 'pull_request' && github.base_ref == 'axo-0.2'
         uses: actions/upload-artifact@v6
         with:
           name: AXO-native-review
