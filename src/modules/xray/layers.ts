@@ -47,7 +47,8 @@ export function layersOf(data: PageMetadata, bindings: WeakMap<object, Element>)
     add(c, 'Components', c.type ?? 'Komponenta', c.id ?? '', c.kind, 'Zdroj · ' + c.source,
       ...(c.kind === 'real' ? [] : [c.kind === 'derived' ? 'Odvozeno AXO, není CMS ID' : 'CMS ID nedostupné']),
       ...(closest ? ['Nejbližší CMS ID · ' + closest] : []),
-      ...(c.tracking ? ['Tracking ID · ' + c.tracking + ' (analytika, není CMS ID)'] : []),
+      ...(c.tracking && c.source !== 'tracking-id' ? ['Tracking ID · ' + c.tracking + ' (analytika, není CMS ID)'] : []),
+      ...(c.reference ? ['Načítá obsah · ' + c.reference + ' (odkaz, není vlastní ID)'] : []),
       ...(parent ? ['Nadřazená komponenta · ' + (parent.id ?? parent.type)] : []))
   }
   return layers

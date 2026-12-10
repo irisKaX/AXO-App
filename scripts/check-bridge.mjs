@@ -19,7 +19,7 @@ const bridgeId = 'hlcfcfhdndlpgikicmaanmjalmmekedd'
 const nativeUrl = `chrome-extension://${bridgeId}/app/index.html`
 const manifest = JSON.parse(await readFile('extension/manifest.json', 'utf8'))
 const fixturePng = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAwAAAAICAIAAABChommAAAAEUlEQVR4nGNQcukgiBhGFQEAduVZQWv1vNAAAAAASUVORK5CYII=', 'base64')
-const xrayHtml = '<!doctype html><title>X-Ray fixture</title><style>body{padding:80px 0 120vh} img{width:24px;height:24px}</style>' +
+const xrayHtml = '<!doctype html><title>X-Ray fixture</title><meta name="lbxid" content="a7000a7001"><style>body{padding:80px 0 120vh} img{width:24px;height:24px}</style>' +
       // A closed global menu (#32): collected and counted in the asset's occurrences, never outlined.
       '<header><nav style="visibility:hidden;height:0;overflow:hidden"><img src="/-a4321" alt="Menu offer"></nav></header>' +
       '<section class="d3-banner" id="mod-a1234"><div class="d3-card"><h2>Fixture heading</h2>' +
@@ -3433,10 +3433,10 @@ async function checkXray(app, panelView) {
   await until(() => evaluate(inspector,`document.querySelector('[aria-label="Page Inspector"] header button')?.disabled===false`),'Inspector ready')
   await inspectButton('Analyzovat')
   await until(async () => (await readDatabase(app,'axo',['collections'])).collections.some(r=>
-    r.channel==='variant' && r.url==='https://www.o2.cz/xray-fixture' && r.data?.components?.[1]?.parentIndex===0),'shared Collector persists nested DOM components for query capture')
+    r.channel==='variant' && r.url==='https://www.o2.cz/xray-fixture' && r.data?.components?.[0]?.type==='page' && r.data?.components?.[2]?.parentIndex===1),'shared Collector persists the page ID and nested DOM components for query capture')
   await inspectButton('Assets')
   await until(() => evaluate(inspector,`[...document.querySelectorAll('details')].some(d => d.querySelector('summary')?.textContent.includes('a4321') && d.textContent.includes('Výskyt 3 · ALT Second') && !d.textContent.includes('Menu offer'))`), 'Inspector matches the X-Ray ordinal within the asset')
-  await until(() => evaluate(inspector,`document.querySelector('[aria-label="Page Inspector"]').innerText.includes('a1234 · komponenta d3-banner · ID ze zdroje') && document.body.innerText.includes('ID stránky v CMS · na veřejném webu nedostupné')`), 'Inspector Assets lists the real component CMS ID')
+  await until(() => evaluate(inspector,`document.querySelector('[aria-label="Page Inspector"]').innerText.includes('a1234 · komponenta d3-banner · ID ze zdroje') && document.body.innerText.includes('ID stránky v CMS · a7001 · ID ze zdroje · meta-lbxid')`), 'Inspector Assets lists the real component CMS ID')
   await inspectButton('Components')
   await until(() => evaluate(inspector,`document.querySelector('[aria-label="Page Inspector"]').innerText.includes('a1234/d3-card#0')`),'Inspector shows shared derived component identity')
   // Continue with the same tab/variant and its in-memory Collector response.

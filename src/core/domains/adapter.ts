@@ -24,8 +24,10 @@ export type AssetIdentityResult = {
 export type ComponentInput = {
   id?: string
   classes: readonly string[]
-  /** Attribute that addresses the element's own content, when the site has one. */
+  /** Address the element loads its content from: a reference to that content, never the element's own ID (#30). */
   updateUrl?: string
+  /** Analytics value that the adapter's rules accept as this component's own ID (`trackingIdTypes`). */
+  trackingId?: string
   /** Real ID of the closest enclosing module, if any. */
   moduleId?: string
   /** Position of the element among components of its type inside that module. */
@@ -34,8 +36,10 @@ export type ComponentInput = {
 
 export type ComponentIdentity = {
   kind: IdentifierKind; id?: string; type?: string; source: string; parentIndex?: number; global?: boolean
-  /** Analytics identifier of the element or its only link (#30). Never a CMS ID and never its identity. */
+  /** Analytics identifier of the element or its only link (#30); its identity only where `source` says so. */
   tracking?: string
+  /** ID of the content the element loads (update address); a reference, not the element's identity. */
+  reference?: string
 }
 
 /** Declarative rules: plain data, so the extension can apply them without site code (X-Ray, later). */
@@ -51,8 +55,14 @@ export type ComponentRules = {
   idPrefix: string
   /** Element `id` of a content module (section) that has no type class; it is listed with type `module`. */
   moduleIdPattern?: string
+  /** Classes that name a type only on an element whose own `id` carries a real ID (outer containers, items). */
+  ownIdTypeClass?: string
   /** Attribute of an analytics identifier, shown apart from the identity. */
   trackingAttribute?: string
+  /** Component types whose analytics value `<idPrefix><digits>` is their own CMS ID (documented buttons). */
+  trackingIdTypes?: readonly string[]
+  /** `meta` name whose value is a chain of asset tokens; the last one is the page's own ID. */
+  pageIdMeta?: string
 }
 
 export interface DomainAdapter {
@@ -71,10 +81,11 @@ export interface DomainAdapter {
 export function componentIdentity(rules: ComponentRules, input: ComponentInput): ComponentIdentity {
   const typeClass = new RegExp(rules.typeClass)
   const type = input.classes.find((name) => typeClass.test(name))
-  const own = input.id?.match(new RegExp(rules.idPattern))
-  if (own) return { kind: 'real', id: rules.idPrefix + own[1], type, source: 'element-id' }
   const update = rules.updatePattern ? input.updateUrl?.match(new RegExp(rules.updatePattern)) : undefined
-  if (update) return { kind: 'real', id: rules.idPrefix + update[1], type, source: 'update-url' }
-  if (input.moduleId) return { kind: 'derived', id: `${input.moduleId}/${type ?? 'element'}#${input.index}`, type, source: 'module-position' }
-  return { kind: 'unknown', type, source: 'none' }
+  const reference = update ? { reference: rules.idPrefix + update[1] } : {}
+  const own = input.id?.match(new RegExp(rules.idPattern))
+  if (own) return { kind: 'real', id: rules.idPrefix + own[1], type, source: 'element-id', ...reference }
+  if (input.trackingId) return { kind: 'real', id: input.trackingId, type, source: 'tracking-id', ...reference }
+  if (input.moduleId) return { kind: 'derived', id: `${input.moduleId}/${type ?? 'element'}#${input.index}`, type, source: 'module-position', ...reference }
+  return { kind: 'unknown', type, source: 'none', ...reference }
 }

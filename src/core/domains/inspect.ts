@@ -38,13 +38,20 @@ export function componentsOf(document: Document, host: string, options?: {
   const typeClass = new RegExp(rules.typeClass)
   const module = new RegExp(rules.idPattern)
   const section = rules.moduleIdPattern ? new RegExp(rules.moduleIdPattern) : undefined
+  const ownIdType = rules.ownIdTypeClass ? new RegExp(rules.ownIdTypeClass) : undefined
+  const typeOf = (node: Element) => Array.from(node.classList).find((name) => typeClass.test(name)) ??
+    (module.test(node.id) ? Array.from(node.classList).find((name) => ownIdType?.test(name)) : undefined) ??
+    (section?.test(node.id) ? 'module' : undefined)
   const seen = new Map<string, number>()
   const result: ComponentIdentity[] = []
+  // The page itself comes first; it has no element on screen, so it is never bound for the overlay.
+  const page = rules.pageIdMeta ? pageIdentity(document, rules.pageIdMeta, rules.idPrefix) : undefined
+  if (page) result.push(page)
   const positions = new WeakMap<Element, number>()
   for (const element of options?.elements ?? document.querySelectorAll('[class], [id]')) {
     if (options && result.length >= options.limit) break
     const classes = Array.from(element.classList)
-    const type = classes.find((name) => typeClass.test(name)) ?? (section?.test(element.id) ? 'module' : undefined)
+    const type = typeOf(element)
     if (!type) continue
     let parentIndex: number | undefined
     let moduleId: string | undefined
@@ -56,15 +63,15 @@ export function componentsOf(document: Document, host: string, options?: {
     const scope = `${moduleId ?? ''}/${type}`
     const index = seen.get(scope) ?? 0
     seen.set(scope, index + 1)
+    const tracking = rules.trackingAttribute ? trackingOf(element, rules.trackingAttribute, (node) => Boolean(typeOf(node))) : undefined
+    const trackingId = tracking && rules.trackingIdTypes?.includes(type) && new RegExp(`^${rules.idPrefix}\\d{1,12}$`).test(tracking) ? tracking : undefined
     const identity = componentIdentity(rules, {
       id: element.id || undefined, classes,
       updateUrl: rules.updateAttribute ? element.getAttribute(rules.updateAttribute) ?? undefined : undefined,
-      moduleId: moduleId ? rules.idPrefix + moduleId : undefined, index,
+      trackingId, moduleId: moduleId ? rules.idPrefix + moduleId : undefined, index,
     })
-    if (type === 'module') identity.type = type
+    identity.type = type
     if (parentIndex !== undefined) identity.parentIndex = parentIndex
-    const typed = (node: Element) => node.classList && (Array.from(node.classList).some((name) => typeClass.test(name)) || Boolean(section?.test(node.id)))
-    const tracking = rules.trackingAttribute && trackingOf(element, rules.trackingAttribute, typed)
     if (tracking) identity.tracking = tracking
     positions.set(element, result.length)
     result.push(identity)
@@ -83,4 +90,16 @@ function trackingOf(element: Element, attribute: string, typed: (node: Element) 
   while (owner && owner !== element && !typed(owner)) owner = owner.parentElement
   const value = element.getAttribute(attribute) ?? (owner === element ? controls[0].getAttribute(attribute) : null)
   return value && /^[\w.:-]{1,64}$/.test(value) ? value : undefined
+}
+
+/**
+ * The page's own ID: the last asset token of the adapter's `meta` (its value is a chain of tokens, e.g. a
+ * section followed by the page). A value with anything else in it is not read.
+ */
+function pageIdentity(document: Document, name: string, prefix: string): ComponentIdentity | undefined {
+  const meta = Array.from(document.querySelectorAll('meta')).find((element) => element.getAttribute('name')?.toLowerCase() === name)
+  const value = meta?.getAttribute('content')?.trim() ?? ''
+  if (!new RegExp(`^(?:${prefix}\\d{1,12}[\\s,;:/._-]*){1,8}$`).test(value)) return undefined
+  const tokens = value.match(new RegExp(`${prefix}\\d{1,12}`, 'g'))!
+  return { kind: 'real', id: tokens[tokens.length - 1], type: 'page', source: 'meta-' + name }
 }

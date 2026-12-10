@@ -6,15 +6,18 @@ import type { DomainAdapter } from './adapter'
  * Verified on public pages (December 2026, served HTML and rendered DOM; no CMS access):
  * - Images: the last path segment `-a<digits>` is the site's object ID of the file; the same ID keeps
  *   its address parameters across pages. `field` names the rendition (data, data2x, image…). Real.
- * - Components: content modules carry `id="…-a<digits>"` (e.g. `m-<slug>-a<digits>`), and updatable
- *   page elements an address `…/-a<digits>.xml?result_mode=page_element`. Real where present; most
- *   `d3-*` components have neither and are identified only by their module and position (derived).
+ * - Components: content modules carry `id="…-a<digits>"` (e.g. `m-<slug>-a<digits>`). Real where present; most
+ *   `d3-*` components have none and are identified only by their module and position (derived).
  * - Sections: content modules `m-<slug>-a<digits>` without a `d3-*` class are listed as type `module` (live
  *   `/osobni/internet`, 10 Dec 2026: 9 such elements). Other ids that merely contain `-a<digits>` are not.
- * - `data-tracking-button-id` (104 on `/osobni/internet`) is an analytics identifier: shown apart, never an ID.
- * - Not identities (live relations, 10 Dec 2026): `meta[lbxid]` and `data-icms-content-id` match no element,
- *   update address or image of their page, and `/-a<N>` of them does not lead back to it. Their meaning is not
- *   documented, so they are not read; a page has no real CMS ID on the public website.
+ * Reference evidence (#30, 10 Dec 2026: known CMS IDs of one public product page compared with its HTML):
+ * - Page: `meta name="lbxid"` is a chain of asset tokens; the last one is the page's own CMS ID.
+ * - Module IDs sit on outer containers `d3-<type>__container`; an FAQ item `d3-faq__question` and a tariff card
+ *   (`tariff-a<digits>`) carry their own ID in `id`.
+ * - Buttons: `data-tracking-button-id` of a `d3-btn` equals its own CMS ID. Elsewhere it stays an analytics value.
+ * - An update address `…/-a<digits>.xml` names content the element loads, a target `href` another object: both
+ *   are references, never the element's own ID. `data-icms-content-id` is not documented and not read.
+ *   The same ID may appear in a media address and on its container; each is counted only as its own kind.
  * Only these patterns are recorded here; no page content is stored in the repository.
  */
 const privatePath = /^\/(o2service|osobni\/ccc|telefony-a-zarizeni\/(basket|api)|kosik|objednavka|prihlaseni|login|moje-o2)(\/|$)/i
@@ -41,6 +44,9 @@ export const o2 = {
     updatePattern: '/-a(\\d{1,12})\\.xml(?:\\?|$)',
     idPrefix: 'a',
     moduleIdPattern: '^m-[\\w-]+?-a\\d{1,12}(?:-|$)',
+    ownIdTypeClass: '^d3-[a-z0-9]+(?:-[a-z0-9]+)*__container$|^d3-faq__question$',
     trackingAttribute: 'data-tracking-button-id',
+    trackingIdTypes: ['d3-btn'],
+    pageIdMeta: 'lbxid',
   },
 } satisfies DomainAdapter
