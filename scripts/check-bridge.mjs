@@ -50,8 +50,11 @@ const server = createServer((request, response) => {
     response.end(`<!doctype html><title>Relevance fixture</title>
       <style>img{width:12px;height:8px} .slides{width:12px;overflow:hidden;white-space:nowrap}</style><body>
       <header><a href="/home">Logo</a>${image('logo', 'Site logo')}<h1>Product intro</h1>${image('intro', 'Intro image')}<a href="/order">Order</a>
-        <div style="display:none">${image('promo', 'Header promo')}</div>
-        <nav><h2>Menu heading</h2><div style="visibility:hidden;height:0;overflow:hidden">${image('phone', 'Menu phone offer')}<a href="/menu-offer">Offer</a></div></nav></header>
+        <button popovertarget="intro-gallery" aria-controls="intro-gallery">Photos</button>
+        <button aria-controls="mega" aria-expanded="false">Menu</button><button aria-controls="promo" aria-haspopup="true">More</button>
+        <div id="promo" style="display:none">${image('promo', 'Header promo')}</div>
+        <nav><h2>Menu heading</h2><div id="mega" style="visibility:hidden;height:0;overflow:hidden">${image('phone', 'Menu phone offer')}<a href="/menu-offer">Offer</a></div></nav></header>
+      <div id="intro-gallery" popover><h2>Intro gallery heading</h2>${image('intro-gallery', 'Intro gallery image')}<a href="/intro-gallery-link">Photos</a></div>
       <div style="display:none">${image('drawer', 'Drawer image')}<a href="/drawer-link">Drawer</a></div>
       <div id="gallery" popover><h2>Gallery heading</h2>${image('gallery', 'Gallery image')}<a href="/gallery-link">Gallery</a></div>
       <main><nav aria-label="Breadcrumb"><a href="/parent">Parent</a></nav>
@@ -3531,19 +3534,22 @@ async function checkPanelRelevance(app, subject, has, inPanel) {
   await call('Page.navigate', { url: fixture + '/relevance' }, subject)
   await until(async () => await has(fixture + '/relevance') && await has('zatím není dostupná evidence'), 'panel follows relevance fixture')
   await capture('/relevance', 'Relevance heading')
-  const links = ['/home', '/order', '/parent', '/content-link', '/gallery-link', '/contact'].map(path => fixture + path)
-  const content = ['Product intro', 'Relevance heading', 'Section heading', 'Gallery heading', 'Footer heading', ...links,
-    'Site logo', 'Intro image', 'Hero image', 'Slide one', 'Slide two', 'Accordion image', 'Tab image', 'Lazy image',
-    'Gallery image', 'Footer logo', 'Images · 10', 'Links · 6']
+  const links = ['/home', '/order', '/intro-gallery-link', '/parent', '/content-link', '/gallery-link', '/contact'].map(path => fixture + path)
+  const content = ['Product intro', 'Intro gallery heading', 'Relevance heading', 'Section heading', 'Gallery heading', 'Footer heading',
+    ...links, 'Site logo', 'Intro image', 'Intro gallery image', 'Hero image', 'Slide one', 'Slide two', 'Accordion image',
+    'Tab image', 'Lazy image', 'Gallery image', 'Footer logo', 'Images · 11', 'Links · 7']
   const global = ['Menu heading', fixture + '/menu-offer', fixture + '/drawer-link', 'Menu phone offer', 'Header promo',
     'Drawer image', 'Footer hidden']
-  const counts = [14, ['Drawer image', 'Footer hidden', 'Header promo', 'Menu phone offer'], 14, 10, 8, 6]
+  // Menu controls in the header (to a navigation, with aria-haspopup) link nothing.
+  const counts = [15, ['Drawer image', 'Footer hidden', 'Header promo', 'Menu phone offer'], 15, 11, 9, 7]
   await verify('/relevance', content, global, counts)
-  // The gallery opened from main is the same page content as before.
-  await evaluate(subject, "document.querySelector('#gallery').showPopover()")
-  await capture('/relevance', 'Relevance heading')
-  assert(await evaluate(subject, "document.querySelector('#gallery').matches(':popover-open')"), 'gallery stayed open')
-  await verify('/relevance', content, global, counts)
+  // Galleries opened from main and from the product intro in the header are the same page content open or closed.
+  for (const gallery of ['#gallery', '#intro-gallery']) {
+    await evaluate(subject, `document.querySelector('${gallery}').showPopover()`)
+    await capture('/relevance', 'Relevance heading')
+    assert(await evaluate(subject, `document.querySelector('${gallery}').matches(':popover-open')`), gallery + ' stayed open')
+    await verify('/relevance', content, global, counts)
+  }
 
   await call('Page.navigate', { url: fixture + '/relevance-plain' }, subject)
   await until(async () => await has(fixture + '/relevance-plain') && await has('zatím není dostupná evidence'), 'panel follows page without main')
