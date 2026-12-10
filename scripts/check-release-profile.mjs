@@ -5,7 +5,7 @@ import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
 /** One real Chrome process per stage. The shell driver owns the synthetic profile and cold backup. */
-export async function checkReleaseProfile({ root, stage, nativeUrl, bridgeId, version, trustedClick, newPage, evaluate, settle, until, allowSite, readDatabase }) {
+export async function checkReleaseProfile({ root, stage, nativeUrl, bridgeId, version, trustedClick, newTab, newPage, call, evaluate, settle, until, allowSite, readDatabase }) {
   // Install once. Loading the directory via Extensions.loadUnpacked again is another install,
   // not the user's chrome://extensions reload of an already registered extension.
   const manager = await newPage('chrome://extensions')
@@ -45,8 +45,28 @@ export async function checkReleaseProfile({ root, stage, nativeUrl, bridgeId, ve
     console.log(`Existing registration before ${stage}: v${existing.version}, ${existing.state}`)
     await settle(manager, `chrome.developerPrivate.reload('${bridgeId}', { failQuietly: true })`)
   }
-  const app = await newPage(nativeUrl)
-  await until(() => evaluate(app, 'Boolean(document.querySelector("header nav"))'), 'installed native app')
+  const app = await newTab()
+  try {
+    const navigation = await call('Page.navigate', { url: nativeUrl }, app)
+    if (navigation.errorText) throw new Error(`Native app navigation failed: ${navigation.errorText}`)
+    await until(() => evaluate(app, 'Boolean(document.querySelector("header nav"))'), 'installed native app')
+  } catch (error) {
+    // Limit diagnostics to the test frame and known boot errors. Preserve the original failure.
+    console.error(`Native app startup failed during ${stage}: ${error.message}`)
+    const [frame, registration, documentState] = await Promise.allSettled([
+      call('Page.getFrameTree', {}, app).then(({ frameTree }) => frameTree.frame.url.split(/[?#]/)[0]),
+      registered(),
+      evaluate(app, `(() => {
+        const message = document.querySelector('#root > p')?.textContent ?? ''
+        return { readyState: document.readyState, nav: !!document.querySelector('header nav'),
+          bootError: message.startsWith('Otevření dat selhalo.') ? 'database open failed' :
+            message.startsWith('Index obsahuje adresu s nepovolenými parametry.') ? 'unsafe index' : null }
+      })()`),
+    ])
+    const value = observation => observation.status === 'fulfilled' ? observation.value : 'unavailable'
+    console.error('Native app startup', { stage, frame: value(frame), registration: value(registration), document: value(documentState) })
+    throw error
+  }
   const baseline = stage === 'baseline'
   const candidate = stage === 'candidate'
   const installed = await evaluate(app, 'chrome.runtime.getManifest().version')

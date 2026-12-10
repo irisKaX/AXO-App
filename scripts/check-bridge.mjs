@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
+import { EventEmitter } from 'node:events'
 import { createHash } from 'node:crypto'
 import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
@@ -10,6 +11,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 
 import { unzipSync } from 'fflate'
 import { checkReleaseProfile } from './check-release-profile.mjs'
+import { originPattern, PORT_NAME } from '../extension/protocol.js'
 import { checkQr } from './check-qr.mjs'
 
 const appUrl = 'https://iriskax.github.io/AXO-App/'
@@ -168,6 +170,7 @@ const browser = spawn(process.env.AXO_CHROME || 'google-chrome', [
 
 let xrayFixtureSession
 const requests = new Map()
+const protocolEvents = new EventEmitter()
 const waitingForBrowser = new Promise((_, reject) => {
   browser.once('error', reject)
   browser.once('exit', (code) => reject(new Error(`Chrome exited (${code})`)))
@@ -195,6 +198,8 @@ browser.stdio[4].setEncoding('utf8').on('data', (chunk) => {
       requests.delete(event.id)
       if (event.error) request.reject(new Error(event.error.message))
       else request.resolve(event.result)
+    } else if (event.method === 'Runtime.bindingCalled' || event.method === 'Target.detachedFromTarget') {
+      protocolEvents.emit(event.method, event)
     } else if (event.method === 'Fetch.requestPaused') {
       void serveApp(event).catch((error) => {
         console.error(error)
@@ -240,12 +245,17 @@ async function bridgeWithAccess(patterns = ['http://127.0.0.1/*']) {
   return copy
 }
 
-async function newPage(url, intercept = false) {
+async function newTab(intercept = false) {
   const { targetId } = await call('Target.createTarget', { url: 'about:blank' })
   const { sessionId } = await call('Target.attachToTarget', { targetId, flatten: true })
   if (intercept) {
     await call('Fetch.enable', { patterns: [{ urlPattern: appUrl + '*' }] }, sessionId)
   }
+  return sessionId
+}
+
+async function newPage(url, intercept = false) {
+  const sessionId = await newTab(intercept)
   await call('Page.navigate', { url }, sessionId)
   return sessionId
 }
@@ -488,7 +498,7 @@ async function checkRoutes() {
 }
 
 async function checkHeaderClock() {
-  const app = await newPage('about:blank', true)
+  const app = await newTab(true)
   await call('Page.enable', {}, app)
   await call('Emulation.setTimezoneOverride', { timezoneId: 'America/St_Johns' }, app)
   await call('Page.addScriptToEvaluateOnNewDocument', {
@@ -791,11 +801,15 @@ async function checkEditor(url = appUrl) {
   console.log('Verified actual pixels, tool history, edited PNG download, and round-trip converter input with the original intact.')
 }
 
-async function trustedClick(session, expression) {
-  const { x, y } = await evaluate(session, `(() => {
+async function clickPoint(session, expression) {
+  return evaluate(session, `(() => {
     const box = (${expression}).getBoundingClientRect()
     return { x: box.x + box.width / 2, y: box.y + box.height / 2 }
   })()`)
+}
+
+async function trustedClick(session, expression) {
+  const { x, y } = await clickPoint(session, expression)
   for (const type of ['mousePressed', 'mouseReleased']) {
     await call('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 }, session)
   }
@@ -1070,7 +1084,7 @@ async function checkSiteAccess() {
   const other = `http://localhost:${new URL(fixture).port}`
   const subject = await newPage(fixture + '/open')
   await until(() => evaluate(subject, 'document.title.includes("Fixture /open")'), 'fixture without access')
-  const app = await newPage(appUrl, true)
+  const app = await newAccessCaller(appUrl)
   const panel = '[role=tabpanel]:not([hidden])'
   const notice = (origin) => `document.querySelector('${panel} [data-access=${JSON.stringify(origin)}]')`
   const panelText = () => evaluate(app, `document.querySelector('${panel}')?.textContent ?? ''`)
@@ -1086,7 +1100,7 @@ async function checkSiteAccess() {
 
   // Refused on the access page, then in Chrome's own dialog.
   await ask()
-  await (await accessPage(bridgeId)).choose('deny')
+  await denyAccess(app, await accessPage(bridgeId), bridgeId)
   await refused()
   await ask()
   await (await accessPage(bridgeId)).choose('session')
@@ -1824,7 +1838,7 @@ async function run() {
   await checkOccurrenceWrites(app)
   await checkCollector(app)
   await checkSiteSearch(app, click)
-  const hosted = await newPage(appUrl + 'next/', true)
+  const hosted = await newAccessCaller(appUrl + 'next/')
   await until(() => evaluate(hosted, 'Boolean(document.querySelector("header nav"))'), 'Pages preview')
   await checkExtensionFoundation(hosted, id)
   await checkDomainIdentity(app)
@@ -2703,6 +2717,90 @@ async function checkSiteAccessLifecycle() {
   console.log('Site access bookkeeping: failed and refused cleanup kept blocked and retried, an unwritten session end kept blocked and retried, removal and new grant interrupted a running operation, a finishing request kept another one\'s session choice (also for an overlapping host), interrupted session grants ended with the session, persistent access kept, wildcard and oversized requests refused.')
 }
 
+// Observe the real caller port. A disconnect can also render a refusal in the UI.
+async function newAccessCaller(url) {
+  const app = await newTab(true)
+  await call('Page.enable', {}, app)
+  await call('Page.addScriptToEvaluateOnNewDocument', { source: `(() => {
+    const connect = chrome.runtime.connect.bind(chrome.runtime)
+    chrome.runtime.connect = (...args) => {
+      const port = connect(...args)
+      if (port.name !== ${JSON.stringify(PORT_NAME)}) return port
+      const post = port.postMessage.bind(port)
+      let request
+      port.postMessage = message => {
+        if (message.type === 'AXO_ACCESS_REQUEST') {
+          request = { id: message.id, origins: message.origins, granted: null }
+          window.axoObservedAccess = request
+        }
+        return post(message)
+      }
+      port.onMessage.addListener(message => {
+        if (message.type === 'AXO_ACCESS_RESULT' && request && message.id === request.id) request.granted = message.granted
+      })
+      return port
+    }
+  })()` }, app)
+  await call('Page.navigate', { url }, app)
+  return app
+}
+
+async function denyAccess(app, page, extensionId) {
+  const request = await evaluate(app, 'window.axoObservedAccess')
+  assert.equal(request?.granted, null, 'the caller has an unanswered access request')
+  const patterns = [...new Set(request.origins.map(originPattern))]
+  const hosts = await evaluate(page.session, 'Array.from(document.querySelectorAll("#hosts li"), li => li.textContent + "/*")')
+  assert(patterns.length > 0)
+  assert.deepEqual(hosts.sort(), patterns.sort(), 'dialog belongs to the requested origins')
+  const button = 'document.querySelector("button[data-choice=deny]")'
+  await call('Runtime.enable', {}, page.session)
+  await call('Runtime.addBinding', { name: 'axoTrustedDeny' }, page.session)
+  await evaluate(page.session, `${button}.scrollIntoView({block:'center'});
+    ${button}.addEventListener('click', event => { if (event.isTrusted) axoTrustedDeny('clicked') }, {capture:true, once:true})`)
+  const point = await clickPoint(page.session, button)
+  let clicked = false
+  let detached = false
+  const onClick = event => {
+    if (event.sessionId === page.session && event.params.name === 'axoTrustedDeny' && event.params.payload === 'clicked') clicked = true
+  }
+  const onDetach = event => { if (event.params.sessionId === page.session) detached = true }
+  protocolEvents.on('Runtime.bindingCalled', onClick)
+  protocolEvents.on('Target.detachedFromTarget', onDetach)
+  try {
+    const input = { ...point, button: 'left', clickCount: 1 }
+    await call('Input.dispatchMouseEvent', { ...input, type: 'mousePressed' }, page.session)
+    // The target may close before Chrome acknowledges mouseReleased.
+    const release = call('Input.dispatchMouseEvent', { ...input, type: 'mouseReleased' }, page.session)
+    const result = until(async () => {
+      if (!clicked || !detached) return false
+      const answer = await evaluate(app, 'window.axoObservedAccess')
+      assert.equal(answer.id, request.id)
+      if (answer.granted === null) return false
+      assert.equal(answer.granted, false, 'the caller received a denial')
+      return true
+    }, 'trusted denial, request window detached and matching caller response')
+    await Promise.race([result, release.catch(error => {
+      if (!/Session closed|Session with given id not found|Target closed/i.test(error.message)) {
+        console.error('Unexpected error dispatching denial click:', error)
+        process.exitCode = 1
+        throw error
+      }
+    })])
+    await result
+    const worker = (await call('Target.getTargets')).targetInfos.find(t =>
+      t.type === 'service_worker' && t.url.startsWith('chrome-extension://' + extensionId + '/'))
+    assert(worker, 'worker for the extension that handled the denial')
+    const { sessionId } = await call('Target.attachToTarget', { targetId: worker.targetId, flatten: true })
+    try {
+      const grants = await settle(sessionId, `Promise.all(${JSON.stringify(patterns)}.map(origin => chrome.permissions.contains({origins:[origin]})))`)
+      assert(grants.every(granted => granted === false), 'none of the denied origins has a Chrome grant')
+    } finally { await call('Target.detachFromTarget', { sessionId }) }
+  } finally {
+    protocolEvents.off('Runtime.bindingCalled', onClick)
+    protocolEvents.off('Target.detachedFromTarget', onDetach)
+  }
+}
+
 /** Opens the extension's access page for the pending request. */
 async function accessPage(extensionId) {
   let page
@@ -2784,7 +2882,7 @@ async function checkSiteAccessHeadless(app, extensionId) {
   post({ type: 'AXO_ACCESS_REQUEST', id: 49, origins: [other] })
   const refusal = await accessPage(extensionId)
   assert.equal(await evaluate(refusal.session, 'document.querySelector("#hosts").textContent'), 'http://' + new URL(other).hostname)
-  await refusal.choose('deny')
+  await denyAccess(app, refusal, extensionId)
   assert.equal((await reply('AXO_ACCESS_RESULT', 49)).granted, false)
   await until(async () => !(await accessPageOpen(extensionId)), 'access page closed after refusal')
   post({ type: 'AXO_ACCESS_REQUEST', id: 50, origins: [other] })
@@ -2822,7 +2920,7 @@ async function checkSiteAccessHeadless(app, extensionId) {
   await evaluate(app, `${manyButton}.click()`)
   const batch = await accessPage(extensionId)
   assert.equal(await evaluate(batch.session, 'document.querySelectorAll("#hosts li").length'), 20)
-  await batch.choose('deny')
+  await denyAccess(app, batch, extensionId)
   await until(() => evaluate(app, `document.querySelector('[role=tabpanel]:not([hidden]) [data-access]').textContent.includes('Přístup nebyl povolen.') &&
     !${manyButton}.disabled`), 'refusal of a batch shown and the request available again')
   await call('Target.closeTarget', { targetId: (await call('Target.getTargetInfo', {}, subjectToMany)).targetInfo.targetId })
@@ -2937,7 +3035,7 @@ async function checkDataOnly() {
   const { id } = await call('Extensions.loadUnpacked', { path: await bridgeWithAccess() })
   const existing = await newPage(fixture + '/open')
   await until(() => evaluate(existing, 'document.title.includes("Fixture /open")'), 'open fixture')
-  const app = await newPage(appUrl, true)
+  const app = await newAccessCaller(appUrl)
   const click = (predicate) => evaluate(app, `Array.from(document.querySelectorAll('button')).find(b => ${predicate}).click()`)
   await until(() => evaluate(app, 'Boolean(document.querySelector("main > .dashboard"))'), 'dashboard')
   await click('b.textContent.trim() === "Choose URL"')
@@ -3554,7 +3652,7 @@ const deadline = new Promise((_, reject) => {
 try {
   const checks = async () => {
     if (process.env.AXO_RC_STAGE) return checkReleaseProfile({ root: process.env.AXO_RC_ROOT, stage: process.env.AXO_RC_STAGE,
-      nativeUrl, bridgeId, version: manifest.version, trustedClick, newPage, evaluate, settle, until, allowSite, readDatabase })
+      nativeUrl, bridgeId, version: manifest.version, trustedClick, newTab, newPage, call, evaluate, settle, until, allowSite, readDatabase })
     if (process.env.AXO_PREFLIGHT_ONLY) return checkPreflightRules(await newPage('about:blank'))
     if (process.env.AXO_PANEL_ONLY) return checkSidePanel()
     if (process.env.AXO_CORE_ONLY) {
