@@ -76,6 +76,8 @@ export type OccurrenceRecord = {
   kind: 'image' | 'background'
   alt: string | null
   visible?: boolean
+  /** Outside the page's own content (src/core/collector/relevance.ts); kept as evidence, not presented. */
+  global?: boolean
   width?: number
   height?: number
   renderedWidth?: number

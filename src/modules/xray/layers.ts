@@ -1,5 +1,6 @@
 import type { PageMetadata } from '../../core/bridge/bridge'
 import { identifyAsset } from '../../core/data/identity'
+import { isPageContent } from '../../core/collector/relevance'
 
 export const colors = { Assets: '#7e22ce', Components: '#1d4ed8', Headings: '#b45309', Links: '#0f766e', Images: '#15803d' }
 export type Layer = keyof typeof colors
@@ -8,15 +9,16 @@ export type Entry = Detail & { element: Element }
 
 export function layersOf(data: PageMetadata, bindings: WeakMap<object, Element>) {
   const layers: Record<Layer, Entry[]> = { Assets: [], Components: [], Headings: [], Links: [], Images: [] }
-  function add(row: object, layer: Layer, label: string, value: string, ...fields: string[]) {
+  function add(row: { global?: boolean }, layer: Layer, label: string, value: string, ...fields: string[]) {
     const element = bindings.get(row)
-    if (element?.isConnected) layers[layer].push({ element, layer, label, value, fields })
+    if (element?.isConnected && isPageContent(row)) layers[layer].push({ element, layer, label, value, fields })
   }
   for (const h of data.headings) add(h, 'Headings', 'H' + h.level, h.text)
   for (const l of data.linkDetails ?? []) {
     const kind = new URL(l.url).origin === location.origin ? 'Interní' : 'Externí'
     add(l, 'Links', kind, l.url, 'Text · ' + (l.anchor || '—'), 'rel · ' + (l.rel || '—'), 'target · ' + (l.target || '—'))
   }
+  // Occurrences are numbered over the complete evidence, as stored (assets.ts); global ones are not shown.
   const occurrences = new Map<string, number>()
   for (const image of data.images) {
     const id = /^https?:\/\//i.test(image.url) ? identifyAsset(new URL(image.url), location.hostname) : undefined

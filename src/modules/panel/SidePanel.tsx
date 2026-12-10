@@ -7,6 +7,7 @@ import { post, type BridgeEvent } from '../../core/bridge/bridge'
 import { covers } from '../../core/bridge/siteAccess'
 import { useBridge } from '../../core/bridge/useBridge'
 import { captureOccurrences, collectRendered, readPage, recordFailure, type PageEvidence } from '../../core/collector/collector'
+import { isPageContent, pageContent } from '../../core/collector/relevance'
 import { database } from '../../core/data/database'
 import { finishPreferences } from '../../core/data/transfer'
 import { pageAddress } from '../../core/data/identity'
@@ -142,7 +143,11 @@ function Evidence({ subject, port, valid }: { subject: Subject; port: chrome.run
     {records?.map(record => {
       const d = record.data
       if (!d) return <p key={record.method}>Evidence není dostupná.</p>
-      const { occurrences, occurrencesAvailable } = captureOccurrences(evidence!, record, d)
+      const attributed = captureOccurrences(evidence!, record, d)
+      const { occurrencesAvailable } = attributed
+      // Present the page content only; the complete evidence stays stored (#32).
+      const occurrences = attributed.occurrences.filter(isPageContent)
+      const { headings, links } = pageContent(d)
       const alts = d.alts ?? (occurrencesAvailable ? occurrences.map(o => o.alt ?? 'Bez ALT') : undefined)
       const ids = new Set(occurrences.map(o => o.assetId))
       return <article className="widget space-y-3 break-words" key={record.method}>
@@ -152,10 +157,10 @@ function Evidence({ subject, port, valid }: { subject: Subject; port: chrome.run
         {!record.current && <p>Poslední pokus · {record.attempt.outcome === 'failed' ? 'sběr selhal' : 'částečná data'}</p>}
         <p>{d.title}</p>
         <details><summary>SEO</summary><dl>{[['Meta title', d.metaTitle], ['Description', d.description], ['Canonical', d.canonical],
-          ...d.robots.map(r => [r.name, r.content]), ...d.headings.map(h => ['H' + h.level, h.text])].map(([label, value], i) =>
+          ...d.robots.map(r => [r.name, r.content]), ...headings.map(h => ['H' + h.level, h.text])].map(([label, value], i) =>
           <div key={i}><dt className="font-semibold">{label}</dt><dd>{value || '—'}</dd></div>)}</dl></details>
-        <details><summary>Links · {d.links.length}</summary><ul>{d.links.map((url, i) => <li key={i}>{url}</li>)}</ul></details>
-        <details><summary>Images · {d.images ?? d.alts?.length}</summary>{alts
+        <details><summary>Links · {links.length}</summary><ul>{links.map((url, i) => <li key={i}>{url}</li>)}</ul></details>
+        <details><summary>Images · {d.contentImages ?? d.images ?? d.alts?.length}</summary>{alts
           ? <ul>{alts.map((alt, i) => <li key={i}>{alt || 'Prázdný ALT'}</li>)}</ul> : <p>Výskyty obrázků pro tento sběr nejsou dostupné.</p>}</details>
         <details><summary>Assets{d.scope.includes('images') && occurrencesAvailable && ' · ' + ids.size}</summary>{d.scope.includes('images')
           ? occurrencesAvailable ? <ul>{evidence!.assets.filter(a => ids.has(a.id)).map(a => <li key={a.id}>{a.key}</li>)}</ul> : <p>Seznam assetů pro tento sběr není dostupný.</p>
