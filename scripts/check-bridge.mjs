@@ -3347,6 +3347,12 @@ async function checkXray(app, panelView) {
   await until(async () => (await text()).includes('chybí snímek') && !(await text()).includes('Fresh Preflight title'), 'same-path query navigation invalidates the report')
   assert.equal(await evaluate(inspector, `document.querySelectorAll('${module} details').length`), 0)
   assert.deepEqual(await settings(), ['CMS Preview',false], 'changing query discards prior context configuration')
+  await evaluate(target, "history.pushState(null,'',location.pathname+'#preflight-one')")
+  await recheck()
+  await until(async () => (await text()).includes('Fresh Preflight title'), 'explicit Preflight fragment capture')
+  await evaluate(target, "location.hash='preflight-two'")
+  await until(async () => (await text()).includes('chybí snímek') && !(await text()).includes('Fresh Preflight title'),
+    'Preflight clears the previous fragment report')
   const otherTab = await settle(app, `chrome.tabs.query({}).then(ts => ts.find(t => t.id !== ${id} && t.url?.startsWith(${JSON.stringify(fixture)})).id)`)
   await evaluate(inspector, `location.hash = '#/preflight?tab=${otherTab}'`)
   await until(async () => (await text()).includes(fixture) && !(await text()).includes('Fresh Preflight title'), 'switching tab deep links isolates the report')
@@ -3458,6 +3464,10 @@ async function checkSidePanel() {
       document.querySelector('.url-dialog form').requestSubmit()`)
     await until(async () => (await inspectorText()).includes('Evidence pro tuto stránku není dostupná.'), 'manual URL isolates query evidence')
   }
+  await manual(fixture + '/open#inspector-first')
+  await inspectorClick('Analyzovat')
+  await until(async () => (await inspectorText()).includes('Aktuální analýza'), 'explicit Inspector fragment capture')
+  await manual(fixture + '/open#inspector-second')
   await manual(fixture + '/open?variant=first')
   await inspectorClick('Analyzovat')
   await until(async () => (await inspectorText()).includes('Aktuální analýza'), 'explicit query capture')
@@ -3466,6 +3476,47 @@ async function checkSidePanel() {
   assert.equal(await attempt(), inspectorAt, 'variant capture leaves page evidence intact')
   await call('Page.bringToFront', {}, subject)
   await until(() => has('Rendered heading /open'), 'panel returns to the subject')
+  // The plain page already has stored evidence. Every exact fragment needs its own explicit capture.
+  const hashView = async (session, hash, marker) => {
+    await evaluate(session, `document.images[0].alt = ${JSON.stringify(marker)};
+      location.hash = ${JSON.stringify(hash)}`)
+    await until(() => has('zatím není dostupná evidence'), 'fragment has no attributable snapshot: ' + marker)
+    assert(!await has('Images ·'), 'no previous image list before an explicit capture')
+  }
+  await hashView(subject, 'one-private28', 'first image')
+  await inPanel('querySelector("main button").click()')
+  await until(() => has('first image'), 'first fragment capture')
+  await hashView(subject, 'two-private28', 'second image')
+  await inPanel('querySelector("main button").click()')
+  await until(() => has('second image'), 'second fragment capture')
+  assert(!await has('first image'))
+  const twin = await newPage(fixture + '/open#two-private28')
+  await until(() => has('zatím není dostupná evidence'), 'same URL in a second tab requires its own capture')
+  await evaluate(twin, "document.images[0].alt = 'late twin image'")
+  // Hold a real response at its active-tab check. Release it after the second tab has navigated away.
+  await evaluate(app, `(() => {
+    const view = ${panelView}, tabs = view.chrome.tabs, query = tabs.query.bind(tabs)
+    tabs.query = async info => {
+      const result = await query(info)
+      if (info.active && info.windowId !== undefined) {
+        tabs.query = query
+        await new Promise(resolve => { view.releaseHeldCheck = resolve })
+      }
+      return result
+    }
+  })()`)
+  await inPanel('querySelector("main button").click()')
+  await until(() => evaluate(app, `Boolean(${panelView}.releaseHeldCheck)`), 'real capture awaiting validation')
+  await evaluate(twin, "location.hash = ''")
+  await until(() => has('historie stránky'), 'return to plain path shows stored history')
+  await evaluate(app, `${panelView}.releaseHeldCheck()`)
+  await call('Page.bringToFront', {}, subject)
+  await until(() => has('zatím není dostupná evidence'), 'return to first tab invalidates its previous context')
+  const persisted = await readDatabase(app, 'axo', ['collections','assets','occurrences'])
+  assert(!/private28|late twin image/.test(JSON.stringify(persisted)), 'late capture discarded and raw fragments never stored')
+  await evaluate(subject, "location.hash = ''")
+  await until(() => has('historie stránky'), 'plain page history restored without a variant')
+  assert(!await has('second image'))
   const addLinks = session => evaluate(session, `document.body.insertAdjacentHTML('beforeend', '<a href="/item">Item</a>'.repeat(251))`)
   await addLinks(subject)
   await inPanel('querySelector("main button").click()')

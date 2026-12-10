@@ -1,3 +1,4 @@
+import { hasUrlVariant } from '../../../extension/protocol.js'
 import { useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { XRayPanel } from '../xray/XRayPanel'
@@ -20,7 +21,7 @@ function subjectOf(tab?: chrome.tabs.Tab): Subject | undefined {
   if (!address) return
   const url = new URL(tab.url)
   if (url.username || url.password) return
-  return { id: tab.id, windowId: tab.windowId, url: tab.url, address: address.href, variant: Boolean(url.search) }
+  return { id: tab.id, windowId: tab.windowId, url: tab.url, address: address.href, variant: hasUrlVariant(url) }
 }
 
 function Panel() {
@@ -146,7 +147,7 @@ function Evidence({ subject, port, valid }: { subject: Subject; port: chrome.run
       const ids = new Set(occurrences.map(o => o.assetId))
       return <article className="widget space-y-3 break-words" key={record.method}>
         <h2 className="font-bold">Overview · {record.method === 'rendered-dom' ? 'DOM' : 'HTML'}</h2>
-        <p>{record.current ? 'Poslední úspěšný sběr' : 'Starší evidence'} · {new Date(d.collectedAt).toLocaleString()}
+        <p>{record.current ? (record.method === 'rendered-dom' && captured === d.collectedAt ? 'Aktuální analýza karty' : 'Poslední uložený sběr · historie stránky') : 'Starší evidence'} · {new Date(d.collectedAt).toLocaleString()}
           {d.reliability === 'partial' && ' · částečná data'}</p>
         {!record.current && <p>Poslední pokus · {record.attempt.outcome === 'failed' ? 'sběr selhal' : 'částečná data'}</p>}
         <p>{d.title}</p>

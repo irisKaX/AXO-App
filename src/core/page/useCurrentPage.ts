@@ -1,3 +1,4 @@
+import { hasUrlVariant } from '../../../extension/protocol.js'
 import { useEffect, useState } from 'react'
 import type { Channel } from '../data/database'
 import type { PageSelection } from '../bridge/bridge'
@@ -31,7 +32,7 @@ export function useCurrentPage(inspecting: boolean, initialTab?: number) {
   const selectedTab = subject?.kind === 'tab' ? tabs.find((tab) => tab.id === subject.tabId) : undefined
   const url = subject?.kind === 'url' ? subject.url : selectedTab?.url ?? ''
 
-  const hasQuery = subject?.kind === 'url' ? Boolean(new URL(subject.url).search) : selectedTab?.hasQuery
+  const hasQuery = subject?.kind === 'url' ? hasUrlVariant(new URL(subject.url)) : selectedTab?.hasQuery
   const data = status.label === 'Connected' && capture && 'data' in capture ? capture.data : undefined
   // Every page read is recorded by the AXO Collector: its evidence, assets and occurrences, or the failed attempt.
   useEffect(() => {
