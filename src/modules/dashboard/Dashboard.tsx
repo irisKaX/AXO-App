@@ -1,7 +1,7 @@
 import { useRef, useState, type PointerEvent } from 'react'
 import { linkTo, type AppPath } from '../../app/routes'
 import { XRayLauncher } from '../xray/XRayLauncher'
-import { nativeApp, type BridgeStatus } from '../../core/bridge/bridge'
+import { nativeApp, type BrowserTab, type BridgeStatus } from '../../core/bridge/bridge'
 import { readPreference, savePreference } from '../../core/data/preferences'
 import type { SearchIndex } from '../../tools/search/siteSearch'
 import { GlobalSearch, Office, QuickTools, quickTools, searchIndexSummary } from './DashboardPanels'
@@ -56,7 +56,8 @@ function Icon({ path }: { path: string }) {
   )
 }
 
-export function Dashboard({ connection, searchIndex, onSearch }: {
+export function Dashboard({ selectedTab, connection, searchIndex, onSearch }: {
+  selectedTab?: BrowserTab
   connection: BridgeStatus
   searchIndex: SearchIndex
   onSearch: (query: string) => void
@@ -192,7 +193,7 @@ export function Dashboard({ connection, searchIndex, onSearch }: {
                   <p>Rozšířený index je v přípravě.</p>
                 </div>
               )}
-              {id === 'xray' && nativeApp && <XRayLauncher />}
+              {id === 'xray' && nativeApp && <XRayLauncher key={selectedTab?.id} tab={selectedTab} />}
               {tool?.detail && (id !== 'xray' || !nativeApp) && (
                 <div className="dashboard-detail space-y-1">
                   <p>{tool.detail}</p>

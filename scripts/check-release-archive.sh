@@ -9,9 +9,16 @@ unzip -tq "$archive"
 cmp extension/manifest.json <(unzip -p "$archive" manifest.json)
 digest=$(sha256sum "$archive" | cut -d' ' -f1)
 echo "$digest  $archive"
-if [[ $tag == v0.6.1 ]]; then
-  # Iris accepted this exact native archive for v0.6.1 in #32 (PR #35, a820e02).
-  echo "c17d3271277cd20e8a91c6a6217c26295f91e927d38adeda52436ee024db18cd  $archive" | sha256sum --check
+pin="scripts/release-pins/$tag.sha256"
+if [[ -f $pin ]]; then
+  approved=$(cat "$pin")
+  [[ $approved =~ ^[0-9a-f]{64}$ ]]
+  echo "$approved  $archive" | sha256sum --check
+elif [[ ${AXO_POLISH_REVIEW:-false} == true && $# == 0 && $tag != v0.6.1 ]]; then
+  echo "Review candidate $tag: archive digest awaits explicit approval."
+else
+  echo "Missing approved release pin: $pin" >&2
+  exit 1
 fi
 
 baseline=$(mktemp -d)

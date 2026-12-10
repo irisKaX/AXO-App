@@ -1346,12 +1346,15 @@ async function checkScreenshots() {
   await openTool(app, 'Obrázky')
   await click('Screenshot')
   assert.equal(await articles(), 0)
+  assert(await evaluate(app, `[...document.querySelectorAll('${activePanel} button:enabled')].some(b => b.textContent === 'Pořídit snímek')`),
+    'header selection enables screenshots before analysis')
   await click('Pořídit snímek')
   await until(async () => {
     const error = await evaluate(app, `document.querySelector('${activePanel} [role=alert]')?.textContent`)
     if (error) throw new Error(error)
     return evaluate(app, 'document.body.textContent.includes("Klikněte na ikonu AXO")')
   }, 'request for activeTab grant')
+  assert.equal((await readDatabase(app, 'axo', ['collections'])).collections.length, 0, 'requesting a screenshot does not collect metadata')
   execFileSync('xdotool', ['search', '--onlyvisible', '--name', 'Screenshot fixture', 'windowfocus'])
   execFileSync('xdotool', ['key', 'alt+shift+s'])
   const [viewportWidth, viewportHeight] = await evaluate(subject, '[innerWidth, innerHeight]')
@@ -1634,6 +1637,9 @@ async function run() {
   await click('b.textContent.trim() === "Choose URL"')
   await until(() => hasText('Fixture /open'), 'automatic tab list')
   await click('b.textContent.includes("Fixture /open")')
+  await until(() => evaluate(app, `document.querySelector('.url-trigger')?.title === ${JSON.stringify(fixture + '/open')}`), 'header selects the fixture')
+  assert(await evaluate(app, 'Boolean(document.querySelector("main > .dashboard"))'), 'native Dashboard retains its route')
+  await header('SEO/GEO')
   await assertNeutral('SEO/GEO')
   assert.deepEqual(await evaluate(app, `Array.from(document.querySelectorAll('${activeSection} [role=tab]'),
     tab => tab.textContent.trim())`), ['Metadata', 'OG', 'Nadpisy', 'Odkazy', 'Strukturovaná data'])
@@ -1647,6 +1653,9 @@ async function run() {
   assert.equal(keyboardTab, 'Strukturovaná data')
   await assertNeutral('SEO/GEO')
   await selectTab('Metadata')
+  const analyze = `[...document.querySelectorAll('${activeSection} [role=tabpanel]:not([hidden]) button:enabled')].find(b => b.textContent === 'Analyzovat')`
+  await until(() => evaluate(app, `Boolean(${analyze})`), 'selected tab awaits explicit analysis')
+  await evaluate(app, `${analyze}.click()`)
   await until(() => hasText('Metadata /open'), 'selected tab metadata')
   assert(await hasText(`Connected · v${manifest.version}`))
   assert(!(await hasText('Open Graph (')))
@@ -3282,7 +3291,12 @@ async function checkXray(app, panelView) {
   const panel = expr => evaluate(app, `${panelView}.document.${expr}`)
   const panelText = () => panel('body.textContent')
   const panelButton = label => evaluate(app, `[...${panelView}.document.querySelectorAll('button')].find(b=>b.textContent===${JSON.stringify(label)}).click()`)
-  await until(async () => (await panelText()).includes('/xray-fixture') && (await panelText()).includes('Povolit přístup'), 'fixture requires permission')
+  await call('Page.bringToFront', {}, target)
+  execFileSync('xdotool', ['key', 'alt+shift+p'])
+  await until(async () => {
+    const text = await evaluate(app, `${panelView}?.document.body?.textContent ?? ''`)
+    return text.includes('/xray-fixture') && text.includes('Povolit přístup')
+  }, 'fixture requires permission')
   await panel('querySelector("[data-access] button").click()')
   await (await accessPage(bridgeId)).choose('session')
   await answerChromeDialog(true)
@@ -3415,12 +3429,11 @@ async function checkXray(app, panelView) {
   await call('Browser.grantPermissions', {origin:await evaluate(app,'location.origin'), permissions:['clipboardReadWrite','clipboardSanitizedWrite']})
   assert.equal(await settle(app,'navigator.clipboard.readText()'),'a4321','copied real asset ID')
   await trustedClick(app, `[...document.querySelectorAll('.dashboard button')].find(b=>b.textContent==='Spustit X-Ray')`)
-  await until(() => evaluate(app, `!!document.querySelector('dialog[aria-label="Vybrat kartu pro X-Ray"][open]')`),'Dashboard tab chooser')
-  const targetButton = `[...document.querySelectorAll('dialog[open] button')].find(b=>b.textContent.includes('/xray-fixture'))`
-  try {
-    await until(() => evaluate(app, `Boolean(${targetButton})`),'chosen fixture in Dashboard list')
-    await trustedClick(app, targetButton)
-  } catch (e) { throw new Error(e.message + ' · ' + await evaluate(app,"document.querySelector('dialog[open]')?.innerText")) }
+  await until(() => evaluate(app, `!!document.querySelector('[aria-labelledby=url-picker-title][open]')`), 'X-Ray without a target opens the header picker')
+  const targetButton = `[...document.querySelectorAll('.url-dialog[open] button')].find(b=>b.textContent.includes('/xray-fixture'))`
+  await until(() => evaluate(app, `Boolean(${targetButton})`),'target tab in header')
+  await trustedClick(app, targetButton)
+  await trustedClick(app, `[...document.querySelectorAll('.dashboard button')].find(b=>b.textContent==='Spustit X-Ray')`)
   await until(shown,'Dashboard launches on chosen tab')
   await inOverlay("Array.from(root.querySelectorAll('button')).find(b=>b.textContent==='Vypnout').click()")
   await until(async () => !await shown(),'toolbar off')
@@ -3588,14 +3601,14 @@ async function checkSidePanel() {
   }, 'Chrome window shows the panel subject')
   execFileSync('xdotool', ['key', 'alt+shift+p'])
   // The docked panel is an extension view, not necessarily a discoverable CDP page target.
-  const panelView = "chrome.extension.getViews().find(view => view.location.pathname === '/app/panel.html')"
+  const panelView = "chrome.extension.getViews().find(view => view.location.pathname === '/app/panel.html' && !view.document.hidden)"
   try {
     await until(() => evaluate(app, `Boolean(${panelView})`), 'native Side Panel opened via shortcut')
   } catch (error) {
     throw new Error(`${error.message}; commands ${JSON.stringify(await settle(app, 'chrome.commands.getAll()'))}; contexts ${JSON.stringify(await settle(app, 'chrome.runtime.getContexts({}).then(list => list.map(c => c.contextType))'))}`)
   }
   const inPanel = expression => evaluate(app, `${panelView}.document.${expression}`)
-  const has = text => inPanel(`body?.textContent.includes(${JSON.stringify(text)})`)
+  const has = text => evaluate(app, `${panelView}?.document.body?.textContent.includes(${JSON.stringify(text)})`)
   try {
     await until(() => has('Povolit přístup'), 'panel requests site permission')
   } catch (error) { throw new Error(error.message + ' · ' + await inPanel('body.innerText')) }
@@ -3682,7 +3695,7 @@ async function checkSidePanel() {
     await evaluate(session, `document.images[0].alt = ${JSON.stringify(marker)};
       location.hash = ${JSON.stringify(hash)}`)
     await until(() => has('zatím není dostupná evidence'), 'fragment has no attributable snapshot: ' + marker)
-    assert(!await has('Images ·'), 'no previous image list before an explicit capture')
+    assert.equal(await has('Images ·'), false, 'no previous image list before an explicit capture')
   }
   await hashView(subject, 'one-private28', 'first image')
   await inPanel('querySelector("main button").click()')
@@ -3690,8 +3703,16 @@ async function checkSidePanel() {
   await hashView(subject, 'two-private28', 'second image')
   await inPanel('querySelector("main button").click()')
   await until(() => has('second image'), 'second fragment capture')
-  assert(!await has('first image'))
+  assert.equal(await has('first image'), false)
   const twin = await newPage(fixture + '/open#two-private28')
+  await call('Page.bringToFront', {}, twin)
+  assert.equal(await settle(app, `chrome.tabs.query({active:true,currentWindow:true}).then(async ([tab]) =>
+    (await chrome.sidePanel.getOptions({tabId:tab.id})).path ?? '')`), '', 'new tab has no configured panel')
+  await until(() => evaluate(app, `!${panelView}`), 'panel hidden on an unrelated tab')
+  await call('Page.bringToFront', {}, subject)
+  await until(() => evaluate(app, `Boolean(${panelView})`), 'panel restored on return without the shortcut')
+  await call('Page.bringToFront', {}, twin)
+  execFileSync('xdotool', ['key', 'alt+shift+p'])
   await until(() => has('zatím není dostupná evidence'), 'same URL in a second tab requires its own capture')
   await evaluate(twin, "document.images[0].alt = 'late twin image'")
   // Hold a real response at its active-tab check. Release it after the second tab has navigated away.
@@ -3717,7 +3738,7 @@ async function checkSidePanel() {
   assert(!/private28|late twin image/.test(JSON.stringify(persisted)), 'late capture discarded and raw fragments never stored')
   await evaluate(subject, "location.hash = ''")
   await until(() => has('historie stránky'), 'plain page history restored without a variant')
-  assert(!await has('second image'))
+  assert.equal(await has('second image'), false)
   const addLinks = session => evaluate(session, `document.body.insertAdjacentHTML('beforeend', '<a href="/item">Item</a>'.repeat(251))`)
   await addLinks(subject)
   await inPanel('querySelector("main button").click()')
@@ -3726,10 +3747,14 @@ async function checkSidePanel() {
   assert(await has('Images · 5'))
   assert(await has('Výskyty obrázků pro tento sběr nejsou dostupné.'))
   assert(await has('Seznam assetů pro tento sběr není dostupný.'))
-  assert(!await has('Assets ·'))
+  assert.equal(await has('Assets ·'), false)
   const other = await newPage(fixture + '/changed')
-  await until(() => has(fixture + '/changed'), 'panel follows active tab')
-  assert(!await has('Rendered heading /open'))
+  await call('Page.bringToFront', {}, other)
+  assert.equal(await settle(app, `chrome.tabs.query({active:true,currentWindow:true}).then(async ([tab]) =>
+    (await chrome.sidePanel.getOptions({tabId:tab.id})).path ?? '')`), '', 'new tab has no configured panel')
+  execFileSync('xdotool', ['key', 'alt+shift+p'])
+  await until(() => has(fixture + '/changed'), 'explicit panel for second tab')
+  assert.equal(await has('Rendered heading /open'), false)
   await addLinks(other)
   await until(() => has('Obnovit z karty'), 'second tab ready')
   await inPanel('querySelector("main button").click()')
@@ -3738,11 +3763,11 @@ async function checkSidePanel() {
   await until(() => has('Rendered heading /open'), 'stored evidence on return')
   await call('Page.navigate', { url: fixture + '/manual' }, subject)
   await until(() => has(fixture + '/manual'), 'panel follows navigation')
-  assert(!await has('Rendered heading /open'))
+  assert.equal(await has('Rendered heading /open'), false)
   await checkPanelRelevance(app, subject, has, inPanel)
   await settle(app, "chrome.permissions.remove({ origins: ['http://127.0.0.1/*'] })")
   await until(() => has('Povolit přístup'), 'panel observed permission removal')
-  assert(!await has('Obnovit z karty'))
+  assert.equal(await has('Obnovit z karty'), false)
   await until(async () => (await inspectorText()).includes('Povolit přístup'), 'Inspector observes permission removal')
   assert(await evaluate(inspector, `document.querySelector('[aria-label="Page Inspector"] header button').disabled`))
   await checkXray(app, panelView)

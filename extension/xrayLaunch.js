@@ -1,3 +1,4 @@
+import { openTabPanel, panelTabId } from './tabPanel.js'
 import { accessLost, accessState, onAccessRemoved } from './siteAccess.js'
 import { patternCovers } from './protocol.js'
 
@@ -21,21 +22,22 @@ export function installXrayLaunch(trusted, pageUrl) {
     if ((change.url || change.status === 'loading') && intents.get(tab.windowId)?.id === id) intents.delete(tab.windowId)
   })
   chrome.commands.onCommand.addListener((command, tab) => {
-    if (command === 'start-xray' && tab && !tab.incognito && pageUrl(tab.url)) {
-      void chrome.sidePanel.open({windowId:tab.windowId}).then(() => arm(tab)).catch(() => {})
+    if (command === 'start-xray' && tab?.id !== undefined && !tab.incognito && pageUrl(tab.url)) {
+      void openTabPanel(tab.id).then(() => arm(tab)).catch(() => {})
     }
   })
   chrome.runtime.onMessage.addListener((m, sender, reply) => {
     if (!trusted(sender) || !m || typeof m !== 'object') return
     if (m.type === 'AXO_XRAY_LAUNCH' && sender.tab && Number.isInteger(m.id)) {
       chrome.tabs.get(m.id).then(async tab => {
-        if (tab.windowId !== sender.tab?.windowId || tab.url !== m.url) return false
+        if (tab.windowId !== m.windowId || tab.url !== m.url || tab.incognito || tab.pendingUrl || !pageUrl(tab.url)) return false
+        await chrome.windows.update(tab.windowId, { focused: true })
         await arm(tab)
         return true
       }).then(reply, () => reply(false))
       return true
     }
-    if (m.type === 'AXO_XRAY_TAKE' && !sender.tab) {
+    if (m.type === 'AXO_XRAY_TAKE' && !sender.tab && panelTabId(sender.url) === m.id) {
       const intent = intents.get(m.windowId)
       const match = intent && intent.id === m.id && intent.url === m.url && intent.expires > Date.now()
       if (match) intents.delete(m.windowId)
@@ -57,7 +59,7 @@ export function installXrayLaunch(trusted, pageUrl) {
     }
     port.onDisconnect.addListener(() => { closed = true; unwatch() })
     port.onMessage.addListener(async m => {
-      if (started || !Number.isInteger(m.id) || !pageUrl(m.url)) return close()
+      if (started || panelTabId(port.sender?.url) !== m.id || !Number.isInteger(m.id) || !pageUrl(m.url)) return close()
       started = true
       address = m.url
       const valid = async () => {
