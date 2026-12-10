@@ -2,15 +2,21 @@
 GitHub is the canonical shared memory. Work from Mac, work PC or phone whenever convenient. No daily start time, shift or fixed sequence of clock hours.
 
 ## Roles
-Iris approves scope, product decisions and user acceptance. Codex implements and runs relevant automated checks. Claude handles difficult architecture and targeted independent review where warranted by risk. ChatGPT coordinates, monitors and maintains main documentation. Dot is optional for supplementary QA/research only; its report or automatic activation is never a mandatory acceptance or release gate. Do not duplicate the hourly tracker or wait for Dot. Required functional, security and data-integrity verification remains unchanged.
+Iris approves coherent work packages, material product/risk decisions, user acceptance and explicitly authorized merges/publication. Codex and Claude both implement and test. Prefer Codex for frontend, browser interactions and routine fixes; Claude for architecture, Collector, asset identity and complex data logic. Assign flexibly by complexity, risk and reported capacity, not a 50/50 quota. Either can independently review the other's work when risk warrants it. ChatGPT coordinates, monitors and maintains main documentation. Dot is optional for supplementary QA/research only; its report or automatic activation is never a mandatory acceptance or release gate. Do not duplicate the hourly tracker or wait for Dot. Required functional, security and data-integrity verification remains unchanged.
 
 ## Task lifecycle
-1. Read PROJECT_STATE.md on main and live issue. Confirm branch, dependency and owner.
-2. Claim work in an issue comment (agent, scope, branch, expected files). If already claimed, do not edit overlapping files; coordinate first.
+1. Read AGENTS.md, PROJECT_STATE.md on main and live issue. Confirm approved package, user-visible acceptance criteria, branch, dependency, owner and non-overlapping file/contract boundaries. ChatGPT tracks planned, handed off and actually claimed separately.
+2. Claim work in an issue comment (agent, scope, branch, expected files). Independent tasks within the approved package may run concurrently. If shared files/contracts overlap, sequence those changes or agree an interface before editing. A GitHub request/comment does not itself launch an agent.
 3. Work on a task-specific branch based on the current integration branch named in PROJECT_STATE.md (currently axo-0.3); use separate worktrees locally if needed. Never work on main application code. Do not reset another agent's uncommitted changes.
-4. Verify with existing relevant checks. Report exact commands and results, including skipped checks. Avoid broad audits and new frameworks.
+4. Verify with existing relevant checks and user-facing scenarios. Report exact commands and results, including skipped checks. Fix ordinary in-scope findings without separate approval per commit. Avoid broad audits, duplicate builds and new frameworks. Keep existing CI/release gates; run complete required integration/release verification at the appropriate boundary. Do not retry repeatedly merely to obtain a green result.
 5. Push branch, open PR against the current integration branch if appropriate, post handoff on issue. No auto-merge or production switch.
-6. Review only changed code and affected behavior; Iris accepts when required. Mark done only with evidence. Stop at task boundary.
+6. Review changed code and affected behavior only. Independent review is required for material security, permissions, data integrity, migration, release-gate or shared-contract risk; low-risk changes need not receive a duplicate agent review. Provide a consolidated package handoff and a single practical user acceptance where feasible. Mark done only with evidence; stop at package boundary or material blocker.
+
+## Decisions and release gates (approved 2026-12-10)
+- Approval of a package covers ordinary implementation, diagnosis, targeted tests and in-scope fixes; no micro-approval per commit. It does not grant authorization for a new stage, scope expansion, sensitive permissions, destructive actions, merge without explicit authorization, or publication. Explicit package-level merge authorization may cover named integration PRs if conditions are satisfied; do not infer it from approval of scope.
+- P0 urgent containment and escalation; P1 release blocker; P2 assess actual user/security/data impact; P3 package-level UX work; P4 backlog. Document nonblocking debt in the existing issue and report it together; never hide a material unknown or failed required check.
+- Release acceptance remains tied to the exact candidate and approved archive hash, required native verification, data preservation, update and rollback, and explicit Iris authorization for main merge/publication. A changed artifact requires renewed acceptance; do not weaken gates.
+- For Polish & Fixes after v0.6.1 release, propose one package using #29 (Codex UX/context), #30 and #32 (Claude data identity/scope, subject to capacity), coordinated shared contracts and one integrated practical test. Do not start before explicit package approval. Keep later Web Brain work out of this scope.
 
 ## Handoff format (issue comment)
 Status: in progress / blocked / ready for review / accepted.
