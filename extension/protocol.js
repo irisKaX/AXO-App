@@ -2,6 +2,12 @@
 // The service worker validates every message from the app with parseAppMessage; AXO imports the
 // same types (TypeScript reads this JSDoc), so both sides change together. No Chrome APIs here.
 
+/** Query and fragment can both select a different document view. Only this bit leaves the tab.
+ * @param {{search: string, hash: string}} url */
+export function hasUrlVariant(url) {
+  return Boolean(url.search || url.hash)
+}
+
 export const PROTOCOL = 2
 export const PORT_NAME = 'AXO_DATA_V2'
 /** Hosted preview of AXO (GitHub Pages). */
@@ -60,7 +66,7 @@ export const CAPABILITIES = Object.freeze(['metadata', 'tabs', 'images', 'screen
  *   offerCards?: OfferCard[], structuredMarkup: { type: string, property: string, value: string }[],
  *   truncated: boolean,
  * }} PageMetadata
- * `url` has no query or fragment; `hasQuery` (Data Bridge 0.5.1 and newer) says whether the page had a query.
+ * `url` has no query or fragment; `hasQuery` (Data Bridge 0.5.1 and newer) is the historical wire name for a variant (query, or fragment since #28).
  * `offerCards` is absent in Data Bridge 0.4.7 and older.
  */
 /**

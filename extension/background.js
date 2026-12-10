@@ -1,3 +1,4 @@
+import { hasUrlVariant } from './protocol.js'
 import { attachColorPicker, grantColorPicker } from './colorPicker.js'
 import { installXrayLaunch } from './xrayLaunch.js'
 import { attachScreenshots, grantScreenshot } from './screenshots.js'
@@ -86,7 +87,7 @@ function availableTab(tab) {
   if (tab.id === undefined || tab.incognito || temporaryTabs.has(tab.id)) return
   const url = pageUrl(tab.pendingUrl || tab.url)
   if (!url) return
-  const hasQuery = Boolean(url.search)
+  const hasQuery = hasUrlVariant(url)
   url.search = ''
   url.hash = ''
   return { id: tab.id, title: tab.title?.slice(0, 512) ?? '', url: url.href, hasQuery }

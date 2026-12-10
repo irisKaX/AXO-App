@@ -1,3 +1,4 @@
+import { hasUrlVariant } from './protocol.js'
 import { altDiagnostics, canonicalOf, countLink, documentDiagnostics, hasImageSource, headingName, robotsContent, trackAreas } from '../src/core/collector/diagnostics'
 import { componentsOf } from '../src/core/domains/inspect'
 import { adapterFor } from '../src/core/domains'
@@ -384,7 +385,7 @@ export async function collectMetadata(expectedUrl, bindings) {
     url: httpUrl(location.href),
     // The query is removed from url; this only says whether one existed, so pages that differ only by
     // their query are known to share one url without revealing the query itself.
-    hasQuery: location.search.length > 1,
+    hasQuery: hasUrlVariant(location),
     title: measure('title', () => text(document.title)),
     metaTitle: meta('title') || text(document.title),
     description: measure('description', () => meta('description')),

@@ -1,3 +1,4 @@
+import { hasUrlVariant } from '../../../extension/protocol.js'
 import type { PageMetadata } from '../bridge/bridge'
 import type { FetchedPage } from '../bridge/sitePages'
 import { applyPageAssets, pageAddress } from '../data/assets'
@@ -142,9 +143,7 @@ export async function collectRendered(data: PageMetadata, capturedAt: number) {
 export async function recordFailure(address: string, method: CollectionMethod, error: string, at = Date.now(), channels?: Channel[]) {
   const page = pageAddress(address)
   if (!page) return
-  let query = false
-  try { query = new URL(address).search.length > 1 } catch { /* pageAddress accepted it */ }
-  const marked = channels ?? [query ? 'variant' : 'page']
+  const marked = channels ?? [hasUrlVariant(new URL(address)) ? 'variant' : 'page']
   const db = await database()
   await db.transaction('rw', db.collections, async () => {
     for (const channel of marked) {
@@ -190,7 +189,7 @@ export async function collectServed(url: string, origin: StoredPage['origin'], o
   }
 
   const page = pageAddress(url)
-  const channel: Channel = new URL(url).search.length > 1 ? 'variant' : 'page'
+  const channel: Channel = hasUrlVariant(new URL(url)) ? 'variant' : 'page'
   const db = await database()
   return db.transaction('rw', db.pages, db.collections, async () => {
     const previous = await db.pages.get(url)
