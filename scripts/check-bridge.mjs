@@ -851,6 +851,29 @@ async function trustedClick(session, expression) {
   }
 }
 
+// Exercise the hosted fallback without accessing the system picker or clipboard.
+async function checkMacColorHistory() {
+  const app = await newTab(true)
+  await call('Page.enable', {}, app)
+  await call('Page.addScriptToEvaluateOnNewDocument', { source: `
+    Object.defineProperty(navigator, 'platform', { value: 'MacIntel' })
+    window.nativePickerReads = 0
+    Object.defineProperty(window, 'EyeDropper', { get() { window.nativePickerReads++; throw Error('unexpected picker') } })
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText: async value => { window.copiedColor = value } } })
+    localStorage.setItem('axo.color-picker.history', JSON.stringify(['#114477']))
+  ` }, app)
+  await call('Page.navigate', { url: appUrl }, app)
+  const trigger = 'button[aria-label="Color Picker"]'
+  const swatch = 'button[aria-label="Zkopírovat #114477"]'
+  await until(() => evaluate(app, `Boolean(document.querySelector('${trigger}'))`), 'Mac color history trigger')
+  assert.equal(await evaluate(app, 'window.nativePickerReads'), 0)
+  await evaluate(app, `document.querySelector('${trigger}').click()`)
+  await until(() => evaluate(app, `Boolean(document.querySelector('.color-picker-panel:not([hidden]) ${swatch}'))`), 'saved Mac color')
+  await evaluate(app, `document.querySelector('${swatch}').click()`)
+  assert.equal(await evaluate(app, 'window.copiedColor'), '#114477')
+  assert.equal(await evaluate(app, 'window.nativePickerReads'), 0)
+}
+
 async function checkColorPicker() {
   const app = await newPage(appUrl, true)
   const { targetInfo: { targetId: appTarget } } = await call('Target.getTargetInfo', {}, app)
@@ -1020,6 +1043,12 @@ async function checkColorPickerOnTab() {
   await until(async () => (await text()).includes('Přepněte na cílovou kartu'), 'header armed without native lock')
   await switchTab()
   await until(promptOpen, 'non-modal control on the target tab')
+  await evaluate(target, "history.replaceState(null, '', location.pathname + location.search + '#color-check')")
+  await until(async () => !await promptOpen(), 'same-document navigation removes the old picker')
+  await focusApp()
+  await arm()
+  await switchTab()
+  await until(promptOpen, 'fresh picker after URL change')
   wheel()
   await until(async () => await scrollY() > 0, 'native wheel scrolled with the control open')
   await delay(350)
@@ -3804,6 +3833,7 @@ try {
   const checks = async () => {
     if (process.env.AXO_RC_STAGE) return checkReleaseProfile({ root: process.env.AXO_RC_ROOT, stage: process.env.AXO_RC_STAGE,
       nativeUrl, bridgeId, version: manifest.version, trustedClick, newTab, newPage, call, evaluate, settle, until, allowSite, readDatabase })
+    if (process.env.AXO_COLOR_SAFE_ONLY) return checkMacColorHistory()
     if (process.env.AXO_PREFLIGHT_ONLY) return checkPreflightRules(await newPage('about:blank'))
     if (process.env.AXO_PANEL_ONLY) return checkSidePanel()
     if (process.env.AXO_CORE_ONLY) {
@@ -3817,6 +3847,7 @@ try {
     if (process.env.AXO_PUBLIC_IDS) return checkPublicIdentifiers()
     if (process.env.AXO_SCREENSHOT_ONLY) {
       await checkScreenshots()
+      await checkMacColorHistory()
       await checkColorPicker()
       await checkSiteAccess()
       return checkColorPickerOnTab()

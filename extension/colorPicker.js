@@ -1,3 +1,4 @@
+import { macColorPickerDisabled, macColorPickerMessage } from './colorPickerPlatform.js'
 import { parseAppMessage } from './protocol.js'
 import { missingAccess } from './siteAccess.js'
 /** @typedef {{id: string, hex: string, at: number, copied: boolean}} PickedColor */
@@ -35,7 +36,6 @@ function record(hex, copied) {
  * @param {string} expectedUrl @param {string} id @param {'pick' | 'confirm' | 'cancel'} mode
  */
 async function sampleInPage(expectedUrl, id, mode) {
-  if (location.href !== expectedUrl) return null
   const page = /** @type {typeof globalThis & {
     axoColorPicker?: {id: string, controller: AbortController},
     EyeDropper?: new () => {open(options: {signal: AbortSignal}): Promise<{sRGBHex: string}>}
@@ -44,6 +44,7 @@ async function sampleInPage(expectedUrl, id, mode) {
     if (page.axoColorPicker?.id === id) page.axoColorPicker.controller.abort()
     return null
   }
+  if (location.href !== expectedUrl) return null
   if (!page.EyeDropper) return { error: 'Chrome na této stránce nepovoluje nativní pipetu.' }
 
   page.axoColorPicker?.controller.abort()
@@ -240,7 +241,7 @@ chrome.tabs.onRemoved.addListener((tabId) => {
 })
 
 chrome.commands.onCommand.addListener((command, tab) => {
-  if (command !== 'pick-color' || tab?.id === undefined || tab.incognito) return
+  if (macColorPickerDisabled || command !== 'pick-color' || tab?.id === undefined || tab.incognito) return
   stop()
   const session = { windowId: tab.windowId, timer: setTimeout(() => stop(), 25000), revision: 0 }
   selection = session
@@ -262,6 +263,10 @@ export function attachColorPicker(port) {
     }
     if (message.type === 'AXO_COLOR_CANCEL' && selection?.owner === port) stop()
     if (message.type === 'AXO_COLOR_ARM' && port.sender?.tab?.id !== undefined) {
+      if (macColorPickerDisabled) {
+        send(port, { type: 'AXO_COLOR_STATE', state: 'idle', message: macColorPickerMessage })
+        return
+      }
       stop()
       const tab = port.sender.tab
       selection = { owner: port, windowId: tab.windowId, appTabId: tab.id,
