@@ -6,8 +6,10 @@ const grants = new Map()
 let busy = false
 let lastFrame = 0
 
-/** The capture waited for the user's click on AXO in the target tab and the user left that tab. */
-const leftWaiting = 'Snímání bylo zrušeno: na cílové kartě je nejdřív potřeba kliknout na ikonu AXO v liště prohlížeče nebo stisknout Alt + Shift + S.'
+/** The gesture Chrome accepts for activeTab; the shortcut is the user's own assignment of the AXO action. */
+const gesture = 'klikněte na ikonu AXO v liště prohlížeče nebo použijte zkratku rozšíření AXO (výchozí Alt + Shift + S, na Macu ⌥ Option + Shift + S).'
+/** The capture waited for that gesture in the target tab and the user left that tab. */
+const leftWaiting = 'Snímání bylo zrušeno: na cílové kartě je nejdřív potřeba potvrdit snímek – ' + gesture
 
 /** @param {chrome.tabs.Tab} tab */
 export function grantScreenshot(tab) {
@@ -152,22 +154,34 @@ async function capture(source, workspaceId, workspaceWindow, mode, selector, con
       // The page notice needs access to the site; without it only the badge shows.
       waiting = true
       void chrome.action.setBadgeText({ tabId, text: '!' }).catch(() => {})
-      void page({ kind: 'prompt' }).catch(() => {})
+      const shown = page({ kind: 'prompt', message: gesture[0].toUpperCase() + gesture.slice(1) }).then(() => true, () => false)
+      /** @type {Promise<boolean> | undefined} */
+      let cleared
+      // Removes the badge and, once it was shown, the notice: resolves true when the page painted without it.
       function clear() {
-        waiting = false
-        signal.removeEventListener('abort', abort)
-        grants.delete(targetId)
-        void chrome.action.setBadgeText({ tabId, text: '' }).catch(() => {})
-        // The notice leaves the page before the first frame is taken.
-        return page({ kind: 'cancel' }).catch(() => {}).then(() => delay(100))
+        cleared ??= (async () => {
+          waiting = false
+          grants.delete(targetId)
+          void chrome.action.setBadgeText({ tabId, text: '' }).catch(() => {})
+          return !await shown || page({ kind: 'cancel' }).then(() => true, () => false)
+        })()
+        return cleared
       }
       function abort() {
         void clear()
         reject(signal.reason)
       }
-      grants.set(targetId, () => { void clear().then(() => resolve(undefined)) })
+      grants.set(targetId, () => {
+        void clear().then((removed) => {
+          // A cancellation while the notice was removed wins (abort already rejected).
+          if (signal.aborted) return
+          signal.removeEventListener('abort', abort)
+          if (removed) resolve(undefined)
+          else reject(new Error('Upozornění AXO se nepodařilo odstranit ze stránky. Zkuste snímek znovu.'))
+        })
+      })
       signal.addEventListener('abort', abort, { once: true })
-      send({ type: 'AXO_SCREENSHOT_STATUS', message: 'Klikněte na ikonu AXO v liště prohlížeče nebo stiskněte Alt + Shift + S.' })
+      send({ type: 'AXO_SCREENSHOT_STATUS', message: gesture[0].toUpperCase() + gesture.slice(1) })
     })
   }
 
@@ -226,6 +240,7 @@ async function capture(source, workspaceId, workspaceWindow, mode, selector, con
     } catch (failure) {
       if (!(failure instanceof Error) || !failure.message.includes('activeTab')) throw failure
       await waitForGrant()
+      signal.throwIfAborted()
       if (mode === 'viewport') first = await frame()
     }
     send({ type: 'AXO_SCREENSHOT_STATUS', message: 'Pořizování snímku…' })
@@ -235,6 +250,8 @@ async function capture(source, workspaceId, workspaceWindow, mode, selector, con
     }
 
     initial = await page({ kind: 'inspect', selector })
+    // A cancellation during the read must not open the selection layer afterwards.
+    signal.throwIfAborted()
     if (!initial) throw new Error('Stránka se změnila.')
     let area = initial.rect
     if (mode === 'full') {

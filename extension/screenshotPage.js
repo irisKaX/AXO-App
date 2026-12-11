@@ -4,27 +4,35 @@
  * Runs in the selected tab's isolated world. The expected address protects
  * against navigation between a tabs API check and script execution.
  * @param {string} expectedUrl
- * @param {{kind: 'inspect' | 'scroll' | 'restore' | 'select' | 'cancel' | 'prompt', selector?: string, mode?: string, x?: number, y?: number, hideFixed?: boolean}} command
+ * @param {{kind: 'inspect' | 'scroll' | 'restore' | 'select' | 'cancel' | 'prompt', message?: string, selector?: string, mode?: string, x?: number, y?: number, hideFixed?: boolean}} command
  */
 export async function screenshotPage(expectedUrl, command) {
-  if (location.href !== expectedUrl) return null
   const root = document.documentElement
   const state = /** @type {typeof globalThis & { axoPick?: () => void; axoHidden?: Map<HTMLElement, [string, string]> }} */ (globalThis)
 
+  // Removing AXO's own notice or selection layer needs no address check: a same-document URL change
+  // must not leave it behind. Resolves once the page has painted without it.
   if (command.kind === 'cancel') {
-    state.axoPick?.()
+    if (!state.axoPick) return null
+    state.axoPick()
+    await new Promise((resolve) => {
+      setTimeout(resolve, 150)
+      requestAnimationFrame(() => requestAnimationFrame(resolve))
+    })
     return null
   }
+  if (location.href !== expectedUrl) return null
   if (command.kind === 'prompt') {
-    // Chrome allows the capture only after the user's click on AXO in this tab; say so where the user is.
+    // Chrome allows the capture only after the user's gesture on AXO in this tab; say so where the user is.
     state.axoPick?.()
     const help = document.createElement('div')
+    help.dataset.axoScreenshotPrompt = ''
     Object.assign(help.style, {
       position: 'fixed', top: '8px', left: '50%', transform: 'translateX(-50%)', zIndex: '2147483647',
       pointerEvents: 'none', background: '#171717', color: '#fff', padding: '7px 12px', borderRadius: '4px',
       font: '14px system-ui',
     })
-    help.textContent = 'Snímek AXO: klikněte na ikonu AXO v liště prohlížeče nebo stiskněte Alt + Shift + S.'
+    help.textContent = 'Snímek AXO: ' + command.message
     root.append(help)
     const remove = () => { help.remove(); if (state.axoPick === remove) delete state.axoPick }
     state.axoPick = remove
