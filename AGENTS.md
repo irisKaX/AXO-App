@@ -37,3 +37,7 @@ Použij odpovídající sdílený skill v `.agents/skills/axo-*/SKILL.md` (Claud
 - P0 řeš urgentně a izoluj dopad; P1 blokuje vydání; P2 posuzuj podle dopadu na funkčnost a integritu (blokující řeš před vydáním, ostatní transparentně eviduj); P3 řeš v balíku, P4 v backlogu. P0/P1 nezakládají oprávnění k neautorizovaným zásahům.
 - Review podle rizika: nezávislé cílené review u změn oprávnění, ochrany dat, migrace, release gates, sdílených datových kontraktů a závažných regresí; u drobných nízkorizikových změn stačí doložené relevantní testy a PM kontrola. Žádné oslabení existujících CI či release kontrol. Cílené testy během práce, kompletní relevantní CI při integraci/vydání; stejný výsledek znovu neověřuj bez změny nebo důvodu. Opakované FAIL vyšetři, nečekej na náhodný PASS.
 - ChatGPT rozlišuje připravené zadání, předání a potvrzené převzetí agentem. Komentář na GitHubu sám o sobě agenta nespouští. Šetři Claudeovy limity krátkými úkoly s vysokým přínosem a bez duplicitních kontrol.
+
+## Oddělení vývoje a uživatelských nálezů (schváleno Iris 10. 12. 2026)
+- Pevný rozsah balíku #37; nové neblokující UX připomínky eviduj v následném User Experience Polish, nikoli jako automatické rozšíření. P0/P1 a skutečně blokující P2 eskaluj. Další UX balík ohraničit a samostatně schválit před 0.4.
+- Po spuštění CI agent předá SHA, odkazy, aktuální stav a ukončí relaci. PM kontroluje výsledky, agent nečeká uvnitř relace. Povinné kontroly zůstávají. Jeden integrovaný praktický test na balík.

@@ -31,7 +31,7 @@ Decision needed from Iris (if any):
 Always read AGENTS.md, PROJECT_STATE.md and assigned issue; load PRODUCT_VISION.md, DECISIONS.md, ROADMAP.md and architecture audit only for relevant questions. Use diffs and targeted source reads, not whole repository dumps. No repeated broad audits. Keep handoffs short. A new chat can resume from GitHub without replaying prior conversations. Do not store credentials or internal company content in this public repository.
 
 ## Cloud setup
-Use Codex Cloud with irisKaX/AXO-App, select the current integration branch from PROJECT_STATE.md as base (currently axo-0.3), use existing package scripts and dependency lockfile. Claude can use its connected GitHub environment or separate local worktree. Check actual connectivity and permissions on both computers; do not bypass employer controls. Cloud tasks may not exercise native extension APIs; distinguish preview tests from actual Chrome tests.
+Use Codex Cloud with irisKaX/AXO-App, select the current integration branch from PROJECT_STATE.md as base (currently axo-0.3-polish), use existing package scripts and dependency lockfile. Claude can use its connected GitHub environment or separate local worktree. Check actual connectivity and permissions on both computers; do not bypass employer controls. Cloud tasks may not exercise native extension APIs; distinguish preview tests from actual Chrome tests.
 
 ## Release candidates after v0.6.1
 
