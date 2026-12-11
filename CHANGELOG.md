@@ -1,5 +1,11 @@
 # AXO Changelog
 
+## 0.3 – 11. 12. 2026 (nativní rozšíření 0.6.2, Polish & Fixes)
+- #29 / PR #38: centrální kontext URL/karty, návaznost analytických modulů, Side Panel v kontextu karty, oprava screenshot kontextu. Release gates zachovány, historický pin oddělen od nového schváleného kandidáta.
+- #30 / PR #39: doložené CMS identity, sjednocení souhrnného počtu Assets; širší pokrytí mimo testovanou evidenci neověřeno. PR #40: oprava kolizí názvů modulů na macOS a cílená stabilizace X-Ray testu.
+- Integrační commit `cac167c`, [CI PASS](https://github.com/irisKaX/AXO-App/actions/runs/48606315476), [Iris praktické převzetí 6/6 PASS](https://github.com/irisKaX/AXO-App/issues/37#issuecomment-7616815388). [PR #41](https://github.com/irisKaX/AXO-App/pull/41) merge `9fbcc4f`, [finální PR CI PASS](https://github.com/irisKaX/AXO-App/actions/runs/48768241736), [publikace PASS](https://github.com/irisKaX/AXO-App/actions/runs/48768722174). [v0.6.2](https://github.com/irisKaX/AXO-App/releases/tag/v0.6.2) vydáno; ZIP 240997 B, SHA-256 `f8402842a6b7537f806af81ec1787f430b95b51bfdace5909ebdc4c9c3216ef4` ověřil Codex po stažení publikovaného souboru ([report](https://github.com/irisKaX/AXO-App/issues/37#issuecomment-7618459780)). PM soubor samostatně nepřepočítal.
+- První Pages deploy selhal, [následný deploy a verify-pages PASS](https://github.com/irisKaX/AXO-App/actions/runs/48769104483). Trvalejší oprava workflow [PR #43](https://github.com/irisKaX/AXO-App/pull/43) ještě není integrována; nemění nativní vydání. Polish & Fixes 2 a Web Brain nezahájeny.
+
 ## 0.3 – 10. 12. 2026 (nativní rozšíření 0.6.1)
 - #22 Preflight: pravidla předpublikační kontroly nad společným Collectorem, profily CMS Preview/Live Web, O2 Rules, důkazy a čtyři stavy výsledků. Sedm nálezů opraveno, CI a Claude re-review PASS (`2ea3f31`); převzato Iris 9. 12. 2026, PR #23 merge do axo-0.3 (`1657198`). L1–L4 a omezení viz #22.
 - #20 X-Ray: nativní inspekce živého DOM, pět vrstev a detail v Side Panelu nad společným Collectorem. Všech pět původních nálezů opraveno, CI a [Claude re-review PASS](https://github.com/irisKaX/AXO-App/issues/20#issuecomment-7549538728) (`0286ee9`); Iris převzala 9. 12. 2026, PR #21 sloučen do axo-0.3 (`997ed80`), integrační CI PASS (48292329324). Schválený P3: nově otevřený dialog vyžaduje restart X-Ray. Omezení viz #20.
