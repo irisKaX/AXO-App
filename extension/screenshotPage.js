@@ -4,7 +4,7 @@
  * Runs in the selected tab's isolated world. The expected address protects
  * against navigation between a tabs API check and script execution.
  * @param {string} expectedUrl
- * @param {{kind: 'inspect' | 'scroll' | 'restore' | 'select' | 'cancel', selector?: string, mode?: string, x?: number, y?: number, hideFixed?: boolean}} command
+ * @param {{kind: 'inspect' | 'scroll' | 'restore' | 'select' | 'cancel' | 'prompt', selector?: string, mode?: string, x?: number, y?: number, hideFixed?: boolean}} command
  */
 export async function screenshotPage(expectedUrl, command) {
   if (location.href !== expectedUrl) return null
@@ -13,6 +13,21 @@ export async function screenshotPage(expectedUrl, command) {
 
   if (command.kind === 'cancel') {
     state.axoPick?.()
+    return null
+  }
+  if (command.kind === 'prompt') {
+    // Chrome allows the capture only after the user's click on AXO in this tab; say so where the user is.
+    state.axoPick?.()
+    const help = document.createElement('div')
+    Object.assign(help.style, {
+      position: 'fixed', top: '8px', left: '50%', transform: 'translateX(-50%)', zIndex: '2147483647',
+      pointerEvents: 'none', background: '#171717', color: '#fff', padding: '7px 12px', borderRadius: '4px',
+      font: '14px system-ui',
+    })
+    help.textContent = 'Snímek AXO: klikněte na ikonu AXO v liště prohlížeče nebo stiskněte Alt + Shift + S.'
+    root.append(help)
+    const remove = () => { help.remove(); if (state.axoPick === remove) delete state.axoPick }
+    state.axoPick = remove
     return null
   }
   if (command.kind === 'restore' || command.kind === 'scroll') {

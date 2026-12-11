@@ -93,8 +93,8 @@ export function Screenshot({ port, selected, sourceUrl, images, setImages, onImp
         {!selected && <p className="text-sm">Nejprve vyberte URL v horní liště.</p>}
         {selected && !port && <p className="text-sm">Pro snímání připojte Data Bridge 0.4.3 nebo novější.</p>}
         {selected && port && (
-          <p className="text-sm">AXO přepne na vybranou kartu. Pokud k ní Chrome ještě nepovolil přístup,
-            potvrďte ho kliknutím na ikonu AXO v liště prohlížeče.</p>
+          <p className="text-sm">AXO přepne na vybranou kartu. Pokud tam AXO o potvrzení požádá, klikněte na ikonu AXO
+            v liště prohlížeče nebo stiskněte Alt + Shift + S. Chrome ho vyžaduje po každém načtení stránky.</p>
         )}
         <div className="flex flex-wrap gap-2">
           <button type="button" className="rounded bg-neutral-900 px-3 py-2 text-sm text-white disabled:opacity-40"

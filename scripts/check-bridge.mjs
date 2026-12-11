@@ -1348,6 +1348,17 @@ async function checkScreenshots() {
   assert.equal(await articles(), 0)
   assert(await evaluate(app, `[...document.querySelectorAll('${activePanel} button:enabled')].some(b => b.textContent === 'Pořídit snímek')`),
     'header selection enables screenshots before analysis')
+  // #45: while Chrome waits for the click on AXO, the target tab says so (badge; the page notice needs site access).
+  // Leaving that tab cancels with this reason, not with an unexplained cancellation.
+  const subjectTab = await settle(app, `chrome.tabs.query({ title: 'Screenshot fixture' }).then(([tab]) => tab.id)`)
+  const badge = () => settle(app, `chrome.action.getBadgeText({ tabId: ${subjectTab} })`)
+  await click('Pořídit snímek')
+  await until(async () => await badge() === '!', 'target tab asks for the click on AXO')
+  await call('Page.bringToFront', {}, app)
+  await until(() => evaluate(app, `Boolean(document.querySelector('${activePanel} [role=alert]')?.textContent.includes('nejdřív potřeba kliknout na ikonu AXO'))`),
+    'leaving the waiting tab explains the cancellation')
+  assert.equal(await badge(), '', 'badge cleared after the cancellation')
+  await until(() => evaluate(app, `[...document.querySelectorAll('${activePanel} button:enabled')].some(b => b.textContent === 'Pořídit snímek')`), 'ready again')
   await click('Pořídit snímek')
   await until(async () => {
     const error = await evaluate(app, `document.querySelector('${activePanel} [role=alert]')?.textContent`)
@@ -1360,6 +1371,7 @@ async function checkScreenshots() {
   const [viewportWidth, viewportHeight] = await evaluate(subject, '[innerWidth, innerHeight]')
   await waitResult(1, viewportWidth, viewportHeight)
   assert.deepEqual(await colorAt(60, 100), [34, 170, 68, 255])
+  assert.equal(await badge(), '', 'badge cleared after the grant')
 
   await evaluate(subject, 'scrollTo(0, 120)')
   await setMode('full')
