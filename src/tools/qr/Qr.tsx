@@ -4,7 +4,7 @@ import { downloadImage, safeFilename } from '../../core/services/webp'
 import {
   encodeQr, exportQr, isHex, maximumLogo, minimumMargin, o2Blue, o2Logo,
   qrContrast, qrPayload, qrPreview, qrStyles, qrTypes, readQrLogo, renderQr, type QrStyle, type QrType,
-} from './qr'
+} from './qrGenerator'
 
 const field = 'w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm'
 const button = 'nav-item border border-neutral-300 disabled:cursor-not-allowed disabled:opacity-45'

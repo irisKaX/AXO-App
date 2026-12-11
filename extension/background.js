@@ -1,3 +1,4 @@
+import { openTabPanel, panelTabId } from './tabPanel.js'
 import { hasUrlVariant } from './protocol.js'
 import { attachColorPicker, grantColorPicker } from './colorPicker.js'
 import { installXrayLaunch } from './xrayLaunch.js'
@@ -32,8 +33,8 @@ function openApp() {
 }
 
 chrome.commands.onCommand.addListener((command, tab) => {
-  if (command === 'open-side-panel' && tab && !tab.incognito) {
-    void chrome.sidePanel.open({ windowId: tab.windowId }).catch(() => console.error('AXO Side Panel could not be opened.'))
+  if (command === 'open-side-panel' && tab?.id !== undefined && !tab.incognito && pageUrl(tab.url)) {
+    void openTabPanel(tab.id).catch(() => console.error('AXO Side Panel could not be opened.'))
   }
 })
 
@@ -64,7 +65,7 @@ function isAppSender(sender) {
 /** AXO packaged in this extension, in the top frame of a normal tab. @param {chrome.runtime.MessageSender | undefined} sender */
 function isNativeAppSender(sender) {
   // A native panel has no containing tab. Only the exact packaged panel document is trusted here.
-  if (sender?.id === chrome.runtime.id && sender.url === chrome.runtime.getURL('app/panel.html') &&
+  if (sender?.id === chrome.runtime.id && panelTabId(sender.url) !== undefined &&
       !sender.tab && !chrome.extension.inIncognitoContext) return true
   if (sender?.id !== chrome.runtime.id || sender.frameId !== 0 || !sender.tab || sender.tab.incognito || !sender.url) return false
   try {
@@ -82,15 +83,15 @@ const hello = { protocol: PROTOCOL, version, capabilities: [...CAPABILITIES] }
 const isHello = (message) => Boolean(message) && typeof message === 'object' &&
   /** @type {{ type?: unknown }} */ (message).type === 'AXO_HELLO' && Object.keys(/** @type {object} */ (message)).length === 1
 
-/** @param {chrome.tabs.Tab} tab */
-function availableTab(tab) {
+/** @param {chrome.tabs.Tab} tab @param {boolean} native */
+function availableTab(tab, native) {
   if (tab.id === undefined || tab.incognito || temporaryTabs.has(tab.id)) return
   const url = pageUrl(tab.pendingUrl || tab.url)
   if (!url) return
   const hasQuery = hasUrlVariant(url)
   url.search = ''
   url.hash = ''
-  return { id: tab.id, title: tab.title?.slice(0, 512) ?? '', url: url.href, hasQuery }
+  return { id: tab.id, ...(native && { windowId: tab.windowId }), title: tab.title?.slice(0, 512) ?? '', url: url.href, hasQuery }
 }
 
 class PageError extends Error {
@@ -243,7 +244,7 @@ function serve(port) {
       try {
         const tabs = await chrome.tabs.query({})
         if (revision === listRevision) {
-          send({ type: 'AXO_TABS', tabs: tabs.map(availableTab).filter((tab) => tab !== undefined) })
+          send({ type: 'AXO_TABS', tabs: tabs.map(tab => availableTab(tab, isNativeAppSender(port.sender))).filter((tab) => tab !== undefined) })
         }
       } catch {
         if (revision === listRevision) send({ type: 'AXO_TABS', tabs: [] })
@@ -267,6 +268,7 @@ function serve(port) {
     scheduleList()
   }
 
+  chrome.tabs.onAttached.addListener(scheduleList)
   chrome.tabs.onCreated.addListener(scheduleList)
   chrome.tabs.onUpdated.addListener(onTabUpdated)
   chrome.tabs.onRemoved.addListener(onTabRemoved)
@@ -278,6 +280,7 @@ function serve(port) {
     siteFetches.abort()
     unwatchAccess()
     unwatchRemoval()
+    chrome.tabs.onAttached.removeListener(scheduleList)
     chrome.tabs.onCreated.removeListener(scheduleList)
     chrome.tabs.onUpdated.removeListener(onTabUpdated)
     chrome.tabs.onRemoved.removeListener(onTabRemoved)
@@ -366,7 +369,8 @@ function serve(port) {
       return
     }
 
-    if (message.type !== 'AXO_METADATA') return
+    if (message.type !== 'AXO_METADATA' && message.type !== 'AXO_SELECT_SOURCE') return
+    if (message.type === 'AXO_SELECT_SOURCE' && !isNativeAppSender(port.sender)) return
     const { source } = message
     if (source.kind === 'url' && !pageUrl(source.url)) return
 
@@ -374,6 +378,7 @@ function serve(port) {
     if (JSON.stringify(selectedSource) !== JSON.stringify(source)) cancelScreenshot()
     selectedSource = source
     clearImages()
+    if (message.type === 'AXO_SELECT_SOURCE') return
     const controller = new AbortController()
     analysis = controller
     const { signal } = controller

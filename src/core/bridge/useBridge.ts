@@ -7,7 +7,7 @@ import {
   type PageSelection,
 } from './bridge'
 
-export function useBridge(selection: PageSelection | null, onInvalidate?: () => void, onAddressChange?: (tabId?: number) => void) {
+export function useBridge(selection: PageSelection | null, onInvalidate?: () => void, onAddressChange?: (tabId?: number) => void, context?: PageSelection | null) {
   const [status, setStatus] = useState<BridgeStatus>({ label: 'Not connected' })
   const [port, setPort] = useState<chrome.runtime.Port>()
   const [tabs, setTabs] = useState<BrowserTab[]>([])
@@ -25,12 +25,14 @@ export function useBridge(selection: PageSelection | null, onInvalidate?: () => 
     accessRequests.current.clear()
   }
 
-  function request(channel: chrome.runtime.Port, source: PageSelection | null) {
+  function request(channel: chrome.runtime.Port, source: PageSelection | null, selected?: PageSelection | null) {
     const id = ++requestId.current
     pending.current = source ? { id, source } : null
     setResult(undefined)
     try {
-      post(channel, source ? { type: 'AXO_METADATA', id, source } : { type: 'AXO_CANCEL' })
+      if (source) post(channel, { type: 'AXO_METADATA', id, source })
+      else if (selected) post(channel, { type: 'AXO_SELECT_SOURCE', source: selected })
+      else post(channel, { type: 'AXO_CANCEL' })
     } catch {
       if (source) setResult({ selection: source, capture: { error: 'The extension disconnected.' } })
     }
@@ -41,7 +43,7 @@ export function useBridge(selection: PageSelection | null, onInvalidate?: () => 
       // The bridge resends the list on every keep-alive; an unchanged list must not re-render the app.
       setTabs((current) => current.length === message.tabs.length && current.every((tab, index) => {
         const next = message.tabs[index]
-        return tab.id === next.id && tab.url === next.url && tab.title === next.title && tab.hasQuery === next.hasQuery
+        return tab.id === next.id && tab.windowId === next.windowId && tab.url === next.url && tab.title === next.title && tab.hasQuery === next.hasQuery
       }) ? current : message.tabs)
     }
     if (message.type === 'AXO_TAB_CHANGED' && onInvalidate) {
@@ -148,8 +150,8 @@ export function useBridge(selection: PageSelection | null, onInvalidate?: () => 
   }, [])
 
   useEffect(() => {
-    if (port) request(port, selection)
-  }, [port, selection])
+    if (port) request(port, selection, context)
+  }, [port, selection, context])
 
   const managed = supports(status, 'site-access')
   const access = useMemo<SiteAccess>(() => ({

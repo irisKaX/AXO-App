@@ -1,4 +1,5 @@
 import { adapterFor } from '../domains'
+import { currentComponent } from '../domains/adapter'
 import type { CollectionRecord, StoredPage } from './database'
 
 /** Identity of an asset within its domain, and where it comes from. */
@@ -117,6 +118,11 @@ export function storablePage(page: StoredPage): StoredPage {
 }
 
 export function storableCollection(record: CollectionRecord): CollectionRecord {
-  if (!record.data?.canonical) return record
-  return { ...record, data: { ...record.data, canonical: storableCanonical(record.data.canonical, record.data.finalUrl) ?? '' } }
+  if (!record.data) return record
+  const { canonical, components, finalUrl } = record.data
+  return { ...record, data: { ...record.data,
+    ...(canonical ? { canonical: storableCanonical(canonical, finalUrl) ?? '' } : {}),
+    // An archive from before #30 reads its update addresses as references (currentComponent).
+    ...(components ? { components: components.map(currentComponent) } : {}),
+  } }
 }

@@ -1,5 +1,5 @@
 import { createPortal } from 'react-dom'
-import type { BridgePort } from '../../core/bridge/bridge'
+import { nativeApp, type BridgePort } from '../../core/bridge/bridge'
 import { supports } from '../../core/bridge/capabilities'
 import { missingOrigins } from '../../core/bridge/siteAccess'
 import { AccessNotice } from '../../components/AccessNotice'
@@ -85,7 +85,7 @@ export function ImageWorkspace({ imageHost, hidden, port, url, ref, active, onSe
           case 'Konvertor':
             return <Converter images={converterImages} setImages={setConverterImages} onEdit={openEditor} />
           case 'Screenshot':
-            return <Screenshot port={screenshotPort} selected={page.selected} sourceUrl={url || undefined}
+            return <Screenshot port={screenshotPort} selected={nativeApp ? Boolean(url) : page.selected} sourceUrl={url || undefined}
               images={screenshots} setImages={setScreenshots} onImport={(image) => importImages([image], true)} onEdit={openEditor} />
           case 'Úpravy':
             return <Editor images={editorImages} image={editorImages.find(({ id }) => id === editorId)}

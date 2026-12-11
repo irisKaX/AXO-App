@@ -5,7 +5,7 @@ import type { PageCaptureProps } from '../../components/PageCapture'
 import type { PageMetadata } from '../../core/bridge/bridge'
 import { covers, missingOrigins } from '../../core/bridge/siteAccess'
 import { captureOccurrences, readPage, type Collection, type PageEvidence } from '../../core/collector/collector'
-import { isPageContent, pageContent } from '../../core/collector/relevance'
+import { cmsAssets, isPageContent, pageContent } from '../../core/collector/relevance'
 import { pageAddress } from '../../core/data/identity'
 import { Headings } from '../../tools/seo/Headings'
 import { Metadata } from '../../tools/seo/Metadata'
@@ -72,6 +72,7 @@ function InspectorEvidence({ url, hasQuery, page, onImageHost, detail, source: i
   const occurrences = attributed?.occurrencesAvailable ? attributed.occurrences.filter(isPageContent) : undefined
   const ids = new Set(occurrences?.map(o => o.assetId))
   const assets = stored?.assets.filter(a => ids.has(a.id))
+  const componentIds = cmsAssets(data?.components)
   const partial = currentLive ? currentLive.truncated !== false : saved?.reliability === 'partial'
   return <div className="grid items-start gap-4 sm:grid-cols-[10rem_minmax(0,1fr)]">
     <nav aria-label="Sekce Page Inspectoru" className="flex flex-wrap gap-1 sm:flex-col">
@@ -105,15 +106,16 @@ function InspectorEvidence({ url, hasQuery, page, onImageHost, detail, source: i
             : occurrences ? <ul>{occurrences.map(o => <li key={o.position}>{assets?.find(a => a.id === o.assetId)?.url} · ALT {o.alt ?? 'chybí'} · {o.width ?? '?'} × {o.height ?? '?'} px</li>)}</ul>
             : <p>Výskyty obrázků pro tento sběr nejsou dostupné.</p>}
         </>}
-        {section === 'Assets' && (occurrences && assets ? <><p>Assety · {assets.length}</p><ul>{assets.map(a =>
+        {section === 'Assets' && (occurrences && assets ? <><p>Assety · {assets.length + componentIds.size}</p><ul>{assets.map(a =>
           <li key={a.id}><details>
             <summary>{a.key} · {a.identity === 'real' ? 'ID ze zdroje' : 'odvozená URL'} · {a.identitySource}</summary>
             <ul>{occurrences.filter(o => o.assetId === a.id).map(o =>
               <li key={o.ordinal}>Výskyt {o.ordinal + 1} · {o.kind === 'background' ? 'pozadí CSS' : 'ALT ' + (o.alt ?? 'chybí')}</li>)}</ul>
           </details></li>)}</ul></>
           : <p>Seznam assetů pro tento sběr není dostupný.</p>)}
+        {section === 'Assets' && <CmsComponents components={data.components} ids={componentIds} />}
         {section === 'Components' && (data.components?.length ? <ul>{data.components.map((c,i) =>
-          <li key={i}>{c.type} · {c.id ?? 'ID nedostupné'} · {c.kind} · {c.source}</li>)}</ul> : <p>{data.components && !partial ? 'Ve sběru nejsou rozpoznané komponenty.' : 'Evidence komponent není pro tento sběr dostupná.'}</p>)}
+          <li key={i}>{c.type} · {c.id ?? 'ID nedostupné'} · {c.kind} · {c.source}{c.kind === 'derived' ? ' · odvozeno AXO, není CMS ID' : ''}{c.tracking && c.source !== 'tracking-id' ? ' · tracking ' + c.tracking + ' (není CMS ID)' : ''}{c.reference ? ' · načítá obsah ' + c.reference + ' (odkaz)' : ''}</li>)}</ul> : <p>{data.components && !partial ? 'Ve sběru nejsou rozpoznané komponenty.' : 'Evidence komponent není pro tento sběr dostupná.'}</p>)}
       </>}
     </article>
   </div>
@@ -140,4 +142,15 @@ function InspectorLinks({ data }: { data: Pick<PageMetadata, 'url'|'links'|'link
       <ul>{links.filter(l => (new URL(l.url).origin === origin) === internal).map(({ url, details },i) =>
         <li key={i}>{url} {details?.anchor} {details?.rel && 'rel=' + details.rel} {details?.target && 'target=' + details.target}</li>)}</ul>
     </div>)}</>
+}
+
+/** Real CMS IDs of components and sections (#30); derived identities stay in Components. Occurrences per ID. */
+function CmsComponents({ components, ids }: { components?: PageMetadata['components']; ids: ReturnType<typeof cmsAssets> }) {
+  if (!components) return <p>Evidence CMS ID komponent není pro tento sběr dostupná.</p>
+  const own = components.find(c => c.type === 'page' && c.kind === 'real')
+  // Components exist only under a domain adapter; the page's own ID only where its rules document one (#30).
+  const page = <p>ID stránky v CMS · {own ? own.id + ' · ID ze zdroje · ' + own.source : 've sběru nedostupné'}</p>
+  if (!ids.size) return <>{page}<p>Komponenty ani sekce nenesou ve sběru skutečné CMS ID.</p></>
+  return <>{page}<p>CMS ID komponent a sekcí · {ids.size}</p><ul>{Array.from(ids, ([id, c]) =>
+    <li key={id}>{id} · {c.type === 'module' ? 'sekce (modul)' : 'komponenta ' + (c.type ?? '—')} · ID ze zdroje · {c.source}{c.count > 1 ? ' · výskytů ' + c.count : ''}</li>)}</ul></>
 }

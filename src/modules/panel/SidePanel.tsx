@@ -1,3 +1,4 @@
+import { panelTabId } from '../../../extension/tabPanel.js'
 import { hasUrlVariant } from '../../../extension/protocol.js'
 import { useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
@@ -7,7 +8,7 @@ import { post, type BridgeEvent } from '../../core/bridge/bridge'
 import { covers } from '../../core/bridge/siteAccess'
 import { useBridge } from '../../core/bridge/useBridge'
 import { captureOccurrences, collectRendered, readPage, recordFailure, type PageEvidence } from '../../core/collector/collector'
-import { isPageContent, pageContent } from '../../core/collector/relevance'
+import { cmsAssets, isPageContent, pageContent } from '../../core/collector/relevance'
 import { database } from '../../core/data/database'
 import { finishPreferences } from '../../core/data/transfer'
 import { pageAddress } from '../../core/data/identity'
@@ -34,7 +35,7 @@ function Panel() {
   useEffect(() => {
     let closed = false
     let windowId: number | undefined
-    let tabId: number | undefined
+    const tabId = panelTabId(location.href)
     async function sync() {
       const current = ++generation.current
       setSubject(undefined)
@@ -43,8 +44,7 @@ function Panel() {
         const [tab] = await chrome.tabs.query({ currentWindow: true, active: true })
         if (closed || current !== generation.current) return
         windowId = tab?.windowId
-        tabId = tab?.id
-        setSubject(subjectOf(tab))
+        setSubject(tab?.id === tabId ? subjectOf(tab) : undefined)
         setError(false)
       } catch {
         if (!closed && current === generation.current) setError(true)
@@ -53,7 +53,7 @@ function Panel() {
       }
     }
     const activated = (info: chrome.tabs.OnActivatedInfo) => {
-      if (windowId === undefined || info.windowId === windowId) { tabId = info.tabId; void sync() }
+      if (windowId === undefined || info.windowId === windowId) void sync()
     }
     const updated = (id: number, change: chrome.tabs.OnUpdatedInfo) => {
       if ((tabId === undefined || id === tabId) && (change.url || change.status)) void sync()
@@ -147,9 +147,11 @@ function Evidence({ subject, port, valid }: { subject: Subject; port: chrome.run
       const { occurrencesAvailable } = attributed
       // Present the page content only; the complete evidence stays stored (#32).
       const occurrences = attributed.occurrences.filter(isPageContent)
-      const { headings, links } = pageContent(d)
+      const { headings, links, components } = pageContent(d)
       const alts = d.alts ?? (occurrencesAvailable ? occurrences.map(o => o.alt ?? 'Bez ALT') : undefined)
       const ids = new Set(occurrences.map(o => o.assetId))
+      const images = evidence!.assets.filter(a => ids.has(a.id))
+      const componentIds = cmsAssets(components)
       return <article className="widget space-y-3 break-words" key={record.method}>
         <h2 className="font-bold">Overview · {record.method === 'rendered-dom' ? 'DOM' : 'HTML'}</h2>
         <p>{record.current ? (record.method === 'rendered-dom' && captured === d.collectedAt ? 'Aktuální analýza karty' : 'Poslední uložený sběr · historie stránky') : 'Starší evidence'} · {new Date(d.collectedAt).toLocaleString()}
@@ -162,9 +164,12 @@ function Evidence({ subject, port, valid }: { subject: Subject; port: chrome.run
         <details><summary>Links · {links.length}</summary><ul>{links.map((url, i) => <li key={i}>{url}</li>)}</ul></details>
         <details><summary>Images · {d.contentImages ?? d.images ?? d.alts?.length}</summary>{alts
           ? <ul>{alts.map((alt, i) => <li key={i}>{alt || 'Prázdný ALT'}</li>)}</ul> : <p>Výskyty obrázků pro tento sběr nejsou dostupné.</p>}</details>
-        <details><summary>Assets{d.scope.includes('images') && occurrencesAvailable && ' · ' + ids.size}</summary>{d.scope.includes('images')
-          ? occurrencesAvailable ? <ul>{evidence!.assets.filter(a => ids.has(a.id)).map(a => <li key={a.id}>{a.key}</li>)}</ul> : <p>Seznam assetů pro tento sběr není dostupný.</p>
-          : <p>HTML sběr assety neposkytuje.</p>}</details>
+        <details><summary>Assets{d.scope.includes('images') && occurrencesAvailable && ' · ' + (images.length + componentIds.size)}</summary>{d.scope.includes('images')
+          ? occurrencesAvailable ? <ul>{images.map(a => <li key={a.id}>{a.key}</li>)}</ul> : <p>Seznam assetů pro tento sběr není dostupný.</p>
+          : <p>HTML sběr obrazové assety neposkytuje.</p>}
+          {componentIds.size > 0 && <ul>{Array.from(componentIds, ([id, c]) =>
+            <li key={id}>{id} · {c.type === 'module' ? 'sekce (modul)' : 'komponenta ' + (c.type ?? '—')} · výskytů {c.count}</li>)}</ul>}
+        </details>
       </article>
     })}
     <XRayPanel subject={subject} />

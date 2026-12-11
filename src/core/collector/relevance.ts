@@ -1,3 +1,4 @@
+import { currentComponent, type ComponentIdentity } from '../domains/adapter'
 /**
  * Page content versus global elements (#32).
  *
@@ -79,7 +80,7 @@ type Lists = {
   headings: { global?: boolean }[]
   links: string[]
   linkDetails?: { global?: boolean }[]
-  components?: { global?: boolean }[]
+  components?: ComponentIdentity[]
 }
 
 /**
@@ -92,6 +93,18 @@ export function pageContent<T extends Lists>(data: T): T {
     headings: data.headings.filter(isPageContent),
     links: data.links.filter((_, index) => isPageContent(data.linkDetails?.[index])),
     ...(data.linkDetails ? { linkDetails: data.linkDetails.filter(isPageContent) } : {}),
-    ...(data.components ? { components: data.components.filter(isPageContent) } : {}),
+    ...(data.components ? { components: data.components.filter(isPageContent).map(currentComponent) } : {}),
   }
+}
+
+/** Group the page-content components by their own CMS ID, independently of image identity. */
+export function cmsAssets(components: ComponentIdentity[] = []) {
+  const ids = new Map<string, { type?: string; source: string; count: number }>()
+  for (const component of components) {
+    if (component.kind !== 'real' || !component.id || component.type === 'page') continue
+    const row = ids.get(component.id)
+    if (row) row.count++
+    else ids.set(component.id, { type: component.type, source: component.source, count: 1 })
+  }
+  return ids
 }

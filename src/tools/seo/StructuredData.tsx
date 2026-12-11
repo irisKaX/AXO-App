@@ -2,7 +2,7 @@ import { useMemo, useState, type ReactNode } from 'react'
 import type { OfferCard, PageMetadata } from '../../core/bridge/bridge'
 import {
   analyze, cleanText, plain, worst, type Check, type OfferView, type OtherEntity, type ProductView, type PropertyView, type Status,
-} from './structuredData'
+} from './structuredDataAnalysis'
 
 const statusText: Record<Status, string> = { match: 'Shoda', mismatch: 'Nesoulad', warning: 'K ověření', unknown: 'Neověřeno' }
 const statusColor: Record<Status, string> = {
