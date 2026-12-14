@@ -4155,52 +4155,24 @@ try {
     if (process.env.AXO_PREFLIGHT_ONLY) return checkPreflightRules(await newPage('about:blank'))
     if (process.env.AXO_PANEL_ONLY) return checkSidePanel()
     if (process.env.AXO_CORE_ONLY) {
-      // Temporary public-page reproduction for #42. Only aggregate counts and markup shapes.
-      try {
-        const url = 'https://www.o2.cz/osobni/ceniky-a-dokumenty'
-        const source = await fetch(url,{redirect:'error',signal:AbortSignal.timeout(10000)})
-        const html = await source.text()
-        console.log('O2 HTML',source.status, html.length,html.match(/\.pdf/gi)?.length,html.match(/stáhnout/gi)?.length)
-        const page = await newPage(url)
-        await delay(4000)
-        const counts = doc => {
-          const links = [...doc.querySelectorAll('a[href]')]
-          const rows = links.filter(a=>/stáhnout|\.pdf|download/i.test(a.outerHTML))
-          const count = values=>Object.fromEntries([...new Set(values)].map(v=>[v,values.filter(x=>x===v).length]))
-          return {links:links.length, pdf:links.filter(a=>/\.pdf$/i.test(a.pathname)).length,
-            labels:doc.body.textContent.match(/stáhnout/gi)?.length, rows:rows.length,
-            types:count(rows.map(a=>[a.className,a.pathname.split('/')[1],a.pathname.match(/\.[a-z0-9]{1,6}$/i)?.[0],!!a.search].join('|'))),
-            templates:doc.querySelectorAll('template').length,
-            sections:[...doc.querySelectorAll('h1,h2,h3,h4')].filter(h=>/ceníky|ostatní dokumenty|marketingov|archiv/i.test(h.textContent)).map(h=>[h.parentElement.className,h.parentElement.parentElement.className]),
-            scripts:[...doc.scripts].map(x=>x.textContent.match(/\.pdf/gi)?.length).filter(Boolean),
-            other:count([...doc.querySelectorAll('*')].filter(e=>[...e.attributes].some(a=>/\.pdf/i.test(a.value))).map(e=>e.tagName+':'+[...e.attributes].filter(a=>/\.pdf/i.test(a.value)).map(a=>a.name)))}
-        }
-        console.log('O2 live',JSON.stringify(await evaluate(page,'('+counts+')(document)')))
-        console.log('O2 markers',JSON.stringify(await evaluate(page,`(() => {
-          const links = [...document.querySelectorAll('td.d3-file-tables__download a[href]')]
-          const count = values=>Object.fromEntries([...new Set(values)].map(v=>[v,values.filter(x=>x===v).length]))
-          return count(links.map(a=>[a.origin===location.origin, a.pathname.replace(/\\\\d+/g,'#').split('/').pop().slice(0,8),
-            (a.ariaLabel||'').match(/pdf|docx?|xlsx?|zip/ig),a.closest('tr').innerHTML.match(/pdf|docx?|xlsx?|zip/ig)?.slice(0,4),
-            [...a.closest('tr').querySelectorAll('use')].map(e=>e.getAttribute('href')||e.getAttribute('xlink:href')),
-            a.closest('tr').querySelector('.d3-file-tables__size')?.textContent.trim().replace(/[0-9.,]+/g,'#').slice(0,12)].join('|')))
-        })()`)))
-        const shape = doc => {
-          const links = [...doc.querySelectorAll('a[href]')].filter(a=>/stáhnout|\.pdf|download/i.test(a.outerHTML))
-          const count = values=>Object.fromEntries([...new Set(values)].map(v=>[v,values.filter(x=>x===v).length]))
-          const chain = a => {
-            const result=[]
-            for(let el=a; el && result.length<6; el=el.parentElement) result.push([el.tagName,el.className,el.textContent.trim().length,el.textContent.match(/\b(pdf|docx?|xlsx?|zip|pptx?)\b/gi)?.slice(0,3),[...el.children].map(c=>c.tagName+'.'+c.className).slice(0,6)])
-            return result
-          }
-          return {unique:new Set(links.map(a=>a.href.split('#')[0])).size, paths:new Set(links.map(a=>a.pathname)).size,
-            patterns:count(links.map(a=>a.pathname.split('/').slice(0,-1).map(v=>v.replace(/[0-9]+/g,'X')).join('/'))),
-            rows:count(links.map(a=>[a.parentElement.className,a.parentElement.parentElement.className,a.parentElement.parentElement.textContent.match(/\b(pdf|docx?|xlsx?|zip|pptx?)\b/gi),a.textContent.trim(),[...a.attributes].map(x=>x.name).join(' ')].join('|'))),
-            samples:[chain(links[0]),chain(links[6])]}
-        }
-        console.log('O2 structure',JSON.stringify(await evaluate(page,'('+shape+')(document)')))
-        console.log('O2 raw',JSON.stringify(await evaluate(page,'('+counts+')(new DOMParser().parseFromString('+JSON.stringify(html)+',"text/html"))')))
-        await call('Target.closeTarget',{targetId:(await call('Target.getTargetInfo',{},page)).targetInfo.targetId})
-      } catch (e) { console.log('O2 check',e.message.slice(0,160)) }
+      const pdfPage = await newPage('https://www.o2.cz/osobni/ceniky-a-dokumenty')
+      await until(() => evaluate(pdfPage, 'document.querySelectorAll(".d3-file-tables__files a[href]").length >= 52'), 'public document rows')
+      await evaluate(pdfPage, await bundle('src/tools/pdf/documents.ts', 'pdfModule'))
+      const summary = await evaluate(pdfPage, `(() => {
+        const links = Array.from(document.querySelectorAll('.d3-file-tables__files a[href]')).filter(a => /stáhnout/i.test(a.textContent))
+        const videos = links.filter(a => a.closest('tr').innerHTML.includes('#o3-file-mpeg'))
+        const urls = links.filter(a=>!videos.includes(a)).map(a => a.href.split('#')[0])
+        const found = new Set(pdfModule.pdfTargets(document))
+        return { downloads: links.length, videos: videos.length, occurrences:urls.length, unique: new Set(urls).size, detected: found.size,
+          missing: urls.filter(url => !found.has(url)).length,
+          external: links.filter(a => a.origin !== location.origin).length,
+          sections: Array.from(document.querySelectorAll('.d3-file-tables__files'), s => links.filter(a => s.contains(a) && found.has(a.href.split('#')[0])).length) }
+      })()`)
+      console.log('O2 PDF regression', JSON.stringify(summary))
+      assert.equal(summary.missing, 0)
+      assert.equal(summary.detected, 51)
+      assert.equal(summary.detected, summary.unique)
+      await call('Target.closeTarget',{targetId:(await call('Target.getTargetInfo',{},pdfPage)).targetInfo.targetId})
       await checkTransfer()
       await checkConverter(nativeUrl)
       await checkEditor(nativeUrl)
