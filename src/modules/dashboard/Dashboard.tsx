@@ -4,7 +4,7 @@ import { XRayLauncher } from '../xray/XRayLauncher'
 import { nativeApp, type BrowserTab, type BridgeStatus } from '../../core/bridge/bridge'
 import { readPreference, savePreference } from '../../core/data/preferences'
 import type { SearchIndex } from '../../tools/search/siteSearch'
-import { GlobalSearch, Office, QuickTools, quickTools, searchIndexSummary } from './DashboardPanels'
+import { GlobalSearch, Office, searchIndexSummary, toolWidgets } from './DashboardPanels'
 import { Widget } from './Widget'
 import { WidgetToolButton } from './WidgetToolButton'
 
@@ -23,7 +23,7 @@ const catalog = {
   links: { title: 'Odkazy', path: '/tools/seo/links' },
   jsonLd: { title: 'Strukturovaná data', path: '/tools/seo/structured-data' },
   webImages: { title: 'Obrázky z webu', path: '/tools/images/web' },
-  ...quickTools,
+  ...toolWidgets,
 } satisfies Record<string, DashboardWidget>
 
 type ToolId = keyof typeof catalog
@@ -219,7 +219,6 @@ export function Dashboard({ selectedTab, connection, searchIndex, onSearch }: {
           )
         })}
       </div>
-      <QuickTools />
       {editing && (
         <dialog ref={dialog} aria-labelledby="dashboard-catalog-title"
           className="m-auto max-h-[85dvh] w-[min(24rem,calc(100%-2rem))] overflow-auto rounded-lg border border-neutral-200 bg-white p-4 text-sm backdrop:bg-black/25">
