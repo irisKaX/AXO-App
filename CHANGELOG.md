@@ -1,5 +1,13 @@
 # AXO Changelog
 
+## 0.3 – 14. 12. 2026 (nativní rozšíření 0.6.5, druhý balík Polish & Fixes 2)
+- #46 – Analýzy stránky včetně obrázků jsou v Inspectoru. Samostatné nástroje jsou dostupné v Quick Tools.
+- #51 – Konvertor WebP nabízí bezztrátovou kompresi a nahrazení průhlednosti zvolenou barvou.
+- #53 – Link Inspector zobrazuje všechny dostupné výskyty odkazů, klikatelné souhrny, hledání, kombinovatelné filtry a místní nálezy. Síťové ověření a HTTP stavy jsou dočasně skryté.
+- #56 a #63 – Inspector ukazuje hierarchii nadpisů a strukturální upozornění. Odkazy i nadpisy lze zvýraznit na otevřené kartě a rozbalit maskovanou ukázku živého HTML v Inspectoru i X-Ray.
+- #36 – X-Ray zobrazuje i kopíruje stejnou adresu odkazu. Jednoduchá kotva zůstává viditelná, parametry a složité fragmenty jsou skryté.
+- [v0.6.5](https://github.com/irisKaX/AXO-App/releases/tag/v0.6.5) · [PR #67](https://github.com/irisKaX/AXO-App/pull/67) · [SHA-256 instalačního ZIPu](scripts/release-pins/v0.6.5.sha256). Oprávnění rozšíření se nezměnila.
+
 ## 0.3 – 14. 12. 2026 (nativní rozšíření 0.6.4, první balík Polish & Fixes 2)
 - #50 a #52 – Screenshot a Obrázky z webu mají společný zvětšený náhled. Vybrané snímky lze po potvrzení smazat najednou. Údaje o načítání obrázků mají krátké vysvětlivky.
 - #54, #55 a #57 – Page Inspector má upravený výchozí stav a spuštění analýzy. Metadata ukazují délku titulků a popisů a kontrolují pravidlo `O2 |` jen pro o2.cz a jeho subdomény. Social zobrazuje údaje Open Graph a vizuální náhled.
