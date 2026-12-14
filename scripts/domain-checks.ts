@@ -8,6 +8,8 @@ import { componentsOf, inspectIdentifiers } from '../src/core/domains/inspect'
 import { o2 } from '../src/core/domains/o2'
 import { characters, guides, isO2, lengthBand, o2Title, textLimit } from '../src/modules/inspector/metadataRules'
 
+import { linkContext } from '../src/core/collector/linkContext'
+import { checkLink } from '../src/modules/inspector/linkCheck'
 export { inspectIdentifiers }
 
 type Case = [string, unknown, unknown]
@@ -135,8 +137,6 @@ function xrayOccurrences() {
   } finally { element.remove() }
 }
 
-import { linkContext } from '../src/core/collector/linkContext'
-import { checkLink } from '../src/modules/inspector/linkCheck'
 
 export async function linkChecks(): Promise<Case[]> {
   const cases: Case[] = []
@@ -170,7 +170,7 @@ export async function linkChecks(): Promise<Case[]> {
     const verify = (target: string, exact = true, granted = true) => checkLink(target, exact, async () => granted, controller.signal)
     for (const unsafe of ['http://www.o2.cz/', 'https://localhost/', 'https://127.0.0.1/', 'https://[::1]/',
       'https://www.o2.cz.test/', 'https://www.o2.cz:8443/', 'https://u:p@www.o2.cz/', url + '?id=x', url + '#x',
-      url + '/logout', url + '/objednavka', url + '/%61', base + '/ccc', 'https://www.o2.cz/login']) {
+      url + '/remove', url + '/profile', url + '/secret', url + '//', url + '/logout', url + '/objednavka', url + '/%61', base + '/ccc', 'https://www.o2.cz/login']) {
       cases.push(['no request ' + unsafe, await verify(unsafe), 'Neověřeno'])
     }
     await verify(url, false)

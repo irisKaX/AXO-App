@@ -1,8 +1,14 @@
 // The extension has no DNS/IP inspection permission. Do not fetch arbitrary hostnames,
 // even if a broad host permission is present. Start with public O2 editorial pages only.
+// Only known public landing pages, never paths with arbitrary user or action segments.
+const pages = new Set(['/', '/osobni', '/osobni/oneplay', '/osobni/internet', '/osobni/volani',
+  '/osobni/volani/mobilni-tarify', '/osobni/telefony-a-zarizeni', '/osobni/televize',
+  '/osobni/mobilni-tarify', '/osobni/sluzby'])
+
 export function publicPage(url: string) {
-  return /^https:\/\/(?:www\.)?o2\.cz\/(?:osobni(?:\/(?:oneplay|internet|volani|telefony-a-zarizeni|televize|mobilni-tarify|sluzby)(?:\/[a-z][a-z-]{0,49}){0,3})?\/?)?$/.test(url) &&
-    !/(?:logout|login|sign|account|auth|token|session|reset|cancel|delete|activate|confirm|subscribe|checkout|basket|order|payment|redirect|prihlas|odhlas|aktiv|potvrd|zrus|smaz|platb|kosik|objedn|heslo|ucet|nakup|odber|souhlas|odeslat|koupit)/i.test(url)
+  const match = /^https:\/\/(?:www\.)?o2\.cz(\/[a-z/-]*)$/.exec(url)
+  if (!match || match[0] !== url || url.includes('//', 8)) return false
+  return pages.has(match[1] === '/' ? '/' : match[1].replace(/\/$/, ''))
 }
 
 export function linkStatus(status: number, type: string) {

@@ -71,9 +71,11 @@ export function ImageWorkspace({ imageHost, hidden, port, url, ref, active, onSe
 
   return <>
     {imageHost && createPortal(
-    <AccessNotice access={page.access} origins={blocked}>Obrázky se bez přístupu načtou, jen pokud to jejich web dovolí. Bez přístupu:</AccessNotice>, imageHost)}
+      <AccessNotice access={page.access} origins={blocked}>Obrázky se bez přístupu načtou, jen pokud to jejich web dovolí. Bez přístupu:</AccessNotice>, imageHost)}
     {/* A change of access loads the previews and file details again. */}
-    <Images host={imageHost} key={JSON.stringify([imageCapture, data?.url, page.capture && 'capturedAt' in page.capture && page.capture.capturedAt, blocked])} images={images} visibilityAvailable={imageVisibility}
+    <Images host={imageHost}
+      key={JSON.stringify([imageCapture, data?.url, page.capture && 'capturedAt' in page.capture && page.capture.capturedAt, blocked])}
+      images={images} visibilityAvailable={imageVisibility}
       request={request} onImport={importImages} onEdit={openEditor} />
     <CategoryTabs title="Obrázky" tabs={tabs} active={active} onSelect={onSelect} hidden={hidden}
       renderPanel={(tab) => {

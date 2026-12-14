@@ -1789,6 +1789,10 @@ async function run() {
     await openTool(app, 'Obrázky z webu')
     await until(() => evaluate(app, `Boolean(document.querySelector('[data-web-images] select'))`), 'Inspector web images')
   }
+  // The legacy bookmark and the integrated #56 hierarchy must both retain level and text in one row.
+  const renderedH1 = path => evaluate(app, `[...document.querySelectorAll('article li')].some(row =>
+    row.textContent === 'H1: Rendered heading ' + '${path}' ||
+    (row.children[0]?.textContent === 'H1' && row.children[1]?.textContent === 'Rendered heading ' + '${path}'))`)
   const captured = () => evaluate(app, `document.querySelector('[data-captured]')?.dataset.captured`)
   const indicator = () => evaluate(app, 'document.querySelector(".index-dot")?.title')
   const indicatorColor = () => evaluate(app, 'getComputedStyle(document.querySelector(".index-dot")).backgroundColor')
@@ -1833,7 +1837,7 @@ async function run() {
   assert(!(await hasText('Microdata and RDFa (')))
   assert.equal(await captured(), initialCapture)
   await navigate('Nadpisy')
-  assert(await hasText('H1: Rendered heading /open'))
+  assert(await renderedH1('/open'))
   await navigate('Odkazy')
   assert(await hasText('Interní odkazy (1)'))
   assert(await hasText('Externí odkazy (1)'))
@@ -2005,7 +2009,7 @@ async function run() {
   await navigate('Odkazy')
   assert(await hasText(fixture + '/internal/manual'))
   await navigate('Nadpisy')
-  assert(await hasText('H1: Rendered heading /manual'))
+  assert(await renderedH1('/manual'))
   await navigate('Metadata')
   assert(await hasText('Metadata /manual'))
   assert(!(await hasText('Metadata /canonical')))
@@ -3827,18 +3831,15 @@ async function checkSidePanel() {
   assert(!(await inspectorText()).includes('AXO Data Bridge 0.4.8'))
 
   const changeRoute = path => evaluate(inspector, `location.hash = ${JSON.stringify(path)}`)
-  const activePanel = '[role=tabpanel]:not([hidden])'
-  const toolPanel = section => section === 'Page Inspector' ? 'section[aria-label="Page Inspector"]' : `section[aria-label="${section}"]:not([hidden]) ${activePanel}`
-  for (const [path, section] of [['/tools/images/web', 'Page Inspector'], ['/tools/seo/metadata', 'Page Inspector']]) {
+  for (const [path, section] of [['/tools/images/web', 'Images'], ['/tools/seo/metadata', 'Metadata']]) {
     await changeRoute(path)
-    await until(() => evaluate(inspector, `document.querySelector('${toolPanel(section)}')?.innerText.includes('Analyzovat')`),
+    await until(() => evaluate(inspector, `document.querySelector('section[aria-label="Page Inspector"] article h2')?.textContent === '${section}'`),
       'selected Inspector subject available in ' + section)
-    assert(!(await evaluate(inspector, `document.querySelector('${toolPanel(section)}').innerText`)).includes('Use Choose URL'))
+    assert((await inspectorText()).includes('Analyzovat'))
   }
   assert.equal(await attempt(), panelAt, 'opening original tools keeps the subject without collecting')
-  await evaluate(inspector, `document.querySelector('${toolPanel('Page Inspector')} header button').click()`)
-  await until(() => evaluate(inspector, `document.querySelector('${toolPanel('Page Inspector')}').innerText.includes('Metadata /open')`),
-    'original Metadata analyzes the selected tab without choosing it again')
+  await inspectorClick('Analyzovat')
+  await until(async () => (await inspectorText()).includes('Metadata /open'), 'Metadata reuses the selected tab')
   await until(async () => (await attempt()) > panelAt, 'tool capture committed')
   const toolAt = await attempt()
   await changeRoute('/inspector')

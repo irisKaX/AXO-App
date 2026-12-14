@@ -15,6 +15,13 @@ export function InspectorLinks({ data, access }: { data: Data; access: SiteAcces
   const [pending, setPending] = useState('')
   const active = useRef<AbortController | null>(null)
   useEffect(() => () => active.current?.abort(), [])
+  useEffect(() => {
+    if (pending && (!access.managed || !covers(access, pending))) {
+      active.current?.abort()
+      active.current = null
+      setPending('')
+    }
+  }, [access, pending])
   const origin = new URL(data.url).origin
   const rows = data.links.map((url, i) => {
     const details = data.linkDetails?.[i]
