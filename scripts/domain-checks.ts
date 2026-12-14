@@ -10,8 +10,9 @@ import { componentsOf, inspectIdentifiers } from '../src/core/domains/inspect'
 import { o2 } from '../src/core/domains/o2'
 import { characters, guides, isO2, lengthBand, o2Title, textLimit } from '../src/modules/inspector/metadataRules'
 
-import { linkContext } from '../src/core/collector/linkContext'
-import { checkLink } from '../src/modules/inspector/linkCheck'
+import { linkContext, presentTarget } from '../src/core/collector/linkContext'
+import { htmlEvidence } from '../src/core/collector/htmlEvidence'
+import { checkQueue, checkLink, publicPage } from '../src/modules/inspector/linkCheck'
 export { inspectIdentifiers }
 
 type Case = [string, unknown, unknown]
@@ -21,13 +22,21 @@ function linkDiagnosticsChecks(): Case[] {
   const sample = new DOMParser().parseFromString(`
     <a href=""></a><a href="#missing" id="link-a123"></a><a href="#found"><img alt="Logo"></a>
     <a name="found"></a><a href="#" aria-label="Menu"></a><a href="http://example.test/">Other</a>
-    <a href="/osobni/oneplay">Clean</a><a href="/osobni/oneplay?token=private">Variant</a>
+    <a class="d3-btn" data-tracking-button-id="a345" href="/osobni/oneplay">Clean</a><a data-tracking-button-id="a456" href="/osobni/oneplay?token=private">Variant</a>
     <footer><a href="/osobni/oneplay">Footer</a></footer>`, 'text/html')
   const fields = servedFields(sample, page)
-  const rows = linkRows({ ...fields, url: page }, () => ({ state: 'notfound', status: 404, label: 'Nenalezeno' }))
+  const allRows = linkRows({ ...fields, url: page }, url => url.endsWith('/oneplay') ? { state: 'notfound', status: 404, label: 'Nenalezeno' } : undefined)
+  const rows = allRows.filter(row => row.url)
+  const many = servedFields(new DOMParser().parseFromString('<a href="/item">Same</a>'.repeat(1100) +
+    '<area href="/last" alt="Last"><a href="mailto:hidden@test.invalid">Contact</a>', 'text/html'), 'https://other.example.test/catalog')
+  const complete = linkRows({ ...many, url: 'https://other.example.test/catalog' }, () => undefined)
   const rebased = servedFields(new DOMParser().parseFromString(
     '<base href="https://example.test/"><a href="/osobni"><span aria-hidden="true">icon</span></a>', 'text/html'), page)
   return [
+    ['full list on another host', [complete.length, complete[0].count, many.truncated], [1102, 1100, false]],
+    ['search past old limits', filterRows(complete, { ...initial, query: '/last' }).map(row => row.position), [1100]],
+    ['masked action occurrence', [complete[1101].display, JSON.stringify(many).includes('hidden@test.invalid')], ['mailto:…', false]],
+    ['empty first in original order', [allRows[0].display, allRows[0].issues.includes('empty')], ['Prázdné href', true]],
     ['served base resolves before eligibility', rebased.links, ['https://example.test/osobni']],
     ['hidden icon is not a name', rebased.linkDetails[0].missingName, true],
     ['empty outside HTTP evidence', fields.diagnostics.emptyLinks, 1],
@@ -36,6 +45,7 @@ function linkDiagnosticsChecks(): Case[] {
     ['named anchor and image alt', rows[1].issues.includes('fragment') || rows[1].issues.includes('name'), false],
     ['placeholder with accessible name', rows[2].issues.includes('empty') && !rows[2].issues.includes('name'), true],
     ['HTTP target', rows[3].issues.includes('http'), true],
+    ['CMS ID only for documented button', [rows[4].detail?.cmsId, rows[5].detail?.cmsId ?? null], ['a345', null]],
     ['no inherited verification on variant', rows[5].issues, []],
     ['unique after location and search', filterRows(rows, { ...initial, unique: true, place: 'footer', query: 'FOOT' }).map(r => r.index), [6]],
     ['confirmed failure', filterRows(rows, { ...initial, issue: 'broken', query: 'oneplay' }).map(r => r.index), [4,6]],
@@ -179,10 +189,42 @@ export async function linkChecks(): Promise<Case[]> {
   cases.push(['occurrence locations', links.map(link => linkContext(link, base, '').location),
     ['header', 'mega', 'main', 'footer', 'unknown']])
   const a = links[0]
-  for (const href of ['/osobni/oneplay', url + '?token=x', url + '#anchor', 'https://user@www.o2.cz/osobni/oneplay']) {
+  // A plain fragment is never sent over HTTP; a query, credentials or a complex fragment stay ineligible.
+  for (const [href, exact] of [['/osobni/oneplay', true], [url + '#anchor', true], ['/osobni/oneplay#m-tarif-a293181', true],
+    [url + '?token=x', false], [url + '#a=b', false], [url + '#a/b', false], [url + '#%41', false], ['https://user@www.o2.cz/osobni/oneplay', false]] as const) {
     a.setAttribute('href', href)
-    cases.push(['exact address ' + href, linkContext(a, base, url).exact, href.startsWith('/')])
+    cases.push(['exact address ' + href, linkContext(a, base, url).exact, exact])
   }
+  // #36: one safe presentation for tooltip, detail, copy and Link Inspector.
+  for (const [href, shown] of [['/osobni/oneplay/hbo-a-max#m-tarif-a293181', 'https://www.o2.cz/osobni/oneplay/hbo-a-max#m-tarif-a293181'],
+    ['/x?access_token=secret&ref=y#part', 'https://www.o2.cz/x?…#part'], ['/x?secret', 'https://www.o2.cz/x?…'],
+    ['/x#token=abc', 'https://www.o2.cz/x#…'], ['https://u:p@example.com/a', 'https://example.com/a'], ['javascript:alert(1)', ''], ['mailto:a@b.cz', '']] as const) {
+    cases.push(['presented target ' + href, presentTarget(href, base), shown])
+  }
+  a.setAttribute('href', '/osobni/oneplay/hbo-a-max#m-tarif-a293181')
+  cases.push(['occurrence carries presented target', linkContext(a, base, url).display, 'https://www.o2.cz/osobni/oneplay/hbo-a-max#m-tarif-a293181'])
+  // #53: the public O2 personal section is eligible; accounts, actions, files, other hosts and odd paths are not.
+  for (const [address, allowed] of [['https://www.o2.cz/osobni/oneplay/hbo-a-max', true], ['https://www.o2.cz/osobni/x/-a100039', false],
+    ['https://www.o2.cz/osobni/oneplay/redeem', false], ['https://www.o2.cz/osobni/volani/zmenit-tarif', false],
+    ['https://www.o2.cz/osobni/123456789', false], ['https://www.o2.cz/osobni/verify/abcdef1234', false],
+    ['https://www.o2.cz/osobni/oneplay/odeslat', false], ['https://www.o2.cz/osobni/ccc', false],
+    ['https://o2.cz/osobni/internet/', true], ['https://www.o2.cz/', true], ['https://www.o2.cz/firmy/internet', false],
+    ['https://www.o2.cz/osobni/moje-o2', false], ['https://www.o2.cz/osobni/a/b/c/d/e/f', false], ['https://www.o2.cz/osobni/Oneplay', false],
+    ['https://www.o2.cz/osobni/eshop/telefony', false], ['https://www.o2.cz/osobni/a_b', false], ['https://www.o2.cz/osobni/a.pdf', false],
+    ['https://www.o2.cz/osobni/prihlaseni', false], ['https://shop.o2.cz/osobni', false], ['https://www.o2.cz/osobni/--', false]] as const) {
+    cases.push(['eligible ' + address, publicPage(address), allowed])
+  }
+  // #63: a bounded, masked text excerpt of the real element.
+  const sample = new DOMParser().parseFromString(`<h4 id="t" class="d3-title" onclick="steal()" data-token="abc">Tarif <b>Max</b><script>secret()</script></h4>
+    <a href="/x?session=s3cr3t#m-a1" data-user-id="42" style="background:url(/?key=private)">Text<img src="https://cdn.example.test/a.png?sig=1" alt="A" data-config="private" srcset="data:image/png,private"></a>
+    <h2><textarea form="remote">private</textarea><select><option>private</option></select><output>private</output></h2>
+    <form><a href="/f">Jan Novák</a><input value="heslo"></form><a id="long">${'x'.repeat(3000)}</a>`, 'text/html')
+  const evidence = (selector: string) => htmlEvidence(sample.querySelector(selector)!, base).html
+  cases.push(['standalone control values stay private', evidence('h2').includes('private'), false])
+  cases.push(['html evidence heading', evidence('h4'), '<h4 id="t" class="d3-title" onclick="…" data-token="…">Tarif <b>Max</b><script>…</script></h4>'])
+  cases.push(['html evidence link', evidence('a'), '<a href="https://www.o2.cz/x?…#m-a1" data-user-id="…" style="…">Text<img src="https://cdn.example.test/a.png?…" alt="…" data-config="…" srcset="…"></a>'])
+  cases.push(['html evidence form text and value masked', evidence('form'), '<form><a href="https://www.o2.cz/f">…</a><input value="…"></form>'])
+  cases.push(['html evidence bounded', htmlEvidence(sample.querySelector('#long')!, base).cut && evidence('#long').length < 400, true])
   a.setAttribute('href', url)
   a.setAttribute('download', '')
   cases.push(['download ineligible', linkContext(a, base, url).exact, false])
@@ -200,23 +242,41 @@ export async function linkChecks(): Promise<Case[]> {
     const verify = (target: string, exact = true, granted = true) => checkLink(target, exact, async () => granted, controller.signal)
     for (const unsafe of ['http://www.o2.cz/', 'https://localhost/', 'https://127.0.0.1/', 'https://[::1]/',
       'https://www.o2.cz.test/', 'https://www.o2.cz:8443/', 'https://u:p@www.o2.cz/', url + '?id=x', url + '#x',
-      url + '/remove', url + '/profile', url + '/secret', url + '//', url + '/logout', url + '/objednavka', url + '/%61', base + '/ccc', 'https://www.o2.cz/login']) {
-      cases.push(['no request ' + unsafe, await verify(unsafe), 'Neověřeno'])
+      url + '/remove', url + '/profile', url + '/secret', url + '//', url + '/logout', url + '/objednavka', url + '/%61', base + '/moje-o2', 'https://www.o2.cz/login', 'https://www.o2.cz/firmy']) {
+      cases.push(['no request ' + unsafe, (await verify(unsafe)).state, 'unverified'])
     }
     await verify(url, false)
     await verify(url, true, false)
     cases.push(['blocked before fetch', calls.length, 0])
-    for (const [code, label] of [[200,'Dostupné'], [0,'Přesměrování'], [403,'Omezený přístup'], [429,'Omezený přístup'],
-      [404,'Nenalezeno'], [405,'Neověřeno'], [503,'Chyba serveru'], [-1,'Neověřeno']] as const) {
+    for (const [code, state] of [[200,'ok'], [0,'redirect'], [301,'redirect'], [403,'restricted'], [429,'restricted'],
+      [404,'notfound'], [405,'unverified'], [503,'error'], [-1,'unverified']] as const) {
       status = code
-      cases.push(['HTTP ' + code, (await verify(url)).split(' · ')[0], label])
+      cases.push(['HTTP ' + code, (await verify(url)).state, state])
     }
+    status = 0
+    cases.push(['redirect target admitted unverified', (await verify(url)).label, 'Přesměrování · cíl přesměrování neověřen'])
     controller.abort()
     await verify(url)
-    cases.push(['exactly one anonymous HEAD per allowed check, no retry', calls.length, 8])
+    cases.push(['exactly one anonymous HEAD per allowed check, no retry', calls.length, 10])
     cases.push(['network boundary', calls.every(([target, init]) => target === url && init?.method === 'HEAD' &&
       init.credentials === 'omit' && init.redirect === 'manual' && init.referrerPolicy === 'no-referrer' &&
       init.cache === 'no-store' && !!init.signal), true])
+    const addresses = ['www.o2.cz','o2.cz'].flatMap(host =>
+      ['oneplay', 'internet', 'volani', 'mobilni-tarify', 'televize', 'sluzby', 'oneplay/hbo-a-max'].flatMap(path =>
+        ['', '/'].map(suffix => 'https://' + host + '/osobni/' + path + suffix)))
+    const done: string[] = []
+    const pauses: number[] = []
+    status = 200
+    await checkQueue([...addresses, ...addresses], new AbortController().signal, async () => true,
+      (target, result) => { if (result?.state === 'ok') done.push(target) }, async ms => { pauses.push(ms) })
+    cases.push(['all 28 unique requests across batches', done, addresses])
+    cases.push(['paced batch boundary', pauses[24], 1000])
+    const stop = new AbortController()
+    const before = calls.length
+    await checkQueue(addresses, stop.signal, async () => true, (_, result) => {
+      if (result) stop.abort()
+    }, async () => {})
+    cases.push(['stop prevents next request', calls.length - before, 1])
   } finally { window.fetch = original }
   return cases
 }

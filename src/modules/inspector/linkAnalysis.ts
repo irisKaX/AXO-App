@@ -1,25 +1,26 @@
+import type { LinkCheck } from './linkCheck'
 import type { PageMetadata } from '../../core/bridge/bridge'
 import { isPageContent } from '../../core/collector/relevance'
 
 export const places = { main: 'Tělo stránky', mega: 'Mega menu', header: 'Hlavička', footer: 'Patička', unknown: 'Nezařazeno' }
 export const findings = {
-  empty: 'Prázdný cíl (#)', name: 'Možná chybí přístupný název', fragment: 'Kotva nenalezena',
+  empty: 'Prázdný cíl', name: 'Možná chybí přístupný název', fragment: 'Kotva v zachycené stránce nenalezena',
   http: 'Nešifrované HTTP', redirect: 'Přesměrování', broken: 'Nefunkční cíl',
 }
-export type LinkData = Pick<PageMetadata, 'url' | 'links' | 'linkDetails' | 'diagnostics'> & { finalUrl?: string }
-type Detail = NonNullable<LinkData['linkDetails']>[number] & { display?: string }
-type Result = { state: string; label: string; status?: number }
+export type LinkData = Pick<PageMetadata, 'url' | 'links' | 'linkDetails' | 'otherLinks' | 'diagnostics'> & { finalUrl?: string }
+type Detail = NonNullable<LinkData['linkDetails']>[number]
 
-export function linkRows(data: LinkData, result: (url: string, detail: Detail) => Result | undefined) {
+export function linkRows(data: LinkData, result: (url: string, detail: Detail) => LinkCheck | undefined) {
   const origin = new URL(data.finalUrl || data.url).origin
   const counts = new Map<string, number>()
-  const rows = data.links.map((url, index) => {
-    const evidence = data.linkDetails?.[index] as Detail | undefined
+  const urls = data.links.concat((data.otherLinks ?? []).map(() => ''))
+  const rows = urls.map((url, index) => {
+    const evidence = index < data.links.length ? data.linkDetails?.[index] : data.otherLinks?.[index - data.links.length]
     const detail = evidence?.url === url ? evidence : undefined
     const display = detail?.display || url
-    counts.set(display, (counts.get(display) ?? 0) + 1)
+    if (url) counts.set(display, (counts.get(display) ?? 0) + 1)
     // A redacted variant can share its request key with a checked public page.
-    const check = detail?.exact ? result(url, detail) : undefined
+    const check = detail?.exact === true ? result(url, detail) : undefined
     const issues: (keyof typeof findings)[] = []
     if (detail?.emptyTarget) issues.push('empty')
     if (detail?.missingName) issues.push('name')
@@ -27,10 +28,10 @@ export function linkRows(data: LinkData, result: (url: string, detail: Detail) =
     if (url.startsWith('http:')) issues.push('http')
     if (check?.state === 'redirect') issues.push('redirect')
     if (check?.state === 'notfound' || (check?.state === 'error' && check.status && check.status >= 500)) issues.push('broken')
-    return { index, url, display, detail, check, issues, location: detail?.location ?? 'unknown',
-      kind: new URL(url).origin === origin ? 'internal' : 'external' }
+    return { index, position: detail?.position ?? index, url, display, detail, check, issues, location: detail?.location ?? 'unknown',
+      kind: !url ? 'other' : new URL(url).origin === origin ? 'internal' : 'external' }
   })
-  return rows.map(row => ({ ...row, count: counts.get(row.display)! }))
+  return rows.sort((a,b) => a.position - b.position).map(row => ({ ...row, count: counts.get(row.display) }))
 }
 export type LinkRow = ReturnType<typeof linkRows>[number]
 export const initial = { kind: 'all', place: 'all', issue: 'all', query: '', unique: false }
@@ -45,7 +46,7 @@ export function filterRows(rows: LinkRow[], filters: typeof initial) {
     if (issue === 'any' ? !row.issues.length : issue !== 'all' && !row.issues.some(key => key === issue)) return false
     if (query && ![row.display, row.detail?.anchor, row.detail?.cmsId, row.detail?.rel, row.detail?.target]
       .some(value => value?.toLowerCase().includes(query))) return false
-    if (unique && seen.has(row.display)) return false
+    if (unique && (!row.url || seen.has(row.display))) return false
     seen.add(row.display)
     return true
   })

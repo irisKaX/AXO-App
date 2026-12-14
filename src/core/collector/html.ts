@@ -1,6 +1,6 @@
-import { linkDiagnostics } from './linkDiagnostics'
+import { linkDiagnostics, splitLinks } from './linkDiagnostics'
 import { linkContext } from './linkContext'
-import { altDiagnostics, canonicalOf, countLink, documentDiagnostics, hasImageSource, headingName, robotsContent, trackAreas } from './diagnostics'
+import { privateText, altDiagnostics, canonicalOf, countLink, documentDiagnostics, hasImageSource, headingName, robotsContent, trackAreas } from './diagnostics'
 import type { Section, StoredPage } from '../data/database'
 import { secretParameter } from '../data/identity'
 
@@ -199,17 +199,17 @@ export function servedFields(document: Document, baseUrl: string) {
     }
   }, 20).filter(Boolean))
 
-  const linkDetails = measure('links', () => all('a[href]', (element) => {
+  const { linkDetails, otherLinks } = measure('links', () => splitLinks(all('a[href], area[href]', (element) => {
     const href = element.getAttribute('href') ?? ''
     countLink(diagnostics, href, linkBase)
     const url = httpUrl(href, linkBase)
     return {
       url, ...linkContext(element, linkBase, url),
       ...linkDiagnostics(element, baseUrl, url, linkBase),
-      anchor: element.closest('form, [contenteditable]') ? '' : text(element.textContent, 256),
+      anchor: privateText(element) ? '' : text(element.textContent, 256),
       rel: text(element.getAttribute('rel'), 128), target: text(element.getAttribute('target'), 64),
     }
-  }).filter(link => link.url))
+  }, Infinity)))
 
   const images = measure('images', () => all('img', image => ({ alt: image.getAttribute('alt'), hasSource: hasImageSource(image) })))
   const title = measure('title', () => text(document.title))
@@ -225,10 +225,10 @@ export function servedFields(document: Document, baseUrl: string) {
     })).filter(({ name }) => robotsName.test(name))),
     headings: measure('headings', () => all('h1,h2,h3,h4,h5,h6', (element) => ({
       level: Number(element.tagName[1]),
-      ...(element.closest('form, [contenteditable]') ? { textUnavailable: true } : {}),
-      text: element.closest('form, [contenteditable]') ? '' : text(headingName(element, element.textContent ?? '')),
+      ...(privateText(element) ? { textUnavailable: true } : {}),
+      text: privateText(element) ? '' : text(headingName(element, element.textContent ?? '')),
     }))),
-    links: linkDetails.map(link => link.url), linkDetails,
+    links: linkDetails.map(link => link.url), linkDetails, otherLinks,
     openGraph: measure('social', () => all('head meta[property^="og:" i], head meta[name^="og:" i]', (element) => {
       const name = text(element.getAttribute('property') || element.getAttribute('name'))
       const value = element.getAttribute('content') ?? ''

@@ -2,6 +2,7 @@ import { useState } from 'react'
 import type { PageMetadata } from '../../core/bridge/bridge'
 import { headingTarget, locateHeading, locateMessages } from '../xray/locate'
 import { headingStructure } from './headingRules'
+import { HtmlEvidence } from './HtmlEvidence'
 
 type Props = {
   /** Presented page-content headings; `all` is the complete collected list they were filtered from. */
@@ -35,10 +36,12 @@ export function InspectorHeadings({ headings, all, complete, locate }: Props) {
     <ol aria-label="Hierarchie nadpisů" className="space-y-1">
       {rows.map(({ heading, issues }, i) => <li key={i} className="flex items-start gap-2" style={{ paddingLeft: (heading.level - 1) * 16 }}>
         <span className="font-semibold">H{heading.level}</span>
-        <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
-          {heading.text || (heading.textUnavailable ? 'Text nedostupný (formulář nebo editovatelná oblast)' : 'Prázdný nadpis')}
+        <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+          <span>{heading.text || (heading.textUnavailable ? 'Text nedostupný (formulář nebo editovatelná oblast)' : 'Prázdný nadpis')}</span>
           {issues.length > 0 && <span className="block">⚠ {issues.join(' · ')}</span>}
-        </span>
+          {/* #63: the element's real HTML proves its level. */}
+          <HtmlEvidence key={locate?.locator} live={locate} target={locate && headingTarget(all, heading, locate.locator)} />
+        </div>
         {locate && <button className="underline disabled:opacity-50" disabled={busy}
           aria-label={`Ukázat na stránce H${heading.level} ${heading.text}`} onClick={() => void show(heading)}>Ukázat</button>}
       </li>)}

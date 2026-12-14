@@ -50,6 +50,12 @@ export function robotsContent(value: string | null, text: (value: string | null,
   return prefix.replace(/[^,\s]+$/, '')
 }
 
+// A control can have a remote form owner or no form at all.
+export function privateText(element: Element) {
+  const selector = 'form, [contenteditable], textarea, select, option, output'
+  return Boolean(element.closest(selector) || element.querySelector(selector))
+}
+
 export function headingName(element: Element, text: string) {
   if (text.trim()) return text
   return Array.from(element.querySelectorAll('img[alt]'))
