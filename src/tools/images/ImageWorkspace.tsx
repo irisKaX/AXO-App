@@ -5,7 +5,7 @@ import { missingOrigins } from '../../core/bridge/siteAccess'
 import { AccessNotice } from '../../components/AccessNotice'
 import { useImperativeHandle, useMemo, useState, type Ref } from 'react'
 import { CategoryTabs } from '../../components/CategoryTabs'
-import { PageCapture, type PageCaptureProps } from '../../components/PageCapture'
+import type { PageCaptureProps } from '../../components/PageCapture'
 import { webWorkspaceImages, type WorkspaceImage } from '../../core/data/imageWorkspace'
 import { Converter } from './Converter'
 import { requestWebImage } from '../../core/bridge/webImageTransfer'
@@ -13,7 +13,7 @@ import { Images } from './Images'
 import { Screenshot } from './Screenshot'
 import { Editor } from './Editor'
 
-const tabs = ['Obrázky z webu', 'Konvertor', 'Screenshot', 'Úpravy'] as const
+const tabs = ['Konvertor', 'Screenshot', 'Úpravy'] as const
 
 export type ImageTab = (typeof tabs)[number]
 
@@ -69,19 +69,17 @@ export function ImageWorkspace({ imageHost, hidden, port, url, ref, active, onSe
     if (id === editorId) setEditorId(next.at(-1)?.id)
   }
 
-  const webImages = <>
-    <AccessNotice access={page.access} origins={blocked}>Obrázky se bez přístupu načtou, jen pokud to jejich web dovolí. Bez přístupu:</AccessNotice>
-    {/* A change of access loads the previews and file details again. */}
-    <Images key={`${imageCapture ?? data?.url} ${blocked.join(' ')}`} images={images} visibilityAvailable={imageVisibility}
-      request={request} onImport={importImages} onEdit={openEditor} />
-  </>
   return <>
-    {imageHost && createPortal(webImages, imageHost)}
+    {imageHost && createPortal(
+      <AccessNotice access={page.access} origins={blocked}>Obrázky se bez přístupu načtou, jen pokud to jejich web dovolí. Bez přístupu:</AccessNotice>, imageHost)}
+    {/* A change of access loads the previews and file details again. */}
+    <Images host={imageHost}
+      key={JSON.stringify([imageCapture, data?.url, page.capture && 'capturedAt' in page.capture && page.capture.capturedAt, blocked])}
+      images={images} visibilityAvailable={imageVisibility}
+      request={request} onImport={importImages} onEdit={openEditor} />
     <CategoryTabs title="Obrázky" tabs={tabs} active={active} onSelect={onSelect} hidden={hidden}
       renderPanel={(tab) => {
         switch (tab) {
-          case 'Obrázky z webu':
-            return <PageCapture {...page}>{() => imageHost ? null : webImages}</PageCapture>
           case 'Konvertor':
             return <Converter images={converterImages} setImages={setConverterImages} onEdit={openEditor} />
           case 'Screenshot':

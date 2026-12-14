@@ -17,7 +17,8 @@ export function layersOf(data: PageMetadata, bindings: WeakMap<object, Element>)
   for (const h of data.headings) add(h, 'Headings', 'H' + h.level, h.text)
   for (const l of data.linkDetails ?? []) {
     const kind = new URL(l.url).origin === location.origin ? 'Interní' : 'Externí'
-    add(l, 'Links', kind, l.url, 'Text · ' + (l.anchor || '—'), 'rel · ' + (l.rel || '—'), 'target · ' + (l.target || '—'))
+    // #36: tooltip, detail and copy present the same safe target, including a plain fragment.
+    add(l, 'Links', kind, l.display || l.url, 'Text · ' + (l.anchor || '—'), 'rel · ' + (l.rel || '—'), 'target · ' + (l.target || '—'))
   }
   // Occurrences are numbered over the complete evidence, as stored (assets.ts); global ones are not shown.
   const occurrences = new Map<string, number>()

@@ -5,11 +5,11 @@ import type { SearchIndex } from '../../tools/search/siteSearch'
 import { Widget } from './Widget'
 
 export const quickTools = {
-  webImages: { title: 'Obrázky z webu', path: '/tools/images/web' },
   converter: { title: 'Konvertor', path: '/tools/images/converter' },
   screenshot: { title: 'Screenshot', path: '/tools/images/screenshot' },
   editor: { title: 'Úpravy obrázků', path: '/tools/images/editor' },
   qr: { title: 'QR generátor', path: '/tools/qr' },
+  search: { title: 'Hledání', path: '/tools/search' },
   color: { title: 'Color Picker', path: '/tools/color-picker' },
 } as const satisfies Record<string, { title: string; path: AppPath }>
 
