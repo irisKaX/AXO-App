@@ -1546,7 +1546,24 @@ async function checkScreenshotRaces() {
   entries = await log()
   assert.deepEqual(entries.filter(entry => entry.startsWith('capture') || entry === 'done'), ['capture', 'done'], 'frame without the notice: ' + entries)
   assert(!await evaluate(page, 'race.notice()'))
-  console.log('Verified screenshot cancellation during confirmation cleanup and page read, notice removal after a URL change and a late notice.')
+
+  // A slow notice cleanup of cancelled capture A must not remove the notice of capture B started right after A ended.
+  await evaluate(page, `race.start('viewport', false, { cancel: 1500 })`)
+  await until(() => evaluate(page, 'race.notice()'), 'notice of capture A')
+  await evaluate(page, 'race.cancel()')
+  await finished('capture A cancelled')
+  await evaluate(page, `race.start('viewport')`)
+  await until(() => evaluate(page, 'race.notice()'), 'notice of capture B')
+  // B shows its notice only after its first frame is refused; outlast the slow cleanup of A in any order.
+  await pause(1700)
+  assert(await evaluate(page, 'race.notice()'), 'notice of capture B survives the cleanup of A: ' + await log())
+  assert(await evaluate(page, 'race.grant()'), 'capture B can be confirmed')
+  await finished('capture B')
+  entries = await log()
+  assert.deepEqual(entries.filter(entry => entry.startsWith('capture') || entry === 'done'), ['capture', 'done'], 'capture B completes: ' + entries)
+  assert(!await evaluate(page, 'race.notice()'))
+  assert.equal(await layers(), baseLayers)
+  console.log('Verified screenshot cancellation during confirmation cleanup and page read, notice removal after a URL change, a late notice and a new capture after a slow cleanup.')
 }
 
 async function checkPublicImages() {

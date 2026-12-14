@@ -101,6 +101,9 @@ async function capture(source, workspaceId, workspaceWindow, mode, selector, con
   let watching = false
   let interacted = false
   let waiting = false
+  /** Removal of the confirmation notice; the capture ends only after it, so a next capture cannot lose its own notice to it. */
+  /** @type {Promise<boolean> | undefined} */
+  let cleared
 
   /** @param {{tabId: number, windowId: number}} info */
   function onActivated(info) {
@@ -155,8 +158,6 @@ async function capture(source, workspaceId, workspaceWindow, mode, selector, con
       waiting = true
       void chrome.action.setBadgeText({ tabId, text: '!' }).catch(() => {})
       const shown = page({ kind: 'prompt', message: gesture[0].toUpperCase() + gesture.slice(1) }).then(() => true, () => false)
-      /** @type {Promise<boolean> | undefined} */
-      let cleared
       // Removes the badge and, once it was shown, the notice: resolves true when the page painted without it.
       function clear() {
         cleared ??= (async () => {
@@ -309,6 +310,7 @@ async function capture(source, workspaceId, workspaceWindow, mode, selector, con
     }
   } finally {
     grants.delete(targetId)
+    await cleared
     signal.removeEventListener('abort', cancelPicker)
     if (watching) {
       chrome.tabs.onActivated.removeListener(onActivated)
