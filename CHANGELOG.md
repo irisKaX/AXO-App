@@ -1,5 +1,10 @@
 # AXO Changelog
 
+## 0.3 – 14. 12. 2026 (nativní rozšíření 0.6.4, první balík Polish & Fixes 2)
+- #50 a #52 – Screenshot a Obrázky z webu mají společný zvětšený náhled. Vybrané snímky lze po potvrzení smazat najednou. Údaje o načítání obrázků mají krátké vysvětlivky.
+- #54, #55 a #57 – Page Inspector má upravený výchozí stav a spuštění analýzy. Metadata ukazují délku titulků a popisů a kontrolují pravidlo `O2 |` jen pro o2.cz a jeho subdomény. Social zobrazuje údaje Open Graph a vizuální náhled.
+- [v0.6.4](https://github.com/irisKaX/AXO-App/releases/tag/v0.6.4) · [PR #60](https://github.com/irisKaX/AXO-App/pull/60) · [SHA-256 instalačního ZIPu](scripts/release-pins/v0.6.4.sha256). Oprávnění rozšíření se nezměnila.
+
 ## 0.3 – 14. 12. 2026 (nativní rozšíření 0.6.3)
 - [#44](https://github.com/irisKaX/AXO-App/issues/44) – Na macOS je nativní pipeta dočasně vypnutá. Historie a kopírování uložených barev zůstávají dostupné. Zrušení odběru funguje i po změně adresy ve stejném dokumentu. Příčina zamrznutí macOS zůstává neobjasněná.
 - [#45](https://github.com/irisKaX/AXO-App/issues/45) – AXO upozorní na nutnost potvrzení snímání odznakem a při povoleném přístupu i výzvou na stránce. Po zrušení se neotevře výběr a úklid předchozí relace neodstraní novou výzvu. Iris na Windows ověřila všechny režimy, zrušení i opakování snímání.

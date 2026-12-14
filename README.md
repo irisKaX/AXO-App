@@ -1,11 +1,11 @@
 # AXO 0.3 pro Chrome
 
-AXO 0.3 je nativní aplikace v rozšíření **AXO Data Bridge 0.6.3**. Kliknutí na ikonu AXO otevře aplikaci v samostatné kartě. Pokud už používáte nativní AXO, pokračujte podle odstavce **Další aktualizace**, abyste zachovali data a nastavení.
+AXO 0.3 je nativní aplikace v rozšíření **AXO Data Bridge 0.6.4**. Kliknutí na ikonu AXO otevře aplikaci v samostatné kartě. Pokud už používáte nativní AXO, pokračujte podle odstavce **Další aktualizace**, abyste zachovali data a nastavení.
 
 ### První instalace
 
 1. V Chromu vytvořte nový místní profil bez synchronizace. Původní profil s AXO 0.1 si ponechte.
-2. Z [vydání na GitHubu](https://github.com/irisKaX/AXO-App/releases/tag/v0.6.3) stáhněte přílohu **AXO-Extension-v0.6.3.zip** a rozbalte ji do trvalé složky, například `AXO-native`.
+2. Z [vydání na GitHubu](https://github.com/irisKaX/AXO-App/releases/tag/v0.6.4) stáhněte přílohu **AXO-Extension-v0.6.4.zip** a rozbalte ji do trvalé složky, například `AXO-native`.
 3. Otevřete `chrome://extensions`, zapněte **Režim pro vývojáře**, zvolte **Načíst rozbalené** a vyberte složku přímo obsahující `manifest.json`.
 4. V nabídce rozšíření klikněte na **AXO Data Bridge**. Nativní AXO začne s prázdným úložištěm. Přístup k webu potvrďte, až ho příslušný nástroj potřebuje.
 
@@ -74,13 +74,15 @@ Data Bridge potřebuje přístup ke kartám a k HTTP(S) stránkám. Seznam vynec
 
 ## Obrázky z webu
 
+Kliknutím na **Zvětšit** otevřete náhled. Mezi skutečnou velikostí a zobrazením celého obrázku přepnete tlačítky **1 : 1** a **Přizpůsobit**. U údajů o načítání najdete stručné vysvětlivky.
+
 Pro rozšířená metadata, stahování a předávání obrázků do konvertoru použijte Data Bridge 0.4.2 nebo novější. Rozšíření načítá pouze HTTP(S) adresy obrázků z aktuálního snímku. Adresy obrázků zachovávají query, aby například CDN vrátila správnou variantu. Načítání souborů probíhá bez přihlašovacích údajů. Soubor s odpovědí jiného typu než `image/*`, soubor nad 12 MiB nebo soubor nedostupný do 12 sekund se přeskočí. Dávka přenese nejvýš 128 MiB a při částečném úspěchu ukáže počet přeskočených obrázků.
 
 Od verze 0.4.4 se obrázky dají filtrovat podle viditelnosti v analyzovaném DOM. Výchozí filtr zahrnuje i vykreslené obrázky pod okrajem obrazovky. Varianty vybírá prohlížeč přes `currentSrc`. Opakované URL souboru se slučují bez ztráty ALT textů a údajů o výskytech. Nativně odložené obrázky AXO načte bez posouvání stránky. Od verze 0.4.5 se sběr krátce ustaluje po dokončení načítání karty a zahrnuje i přímo určené URL z CSS pozadí a malé vložené obrázky. CSS `image-set()` může v prohlížeči stále obsahovat více alternativ, proto se jeho kandidáti nevypisují jako samostatné obrázky. Obsah přidaný až po interakci se objeví po nové analýze.
 
 ## Color Picker
 
-**macOS.** Ve verzi 0.6.3 je nativní odběr barev dočasně vypnutý. Můžete otevřít historii a zkopírovat uloženou barvu. Příčina [zamrznutí systému](https://github.com/irisKaX/AXO-App/issues/44) zůstává neobjasněná. Na pracovním Macu nespouštějte pipetu ani její zkratku, a to ani ve starších verzích.
+**macOS.** Od verze 0.6.3 je nativní odběr barev dočasně vypnutý. Můžete otevřít historii a zkopírovat uloženou barvu. Příčina [zamrznutí systému](https://github.com/irisKaX/AXO-App/issues/44) zůstává neobjasněná. Na pracovním Macu nespouštějte pipetu ani její zkratku, a to ani ve starších verzích.
 
 **Windows a Linux.** Klikněte na pipetu v liště AXO, přepněte na cílovou kartu ve stejném okně a na stránce najděte požadované místo. Potom klikněte na plovoucí tlačítko **Spustit pipetu AXO**. Chrome tím získá uživatelské gesto pro nativní odběr. Odběr lze vyvolat i klávesami **Alt + Shift + C**, pokud je zkratka přiřazená. Některé verze Chromu ji standardně používají pro skupiny karet. Pro AXO ji lze přiřadit na `chrome://extensions/shortcuts` u příkazu **Pick a screen color with AXO**. Když Chrome vyžaduje potvrzení, objeví se stejné tlačítko. **Esc** ukončí nativní odběr a vrátí plovoucí tlačítko, takže můžete znovu posouvat stránku. Další **Esc** tlačítko zavře. HEX se kopíruje automaticky a barva se přidá do místní historie AXO. Odběr v samotném AXO zůstává dostupný přes **Vybrat v AXO**. Nativní pipeta vyžaduje kartu s dostupným EyeDropper API, typicky stránku na HTTPS.
 
@@ -89,6 +91,8 @@ Od verze 0.4.4 se obrázky dají filtrovat podle viditelnosti v analyzovaném DO
 Vyberte URL v horní liště a v **Obrázky → Screenshot** zvolte režim. Snímání začne po kliknutí na **Pořídit snímek**. Pokud Chrome vyžaduje potvrzení oprávnění `activeTab`, na ikoně AXO se zobrazí vykřičník. Když má AXO povolený přístup k webu, zobrazí výzvu i na stránce. Zůstaňte na cílové kartě a klikněte na ikonu AXO v liště prohlížeče. Stejnou akci lze vyvolat zkratkou Alt + Shift + S, pokud ji prohlížeč přiřadil. V režimu Element můžete zadat CSS selektor v hlavním rámci nebo kliknout na prvek přímo na stránce. V režimu Area přetáhněte rámeček přes viditelnou část karty. Výběr lze zrušit klávesou Esc.
 
 Výsledkem je lokální PNG s náhledem, rozměry a velikostí. Snímek lze stáhnout, kopírovat do schránky nebo poslat do konvertoru. Full Page skládá viditelné výřezy a obnoví původní pozici posunu. Limit je 36 výřezů, 32 megapixelů a 16 384 px na stranu výsledku. Obsah, který se při posunu mění, se může mezi výřezy lišit.
+
+Tlačítko **Zvětšit** otevře stejný náhled jako u obrázků z webu. Pro hromadné smazání označte snímky a klikněte na **Smazat vybrané**. Před potvrzením zkontrolujte počet snímků. Smazání nelze vrátit.
 
 ## Úpravy obrázků
 
