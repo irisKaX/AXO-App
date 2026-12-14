@@ -42,8 +42,7 @@ h1 {
 @layer base {
   /* Form controls share one quiet, tactile look across every screen. */
   :where(main, dialog, .color-picker-panel) :where(input:not([type=checkbox], [type=radio], [type=range], [type=file], [type=color]), select, textarea) {
-    min-height: 34px;
-    padding: 6px 10px;
+    padding: 4px 10px;
     border: 1px solid var(--input);
     border-radius: calc(var(--radius) - 4px);
     background: var(--card);
@@ -275,7 +274,7 @@ button:focus-visible, a:focus-visible, summary:focus-visible, [tabindex]:focus-v
   grid-column: -2 / -1;
   display: grid;
   min-width: 0;
-  padding: clamp(16px, 3vh, 32px) var(--gutter);
+  padding: clamp(12px, 3vh, 32px) var(--gutter);
   /* Keep the floating Quick Tools Dock from covering the end of any screen. */
   padding-block-end: calc(clamp(16px, 3vh, 36px) + var(--dock-reserve));
 }
@@ -516,7 +515,7 @@ dialog::backdrop {
 /* ———————————————————————————————— Surfaces ———————————————————————————————— */
 
 .widget {
-  padding: clamp(14px, 1.5vw, 20px);
+  padding: clamp(12px, 1.5vw, 20px);
   border: 1px solid var(--border);
   border-radius: calc(var(--radius) + 6px);
   background: var(--card);
@@ -570,6 +569,7 @@ dialog::backdrop {
   gap: 8px;
   color: var(--muted-foreground);
   font-size: 12.5px;
+  line-height: 18px;
 }
 
 .bridge-state::before {
@@ -733,7 +733,7 @@ dialog::backdrop {
 
 .dashboard-edit-control {
   z-index: 2;
-  inset-block-start: calc(-1 * clamp(16px, 3vh, 32px) + 2px);
+  inset-block-start: calc(-1 * clamp(12px, 3vh, 32px) + 2px);
 }
 
 .widget-grid {
@@ -970,7 +970,7 @@ main [role="tablist"] + [role="tabpanel"], main [role="tabpanel"] {
 
 @media (min-width: 640px) {
   .inspector-layout {
-    grid-template-columns: 12rem minmax(0, 1fr);
+    grid-template-columns: 10rem minmax(0, 1fr);
   }
 }
 
@@ -1025,7 +1025,8 @@ main [role="tablist"] + [role="tabpanel"], main [role="tabpanel"] {
 }
 
 .inspector-article > h2 {
-  font-size: 22px;
+  font-size: 20px;
+  line-height: 1.25;
   font-weight: 800;
   letter-spacing: -0.03em;
 }
@@ -1035,7 +1036,7 @@ main [role="tablist"] + [role="tabpanel"], main [role="tabpanel"] {
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
-  padding: 3px 10px;
+  padding: 1px 10px;
   border-radius: 999px;
   background: var(--paper);
   color: var(--muted-foreground);
@@ -1804,7 +1805,6 @@ main [role="tablist"] + [role="tabpanel"], main [role="tabpanel"] {
   border-radius: 999px;
   background-color: var(--card);
   color: var(--ink);
-  font-weight: 500;
   transition: border-color 150ms, background-color 150ms, color 150ms, translate 200ms var(--spring);
 }
 
