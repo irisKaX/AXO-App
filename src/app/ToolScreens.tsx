@@ -5,7 +5,7 @@ import { ImageWorkspace, type ImageWorkspaceHandle } from '../tools/images/Image
 import { Qr } from '../tools/qr/Qr'
 import type { SearchIndex } from '../tools/search/siteSearch'
 import { Search } from '../tools/search/Search'
-import { linkTo, selectImageTab, tools, type Route } from './routes'
+import { selectImageTab, type Route } from './routes'
 
 export function ToolScreens({ imageHost, route, page, url, port, colorAction, dashboardSearch, onIndexChange }: {
   imageHost: HTMLDivElement | null
@@ -21,14 +21,6 @@ export function ToolScreens({ imageHost, route, page, url, port, colorAction, da
 
   return (
     <>
-      {route.section === '/tools' && (
-        <nav className="tools-navigation flex items-center gap-1 overflow-x-auto pb-2" aria-label="Tools">
-          {tools.map(({ path, label }) => (
-            <a key={path} className="nav-item shrink-0 whitespace-nowrap" href={linkTo(path)}
-              aria-current={route.tool === path ? 'page' : undefined}>{label}</a>
-          ))}
-        </nav>
-      )}
       <ImageWorkspace imageHost={imageHost} {...page} ref={imageWorkspace} url={url} port={port} hidden={route.tool !== '/tools/images'}
         active={route.imageTab} onSelect={selectImageTab} />
       <Qr url={url} hidden={route.tool !== '/tools/qr'} onEdit={(image) => imageWorkspace.current?.openEditor(image)} />

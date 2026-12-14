@@ -110,8 +110,8 @@ function InspectorEvidence({ url, hasQuery, page, onImageHost, detail, source: i
         {section === 'Social' && <InspectorSocial data={data} page={page} />}
         {section === 'Links' && collected && <InspectorLinks key={JSON.stringify([source,at])} data={collected} access={page.access} />}
         {section === 'Images' && <>
-          <p>Obrázky · {count ?? 'nedostupné'}</p>
-          {currentLive ? <div ref={onImageHost} /> : saved?.alts ? <ul>{saved.alts.map((alt,i) => <li key={i}>ALT · {alt || 'prázdný'}</li>)}</ul>
+          <p>Obrázky z webu · {count ?? 'nedostupné'}</p>
+          {currentLive ? <div data-web-images="" ref={onImageHost} /> : saved?.alts ? <ul>{saved.alts.map((alt,i) => <li key={i}>ALT · {alt || 'prázdný'}</li>)}</ul>
             : occurrences ? <ul>{occurrences.map(o => <li key={o.position}>{assets?.find(a => a.id === o.assetId)?.url} · ALT {o.alt ?? 'chybí'} · {o.width ?? '?'} × {o.height ?? '?'} px</li>)}</ul>
             : <p>Výskyty obrázků pro tento sběr nejsou dostupné.</p>}
         </>}

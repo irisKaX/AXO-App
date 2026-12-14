@@ -22,6 +22,7 @@ const catalog = {
   headings: { title: 'Nadpisy', path: '/tools/seo/headings' },
   links: { title: 'Odkazy', path: '/tools/seo/links' },
   jsonLd: { title: 'Strukturovaná data', path: '/tools/seo/structured-data' },
+  webImages: { title: 'Obrázky z webu', path: '/tools/images/web' },
   ...quickTools,
 } satisfies Record<string, DashboardWidget>
 

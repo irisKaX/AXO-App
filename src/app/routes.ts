@@ -4,7 +4,6 @@ import type { ImageTab } from '../tools/images/ImageWorkspace'
 export const sections = [
   { path: '/dashboard', label: 'Dashboard' },
   { path: '/workspace', label: 'Workspace' },
-  { path: '/settings', label: 'Settings' },
 ] as const
 
 export const tools = [
@@ -16,6 +15,7 @@ export const tools = [
 
 // Keep saved dashboard assignments and bookmarks pointing at the corresponding Inspector section.
 const legacySections = {
+  '/tools/images/web': 'Images',
   '/tools/seo': 'Metadata',
   '/tools/seo/metadata': 'Metadata',
   '/tools/seo/og': 'Social',
@@ -25,18 +25,17 @@ const legacySections = {
 } as const
 
 const imagePaths = {
-  'Obrázky z webu': '/tools/images/web',
   Konvertor: '/tools/images/converter',
   Screenshot: '/tools/images/screenshot',
   Úpravy: '/tools/images/editor',
 } as const satisfies Record<ImageTab, string>
 
-type SectionPath = '/tools' | '/preflight' | '/inspector' | (typeof sections)[number]['path']
+type SectionPath = '/settings' | '/tools' | '/preflight' | '/inspector' | (typeof sections)[number]['path']
 export type ToolPath = (typeof tools)[number]['path']
 export type AppPath = SectionPath | ToolPath | keyof typeof legacySections | (typeof imagePaths)[ImageTab]
 
 const paths = new Set<string>([
-  '/inspector', '/preflight',
+  '/inspector', '/preflight', '/settings',
   ...sections.map(({ path }) => path),
   ...tools.map(({ path }) => path),
 
