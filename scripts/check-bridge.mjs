@@ -3544,9 +3544,20 @@ async function checkXray(app, panelView) {
   await until(async () => Math.abs(await inOverlay("root.querySelector('.box').getBoundingClientRect().width") -
     await evaluate(target,"document.querySelector('h2').getBoundingClientRect().width")) < 2, 'outline follows resize')
   await setViewport(target)
+  assert(await inOverlay("root.querySelector('.tip').hidden"), 'only the Links layer shows a target URL')
   await layer('Links')
+  // #36: hovering a link shows its resolved target address on the page, without selecting it.
+  await evaluate(target, "document.querySelector('a').setAttribute('href','/unused?access_token=secret&ref=x#part')")
+  await until(async () => (await inOverlay("root.querySelectorAll('.box').length")) === 1, 'Links layer after href change')
+  const anchor = await evaluate(target, `(()=>{const r=document.querySelector('a').getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()`)
+  await call('Input.dispatchMouseEvent', {type:'mouseMoved',...anchor,button:'none'}, target)
+  await until(async () => await inOverlay("!root.querySelector('.tip').hidden && root.querySelector('.tip').textContent") === 'https://www.o2.cz/unused?access_token=…&ref=…#part', 'hover shows target URL with masked parameter values')
+  assert(!(await panelText()).includes('Fixture anchor'), 'hover alone selects nothing')
+  await evaluate(target, "document.querySelector('a').setAttribute('href','/unused')")
+  await until(async () => await inOverlay("root.querySelector('.tip').hidden"), 'refresh drops the stale hover tip')
   await clickAt('a')
   await until(async () => (await panelText()).includes('Fixture anchor') && (await panelText()).includes('nofollow'), 'link attributes')
+  assert.equal(await inOverlay("root.querySelector('.tip').textContent"), 'https://www.o2.cz/unused', 'selected link keeps its target URL')
   assert.equal(await evaluate(target,'location.href'), url, 'selection did not navigate')
   await layer('Images')
   await clickAt('img[alt=First]')
@@ -3650,6 +3661,7 @@ async function checkXray(app, panelView) {
   await until(() => evaluate(inspector,`document.querySelector('[aria-label="Page Inspector"]').innerText.includes('a1234 · komponenta d3-banner · ID ze zdroje') && document.body.innerText.includes('ID stránky v CMS · a7001 · ID ze zdroje · meta-lbxid')`), 'Inspector Assets lists the real component CMS ID')
   await inspectButton('Components')
   await until(() => evaluate(inspector,`document.querySelector('[aria-label="Page Inspector"]').innerText.includes('a1234/d3-card#0')`),'Inspector shows shared derived component identity')
+  await checkHeadingLocation(app, inspector, target, id, inspectButton)
   // Continue with the same tab/variant and its in-memory Collector response.
   await evaluate(inspector, `document.querySelector('[aria-label="Page Inspector"] a[href*=preflight]').click()`)
   const module = 'section[aria-label=Preflight]'
@@ -3723,6 +3735,52 @@ async function checkXray(app, panelView) {
   await until(async () => !(await text()).includes('Fresh Preflight title') && await evaluate(inspector, `document.querySelector('${module} header button').disabled`), 'revocation hides Preflight evidence')
   console.log('Verified packaged Preflight refresh, Inspector navigation, tab isolation, query navigation and revocation.')
   console.log('Verified five native X-Ray layers, exact occurrences, DOM identity, selection, cleanup and access.')
+}
+
+/** #56: heading hierarchy, structural notices and localization of the exact live element of the current analysis. */
+async function checkHeadingLocation(app, inspector, target, id, inspectButton) {
+  const article = () => evaluate(inspector, `document.querySelector('[aria-label="Page Inspector"] article').innerText`)
+  const show = () => evaluate(inspector, `document.querySelector('[aria-label="Hierarchie nadpisů"] button').click()`)
+  const status = () => evaluate(inspector, `document.querySelector('[aria-label="Page Inspector"] article [role=status]')?.textContent ?? ''`)
+  const outlined = () => evaluate(target, `[...document.querySelectorAll('[popover][aria-hidden=true]')].some(e => e.matches(':popover-open'))`)
+  const active = () => settle(app, `chrome.tabs.get(${id}).then(t => t.active)`)
+  const inView = selector => evaluate(target, `(r => r.top >= 0 && r.bottom <= innerHeight)(document.querySelector('${selector}').getBoundingClientRect())`)
+  const away = async () => {
+    await call('Page.bringToFront', {}, inspector)
+    await until(async () => !await active(), 'Inspector is the active tab')
+  }
+  await inspectButton('Headings')
+  await until(async () => { const t = await article(); return t.includes('Fixture heading') && t.includes('Stránka nemá H1.') && t.includes('H1 · 0') }, 'Inspector heading hierarchy and missing H1')
+  await evaluate(target, `document.querySelector('h2').id = 'original'; window.scrollTo(0, 4000)`)
+  await away()
+  await show()
+  await until(async () => (await status()) === 'Nadpis je zvýrazněn na kartě.', 'heading located')
+  assert(await active(), 'localization switches to the exact tab')
+  assert(await outlined(), 'temporary outline shown')
+  assert(await inView('#original'), 'heading scrolled into view')
+  await until(async () => !await outlined(), 'outline removed after a few seconds')
+  // A heading with the same level and text now comes first, far above: the analysed element itself is outlined.
+  await evaluate(target, `document.body.insertAdjacentHTML('afterbegin', '<h2 id="twin">Fixture heading</h2><div id="spacer" style="height:3000px"></div>')`)
+  await evaluate(target, 'window.scrollTo(0, 0)')
+  await away()
+  await show()
+  await until(async () => (await status()) === 'Nadpis je zvýrazněn na kartě.', 'same text and count, analysed element located')
+  assert(await inView('#original') && !await inView('#twin'), 'the analysed element, not the first equal heading, is shown')
+  await evaluate(target, `document.querySelector('#twin').remove(); document.querySelector('#spacer').remove()`)
+  // An identical replacement is a different element: refused, no tab switch and no outline.
+  await evaluate(target, `(h => h.replaceWith(h.cloneNode(true)))(document.querySelector('#original'))`)
+  await until(async () => !await outlined(), 'previous outline gone')
+  await away()
+  await show()
+  await until(async () => (await status()).includes('není'), 'replaced heading refused')
+  assert(!await active() && !await outlined(), 'no tab switch or outline for a replaced element')
+  await inspectButton('Analyzovat')
+  await inspectButton('Headings')
+  await evaluate(target, `document.querySelector('h2').style.display = 'none'`)
+  // The new analysis replaces the locator; retry until its result is shown.
+  await until(async () => { await show(); await delay(300); return (await status()).includes('skrytý') }, 'hidden heading of a new analysis reported')
+  await evaluate(target, `document.querySelector('h2').style.display = ''`)
+  await call('Page.bringToFront', {}, target)
 }
 
 /** #32: the panel lists the page content of the current URL; the stored evidence keeps every element. */

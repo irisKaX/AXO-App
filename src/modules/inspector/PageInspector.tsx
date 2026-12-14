@@ -7,8 +7,9 @@ import { covers, missingOrigins } from '../../core/bridge/siteAccess'
 import { captureOccurrences, readPage, type PageEvidence } from '../../core/collector/collector'
 import { cmsAssets, isPageContent, pageContent } from '../../core/collector/relevance'
 import { pageAddress } from '../../core/data/identity'
-import { Headings } from '../../tools/seo/Headings'
 import { StructuredData } from '../../tools/seo/StructuredData'
+import { nativeApp } from '../../core/bridge/bridge'
+import { InspectorHeadings } from './InspectorHeadings'
 import { InspectorMetadata } from './InspectorMetadata'
 import { InspectorLinks } from './InspectorLinks'
 import { InspectorSocial } from './InspectorSocial'
@@ -38,7 +39,7 @@ export function PageInspector(props: Props) {
   </section>
 }
 
-function InspectorEvidence({ url, hasQuery, page, onImageHost, detail, source: initialSource, analyze }: Props) {
+function InspectorEvidence({ url, hasQuery, page, onImageHost, detail, source: initialSource, analyze, tabId }: Props) {
   // Older Preflight links name the Metadata section SEO.
   const [section, select] = useState<Section>(sections.find(s => s === (detail === 'SEO' ? 'Metadata' : detail)) ?? 'Overview')
   const [source, setSource] = useState(initialSource ?? 'latest')
@@ -105,7 +106,9 @@ function InspectorEvidence({ url, hasQuery, page, onImageHost, detail, source: i
           <div className="flex flex-wrap gap-3">{(['Headings', 'Links', 'Images'] as const).map((name, i) =>
             <button className="underline" key={name} onClick={() => select(name)}>{name} · {[data.headings.length, data.links.length, count][i] ?? 'nedostupné'}</button>)}</div></>}
         {section === 'Metadata' && <InspectorMetadata data={data} method={currentLive ? 'rendered-dom' : saved?.method} />}
-        {section === 'Headings' && <Headings data={data} />}
+        {section === 'Headings' && <InspectorHeadings headings={data.headings} all={collected.headings}
+          complete={collected.diagnostics?.incomplete ? !collected.diagnostics.incomplete.includes('headings') : !partial}
+          locate={nativeApp && tabId !== undefined && currentLive?.headingLocator ? { tabId, url: data.url, locator: currentLive.headingLocator } : undefined} />}
         {section === 'Structured Data' && <StructuredData data={data} stored={!currentLive} />}
         {section === 'Social' && <InspectorSocial data={data} page={page} />}
         {section === 'Links' && collected && <InspectorLinks key={JSON.stringify([source,at])} data={collected} access={page.access} />}
