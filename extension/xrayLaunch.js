@@ -49,18 +49,21 @@ export function installXrayLaunch(trusted, pageUrl) {
     }
   })
   /**
-   * #56: outline one heading of Inspector evidence on its exact live tab. The tab must still show the very
-   * URL the app checked, with access to the site; the page itself confirms the occurrence before the tab is
-   * shown and again before it is outlined. Nothing is read back except the outcome.
+   * #56: outline one heading of the current Inspector analysis on its exact live tab. The tab must still
+   * show the very URL the app checked, with access to the site. Only the document whose read collected the
+   * heading knows its locator, so a reload or another tab refuses. Both phases run in that one document:
+   * the check before the tab is shown and the outline after, with the access confirmed again in between.
+   * Nothing is read back except the outcome.
    * @param {{id:number,windowId:number,url:unknown,target:unknown}} m
    */
   async function locate(m) {
-    const t = /** @type {{level?:unknown,text?:unknown,occurrence?:unknown,count?:unknown}} */ (m.target ?? {})
-    if (typeof t !== 'object' || !Number.isInteger(t.level) || Number(t.level) < 1 || Number(t.level) > 6 ||
-        typeof t.text !== 'string' || t.text.length > 2048 || !Number.isInteger(t.count) || !Number.isInteger(t.occurrence) ||
-        Number(t.occurrence) < 0 || Number(t.occurrence) >= Number(t.count) || typeof m.url !== 'string' || !pageUrl(m.url)) return 'unavailable'
+    const t = /** @type {{locator?:unknown,index?:unknown,level?:unknown,text?:unknown}} */ (m.target ?? {})
+    if (typeof t !== 'object' || typeof t.locator !== 'string' || !/^[0-9a-f-]{36}$/.test(t.locator) ||
+        !Number.isInteger(t.index) || Number(t.index) < 0 || Number(t.index) > 1000 ||
+        !Number.isInteger(t.level) || Number(t.level) < 1 || Number(t.level) > 6 ||
+        typeof t.text !== 'string' || t.text.length > 2048 || typeof m.url !== 'string' || !pageUrl(m.url)) return 'unavailable'
     const url = m.url
-    const target = { level: Number(t.level), text: t.text, occurrence: Number(t.occurrence), count: Number(t.count) }
+    const target = { locator: t.locator, index: Number(t.index), level: Number(t.level), text: t.text }
     const valid = async () => {
       const tab = await chrome.tabs.get(m.id)
       return tab.windowId === m.windowId && tab.url === url && !tab.incognito && !tab.pendingUrl && tab.status === 'complete'
@@ -68,9 +71,9 @@ export function installXrayLaunch(trusted, pageUrl) {
     if (!await valid()) return 'unavailable'
     const grant = await accessState(url)
     if (!grant.granted) return 'access'
+    const [loaded] = await chrome.scripting.executeScript({target:{tabId:m.id},files:['app/content.js']})
     /** @param {boolean} reveal */
     const run = async reveal => {
-      const [loaded] = await chrome.scripting.executeScript({target:{tabId:m.id},files:['app/content.js']})
       const [found] = await chrome.scripting.executeScript({target:{tabId:m.id,documentIds:[loaded.documentId]},
         func:(/** @type {string} */ address, /** @type {typeof target} */ heading, /** @type {boolean} */ show) =>
           window.axoContent.locate(address, heading, show), args:[url, target, reveal]})
@@ -82,6 +85,7 @@ export function installXrayLaunch(trusted, pageUrl) {
     if (!await valid()) return 'unavailable'
     await chrome.windows.update(m.windowId, { focused: true })
     await chrome.tabs.update(m.id, { active: true })
+    if (await accessLost(grant)) return 'access'
     return run(true)
   }
   chrome.runtime.onConnect.addListener(port => {

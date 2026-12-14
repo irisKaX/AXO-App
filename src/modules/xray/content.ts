@@ -1,12 +1,14 @@
 import { panelTabId } from '../../../extension/tabPanel.js'
 import { collectMetadata } from '../../../extension/collect'
+import { headingName } from '../../core/collector/diagnostics'
 import { colors, layersOf, type Entry, type Layer } from './layers'
 import type { HeadingTarget, LocateResult } from './locate'
 
 declare global {
   interface Window {
-    axoContent: { read: typeof collectMetadata; prepare: typeof prepare; locate: typeof locate }
+    axoContent: { read: typeof read; prepare: typeof prepare; locate: typeof locate }
     axoLocated?: () => void
+    axoCaptures?: Map<string, WeakRef<Element>[]>
   }
 }
 
@@ -131,15 +133,19 @@ async function inspect(port: chrome.runtime.Port, url: string) {
         tip.style.left = left + 'px'
       }
     }
-    /** The resolved address of the live link, as the browser's own status bar shows it, without credentials. */
+    /**
+     * The resolved address of the live link without credentials. Parameter values and any fragment other
+     * than a plain anchor are masked, so tokens in a link never appear on screen; names stay readable.
+     */
     function target(entry: Entry) {
       const href = entry.element instanceof HTMLAnchorElement ? entry.element.href : ''
       try {
         const address = new URL(href)
         if (!/^https?:$/.test(address.protocol)) return entry.value
-        address.username = ''
-        address.password = ''
-        return address.href.length > 600 ? address.href.slice(0, 600) + '…' : address.href
+        const query = [...address.searchParams.keys()].map(name => name.slice(0, 40) + '=…').join('&')
+        const hash = !address.hash ? '' : /^#[\w-]{1,64}$/.test(address.hash) ? address.hash : '#…'
+        const shown = address.origin + address.pathname + (query ? '?' + query : address.search ? '?…' : '') + hash
+        return shown.length > 600 ? shown.slice(0, 600) + '…' : shown
       } catch { return entry.value }
     }
     function schedule() { if (!frame) frame = requestAnimationFrame(render) }
@@ -292,21 +298,36 @@ async function inspect(port: chrome.runtime.Port, url: string) {
 }
 
 /**
- * #56: find one heading occurrence of Inspector evidence in this exact document and, with `reveal`, scroll
- * it into view and outline it for a few seconds. Identity is the level, the text and the ordinal among the
- * headings with both, read again by the same Collector. When the number of such headings changed, the
- * evidence is stale and nothing is marked; a random element is never outlined. The page is not modified
- * apart from a temporary overlay outside its content.
+ * #56: a read also remembers, in this document's isolated world only, which live elements its headings
+ * came from. Its `headingLocator` names that list; nothing about the elements leaves the page. The
+ * elements are read right after the Collector returned, with no await in between, and kept only when
+ * their number and levels match the collected rows. A reload discards the list.
  */
-async function locate(url: string, target: HeadingTarget, reveal: boolean): Promise<LocateResult> {
+async function read(url: string) {
+  const data = await collectMetadata(url)
+  if (!data) return data
+  const elements = Array.from(document.querySelectorAll('h1,h2,h3,h4,h5,h6')).slice(0, data.headings.length)
+  if (elements.length !== data.headings.length || elements.some((e, i) => Number(e.tagName[1]) !== data.headings[i].level)) return data
+  const captures = window.axoCaptures ??= new Map()
+  const id = crypto.randomUUID()
+  captures.set(id, elements.map(e => new WeakRef(e)))
+  for (const old of [...captures.keys()].slice(0, -8)) captures.delete(old)
+  return { ...data, headingLocator: id }
+}
+
+/**
+ * #56: outline the very heading element a read of this document collected. The element must still be
+ * connected with the same level and text; a moved element is still itself. A replaced element, a reload,
+ * another document or a changed text refuse, so a random element is never outlined. The page is not
+ * modified apart from a temporary overlay outside its content.
+ */
+function locate(url: string, target: HeadingTarget, reveal: boolean): LocateResult {
   if (location.href !== url) return 'unavailable'
-  const bindings = new WeakMap<object, Element>()
-  const data = await collectMetadata(url, bindings)
-  if (!data || location.href !== url) return 'unavailable'
-  const same = data.headings.filter(h => h.level === target.level && h.text === target.text)
-  if (same.length !== target.count) return same.length ? 'changed' : 'missing'
-  const element = bindings.get(same[target.occurrence])
-  if (!element?.isConnected) return 'missing'
+  const element = window.axoCaptures?.get(target.locator)?.[target.index]?.deref()
+  if (!element) return 'changed'
+  if (!element.isConnected) return 'missing'
+  const text = element.closest('form, [contenteditable]') ? '' : headingName(element, (element as HTMLElement).innerText ?? '').trim().slice(0, 2048)
+  if (Number(element.tagName[1]) !== target.level || text !== target.text) return 'changed'
   if (!element.getClientRects().length || !element.checkVisibility({ checkVisibilityCSS: true, checkOpacity: true })) return 'hidden'
   if (reveal) outline(element)
   return 'found'
@@ -354,4 +375,4 @@ function outline(element: Element) {
   ;(window as Window & { navigation?: EventTarget }).navigation?.addEventListener('currententrychange', clear, { signal: events.signal })
 }
 
-window.axoContent = { read: collectMetadata, prepare, locate }
+window.axoContent = { read, prepare, locate }

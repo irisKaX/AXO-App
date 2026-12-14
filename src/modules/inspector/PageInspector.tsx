@@ -106,7 +106,7 @@ function InspectorEvidence({ url, hasQuery, page, onImageHost, detail, source: i
         {section === 'Metadata' && <InspectorMetadata data={data} method={currentLive ? 'rendered-dom' : saved?.method} />}
         {section === 'Headings' && <InspectorHeadings headings={data.headings} all={collected.headings}
           complete={collected.diagnostics?.incomplete ? !collected.diagnostics.incomplete.includes('headings') : !partial}
-          locate={nativeApp && tabId !== undefined && (currentLive || saved?.method === 'rendered-dom') ? { tabId, url: data.url } : undefined} />}
+          locate={nativeApp && tabId !== undefined && currentLive?.headingLocator ? { tabId, url: data.url, locator: currentLive.headingLocator } : undefined} />}
         {section === 'Structured Data' && <StructuredData data={data} stored={!currentLive} />}
         {section === 'Social' && <InspectorSocial data={data} page={page} />}
         {section === 'Links' && <InspectorLinks data={data} />}

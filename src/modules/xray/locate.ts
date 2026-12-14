@@ -1,22 +1,24 @@
-/** One heading occurrence of Inspector evidence: its level, text and ordinal among the headings with both (#56). */
-export type HeadingTarget = { level: number; text: string; occurrence: number; count: number }
+/**
+ * One heading of the current Inspector analysis (#56): the read that collected it (`headingLocator`), its
+ * position in that read's complete list, and its level and text to confirm the element did not change.
+ */
+export type HeadingTarget = { locator: string; index: number; level: number; text: string }
 /** found: outlined on the page; changed: evidence is stale; access: site access missing. */
 export type LocateResult = 'found' | 'missing' | 'changed' | 'hidden' | 'access' | 'unavailable'
 
 export const locateMessages: Record<LocateResult, string> = {
   found: 'Nadpis je zvýrazněn na kartě.',
   missing: 'Nadpis na stránce už není. Spusťte novou analýzu.',
-  changed: 'Nadpisy na stránce se od analýzy změnily. Spusťte novou analýzu, AXO neoznačí nejistý výskyt.',
+  changed: 'Nadpis se od analýzy změnil nebo stránka byla znovu načtena. Spusťte novou analýzu, AXO neoznačí nejistý výskyt.',
   hidden: 'Nadpis je na stránce skrytý (například ve sbaleném obsahu), nelze jej zvýraznit.',
   access: 'Pro zvýraznění povolte AXO přístup k webu.',
   unavailable: 'Karta s touto stránkou není dostupná. Vyberte živou kartu v horní URL liště.',
 }
 
-/** The occurrence of `heading` in the complete collected list; undefined when the row is not part of it. */
-export function headingTarget<T extends { level: number; text: string }>(all: T[], heading: T): HeadingTarget | undefined {
-  const same = all.filter(h => h.level === heading.level && h.text === heading.text)
-  const occurrence = same.indexOf(heading)
-  return occurrence < 0 ? undefined : { level: heading.level, text: heading.text, occurrence, count: same.length }
+/** The position of `heading` in the complete list of the read named `locator`; undefined when it is not part of it. */
+export function headingTarget<T extends { level: number; text: string }>(all: T[], heading: T, locator: string): HeadingTarget | undefined {
+  const index = all.indexOf(heading)
+  return index < 0 ? undefined : { locator, index, level: heading.level, text: heading.text }
 }
 
 /** Ask the Data Bridge to switch to the tab, scroll and outline the heading. `address` is the evidence URL. */
