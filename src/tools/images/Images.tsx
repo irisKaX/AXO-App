@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
+import { ImageLightbox } from './ImageLightbox'
 import type { ImageMetadata, WebWorkspaceImage, WorkspaceImage } from '../../core/data/imageWorkspace'
 import { requestWebImage } from '../../core/bridge/webImageTransfer'
 import { downloadImage, downloadZip, safeFilename, webpName } from '../../core/services/webp'
@@ -36,6 +37,25 @@ function altLabel(alt?: string | null) {
 
 function visibility(visible?: boolean) {
   return visible === undefined ? 'Neznámá' : visible ? 'Viditelný' : 'Skrytý'
+}
+
+function LoadingHint({ loading }: Pick<ImageMetadata, 'loading'>) {
+  const id = useId()
+  const [visible, setVisible] = useState(false)
+  if (loading !== 'lazy' && loading !== 'eager') return <>Neznámé</>
+  return (
+    <span className="relative inline-block cursor-help underline decoration-dotted underline-offset-4"
+      tabIndex={0} aria-describedby={id} onFocus={() => setVisible(true)} onBlur={() => setVisible(false)}
+      onMouseEnter={() => setVisible(true)} onMouseLeave={() => setVisible(false)}
+      onKeyDown={event => { if (event.key === 'Escape') setVisible(false) }}>
+      {loading === 'lazy' ? 'Lazy' : 'Eager'}
+      <span id={id} role="tooltip" hidden={!visible}
+        className="absolute bottom-full left-0 z-10 w-40 rounded bg-neutral-900 p-2 text-xs break-normal text-white">
+        {loading === 'lazy' ? 'Prohlížeč může načtení odložit, než se k obrázku přiblížíte.'
+          : 'Načíst i mimo viditelnou část stránky.'}
+      </span>
+    </span>
+  )
 }
 
 function WebImageRow({ image, filter, checked, onCheck, name, onRename, request, onDownload, onEdit, onCopy, busy }: {
@@ -82,10 +102,12 @@ function WebImageRow({ image, filter, checked, onCheck, name, onRename, request,
   return (
     <article ref={row} className="grid gap-3 rounded border border-neutral-200 p-3 sm:grid-cols-[10rem_minmax(0,1fr)]">
       {image.sourceUrl && !previewFailed
-        ? <img src={image.sourceUrl} alt={alt ?? ''} loading="lazy" referrerPolicy="no-referrer"
-          onError={() => setPreviewFailed(true)} onLoad={({ currentTarget }) =>
-            setPreviewDimensions({ width: currentTarget.naturalWidth, height: currentTarget.naturalHeight })}
-          className="h-28 w-full rounded bg-neutral-100 object-contain" />
+        ? <ImageLightbox src={image.sourceUrl} label={alt || image.original.name || 'Obrázek z webu'}>
+          <img src={image.sourceUrl} alt={alt ?? ''} loading="lazy" referrerPolicy="no-referrer"
+            onError={() => setPreviewFailed(true)} onLoad={({ currentTarget }) =>
+              setPreviewDimensions({ width: currentTarget.naturalWidth, height: currentTarget.naturalHeight })}
+            className="h-28 w-full rounded bg-neutral-100 object-contain" />
+        </ImageLightbox>
         : <p className="grid h-28 place-items-center rounded bg-neutral-100 p-2 text-sm">Náhled není dostupný</p>}
       <div className="min-w-0 space-y-3">
         <label className="flex items-start gap-2 break-all font-semibold">
@@ -101,7 +123,7 @@ function WebImageRow({ image, filter, checked, onCheck, name, onRename, request,
           <dt>Velikost souboru</dt><dd>{fileInfo.bytes === undefined ? 'Neznámá' : `${fileInfo.bytes.toLocaleString('cs-CZ')} B`}</dd>
           <dt>Originální rozměry</dt><dd>{dimensions(width ?? previewDimensions?.width, height ?? previewDimensions?.height)}</dd>
           <dt>Vykreslené rozměry</dt><dd>{dimensions(renderedWidth, renderedHeight)}</dd>
-          <dt>Načítání</dt><dd>{loading === 'lazy' ? 'Lazy' : loading === 'eager' ? 'Eager' : 'Neznámé'}</dd>
+          <dt>Načítání</dt><dd><LoadingHint loading={loading} /></dd>
           <dt>Zdrojová URL</dt><dd>{inline ? 'Vložený obrázek (data:)' : image.sourceUrl ?? 'Nedostupná'}</dd>
         </dl>
         {image.occurrences.length > 1 && (

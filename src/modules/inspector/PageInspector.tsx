@@ -4,15 +4,15 @@ import { AccessNotice } from '../../components/AccessNotice'
 import type { PageCaptureProps } from '../../components/PageCapture'
 import type { PageMetadata } from '../../core/bridge/bridge'
 import { covers, missingOrigins } from '../../core/bridge/siteAccess'
-import { captureOccurrences, readPage, type Collection, type PageEvidence } from '../../core/collector/collector'
+import { captureOccurrences, readPage, type PageEvidence } from '../../core/collector/collector'
 import { cmsAssets, isPageContent, pageContent } from '../../core/collector/relevance'
 import { pageAddress } from '../../core/data/identity'
 import { Headings } from '../../tools/seo/Headings'
-import { Metadata } from '../../tools/seo/Metadata'
-import { OpenGraph } from '../../tools/seo/OpenGraph'
 import { StructuredData } from '../../tools/seo/StructuredData'
+import { InspectorMetadata } from './InspectorMetadata'
+import { InspectorSocial } from './InspectorSocial'
 
-const sections = ['Overview', 'SEO', 'Headings', 'Structured Data', 'Social', 'Links', 'Images', 'Assets', 'Components'] as const
+const sections = ['Overview', 'Metadata', 'Headings', 'Structured Data', 'Social', 'Links', 'Images', 'Assets', 'Components'] as const
 type Section = typeof sections[number]
 type Props = { detail: string | null; source: string | null; tabId?: number; page: PageCaptureProps; url: string; hasQuery?: boolean; analyze: () => void; onImageHost: (host: HTMLDivElement | null) => void }
 
@@ -36,8 +36,9 @@ export function PageInspector(props: Props) {
   </section>
 }
 
-function InspectorEvidence({ url, hasQuery, page, onImageHost, detail, source: initialSource }: Props) {
-  const [section, select] = useState<Section>(sections.find(s => s === detail) ?? 'Overview')
+function InspectorEvidence({ url, hasQuery, page, onImageHost, detail, source: initialSource, analyze }: Props) {
+  // Older Preflight links name the Metadata section SEO.
+  const [section, select] = useState<Section>(sections.find(s => s === (detail === 'SEO' ? 'Metadata' : detail)) ?? 'Overview')
   const [source, setSource] = useState(initialSource ?? 'latest')
   const [stored, setStored] = useState<PageEvidence>()
   const [error, setError] = useState(false)
@@ -74,6 +75,15 @@ function InspectorEvidence({ url, hasQuery, page, onImageHost, detail, source: i
   const assets = stored?.assets.filter(a => ids.has(a.id))
   const componentIds = cmsAssets(data?.components)
   const partial = currentLive ? currentLive.truncated !== false : saved?.reliability === 'partial'
+  // #54: categories only once evidence exists; until then one clear state and the analysis action.
+  if (!data || at === undefined) return <div className="widget max-w-xl space-y-3" data-inspector-state={error ? 'error' : !stored ? 'loading' : page.reading ? 'reading' : 'empty'}>
+    {error ? <p role="alert">Uloženou evidenci nelze načíst. Novou analýzou ji můžete získat znovu.</p>
+      : !stored ? <p role="status">Načítání uložené evidence…</p>
+      : page.reading ? <p role="status">Probíhá analýza stránky…</p>
+      : <><h2 className="text-lg font-semibold">Stránka zatím nebyla analyzována</h2>
+        <p role="status">Pro tuto stránku není uložená evidence. Analýza přečte aktuální stav stránky a zpřístupní Overview a další kategorie.</p></>}
+    {(error || stored) && !page.reading && <button className="nav-item border" onClick={analyze}>Analyzovat stránku</button>}
+  </div>
   return <div className="grid items-start gap-4 sm:grid-cols-[10rem_minmax(0,1fr)]">
     <nav aria-label="Sekce Page Inspectoru" className="flex flex-wrap gap-1 sm:flex-col">
       {sections.map(name => <button key={name} className="nav-item text-left" aria-current={section === name ? 'page' : undefined}
@@ -87,18 +97,15 @@ function InspectorEvidence({ url, hasQuery, page, onImageHost, detail, source: i
         {choices.map(r => <option key={r.method} value={r.method}>Uložená · {r.method === 'served-html' ? 'HTML' : 'DOM'}</option>)}
       </select></label>}
       {error && <p role="alert">Uloženou evidenci nelze načíst.</p>}
-      {!data && <p role="status">{!stored && !error ? 'Načítání evidence…' : 'Evidence pro tuto stránku není dostupná.'}</p>}
-      {data && at !== undefined && <>
         <p>{currentLive ? 'Aktuální analýza' : record?.current ? 'Poslední uložený sběr' : 'Starší evidence'} · {saved?.method === 'served-html' ? 'HTML' : 'DOM'} · {new Date(at).toLocaleString()} · {partial ? 'částečná data' : 'úplná data'}</p>
         {record && !record.current && <p>Poslední pokus · {record.attempt.outcome === 'failed' ? 'sběr selhal' : 'částečná data'}</p>}
         {section === 'Overview' && <><p className="font-semibold">{data.title}</p><p>{data.url}</p>
           <div className="flex flex-wrap gap-3">{(['Headings', 'Links', 'Images'] as const).map((name, i) =>
             <button className="underline" key={name} onClick={() => select(name)}>{name} · {[data.headings.length, data.links.length, count][i] ?? 'nedostupné'}</button>)}</div></>}
-        {section === 'SEO' && <><Metadata data={data} /><p>Meta title · {data.metaTitle.length} znaků · Description · {data.description.length} znaků</p>
-          <p>Robots · {data.robots.map(r => r.name + ' ' + r.content).join(', ') || 'neuvedeno'}</p></>}
+        {section === 'Metadata' && <InspectorMetadata data={data} method={currentLive ? 'rendered-dom' : saved?.method} />}
         {section === 'Headings' && <Headings data={data} />}
         {section === 'Structured Data' && <StructuredData data={data} stored={!currentLive} />}
-        {section === 'Social' && <><OpenGraph data={data} /><SocialPreview data={data} page={page} /></>}
+        {section === 'Social' && <InspectorSocial data={data} page={page} />}
         {section === 'Links' && <InspectorLinks data={data} />}
         {section === 'Images' && <>
           <p>Obrázky · {count ?? 'nedostupné'}</p>
@@ -116,18 +123,7 @@ function InspectorEvidence({ url, hasQuery, page, onImageHost, detail, source: i
         {section === 'Assets' && <CmsComponents components={data.components} ids={componentIds} />}
         {section === 'Components' && (data.components?.length ? <ul>{data.components.map((c,i) =>
           <li key={i}>{c.type} · {c.id ?? 'ID nedostupné'} · {c.kind} · {c.source}{c.kind === 'derived' ? ' · odvozeno AXO, není CMS ID' : ''}{c.tracking && c.source !== 'tracking-id' ? ' · tracking ' + c.tracking + ' (není CMS ID)' : ''}{c.reference ? ' · načítá obsah ' + c.reference + ' (odkaz)' : ''}</li>)}</ul> : <p>{data.components && !partial ? 'Ve sběru nejsou rozpoznané komponenty.' : 'Evidence komponent není pro tento sběr dostupná.'}</p>)}
-      </>}
     </article>
-  </div>
-}
-
-function SocialPreview({ data, page }: { data: Pick<Collection,'openGraph'|'url'>; page: PageCaptureProps }) {
-  const field = (name: string) => data.openGraph.find(p => p.name.toLowerCase() === 'og:' + name)?.content
-  const image = field('image')
-  if (!data.openGraph.length) return <p>Náhled sdílení není dostupný.</p>
-  return <div className="max-w-md rounded border p-3" aria-label="Náhled sdílení">
-    {image && /^https?:\/\//i.test(image) && covers(page.access, image) && <img loading="lazy" referrerPolicy="no-referrer" src={image} alt="" />}
-    <small>{new URL(data.url).host}</small><p className="font-semibold">{field('title')}</p><p>{field('description')}</p>
   </div>
 }
 
