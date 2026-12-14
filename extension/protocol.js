@@ -60,17 +60,19 @@ export const CAPABILITIES = Object.freeze(['metadata', 'tabs', 'images', 'screen
  *   hasQuery?: boolean,
  *   title: string, metaTitle: string, description: string, canonical: string,
  *   robots: Pair[], headings: { level: number, text: string, textUnavailable?: boolean, global?: boolean }[], links: string[],
- *   linkDetails?: { url: string, anchor: string, rel: string, target: string, global?: boolean, location?: 'main'|'header'|'mega'|'footer'|'unknown', exact?: boolean }[],
+ *   linkDetails?: { url: string, anchor: string, rel: string, target: string, global?: boolean, location?: 'main'|'header'|'mega'|'footer'|'unknown', exact?: boolean, display?: string }[],
  *   diagnostics?: import('../src/core/collector/diagnostics').Diagnostics,
  *   imageVisibility?: true, images: PageImage[], openGraph: Pair[], structured: string[],
  *   components?: import('../src/core/domains/adapter').ComponentIdentity[],
  *   offerCards?: OfferCard[], structuredMarkup: { type: string, property: string, value: string }[],
  *   truncated: boolean,
- *   headingLocator?: string,
+ *   headingLocator?: string, linkLocator?: string,
  * }} PageMetadata
  * `url` has no query or fragment; `hasQuery` (Data Bridge 0.5.1 and newer) is the historical wire name for a variant (query, or fragment since #28).
  * `offerCards` is absent in Data Bridge 0.4.7 and older.
  * `headingLocator` (0.6.5, #56) names the live heading elements this read collected, kept only in the read document; never stored.
+ * `linkLocator` (0.6.5, #53) does the same for the elements of `linkDetails`. `display` (0.6.5, #36) is the safe presented
+ * target of a link (linkContext.ts `presentTarget`), never a request address; older evidence has only `url`.
  * `global` (Data Bridge 0.6.1 and newer, src/core/collector/relevance.ts) marks a row outside the page's own content.
  */
 /**

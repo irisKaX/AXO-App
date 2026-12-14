@@ -111,7 +111,8 @@ function InspectorEvidence({ url, hasQuery, page, onImageHost, detail, source: i
           locate={nativeApp && tabId !== undefined && currentLive?.headingLocator ? { tabId, url: data.url, locator: currentLive.headingLocator } : undefined} />}
         {section === 'Structured Data' && <StructuredData data={data} stored={!currentLive} />}
         {section === 'Social' && <InspectorSocial data={data} page={page} />}
-        {section === 'Links' && collected && <InspectorLinks key={JSON.stringify([source,at])} data={collected} access={page.access} />}
+        {section === 'Links' && collected && <InspectorLinks key={JSON.stringify([source,at])} data={collected} access={page.access}
+          live={nativeApp && tabId !== undefined && currentLive?.linkLocator ? { tabId, url: data.url, locator: currentLive.linkLocator } : undefined} />}
         {section === 'Images' && <>
           <p>Obrázky z webu · {count ?? 'nedostupné'}</p>
           {currentLive ? <div data-web-images="" ref={onImageHost} /> : saved?.alts ? <ul>{saved.alts.map((alt,i) => <li key={i}>ALT · {alt || 'prázdný'}</li>)}</ul>

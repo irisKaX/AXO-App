@@ -1,27 +1,20 @@
-import { useEffect, useRef, useState } from 'react'
-import { nativeApp, type PageMetadata } from '../../core/bridge/bridge'
-import { covers, type SiteAccess } from '../../core/bridge/siteAccess'
+import { useState } from 'react'
+import { type PageMetadata } from '../../core/bridge/bridge'
+import { type SiteAccess } from '../../core/bridge/siteAccess'
 import { isPageContent } from '../../core/collector/relevance'
-import { checkLink, publicPage } from './linkCheck'
+import { linkTarget, type LiveSource } from '../xray/locate'
+import { HtmlEvidence, ShowOnPage } from './HtmlEvidence'
+import { batchLimit, useLinkChecks } from './linkCheck'
 
 const places = { main: 'Tělo stránky', mega: 'Mega menu', header: 'Hlavička', footer: 'Patička', unknown: 'Nezařazeno' }
 type Data = Pick<PageMetadata, 'url' | 'links' | 'linkDetails'>
 
-export function InspectorLinks({ data, access }: { data: Data; access: SiteAccess }) {
+/** `live`: the tab and `linkLocator` of the current analysis, for localization and HTML evidence (#53, #63). */
+export function InspectorLinks({ data, access, live }: { data: Data; access: SiteAccess; live?: LiveSource }) {
   const [filter, setFilter] = useState('')
   const [kind, setKind] = useState('all')
   const [place, setPlace] = useState('all')
-  const [results, setResults] = useState(new Map<string, string>())
-  const [pending, setPending] = useState('')
-  const active = useRef<AbortController | null>(null)
-  useEffect(() => () => active.current?.abort(), [])
-  useEffect(() => {
-    if (pending && (!access.managed || !covers(access, pending))) {
-      active.current?.abort()
-      active.current = null
-      setPending('')
-    }
-  }, [access, pending])
+  const checks = useLinkChecks(access)
   const origin = new URL(data.url).origin
   const rows = data.links.map((url, i) => {
     const details = data.linkDetails?.[i]
@@ -32,20 +25,6 @@ export function InspectorLinks({ data, access }: { data: Data; access: SiteAcces
     (kind === 'all' || kind === type) &&
     (place === 'all' || (place === 'content' ? isPageContent(details) : place === location)) &&
     (url + ' ' + (details?.anchor ?? '')).toLowerCase().includes(filter.trim().toLowerCase()))
-
-  async function verify(url: string, exact: boolean) {
-    if (active.current || !nativeApp || !access.managed || !covers(access, url)) return
-    const controller = new AbortController()
-    active.current = controller
-    setPending(url)
-    const result = await checkLink(url, exact, () =>
-      chrome.permissions.contains({ origins: [new URL(url).origin + '/*'] }), controller.signal)
-    if (!controller.signal.aborted) {
-      setResults(previous => new Map(previous).set(url, result))
-      setPending('')
-      active.current = null
-    }
-  }
 
   return <>
     <div className="flex flex-wrap gap-3 text-sm">
@@ -67,23 +46,30 @@ export function InspectorLinks({ data, access }: { data: Data; access: SiteAcces
     </div>
     <p role="status">Zobrazeno {rows.length} z {data.links.length} výskytů včetně navigace.</p>
     {!data.linkDetails && <p>Text a atributy odkazů nejsou v této evidenci dostupné.</p>}
-    <p className="text-sm">Adresy jsou bez parametrů a fragmentů. V rozšíření lze jednotlivě ověřit vybrané veřejné stránky O2 s již povoleným přístupem.
-      Kontrola HEAD nepoužívá přihlášení ani nenásleduje přesměrování. Neověřený odkaz může fungovat.</p>
+    <p className="text-sm">Hodnoty parametrů a složité fragmenty adres jsou skryty. V rozšíření lze ručně ověřit veřejné stránky O2 (sekce Osobní) s již povoleným přístupem,
+      jiné weby AXO neověřuje. Kontrola HEAD nepoužívá přihlášení ani nenásleduje přesměrování. Neověřený odkaz může fungovat.</p>
+    {rows.some(row => checks.eligible(row.url, row.details)) && <div className="flex flex-wrap items-center gap-2 text-sm">
+      <button type="button" className="nav-item border disabled:opacity-50" disabled={!!checks.pending}
+        onClick={() => void checks.verifyAll(rows)}>Ověřit zobrazené (nejvýše {batchLimit})</button>
+      {checks.pending && <button type="button" className="underline" onClick={checks.cancel}>Zastavit</button>}
+    </div>}
     {['internal','external'].filter(type => kind === 'all' || kind === type).map(type => {
       const group = rows.filter(row => row.type === type)
       return <div key={type}>
         <h3 className="font-semibold">{type === 'internal' ? 'Interní' : 'Externí'} odkazy ({group.length})</h3>
         <ul className="divide-y">{group.map(({ url, i, details, location }) => {
-          const exact = details?.exact === true && details.url === url
-          const eligible = exact && publicPage(url) && nativeApp && access.managed && covers(access, url)
+          const eligible = checks.eligible(url, details)
+          const target = live && linkTarget(data.linkDetails, i, live.locator)
           return <li key={i} className="space-y-1 py-2">
-            <p className="[overflow-wrap:anywhere]">{url}</p>
+            <p className="[overflow-wrap:anywhere]">{details?.display || url}</p>
             <p className="text-sm">{places[location]} · {details?.anchor || 'Bez textu'} {details?.rel && 'rel=' + details.rel} {details?.target && 'target=' + details.target}</p>
             <div className="flex flex-wrap items-center gap-2 text-sm">
-              {eligible && <button type="button" className="nav-item border disabled:opacity-50" disabled={!!pending}
-                aria-label={'Ověřit dostupnost ' + url} onClick={() => verify(url, exact)}>Ověřit dostupnost</button>}
-              <span role="status">{eligible && pending === url ? 'Ověřuji…' : (eligible && results.get(url)) || 'Neověřeno'}</span>
+              {eligible && <button type="button" className="nav-item border disabled:opacity-50" disabled={!!checks.pending}
+                aria-label={'Ověřit dostupnost ' + url} onClick={() => void checks.verify(url, details)}>Ověřit dostupnost</button>}
+              <span role="status">{eligible && checks.pending === url ? 'Ověřuji…' : (eligible && checks.results.get(url)?.label) || 'Neověřeno'}</span>
+              <ShowOnPage live={live} target={target} label={details?.anchor || url} />
             </div>
+            <HtmlEvidence key={live?.locator} live={live} target={target} />
           </li>
         })}</ul>
       </div>
