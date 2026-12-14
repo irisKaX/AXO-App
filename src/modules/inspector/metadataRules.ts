@@ -25,19 +25,29 @@ export function lengthBand(length: number, guide: LengthGuide): LengthBand {
 /** The o2.cz title rule applies to O2 sites only, never globally. */
 export function isO2(url: string) {
   try {
-    const host = new URL(url).hostname.toLowerCase()
+    const host = new URL(url).hostname.toLowerCase().replace(/\.$/, '')
     return host === 'o2.cz' || host.endsWith('.o2.cz')
   } catch { return false }
 }
 
-export type O2TitleResult = 'ok' | 'missing' | 'missing-prefix' | 'suffix-only' | 'duplicate'
+/** Both Collectors cut a text at this many UTF-16 units; a value this long may have lost its end. */
+export const textLimit = 2048
 
-/** `O2 |` at the start, and no second O2 label at the end. */
+export const mayBeCut = (value: string) => value.length >= textLimit
+
+export type O2TitleResult = 'ok' | 'missing' | 'unverified' | 'missing-prefix' | 'suffix-only' | 'duplicate'
+
+/**
+ * `O2 |` at the start, and no second O2 label at the end. A label at the end is `O2` after any separator
+ * (`|`, `-`, `•`, `·`, `/`, …), not a word such as `CO2` or a phrase ending in `síti O2`.
+ */
 export function o2Title(title: string): O2TitleResult {
   const value = title.trim()
   if (!value) return 'missing'
   const prefix = /^O2\s*\|/.test(value)
-  const suffix = /[|–—-]\s*O2$/.test(value)
+  // The end of a cut title is unknown, so its absence of a duplicate cannot be confirmed.
+  if (mayBeCut(title)) return prefix ? 'unverified' : 'missing-prefix'
+  const suffix = /[^\p{L}\p{N}\s]\s*O2$/u.test(value.slice(prefix ? value.indexOf('|') + 1 : 0))
   if (prefix) return suffix ? 'duplicate' : 'ok'
   return suffix ? 'suffix-only' : 'missing-prefix'
 }

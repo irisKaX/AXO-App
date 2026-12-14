@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import type { Collection } from '../../core/collector/collector'
-import { characters, guides, isO2, lengthBand, o2Title, type LengthGuide } from './metadataRules'
+import { characters, guides, isO2, lengthBand, mayBeCut, o2Title, type LengthGuide } from './metadataRules'
 
 type Data = Pick<Collection, 'url' | 'title' | 'metaTitle' | 'description' | 'canonical' | 'robots'>
 
@@ -24,13 +24,14 @@ function LengthMeter({ label, value, guide }: { label: string; value: string; gu
       <div className="absolute inset-y-0 bg-neutral-400" style={{ left: at(guide.min), width: at(guide.max - guide.min) }} />
       <div className="absolute inset-y-0 left-0 bg-neutral-900" style={{ width: at(length), opacity: band === 'within' ? 1 : 0.6 }} />
     </div>
-    <p className="text-sm">{length} znaků · {bands[band]} · orientačně {guide.min}–{guide.max} (min. {guide.min}, optimum do {guide.max})</p>
+    <p className="text-sm">{mayBeCut(value) ? 'alespoň ' : ''}{length} znaků{mayBeCut(value) ? ' (hodnota mohla být při sběru zkrácena)' : ''} · {bands[band]} · orientačně {guide.min}–{guide.max} (min. {guide.min}, optimum do {guide.max})</p>
   </div>
 }
 
 const o2Messages = {
   ok: 'V pořádku · začíná „O2 |“ a nemá duplicitní označení na konci.',
   missing: 'Meta Title chybí, pravidlo nelze ověřit.',
+  unverified: 'Neověřeno · začíná „O2 |“, ale titulek byl při sběru zkrácen, takže jeho konec nelze zkontrolovat.',
   'missing-prefix': 'Chybí „O2 |“ na začátku.',
   'suffix-only': 'Označení O2 je na konci; mělo by být na začátku jako „O2 |“.',
   duplicate: 'Duplicitní označení · „O2“ na začátku i na konci.',
