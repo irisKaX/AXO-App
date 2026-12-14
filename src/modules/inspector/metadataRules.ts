@@ -47,7 +47,8 @@ export function o2Title(title: string): O2TitleResult {
   const prefix = /^O2\s*\|/.test(value)
   // The end of a cut title is unknown, so its absence of a duplicate cannot be confirmed.
   if (mayBeCut(title)) return prefix ? 'unverified' : 'missing-prefix'
-  const suffix = /[^\p{L}\p{N}\s]\s*O2$/u.test(value.slice(prefix ? value.indexOf('|') + 1 : 0))
+  // Combining marks (decomposed diacritics) belong to the preceding letter, not a separator.
+  const suffix = /[^\p{L}\p{M}\p{N}\s]\s*O2$/u.test(value)
   if (prefix) return suffix ? 'duplicate' : 'ok'
   return suffix ? 'suffix-only' : 'missing-prefix'
 }

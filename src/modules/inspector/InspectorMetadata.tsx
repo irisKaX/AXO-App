@@ -15,23 +15,24 @@ const bands = {
 function LengthMeter({ label, value, guide }: { label: string; value: string; guide: LengthGuide }) {
   const length = characters(value)
   const band = lengthBand(length, guide)
+  const cut = mayBeCut(value)
   const scale = Math.max(guide.scale, length)
   const at = (n: number) => (n / scale * 100) + '%'
   return <div className="space-y-1" data-meter={label}>
     <div role="meter" aria-label={label + ' · délka'} aria-valuemin={0} aria-valuemax={scale} aria-valuenow={length}
-      aria-valuetext={`${length} znaků, ${bands[band]} ${guide.min}–${guide.max}`}
+      aria-valuetext={`${length} znaků${cut ? ', možná více' : ''}, ${bands[band]} ${guide.min}–${guide.max}`}
       className="relative h-2 max-w-md overflow-hidden rounded bg-neutral-200">
       <div className="absolute inset-y-0 bg-neutral-400" style={{ left: at(guide.min), width: at(guide.max - guide.min) }} />
       <div className="absolute inset-y-0 left-0 bg-neutral-900" style={{ width: at(length), opacity: band === 'within' ? 1 : 0.6 }} />
     </div>
-    <p className="text-sm">{mayBeCut(value) ? 'alespoň ' : ''}{length} znaků{mayBeCut(value) ? ' (hodnota mohla být při sběru zkrácena)' : ''} · {bands[band]} · orientačně {guide.min}–{guide.max} (min. {guide.min}, optimum do {guide.max})</p>
+    <p className="text-sm">{length} znaků{cut ? ', možná více (hodnota mohla být při sběru zkrácena)' : ''} · {bands[band]} · orientačně {guide.min}–{guide.max} (min. {guide.min}, optimum do {guide.max})</p>
   </div>
 }
 
 const o2Messages = {
   ok: 'V pořádku · začíná „O2 |“ a nemá duplicitní označení na konci.',
   missing: 'Meta Title chybí, pravidlo nelze ověřit.',
-  unverified: 'Neověřeno · začíná „O2 |“, ale titulek byl při sběru zkrácen, takže jeho konec nelze zkontrolovat.',
+  unverified: 'Neověřeno · začíná „O2 |“, ale titulek mohl být při sběru zkrácen, takže jeho konec nelze zkontrolovat.',
   'missing-prefix': 'Chybí „O2 |“ na začátku.',
   'suffix-only': 'Označení O2 je na konci; mělo by být na začátku jako „O2 |“.',
   duplicate: 'Duplicitní označení · „O2“ na začátku i na konci.',

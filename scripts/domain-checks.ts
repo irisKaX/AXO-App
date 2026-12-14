@@ -110,9 +110,9 @@ export function run(): Case[] {
     ['O2 title prefix', ['O2 | Tarify', 'O2|Tarify', 'O2 | Tarify | O2', 'Tarify | O2', 'Tarify – O2', 'Tarify', 'O2 Tarify', '  '].map(o2Title),
       ['ok', 'ok', 'duplicate', 'suffix-only', 'suffix-only', 'missing-prefix', 'missing-prefix', 'missing']],
     // Codex review of #58: any separator before a final O2 is a duplicate label; words ending in O2 are not.
-    ['O2 title label at the end', ['O2 | Tarify • O2', 'O2 | Tarify · O2', 'O2 | Tarify / O2', 'O2 | Tarify, O2',
-      'O2 | Emise CO2', 'O2 | O2 TV', 'O2 | Volání v síti O2', 'Tarify • O2', 'Emise CO2'].map(o2Title),
-      ['duplicate', 'duplicate', 'duplicate', 'duplicate', 'ok', 'ok', 'ok', 'suffix-only', 'missing-prefix']],
+    ['O2 title label at the end', ['O2 | Tarify • O2', 'O2 | Tarify · O2', 'O2 | Tarify / O2', 'O2 | Tarify, O2', 'O2 | O2', 'O2|O2',
+      'O2 | Emise CO2', 'O2 | O2 TV', 'O2 | Volání v síti O2', 'O2 | Nabídka tarifů O2'.normalize('NFD'), 'Tarify • O2', 'Emise CO2'].map(o2Title),
+      ['duplicate', 'duplicate', 'duplicate', 'duplicate', 'duplicate', 'duplicate', 'ok', 'ok', 'ok', 'ok', 'suffix-only', 'missing-prefix']],
     ['O2 title cut by the Collector', ['O2 | ' + 'x'.repeat(textLimit - 5), 'x'.repeat(textLimit), 'O2 | ' + 'x'.repeat(100) + ' | O2'].map(o2Title),
       ['unverified', 'missing-prefix', 'duplicate']],
     ['indicative title lengths', [0, 29, 30, 60, 61].map(n => lengthBand(n, guides.title)), ['missing', 'short', 'within', 'within', 'long']],
