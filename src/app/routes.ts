@@ -1,29 +1,28 @@
 import { useSyncExternalStore } from 'react'
 import type { ImageTab } from '../tools/images/ImageWorkspace'
-import type { PageDataScreen } from '../tools/seo/PageDataView'
 
 export const sections = [
   { path: '/dashboard', label: 'Dashboard' },
-  { path: '/tools', label: 'Tools' },
   { path: '/workspace', label: 'Workspace' },
   { path: '/settings', label: 'Settings' },
 ] as const
 
 export const tools = [
-  { path: '/tools/seo', label: 'SEO/GEO' },
   { path: '/tools/images', label: 'Obrázky' },
   { path: '/tools/qr', label: 'QR' },
   { path: '/tools/search', label: 'Hledání' },
   { path: '/tools/color-picker', label: 'Color Picker' },
 ] as const
 
-const seoPaths = {
-  Metadata: '/tools/seo/metadata',
-  OG: '/tools/seo/og',
-  Nadpisy: '/tools/seo/headings',
-  Odkazy: '/tools/seo/links',
-  'Strukturovaná data': '/tools/seo/structured-data',
-} as const satisfies Record<PageDataScreen, string>
+// Keep saved dashboard assignments and bookmarks pointing at the corresponding Inspector section.
+const legacySections = {
+  '/tools/seo': 'Metadata',
+  '/tools/seo/metadata': 'Metadata',
+  '/tools/seo/og': 'Social',
+  '/tools/seo/headings': 'Headings',
+  '/tools/seo/links': 'Links',
+  '/tools/seo/structured-data': 'Structured Data',
+} as const
 
 const imagePaths = {
   'Obrázky z webu': '/tools/images/web',
@@ -32,15 +31,15 @@ const imagePaths = {
   Úpravy: '/tools/images/editor',
 } as const satisfies Record<ImageTab, string>
 
-type SectionPath = '/preflight' | '/inspector' | (typeof sections)[number]['path']
+type SectionPath = '/tools' | '/preflight' | '/inspector' | (typeof sections)[number]['path']
 export type ToolPath = (typeof tools)[number]['path']
-export type AppPath = SectionPath | ToolPath | (typeof seoPaths)[PageDataScreen] | (typeof imagePaths)[ImageTab]
+export type AppPath = SectionPath | ToolPath | keyof typeof legacySections | (typeof imagePaths)[ImageTab]
 
 const paths = new Set<string>([
   '/inspector', '/preflight',
   ...sections.map(({ path }) => path),
   ...tools.map(({ path }) => path),
-  ...Object.values(seoPaths),
+
   ...Object.values(imagePaths),
 ])
 
@@ -61,10 +60,6 @@ export function navigate(path: AppPath) {
   window.location.hash = linkTo(path)
 }
 
-export function selectSeoTab(tab: PageDataScreen) {
-  navigate(seoPaths[tab])
-}
-
 export function selectImageTab(tab: ImageTab) {
   navigate(imagePaths[tab])
 }
@@ -80,11 +75,12 @@ export function useRoute() {
   const context = route === '/inspector' || route === '/preflight'
   const tab = context ? params.get('tab') : null
   const candidate = route.replace(/\/$/, '')
-  const path = paths.has(candidate) ? candidate as AppPath : '/dashboard'
+  const legacy = Object.hasOwn(legacySections, candidate) ? legacySections[candidate as keyof typeof legacySections] : null
+  const path = legacy ? '/inspector' : paths.has(candidate) ? candidate as AppPath : '/dashboard'
   const tool = tools.find((entry) => path === entry.path || path.startsWith(entry.path + '/'))?.path
   const section: SectionPath = tool ? '/tools' : path as SectionPath
 
-  return { section, tool, inspectorTab: tab && /^\d+$/.test(tab) ? Number(tab) : undefined, detail: params.get('detail'), source: params.get('source'), seoTab: activeTab(seoPaths, path), imageTab: activeTab(imagePaths, path) }
+  return { section, tool, inspectorTab: tab && /^\d+$/.test(tab) ? Number(tab) : undefined, legacy, detail: legacy ?? params.get('detail'), source: params.get('source'), imageTab: activeTab(imagePaths, path) }
 }
 
 export type Route = ReturnType<typeof useRoute>

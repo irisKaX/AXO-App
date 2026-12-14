@@ -5,8 +5,7 @@ import { ImageWorkspace, type ImageWorkspaceHandle } from '../tools/images/Image
 import { Qr } from '../tools/qr/Qr'
 import type { SearchIndex } from '../tools/search/siteSearch'
 import { Search } from '../tools/search/Search'
-import { PageDataView } from '../tools/seo/PageDataView'
-import { linkTo, selectImageTab, selectSeoTab, tools, type Route } from './routes'
+import { linkTo, selectImageTab, tools, type Route } from './routes'
 
 export function ToolScreens({ imageHost, route, page, url, port, colorAction, dashboardSearch, onIndexChange }: {
   imageHost: HTMLDivElement | null
@@ -30,7 +29,6 @@ export function ToolScreens({ imageHost, route, page, url, port, colorAction, da
           ))}
         </nav>
       )}
-      <PageDataView {...page} hidden={route.tool !== '/tools/seo'} active={route.seoTab} onSelect={selectSeoTab} />
       <ImageWorkspace imageHost={imageHost} {...page} ref={imageWorkspace} url={url} port={port} hidden={route.tool !== '/tools/images'}
         active={route.imageTab} onSelect={selectImageTab} />
       <Qr url={url} hidden={route.tool !== '/tools/qr'} onEdit={(image) => imageWorkspace.current?.openEditor(image)} />

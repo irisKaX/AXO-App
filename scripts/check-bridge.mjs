@@ -382,7 +382,7 @@ async function checkDashboard(app) {
     assert(!layout.cards[5].unavailable && layout.cards[5].links === 1)
     assert.deepEqual(layout.quickLinks, [
       '#/tools/images/web', '#/tools/images/converter', '#/tools/images/screenshot',
-      '#/tools/images/editor', '#/tools/qr', '#/tools/color-picker',
+      '#/tools/images/editor', '#/tools/qr', '#/tools/search', '#/tools/color-picker',
     ])
     assert(layout.cards.every(card => card.height > 70))
     assert.equal(layout.scrollWidth, layout.clientWidth, "Dashboard has no horizontal scroll")
@@ -496,16 +496,12 @@ async function checkDashboardPersonalization(app) {
 }
 
 async function openTool(app, label) {
-  const selector = 'main > nav[aria-label="Tools"]'
-  if (!(await evaluate(app, `Boolean(document.querySelector(${JSON.stringify(selector)}))`))) {
-    await evaluate(app, `document.querySelector('header a[href="#/tools"]').click()`)
-    await until(() => evaluate(app, `Boolean(document.querySelector(${JSON.stringify(selector)}))`), 'Tools menu')
-  }
-  const link = `[...document.querySelector(${JSON.stringify(selector)}).querySelectorAll('a')]
-    .find(link => link.textContent.trim() === ${JSON.stringify(label)})`
-  await evaluate(app, `${link}.click()`)
-  await until(() => evaluate(app, `${link}.getAttribute('aria-current') === 'page' &&
-    location.hash === ${link}.getAttribute('href')`), `open ${label}`)
+  const path = { 'Page Inspector': '/tools/seo/metadata', 'Obrázky': '/tools/images', QR: '/tools/qr',
+    'Hledání': '/tools/search', 'Color Picker': '/tools/color-picker' }[label]
+  assert(path, label)
+  await evaluate(app, `location.hash = '#${path}'`)
+  const selector = label === 'Page Inspector' ? 'section[aria-label="Page Inspector"]' : 'main nav a[aria-current=page][href="#' + path + '"]'
+  await until(() => evaluate(app, `Boolean(document.querySelector('${selector}'))`), 'open ' + label)
 }
 
 async function checkRoutes() {
@@ -514,9 +510,9 @@ async function checkRoutes() {
   const active = (label) => until(() => evaluate(app,
     `document.querySelector('main > section:not([hidden]) [role=tab][aria-selected=true]')?.textContent.trim() === ${JSON.stringify(label)}`),
   `active route for ${label}`)
-  await active('OG')
+  await until(() => evaluate(app, `Boolean(document.querySelector('section[aria-label="Page Inspector"][data-detail="Social"]'))`), 'OG bookmark opens Inspector Social')
   await call('Page.reload', {}, app)
-  await active('OG')
+  await until(() => evaluate(app, `Boolean(document.querySelector('section[aria-label="Page Inspector"][data-detail="Social"]'))`), 'OG bookmark opens Inspector Social')
   await openTool(app, 'Obrázky')
   await evaluate(app, `[...document.querySelectorAll('main > section[aria-label="Obrázky"] [role=tab]')]
     .find(tab => tab.textContent === 'Konvertor').click()`)
@@ -564,7 +560,7 @@ async function checkHeaderClock() {
   assert.deepEqual(await parts(), ['00:00', 'Út, 8. 12. 2026'])
   assert.deepEqual(await clockBox(), before)
 
-  for (const screen of ['SEO/GEO', 'Obrázky', 'QR', 'Hledání', 'Workspace', 'Settings', 'Dashboard']) {
+  for (const screen of ['Page Inspector', 'Obrázky', 'QR', 'Hledání', 'Workspace', 'Settings', 'Dashboard']) {
     const section = screen === 'QR' ? 'QR generátor' : screen
     if (['Workspace', 'Settings', 'Dashboard'].includes(screen)) {
       await evaluate(app, `Array.from(document.querySelectorAll('header nav a'))
@@ -573,7 +569,7 @@ async function checkHeaderClock() {
     await until(() => evaluate(app, `document.querySelector('main > section:not([hidden])')?.getAttribute('aria-label') === ${JSON.stringify(section)}`),
       `visible ${screen}`)
     assert.deepEqual(await parts(), ['00:00', 'Út, 8. 12. 2026'])
-    assert.equal(await evaluate(app, 'Boolean(document.querySelector("main h1"))'), false)
+    assert.equal(await evaluate(app, 'Boolean(document.querySelector("main h1"))'), screen === 'Page Inspector')
   }
   for (const [width, heightLimit] of [[360, 178], [480, 97], [540, 97], [541, 60], [1280, 60]]) {
     await call('Emulation.setDeviceMetricsOverride', { width, height: 800, deviceScaleFactor: 1, mobile: false }, app)
@@ -651,7 +647,7 @@ async function checkConverter(url = appUrl) {
   })()`)
   await openTool(app, 'Obrázky')
   assert.equal(await evaluate(app, 'document.querySelector("main section:not([hidden]) [role=tabpanel]:not([hidden])")'), null)
-  await openTool(app, 'SEO/GEO')
+  await openTool(app, 'Page Inspector')
   await openTool(app, 'Obrázky')
   await click('Konvertor')
   assert.equal(await evaluate(app, 'document.querySelector("input[type=number]").value'), '6')
@@ -698,6 +694,39 @@ async function checkConverter(url = appUrl) {
   await click('Převést vše')
   await until(() => evaluate(app, 'Array.from(document.querySelectorAll("article [role=status]")).filter(item => item.textContent === "Převedeno").length === 2'), 'SVG files converted')
   assert(await evaluate(app, 'document.querySelector("article").textContent.includes("image/webp · 6 × 3 px")'))
+  // Decode the actual converted alpha channel and verify Chrome emitted a lossless bitstream.
+  await click('Odebrat vše')
+  const toggle = label => evaluate(app, `[...document.querySelectorAll('label')].find(l => l.textContent.trim() === '${label}').querySelector('input').click()`)
+  await toggle('Změnit rozměry')
+  await toggle('Bezztrátová komprese')
+  await evaluate(app, `(() => {
+    const transfer = new DataTransfer()
+    transfer.items.add(new File(['<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><rect width="4" height="8" fill="#204080"/></svg>'], 'alpha.svg', {type:'image/svg+xml'}))
+    document.querySelector('input[type=file]').parentElement.dispatchEvent(new DragEvent('drop', {dataTransfer:transfer, bubbles:true}))
+  })()`)
+  await until(() => evaluate(app, 'document.querySelector("article [role=status]")?.textContent === "Připraveno"'), 'transparent input')
+  for (const alpha of [true,false]) {
+    await until(() => evaluate(app, 'document.querySelector("article img")?.naturalWidth === 8'), 'alpha input preview')
+    const previous = await evaluate(app, 'document.querySelector("article img")?.src')
+    if (!alpha) await toggle('Zachovat průhlednost')
+    await click('Převést vše')
+    await until(() => evaluate(app, `document.querySelector('article [role=status]')?.textContent === 'Převedeno' &&
+      document.querySelector('article img')?.src !== ${JSON.stringify(previous)} && document.querySelector('article img')?.naturalWidth === 8`), 'lossless preview')
+    const decoded = await settle(app, `(async () => {
+      const img = document.querySelector('article img')
+      const ctx = document.createElement('canvas').getContext('2d')
+      ctx.drawImage(img, 0, 0)
+      const bytes = new DataView(await (await fetch(img.src)).arrayBuffer())
+      let offset = 12
+      while (offset + 8 <= bytes.byteLength && ![0x5650384c,0x56503820].includes(bytes.getUint32(offset))) {
+        const size = bytes.getUint32(offset+4,true)
+        offset += 8 + size + size % 2
+      }
+      return [String.fromCharCode(...new Uint8Array(bytes.buffer,offset,4)),
+        [...ctx.getImageData(0,0,1,1).data], [...ctx.getImageData(7,0,1,1).data]]
+    })()`)
+    assert.deepEqual(decoded, ['VP8L',[32,64,128,255],alpha ? [0,0,0,0] : [255,255,255,255]])
+  }
   console.log('Offline converter: selected and dropped files, verified WebP and ZIP downloads, resizing, rename, SVG input, and isolated errors.')
 }
 
@@ -1150,15 +1179,14 @@ async function checkSiteAccess() {
   const subject = await newPage(fixture + '/open')
   await until(() => evaluate(subject, 'document.title.includes("Fixture /open")'), 'fixture without access')
   const app = await newAccessCaller(appUrl)
-  const panel = '[role=tabpanel]:not([hidden])'
+  const panel = ':is(section[aria-label="Page Inspector"], [role=tabpanel]:not([hidden]))'
   const notice = (origin) => `document.querySelector('${panel} [data-access=${JSON.stringify(origin)}]')`
   const panelText = () => evaluate(app, `document.querySelector('${panel}')?.textContent ?? ''`)
   await until(() => evaluate(app, 'document.querySelector(".url-trigger")?.textContent.trim() === "Choose URL"'), 'app ready')
   await evaluate(app, 'document.querySelector(".url-trigger").click()')
   await until(() => evaluate(app, 'document.querySelector(".url-dialog")?.textContent.includes("Fixture /open")'), 'fixture in URL picker')
   await evaluate(app, `Array.from(document.querySelectorAll('.url-dialog button')).find(button => button.textContent.includes('Fixture /open')).click()`)
-  await openTool(app, 'SEO/GEO')
-  await evaluate(app, `Array.from(document.querySelectorAll('[role=tab]')).find(tab => tab.textContent.trim() === 'Metadata').click()`)
+  await openTool(app, 'Page Inspector')
   await until(() => evaluate(app, `Boolean(${notice(fixture)})`), 'metadata asks for access to the fixture site')
   const ask = () => evaluate(app, `${notice(fixture)}.querySelector('button').click()`)
   const refused = () => until(async () => (await panelText()).includes('Přístup nebyl povolen.'), 'refusal shown in AXO')
@@ -1764,19 +1792,17 @@ async function run() {
     await until(async () => await activeTab() === label, `selected ${label}`)
   }
   const navigate = async (label) => {
-    if (await currentCategory() !== 'SEO/GEO') {
-      await header('SEO/GEO')
-      await assertNeutral('SEO/GEO')
-    }
-    await selectTab(label)
+    const [slug, title] = { Metadata: ['metadata','Metadata'], OG: ['og','Social'], Nadpisy: ['headings','Headings'],
+      Odkazy: ['links','Links'], 'Strukturovaná data': ['structured-data','Structured Data'] }[label]
+    await evaluate(app, `location.hash = '#/tools/seo/${slug}'`)
+    await until(() => evaluate(app, `document.querySelector('section[aria-label="Page Inspector"] article h2')?.textContent === '${title}'`), 'Inspector section ' + title)
   }
   const navigateToImages = async () => {
     await header('Obrázky')
     await assertNeutral('Obrázky')
     await selectTab('Obrázky z webu')
   }
-  const captured = () => evaluate(app, `Array.from(document.querySelectorAll('${activeSection} [role=tabpanel]:not([hidden]) p'))
-    .find(p => p.textContent.startsWith("Captured "))?.textContent`)
+  const captured = () => evaluate(app, `document.querySelector('[data-captured]')?.dataset.captured`)
   const indicator = () => evaluate(app, 'document.querySelector(".index-dot")?.title')
   const indicatorColor = () => evaluate(app, 'getComputedStyle(document.querySelector(".index-dot")).backgroundColor')
   await until(() => evaluate(app, 'Boolean(document.querySelector("main > .dashboard"))'), 'dashboard')
@@ -1792,21 +1818,10 @@ async function run() {
   await click('b.textContent.includes("Fixture /open")')
   await until(() => evaluate(app, `document.querySelector('.url-trigger')?.title === ${JSON.stringify(fixture + '/open')}`), 'header selects the fixture')
   assert(await evaluate(app, 'Boolean(document.querySelector("main > .dashboard"))'), 'native Dashboard retains its route')
-  await header('SEO/GEO')
-  await assertNeutral('SEO/GEO')
-  assert.deepEqual(await evaluate(app, `Array.from(document.querySelectorAll('${activeSection} [role=tab]'),
-    tab => tab.textContent.trim())`), ['Metadata', 'OG', 'Nadpisy', 'Odkazy', 'Strukturovaná data'])
-  assert(await evaluate(app, `Array.from(document.querySelectorAll('header nav a'), link => link.textContent.trim()).join('|') === 'Dashboard|Tools|Workspace|Settings'`))
-  const keyboardTab = await evaluate(app, `(() => {
-    const first = document.querySelector('${activeSection} [role=tab][tabindex="0"]')
-    first.focus()
-    first.dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true }))
-    return document.activeElement.textContent.trim()
-  })()`)
-  assert.equal(keyboardTab, 'Strukturovaná data')
-  await assertNeutral('SEO/GEO')
-  await selectTab('Metadata')
-  const analyze = `[...document.querySelectorAll('${activeSection} [role=tabpanel]:not([hidden]) button:enabled')].find(b => b.textContent === 'Analyzovat')`
+  await header('Page Inspector')
+  assert.equal(await evaluate(app, `Array.from(document.querySelectorAll('header nav a'), link => link.textContent.trim()).join('|')`), 'Dashboard|Workspace|Settings')
+  assert.equal(await evaluate(app, `document.querySelector('[data-captured]')`), null)
+  const analyze = `document.querySelector('section[aria-label="Page Inspector"] header button:enabled')`
   await until(() => evaluate(app, `Boolean(${analyze})`), 'selected tab awaits explicit analysis')
   await evaluate(app, `${analyze}.click()`)
   await until(() => hasText('Metadata /open'), 'selected tab metadata')
@@ -1821,24 +1836,19 @@ async function run() {
   assert(!(await hasText('Zdrojové JSON-LD bloky (')))
   const initialCapture = await captured()
   const initialUrl = await evaluate(app, 'document.querySelector(".url-trigger").title')
-  await selectTab('OG')
-  await evaluate(app, `document.querySelector('${activeSection} [role=tabpanel]:not([hidden]) details').open = true`)
-  await header('SEO/GEO')
-  await assertNeutral('SEO/GEO')
-  await selectTab('OG')
-  assert.equal(await evaluate(app, `document.querySelector('${activeSection} [role=tabpanel]:not([hidden]) details').open`), true)
-  await delay(1100)
+  assert(initialCapture)
   await navigate('OG')
-  assert(await hasText('Open Graph (2)'))
-  assert(await hasText('og:title: Social title /open'))
-  assert(await hasText('og:description: Social description /open'))
+  await delay(1100)
+  assert(await hasText('Open Graph · 2'))
+  assert(await hasText('og:titleSocial title /open'))
+  assert(await hasText('og:descriptionSocial description /open'))
   assert(!(await hasText('Microdata and RDFa (')))
   assert.equal(await captured(), initialCapture)
   await navigate('Nadpisy')
   assert(await hasText('H1: Rendered heading /open'))
   await navigate('Odkazy')
-  assert(await hasText('Internal links (1)'))
-  assert(await hasText('External links (1)'))
+  assert(await hasText('Interní odkazy (1)'))
+  assert(await hasText('Externí odkazy (1)'))
   assert(await hasText(fixture + '/internal/open'))
   assert(await hasText('https://example.test/external/open'))
   await navigate('Strukturovaná data')
@@ -1960,8 +1970,8 @@ async function run() {
 
   await navigate('OG')
   await call('Page.navigate', { url: fixture + '/canonical' }, existing)
-  await until(() => hasText('og:title: Social title /canonical'), 'Open Graph refresh on the active OG tab')
-  assert(!(await hasText('og:title: Social title /changed')))
+  await until(() => hasText('og:titleSocial title /canonical'), 'Open Graph refresh on the active OG tab')
+  assert(!(await hasText('og:titleSocial title /changed')))
   await navigate('Metadata')
   await until(() => hasText('Metadata /canonical'), 'canonical metadata')
   await navigateToImages()
@@ -1989,8 +1999,8 @@ async function run() {
   await until(() => hasText(fixture + '/image/manual?variant=original'), 'updated images after changing the selected URL')
   assert.equal(await evaluate(app, `document.querySelector('${activeSection}').getAttribute('aria-label')`), 'Obrázky')
   await navigate('OG')
-  assert(await hasText('og:title: Social title /manual'))
-  assert(!(await hasText('og:title: Social title /canonical')))
+  assert(await hasText('og:titleSocial title /manual'))
+  assert(!(await hasText('og:titleSocial title /canonical')))
   await navigate('Odkazy')
   assert(await hasText(fixture + '/internal/manual'))
   await navigate('Nadpisy')
@@ -2009,7 +2019,7 @@ async function run() {
   await click('b.classList.contains("url-trigger")')
   await evaluate(app, `(() => { const input = document.querySelector('#manual-url')
     input.value = ${JSON.stringify(fixture + '/tariffs')}; input.form.requestSubmit() })()`)
-  const panel = `${activeSection} [role=tabpanel]:not([hidden])`
+  const panel = 'section[aria-label="Page Inspector"] > div > article'
   const count = (status) => evaluate(app, `document.querySelector('${panel} [data-count=${status}]')?.textContent ?? null`)
   const products = () => evaluate(app, `Array.from(document.querySelectorAll('${panel} article'), (card) => card.getAttribute('aria-label'))`)
   await until(async () => (await products()).length === 2, 'structured data product cards')
@@ -3095,8 +3105,7 @@ async function checkSiteAccessHeadless(app, extensionId) {
   await evaluate(app, 'document.querySelector(".url-trigger").click()')
   await evaluate(app, `const input = document.querySelector('#manual-url')
     input.value = ${JSON.stringify(other + '/open')}; input.form.requestSubmit()`)
-  await openTool(app, 'SEO/GEO')
-  await evaluate(app, `Array.from(document.querySelectorAll('[role=tab]')).find(tab => tab.textContent.trim() === 'Metadata').click()`)
+  await openTool(app, 'Page Inspector')
   await until(() => evaluate(app, `document.querySelector('[data-access=${JSON.stringify(other)}] button')?.textContent.includes('Povolit přístup')`),
     'metadata offers access to the other site')
   await evaluate(app, 'document.querySelector(".url-trigger").click()')
@@ -3818,16 +3827,16 @@ async function checkSidePanel() {
 
   const changeRoute = path => evaluate(inspector, `location.hash = ${JSON.stringify(path)}`)
   const activePanel = '[role=tabpanel]:not([hidden])'
-  const toolPanel = section => `section[aria-label="${section}"]:not([hidden]) ${activePanel}`
-  for (const [path, section] of [['/tools/images/web', 'Obrázky'], ['/tools/seo/metadata', 'SEO/GEO']]) {
+  const toolPanel = section => section === 'Page Inspector' ? 'section[aria-label="Page Inspector"]' : `section[aria-label="${section}"]:not([hidden]) ${activePanel}`
+  for (const [path, section] of [['/tools/images/web', 'Obrázky'], ['/tools/seo/metadata', 'Page Inspector']]) {
     await changeRoute(path)
     await until(() => evaluate(inspector, `document.querySelector('${toolPanel(section)}')?.innerText.includes('Analyzovat')`),
       'selected Inspector subject available in ' + section)
     assert(!(await evaluate(inspector, `document.querySelector('${toolPanel(section)}').innerText`)).includes('Use Choose URL'))
   }
   assert.equal(await attempt(), panelAt, 'opening original tools keeps the subject without collecting')
-  await evaluate(inspector, `document.querySelector('${toolPanel('SEO/GEO')} button').click()`)
-  await until(() => evaluate(inspector, `document.querySelector('${toolPanel('SEO/GEO')}').innerText.includes('Metadata /open')`),
+  await evaluate(inspector, `document.querySelector('${toolPanel('Page Inspector')} header button').click()`)
+  await until(() => evaluate(inspector, `document.querySelector('${toolPanel('Page Inspector')}').innerText.includes('Metadata /open')`),
     'original Metadata analyzes the selected tab without choosing it again')
   await until(async () => (await attempt()) > panelAt, 'tool capture committed')
   const toolAt = await attempt()

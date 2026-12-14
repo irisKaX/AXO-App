@@ -23,7 +23,6 @@ const catalog = {
   links: { title: 'Odkazy', path: '/tools/seo/links' },
   jsonLd: { title: 'Strukturovaná data', path: '/tools/seo/structured-data' },
   ...quickTools,
-  search: { title: 'Hledání', path: '/tools/search' },
 } satisfies Record<string, DashboardWidget>
 
 type ToolId = keyof typeof catalog

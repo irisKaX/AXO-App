@@ -54,7 +54,21 @@ export async function inspectImage(file: File) {
   }
 }
 
-export async function convertWebp(file: Blob, quality: number, resize?: ResizeOptions) {
+// Chrome can prepend extended headers and a color profile. Walk padded RIFF chunks,
+// without reading pixel data or looking for signatures inside a profile.
+async function isLossless(output: Blob) {
+  for (let offset = 12; offset + 8 <= output.size;) {
+    const header = new DataView(await output.slice(offset, offset + 8).arrayBuffer())
+    const type = header.getUint32(0)
+    if (type === 0x5650384c) return true // VP8L
+    if (type === 0x56503820) return false // VP8
+    const length = header.getUint32(4, true)
+    offset += 8 + length + length % 2
+  }
+  return false
+}
+
+export async function convertWebp(file: Blob, quality: number | 'lossless', resize?: ResizeOptions, background?: string) {
   const bitmap = await decodeImage(file)
   const canvas = document.createElement('canvas')
   try {
@@ -71,9 +85,17 @@ export async function convertWebp(file: Blob, quality: number, resize?: ResizeOp
     canvas.height = height
     const context = canvas.getContext('2d')
     if (!context) throw new Error('Prohlížeč nemohl připravit obrázek.')
+    if (background) {
+      context.fillStyle = background
+      context.fillRect(0, 0, width, height)
+    }
     context.drawImage(bitmap, 0, 0, width, height)
-    const output = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/webp', quality / 100))
+    const output = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/webp', quality === 'lossless' ? 1 : quality / 100))
     if (output?.type !== 'image/webp') throw new Error('Prohlížeč nemohl vytvořit soubor WebP.')
+    // Canvas quality 1 isn't guaranteed to mean lossless. Verify the actual WebP bitstream.
+    if (quality === 'lossless' && !await isLossless(output)) {
+      throw new Error('Tento prohlížeč nevytvořil bezztrátový WebP.')
+    }
     return { output, currentMetadata: { width, height, bytes: output.size, format: 'image/webp' } }
   } finally {
     bitmap.close()
