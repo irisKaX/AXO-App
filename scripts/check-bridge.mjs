@@ -4035,7 +4035,8 @@ try {
       await checkTransfer()
       await checkConverter(nativeUrl)
       await checkEditor(nativeUrl)
-      return checkQr({ appUrl: nativeUrl, profile, newPage, evaluate, call, until, trustedClick, openTool })
+      await checkQr({ appUrl: nativeUrl, profile, newPage, evaluate, call, until, trustedClick, openTool })
+      return reference()
     }
     if (process.env.AXO_LEGACY_BRIDGE) return checkLegacyVisibility()
     if (process.env.AXO_PUBLIC_IMAGES) return checkPublicImages()
@@ -4073,4 +4074,37 @@ try {
   await closed
   await new Promise((done) => server.close(done))
   await rm(profile, { recursive: true, force: true, maxRetries: 3 })
+}
+
+async function reference() {
+  const url = "https://www.o2.cz/osobni/oneplay/hbo-a-max"
+  await call('Extensions.loadUnpacked', { path: await bridgeWithAccess(['https://www.o2.cz/*']) })
+  const app = await newPage(nativeUrl)
+  await until(() => evaluate(app, '!!globalThis.chrome?.tabs'), 'native app')
+  const subject = await newPage(url)
+  const info = () => evaluate(subject, `[location.href===${JSON.stringify(url)}, document.readyState, document.images.length,document.links.length,document.querySelectorAll('.d3-tariff .d3-show--number').length,performance.now()]`)
+  await new Promise(r=>setTimeout(r,1500))
+  console.log('REFERENCE start', await info())
+  for(const kind of ['tab','url']){
+    const result = await settle(app,`(async()=>{
+      const url=${JSON.stringify(url)}
+      const tab=(await chrome.tabs.query({})).find(t=>t.url===url)
+      const kind='${kind}'
+      if(kind==='tab'&&!tab)return 'missing tab'
+      const start=Date.now(), states=[]
+      const timer=setInterval(async()=>{const t=(await chrome.tabs.query({})).filter(t=>t.url===url).at(-1); states.push(t?.status)},1000)
+      return new Promise(resolve=>{
+        const p=chrome.runtime.connect({name:'AXO_DATA_V2'})
+        p.onMessage.addListener(m=>{
+          if(m.type!=='AXO_RESULT')return
+          clearInterval(timer)
+          const d=m.result.data
+          resolve({time:Date.now()-start,states,error:m.result.error,links:d?.links?.length,images:d?.images?.length,headings:d?.headings?.length})
+          p.disconnect()
+        })
+        p.postMessage({type:'AXO_METADATA',id:10,source:kind==='url'?{kind,url}:{kind,tabId:tab.id}})
+      })
+    })()`)
+    console.log('REFERENCE',kind,JSON.stringify(result),JSON.stringify(await info()))
+  }
 }
