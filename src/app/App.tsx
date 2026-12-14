@@ -14,7 +14,8 @@ import { navigate, useRoute } from './routes'
 
 export function App() {
   const route = useRoute()
-  const inspecting = route.section === '/inspector' || route.section === '/preflight'
+  // Old bookmarks retain the tool’s live refresh after an explicit URL selection.
+  const inspecting = (!route.legacy && route.section === '/inspector') || route.section === '/preflight'
   const nativeDashboard = nativeApp && route.section === '/dashboard'
   const { selectPage, analyze, configurationKey, selectedTab, tabId, hasQuery, tabs, port, url, indexStatus, page } = useCurrentPage(inspecting, route.inspectorTab, nativeDashboard)
   const colorBridge = useColorBridge(port)
@@ -32,7 +33,7 @@ export function App() {
     selectPage(source)
     if (inspecting) {
       window.location.hash = route.section + (source.kind === 'tab' ? '?tab=' + source.tabId : '')
-    } else if ((route.section === '/dashboard' && !nativeApp) || route.section === '/settings') navigate('/tools/seo')
+    } else if ((route.section === '/dashboard' && !nativeApp) || route.section === '/settings') navigate('/inspector')
   }
 
   return (

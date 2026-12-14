@@ -30,6 +30,7 @@ export function AppShell({ colorBridge, colorAction, section, url, indexStatus, 
         </nav>
         <UrlNavigation url={url} indexStatus={indexStatus} tabs={tabs} onSelectPage={onSelectPage} />
         <div className="header-actions">
+          <a className="nav-item" href={linkTo('/settings')} aria-current={section === '/settings' ? 'page' : undefined}>Settings</a>
           <ColorPicker bridge={colorBridge} actionHost={colorAction} />
           <HeaderClock />
         </div>

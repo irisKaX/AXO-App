@@ -1,5 +1,11 @@
-import { componentIdentity, type ComponentIdentity, type IdentifierKind } from './adapter'
+import { componentIdentity, type ComponentIdentity, type ComponentRules, type IdentifierKind } from './adapter'
 import { adapterFor } from './index'
+
+// A documented button type anywhere in the class list, whatever the order of the classes.
+export function buttonCmsId(rules: ComponentRules, classes: string[], tracking?: string | null) {
+  const button = classes.some(name => rules.trackingIdTypes?.includes(name))
+  return tracking && button && new RegExp(`^${rules.idPrefix}\\d{1,12}$`).test(tracking) ? tracking : undefined
+}
 
 type Counts = Record<IdentifierKind, number>
 const empty = (): Counts => ({ real: 0, derived: 0, unknown: 0 })
@@ -64,9 +70,7 @@ export function componentsOf(document: Document, host: string, options?: {
     const index = seen.get(scope) ?? 0
     seen.set(scope, index + 1)
     const tracking = rules.trackingAttribute ? trackingOf(element, rules.trackingAttribute, (node) => Boolean(typeOf(node))) : undefined
-    // A documented button type anywhere in the class list, whatever the order of the classes.
-    const button = classes.some((name) => rules.trackingIdTypes?.includes(name))
-    const trackingId = tracking && button && new RegExp(`^${rules.idPrefix}\\d{1,12}$`).test(tracking) ? tracking : undefined
+    const trackingId = buttonCmsId(rules, classes, tracking)
     const identity = componentIdentity(rules, {
       id: element.id || undefined, classes,
       updateUrl: rules.updateAttribute ? element.getAttribute(rules.updateAttribute) ?? undefined : undefined,

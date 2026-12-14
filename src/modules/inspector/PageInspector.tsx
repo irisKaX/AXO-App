@@ -7,9 +7,11 @@ import { covers, missingOrigins } from '../../core/bridge/siteAccess'
 import { captureOccurrences, readPage, type PageEvidence } from '../../core/collector/collector'
 import { cmsAssets, isPageContent, pageContent } from '../../core/collector/relevance'
 import { pageAddress } from '../../core/data/identity'
-import { Headings } from '../../tools/seo/Headings'
 import { StructuredData } from '../../tools/seo/StructuredData'
+import { nativeApp } from '../../core/bridge/bridge'
+import { InspectorHeadings } from './InspectorHeadings'
 import { InspectorMetadata } from './InspectorMetadata'
+import { InspectorLinks } from './InspectorLinks'
 import { InspectorSocial } from './InspectorSocial'
 
 const sections = ['Overview', 'Metadata', 'Headings', 'Structured Data', 'Social', 'Links', 'Images', 'Assets', 'Components'] as const
@@ -21,7 +23,7 @@ export function PageInspector(props: Props) {
   const failure = page.capture && 'error' in page.capture ? page.capture : undefined
   const requiredOrigins = missingOrigins(page.access, failure?.access ? [url, failure.access] : [url])
   const allowed = url && page.connection.label === 'Connected' && covers(page.access, url)
-  return <section aria-label="Page Inspector" className="space-y-4">
+  return <section aria-label="Page Inspector" data-detail={props.detail} className="space-y-4">
     <header className="flex items-center gap-4">
       <h1 className="text-xl font-semibold">Page Inspector</h1>
       <button className="nav-item border disabled:opacity-50" disabled={!allowed || page.reading}
@@ -29,14 +31,15 @@ export function PageInspector(props: Props) {
       <a className="underline" href={'#/preflight' + (props.tabId === undefined ? '' : '?tab=' + props.tabId)}>Preflight</a>
     </header>
     {!url && <p>Vyberte webovou kartu nebo zadejte adresu v horní URL liště.</p>}
-    {page.connection.label !== 'Connected' && <p role="status">AXO Data Bridge · {page.connection.label}</p>}
+    <p role="status" className="text-sm">AXO Data Bridge · {page.connection.label}
+      {'version' in page.connection && ' · v' + page.connection.version}</p>
     {url && <AccessNotice access={page.access} origins={requiredOrigins}>Pro analýzu povolte přístup k webu</AccessNotice>}
     {failure && <p role="alert">{failure.error}</p>}
     {allowed && <InspectorEvidence key={JSON.stringify([props.tabId,url,props.hasQuery,props.detail,props.source])} {...props} />}
   </section>
 }
 
-function InspectorEvidence({ url, hasQuery, page, onImageHost, detail, source: initialSource, analyze }: Props) {
+function InspectorEvidence({ url, hasQuery, page, onImageHost, detail, source: initialSource, analyze, tabId }: Props) {
   // Older Preflight links name the Metadata section SEO.
   const [section, select] = useState<Section>(sections.find(s => s === (detail === 'SEO' ? 'Metadata' : detail)) ?? 'Overview')
   const [source, setSource] = useState(initialSource ?? 'latest')
@@ -97,19 +100,22 @@ function InspectorEvidence({ url, hasQuery, page, onImageHost, detail, source: i
         {choices.map(r => <option key={r.method} value={r.method}>Uložená · {r.method === 'served-html' ? 'HTML' : 'DOM'}</option>)}
       </select></label>}
       {error && <p role="alert">Uloženou evidenci nelze načíst.</p>}
-        <p>{currentLive ? 'Aktuální analýza' : record?.current ? 'Poslední uložený sběr' : 'Starší evidence'} · {saved?.method === 'served-html' ? 'HTML' : 'DOM'} · {new Date(at).toLocaleString()} · {partial ? 'částečná data' : 'úplná data'}</p>
+        <p data-captured={at}>{currentLive ? 'Aktuální analýza' : record?.current ? 'Poslední uložený sběr' : 'Starší evidence'} · {saved?.method === 'served-html' ? 'HTML' : 'DOM'} · {new Date(at).toLocaleString()} · {partial ? 'částečná data' : 'úplná data'}</p>
         {record && !record.current && <p>Poslední pokus · {record.attempt.outcome === 'failed' ? 'sběr selhal' : 'částečná data'}</p>}
         {section === 'Overview' && <><p className="font-semibold">{data.title}</p><p>{data.url}</p>
           <div className="flex flex-wrap gap-3">{(['Headings', 'Links', 'Images'] as const).map((name, i) =>
             <button className="underline" key={name} onClick={() => select(name)}>{name} · {[data.headings.length, data.links.length, count][i] ?? 'nedostupné'}</button>)}</div></>}
         {section === 'Metadata' && <InspectorMetadata data={data} method={currentLive ? 'rendered-dom' : saved?.method} />}
-        {section === 'Headings' && <Headings data={data} />}
+        {section === 'Headings' && <InspectorHeadings headings={data.headings} all={collected.headings}
+          complete={collected.diagnostics?.incomplete ? !collected.diagnostics.incomplete.includes('headings') : !partial}
+          locate={nativeApp && tabId !== undefined && currentLive?.headingLocator ? { tabId, url: data.url, locator: currentLive.headingLocator } : undefined} />}
         {section === 'Structured Data' && <StructuredData data={data} stored={!currentLive} />}
         {section === 'Social' && <InspectorSocial data={data} page={page} />}
-        {section === 'Links' && <InspectorLinks data={data} />}
+        {section === 'Links' && collected && <InspectorLinks key={JSON.stringify([source,at])} data={collected}
+          live={nativeApp && tabId !== undefined && currentLive?.linkLocator ? { tabId, url: data.url, locator: currentLive.linkLocator } : undefined} />}
         {section === 'Images' && <>
-          <p>Obrázky · {count ?? 'nedostupné'}</p>
-          {currentLive ? <div ref={onImageHost} /> : saved?.alts ? <ul>{saved.alts.map((alt,i) => <li key={i}>ALT · {alt || 'prázdný'}</li>)}</ul>
+          <p>Obrázky z webu · {count ?? 'nedostupné'}</p>
+          {currentLive ? <div data-web-images="" ref={onImageHost} /> : saved?.alts ? <ul>{saved.alts.map((alt,i) => <li key={i}>ALT · {alt || 'prázdný'}</li>)}</ul>
             : occurrences ? <ul>{occurrences.map(o => <li key={o.position}>{assets?.find(a => a.id === o.assetId)?.url} · ALT {o.alt ?? 'chybí'} · {o.width ?? '?'} × {o.height ?? '?'} px</li>)}</ul>
             : <p>Výskyty obrázků pro tento sběr nejsou dostupné.</p>}
         </>}
@@ -125,19 +131,6 @@ function InspectorEvidence({ url, hasQuery, page, onImageHost, detail, source: i
           <li key={i}>{c.type} · {c.id ?? 'ID nedostupné'} · {c.kind} · {c.source}{c.kind === 'derived' ? ' · odvozeno AXO, není CMS ID' : ''}{c.tracking && c.source !== 'tracking-id' ? ' · tracking ' + c.tracking + ' (není CMS ID)' : ''}{c.reference ? ' · načítá obsah ' + c.reference + ' (odkaz)' : ''}</li>)}</ul> : <p>{data.components && !partial ? 'Ve sběru nejsou rozpoznané komponenty.' : 'Evidence komponent není pro tento sběr dostupná.'}</p>)}
     </article>
   </div>
-}
-
-function InspectorLinks({ data }: { data: Pick<PageMetadata, 'url'|'links'|'linkDetails'> }) {
-  const [filter, setFilter] = useState('')
-  const origin = new URL(data.url).origin
-  const links = data.links.map((url,i) => ({ url, details: data.linkDetails?.[i] }))
-    .filter(({ url, details }) => (url + ' ' + (details?.anchor ?? '')).toLowerCase().includes(filter.toLowerCase()))
-  return <><label>Filtrovat odkazy <input className="border px-2" value={filter} onChange={e => setFilter(e.target.value)} /></label>
-    {!data.linkDetails && <p>Text a atributy odkazů nejsou v této evidenci dostupné.</p>}
-    {[true, false].map(internal => <div key={String(internal)}><h3 className="font-semibold">{internal ? 'Interní' : 'Externí'} odkazy</h3>
-      <ul>{links.filter(l => (new URL(l.url).origin === origin) === internal).map(({ url, details },i) =>
-        <li key={i}>{url} {details?.anchor} {details?.rel && 'rel=' + details.rel} {details?.target && 'target=' + details.target}</li>)}</ul>
-    </div>)}</>
 }
 
 /** Real CMS IDs of components and sections (#30); derived identities stay in Components. Occurrences per ID. */

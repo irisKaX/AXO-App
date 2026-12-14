@@ -1,9 +1,18 @@
 import { panelTabId } from '../../../extension/tabPanel.js'
 import { collectMetadata } from '../../../extension/collect'
+import { headingName, privateText } from '../../core/collector/diagnostics'
 import { colors, layersOf, type Entry, type Layer } from './layers'
+import type { LiveTarget, LocateResult } from './locate'
+import { htmlEvidence } from '../../core/collector/htmlEvidence'
+
+type Captured = { ref: WeakRef<Element>; href?: string; base?: string }
 
 declare global {
-  interface Window { axoContent: { read: typeof collectMetadata; prepare: typeof prepare } }
+  interface Window {
+    axoContent: { read: typeof read; prepare: typeof prepare; locate: typeof locate; evidence: typeof evidence }
+    axoLocated?: () => void
+    axoCaptures?: Map<string, (Captured | undefined)[]>
+  }
 }
 
 // A panel connects to this exact document once. Ordinary Collector reads install no listeners.
@@ -22,6 +31,12 @@ function prepare(url: string, nonce: string) {
 }
 
 async function inspect(port: chrome.runtime.Port, url: string) {
+  // One expiring identity for the selected X-Ray occurrence. No markup is sent on selection.
+  let selection: string | undefined
+  function forgetSelection() {
+    if (selection) window.axoCaptures?.delete(selection)
+    selection = undefined
+  }
   const events = new AbortController()
   const { signal } = events
   const host = document.createElement('div')
@@ -32,6 +47,7 @@ async function inspect(port: chrome.runtime.Port, url: string) {
   let resize: ResizeObserver | undefined
   function stop(reason?: string) {
     if (signal.aborted) return
+    forgetSelection()
     events.abort()
     changes?.disconnect()
     clearTimeout(refreshTimer)
@@ -83,14 +99,16 @@ async function inspect(port: chrome.runtime.Port, url: string) {
       button,select{background:white;color:#111;border:1px solid #aaa;border-radius:4px;padding:4px;font:inherit}
       .box{position:absolute;border:2px solid var(--layer);pointer-events:none}
       .box.active{outline:2px solid #111;background:color-mix(in srgb,var(--layer) 12%,transparent)}
+      .tip{position:absolute;z-index:1;max-width:min(480px,calc(100% - 20px));max-height:6.5em;overflow:hidden;padding:4px 7px;border:1px solid #222;border-radius:6px;background:white;color:#111;font:12px/1.35 system-ui;overflow-wrap:anywhere;pointer-events:none}
       .box span{display:block;width:max-content;max-width:min(220px,70vw);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;background:var(--layer);color:white;padding:1px 4px;font:12px system-ui}
     </style><div class="bar" role="toolbar" aria-label="AXO X-Ray"><b>X-Ray</b><select aria-label="Vrstva"></select>
       <button title="Předchozí výskyt" aria-label="Předchozí výskyt">←</button><button title="Další výskyt" aria-label="Další výskyt">→</button>
-      <button>Vybrat</button><button>Vypnout</button><small role="status"></small></div><div class="outlines"></div>`
+      <button>Vybrat</button><button>Vypnout</button><small role="status"></small></div><div class="outlines"></div><div class="tip" hidden></div>`
     const bar = root.querySelector<HTMLElement>('.bar')!
     const outlines = root.querySelector<HTMLElement>('.outlines')!
     const status = root.querySelector('small')!
     const select = root.querySelector('select')!
+    const tip = root.querySelector<HTMLElement>('.tip')!
     const buttons = [...root.querySelectorAll('button')]
     const boxes = new Map<Entry, HTMLElement>()
     const targets = new Map<Element, Entry>()
@@ -112,6 +130,17 @@ async function inspect(port: chrome.runtime.Port, url: string) {
           box.style.cssText = `left:${rect.left}px;top:${rect.top}px;width:${rect.width}px;height:${rect.height}px`
           box.classList.toggle('active', entry === (locked ?? hover))
         }
+      }
+      // #36: the target URL of the hovered or selected link, on the page itself.
+      const shown = layer === 'Links' ? measured.find(m => m.entry === (locked ?? hover) && !m.hidden) : undefined
+      tip.hidden = !shown
+      if (shown) {
+        tip.textContent = shown.entry.value
+        const below = shown.rect.bottom + 6
+        const top = below + tip.offsetHeight < innerHeight ? below : Math.max(0, shown.rect.top - 6 - tip.offsetHeight)
+        const left = Math.max(10, Math.min(shown.rect.left, innerWidth - tip.offsetWidth - 10))
+        tip.style.top = top + 'px'
+        tip.style.left = left + 'px'
       }
     }
     function schedule() { if (!frame) frame = requestAnimationFrame(render) }
@@ -155,7 +184,25 @@ async function inspect(port: chrome.runtime.Port, url: string) {
       schedule()
     }
     function publish() {
-      const detail = locked && { layer, label: locked.label, value: locked.value, fields: locked.fields }
+      forgetSelection()
+      let target: LiveTarget | undefined
+      if (locked && (layer === 'Headings' || layer === 'Links')) {
+        const element = locked.element
+        const href = element.getAttribute('href')
+        const locator = crypto.randomUUID()
+        const ref = new WeakRef(element)
+        const captures = window.axoCaptures ??= new Map()
+        if (layer === 'Headings') {
+          target = { locator, index: 0, level: Number(element.tagName[1]), text: locked.value }
+          captures.set(locator, [{ ref }])
+        } else if (href && href.length <= 4096 && address(href)) {
+          const anchor = privateText(element) ? '' : (element.textContent ?? '').trim().slice(0, 256)
+          target = { kind: 'link', locator, index: 0, url: address(href), anchor }
+          captures.set(locator, [{ ref, href, base: document.baseURI }])
+        }
+        selection = target?.locator
+      }
+      const detail = locked && { layer, label: locked.label, value: locked.value, fields: locked.fields, target }
       port.postMessage({ detail, layer, partial })
     }
     function step(direction: number) {
@@ -263,4 +310,126 @@ async function inspect(port: chrome.runtime.Port, url: string) {
   } catch { stop('X-Ray se na této stránce nepodařilo spustit.') }
 }
 
-window.axoContent = { read: collectMetadata, prepare }
+/**
+ * #56/#53: a read also remembers, in this document's isolated world only, which live elements its headings
+ * and links came from. Its `headingLocator` and `linkLocator` name those lists; nothing about the elements
+ * leaves the page. Bind during collection, before a mutation can replace a node by an identical one.
+ */
+async function read(url: string) {
+  const bindings = new WeakMap<object, Captured>()
+  const data = await collectMetadata(url, undefined, (row, element) => {
+    if (element.matches('a, area')) {
+      const href = element.getAttribute('href')
+      if (href && href.length <= 4096) bindings.set(row, { ref: new WeakRef(element), href, base: document.baseURI })
+    } else if (/^h[1-6]$/.test(element.localName)) bindings.set(row, { ref: new WeakRef(element) })
+  })
+  if (!data) return data
+  const captures = window.axoCaptures ??= new Map()
+  function remember(rows: object[]) {
+    const id = crypto.randomUUID()
+    const elements = rows.map(row => bindings.get(row))
+    captures.set(id, elements)
+    for (const old of [...captures.keys()].slice(0, -16)) captures.delete(old)
+    return id
+  }
+  return { ...data, headingLocator: remember(data.headings), linkLocator: remember(data.linkDetails) }
+}
+
+/** The Collector's link key: http(s), no credentials, query or fragment. */
+function address(href: string | null) {
+  if (!href?.trim()) return ''
+  try {
+    const url = new URL(href, document.baseURI)
+    if (!['http:', 'https:'].includes(url.protocol)) return ''
+    url.username = url.password = url.search = url.hash = ''
+    return url.href.length <= 2048 ? url.href : ''
+  } catch { return '' }
+}
+
+/**
+ * The very element a read of this document collected, if it is still itself: connected, with the same
+ * level and text (heading) or address and anchor text (link). A moved element is still itself; a replaced
+ * element, a reload, another document or a changed identity refuse, so a random element is never used.
+ */
+function resolve(url: string, target: LiveTarget): Element | Exclude<LocateResult, 'found' | 'hidden'> {
+  if (location.href !== url) return 'unavailable'
+  const capture = window.axoCaptures?.get(target.locator)?.[target.index]
+  const element = capture?.ref.deref()
+  if (!element) return 'changed'
+  if (!element.isConnected || element.ownerDocument !== document) return 'missing'
+  if (target.kind === 'link') {
+    if (capture?.href !== element.getAttribute('href') || capture.base !== document.baseURI) return 'changed'
+    const anchor = privateText(element) ? '' : (element.textContent ?? '').trim().slice(0, 256)
+    return element.matches('a, area') && address(element.getAttribute('href')) === target.url && anchor === target.anchor ? element : 'changed'
+  }
+  const text = privateText(element) ? '' : headingName(element, (element as HTMLElement).innerText ?? '').trim().slice(0, 2048)
+  return Number(element.tagName[1]) === target.level && text === target.text ? element : 'changed'
+}
+
+const shown = (element: Element) => Boolean(element.getClientRects().length) && element.checkVisibility({ checkVisibilityCSS: true, checkOpacity: true })
+
+/** #56/#53: outline the resolved element. The page is not modified apart from a temporary overlay outside its content. */
+function locate(url: string, target: LiveTarget, reveal: boolean): LocateResult {
+  const element = resolve(url, target)
+  if (typeof element === 'string') return element
+  if (!shown(element)) return 'hidden'
+  if (reveal) outline(element)
+  return 'found'
+}
+
+/** #63: the masked HTML excerpt of the resolved element, also when it is hidden. Nothing else is read. */
+function evidence(url: string, target: LiveTarget): { result: LocateResult; html?: string } {
+  const element = resolve(url, target)
+  if (typeof element === 'string') return { result: element }
+  return { result: shown(element) ? 'found' : 'hidden', html: htmlEvidence(element).html }
+}
+function outline(element: Element) {
+  window.axoLocated?.()
+  // One expiring identity for the selected X-Ray occurrence. No markup is sent on selection.
+  let selection: string | undefined
+  function forgetSelection() {
+    if (selection) window.axoCaptures?.delete(selection)
+    selection = undefined
+  }
+  const events = new AbortController()
+  const host = document.createElement('div')
+  const shell = host.attachShadow({ mode: 'closed' })
+  let frame = 0
+  let timer = 0
+  function clear() {
+    if (events.signal.aborted) return
+    forgetSelection()
+    events.abort()
+    cancelAnimationFrame(frame)
+    clearTimeout(timer)
+    host.remove()
+    if (window.axoLocated === clear) window.axoLocated = undefined
+  }
+  window.axoLocated = clear
+  host.popover = 'manual'
+  host.setAttribute('aria-hidden', 'true')
+  host.style.cssText = 'all:initial!important;position:fixed!important;inset:0!important;width:100vw!important;height:100vh!important;margin:0!important;padding:0!important;border:0!important;background:transparent!important;overflow:hidden!important;pointer-events:none!important'
+  shell.innerHTML = `<style>div{position:fixed;box-sizing:border-box;border:3px solid ${colors.Headings};outline:2px solid white;box-shadow:0 0 0 100vmax rgb(0 0 0 / .2);pointer-events:none}</style><div></div>`
+  const box = shell.querySelector('div')!
+  function place() {
+    if (!element.isConnected) return clear()
+    const r = element.getBoundingClientRect()
+    box.style.cssText = `left:${r.left - 4}px;top:${r.top - 4}px;width:${r.width + 8}px;height:${r.height + 8}px`
+    frame = requestAnimationFrame(place)
+  }
+  // The outline lasts a few seconds once the tab is shown, so a switch to the tab never misses it.
+  function start() {
+    if (document.hidden || timer) return
+    timer = window.setTimeout(clear, 4000)
+  }
+  ;(document.querySelector(':modal') ?? document.documentElement).append(host)
+  host.showPopover()
+  element.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' })
+  place()
+  start()
+  document.addEventListener('visibilitychange', start, { signal: events.signal })
+  window.addEventListener('pagehide', clear, { signal: events.signal })
+  ;(window as Window & { navigation?: EventTarget }).navigation?.addEventListener('currententrychange', clear, { signal: events.signal })
+}
+
+window.axoContent = { read, prepare, locate, evidence }

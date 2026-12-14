@@ -37,6 +37,14 @@ export function installXrayLaunch(trusted, pageUrl) {
       }).then(reply, () => reply(false))
       return true
     }
+    if (m.type === 'AXO_XRAY_LOCATE' && sender.tab && Number.isInteger(m.id) && Number.isInteger(m.windowId)) {
+      locate(m).then(reply, () => reply('unavailable'))
+      return true
+    }
+    if (m.type === 'AXO_XRAY_EVIDENCE' && (sender.tab || panelTabId(sender.url) === m.id) && Number.isInteger(m.id) && Number.isInteger(m.windowId)) {
+      evidence(m).then(reply, () => reply({ result: 'unavailable' }))
+      return true
+    }
     if (m.type === 'AXO_XRAY_TAKE' && !sender.tab && panelTabId(sender.url) === m.id) {
       const intent = intents.get(m.windowId)
       const match = intent && intent.id === m.id && intent.url === m.url && intent.expires > Date.now()
@@ -44,6 +52,87 @@ export function installXrayLaunch(trusted, pageUrl) {
       reply(Boolean(match))
     }
   })
+  /**
+   * #56/#53: one heading or link of the current Inspector analysis, validated. Only the document whose read
+   * collected it knows its locator, so a reload or another tab refuses.
+   * @param {{url:unknown,target:unknown}} m
+   */
+  function liveTarget(m) {
+    const t = /** @type {{kind?:unknown,locator?:unknown,index?:unknown,level?:unknown,text?:unknown,url?:unknown,anchor?:unknown}} */ (m.target ?? {})
+    if (typeof t !== 'object' || typeof t.locator !== 'string' || !/^[0-9a-f-]{36}$/.test(t.locator) ||
+        !Number.isSafeInteger(t.index) || Number(t.index) < 0 ||
+        typeof m.url !== 'string' || !pageUrl(m.url)) return undefined
+    const base = { locator: t.locator, index: Number(t.index) }
+    if (t.kind === 'link') {
+      return typeof t.url === 'string' && t.url.length <= 2048 && /^https?:\/\//.test(t.url) && typeof t.anchor === 'string' && t.anchor.length <= 256
+        ? { ...base, kind: /** @type {const} */ ('link'), url: t.url, anchor: t.anchor } : undefined
+    }
+    return t.kind === undefined && Number.isInteger(t.level) && Number(t.level) >= 1 && Number(t.level) <= 6 &&
+      typeof t.text === 'string' && t.text.length <= 2048 ? { ...base, level: Number(t.level), text: t.text } : undefined
+  }
+  /**
+   * The exact live tab still shows the very URL the app checked, with access to the site; the content
+   * script is loaded and its document identified, so every later phase runs in that one document.
+   * @param {{id:number,windowId:number,url:unknown}} m @param {string} url
+   */
+  async function liveDocument(m, url) {
+    const valid = async () => {
+      const tab = await chrome.tabs.get(m.id)
+      return tab.windowId === m.windowId && tab.url === url && !tab.incognito && !tab.pendingUrl && tab.status === 'complete'
+    }
+    if (!await valid()) return 'unavailable'
+    const grant = await accessState(url)
+    if (!grant.granted) return 'access'
+    const [loaded] = await chrome.scripting.executeScript({target:{tabId:m.id},files:['app/content.js']})
+    return { valid, grant, documentId: loaded.documentId }
+  }
+  /**
+   * #56/#53: outline one heading or link on its exact live tab. Both phases run in one document: the check
+   * before the tab is shown and the outline after, with the access confirmed again in between. Nothing is
+   * read back except the outcome.
+   * @param {{id:number,windowId:number,url:unknown,target:unknown}} m
+   */
+  async function locate(m) {
+    const target = liveTarget(m)
+    if (!target) return 'unavailable'
+    const url = /** @type {string} */ (m.url)
+    const live = await liveDocument(m, url)
+    if (typeof live === 'string') return live
+    /** @param {boolean} reveal */
+    const run = async reveal => {
+      const [found] = await chrome.scripting.executeScript({target:{tabId:m.id,documentIds:[live.documentId]},
+        func:(/** @type {string} */ address, /** @type {typeof target} */ element, /** @type {boolean} */ show) =>
+          window.axoContent.locate(address, element, show), args:[url, target, reveal]})
+      return typeof found?.result === 'string' ? found.result : 'unavailable'
+    }
+    const checked = await run(false)
+    if (checked !== 'found') return checked
+    if (await accessLost(live.grant)) return 'access'
+    if (!await live.valid()) return 'unavailable'
+    await chrome.windows.update(m.windowId, { focused: true })
+    await chrome.tabs.update(m.id, { active: true })
+    if (await accessLost(live.grant)) return 'access'
+    return run(true)
+  }
+  /**
+   * #63: the masked HTML excerpt of one heading or link, read in its document without showing or changing
+   * the tab. Only the bounded text excerpt returns; it is discarded if access was lost meanwhile.
+   * @param {{id:number,windowId:number,url:unknown,target:unknown}} m
+   */
+  async function evidence(m) {
+    const target = liveTarget(m)
+    if (!target) return { result: 'unavailable' }
+    const url = /** @type {string} */ (m.url)
+    const live = await liveDocument(m, url)
+    if (typeof live === 'string') return { result: live }
+    const [read] = await chrome.scripting.executeScript({target:{tabId:m.id,documentIds:[live.documentId]},
+      func:(/** @type {string} */ address, /** @type {typeof target} */ element) => window.axoContent.evidence(address, element), args:[url, target]})
+    const answer = read?.result
+    if (await accessLost(live.grant)) return { result: 'access' }
+    if (!await live.valid()) return { result: 'unavailable' }
+    const result = typeof answer?.result === 'string' ? answer.result : 'unavailable'
+    return typeof answer?.html === 'string' ? { result, html: answer.html.slice(0, 4000) } : { result }
+  }
   chrome.runtime.onConnect.addListener(port => {
     if (port.name !== 'axo-xray-panel' || !trusted(port.sender) || port.sender?.tab) return
     let closed = false
