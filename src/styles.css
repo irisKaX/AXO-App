@@ -478,11 +478,19 @@ button:focus-visible, a:focus-visible {
 
 @media (max-width: 480px), (max-height: 520px) {
   :root {
-    --dock-size: 38px;
+    /* Leave room for all six tools and their magnified neighbours. */
+    --dock-size: clamp(30px, 12vw - 5px, 38px);
   }
 
   .dock-list {
     gap: 6px;
+  }
+}
+
+@media (max-width: 420px) {
+  .dock-slot:first-child .dock-tooltip {
+    inset-inline-start: 0;
+    translate: 0;
   }
 }
 

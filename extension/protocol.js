@@ -79,7 +79,7 @@ export const CAPABILITIES = Object.freeze(['metadata', 'tabs', 'images', 'screen
 /**
  * `access` (Data Bridge with `site-access`) names the origin, e.g. `https://example.com`, that the bridge
  * may not read; AXO then offers to request access to it.
- * @typedef {{ data: PageMetadata, capturedAt: number, imageCapture?: string } | { error: string, access?: string }} Capture
+ * @typedef {{ data: PageMetadata, capturedAt: number, pdfs?: string[], imageCapture?: string } | { error: string, access?: string }} Capture
  */
 /** @typedef {{ id: number, windowId?: number, title: string, url: string, hasQuery?: boolean }} BrowserTab */
 /** @typedef {{ kind: 'tab', tabId: number } | { kind: 'url', url: string }} PageSelection */

@@ -25,9 +25,16 @@ const xrayHtml = '<!doctype html><title>X-Ray fixture</title><meta name="lbxid" 
       '<section class="d3-banner" id="mod-a1234"><div class="d3-card"><h2>Fixture heading</h2>' +
       '<a href="/unused" rel="nofollow" target="_self" data-tracking-button-id="a5555">Fixture anchor</a>' +
       '<img src="/-a9999" alt="Other"><img src="/-a4321" alt="First"><img src="/-a4321" alt="Second"></div></section><aside class="d3-other"></aside>'
+const pdfRequests = []
 const server = createServer((request, response) => {
   const address = new URL(request.url, 'http://localhost')
   const page = address.pathname
+  if (page === '/guide.PDF') {
+    const key = address.searchParams.get('sampleKey')
+    pdfRequests.push(key)
+    response.end(key === '3' ? '<html>Login</html>' : '%PDF-1.7\n' + key + '\n%%EOF')
+    return
+  }
   if (page.startsWith('/image/') || page === '/empty' || page === '/missing' || page === '/hidden' || page === '/css-photo') {
     const ok = !page.startsWith('/image/') || address.searchParams.get('variant') === 'original'
     response.writeHead(ok ? 200 : 404, { 'Content-Type': 'image/png' })
@@ -91,7 +98,7 @@ const server = createServer((request, response) => {
     // One image from the page's own site and one from another site (localhost), without CORS headers.
     const port = request.headers.host.split(':')[1]
     response.writeHead(200, { 'Content-Type': 'text/html' })
-    response.end(`<!doctype html><title>Access fixture</title><img src="/image/own.png?variant=original" alt="own">
+    response.end(`<!doctype html><title>Access fixture</title><a href="/external.pdf?sampleKey=4">PDF</a><img src="/image/own.png?variant=original" alt="own">
       <img src="http://localhost:${port}/image/other.png?variant=original" alt="other">`)
     return
   }
@@ -385,10 +392,10 @@ async function checkDashboard(app) {
     assert(!layout.cards[5].unavailable && layout.cards[5].links === 1)
     assert.deepEqual(layout.quickLinks, [
       '#/tools/images/converter', '#/tools/images/screenshot',
-      '#/tools/images/editor', '#/tools/qr', '#/tools/color-picker',
+      '#/tools/images/editor', '#/tools/qr', '#/tools/color-picker', '#/tools/pdf',
     ])
     assert.equal(layout.quickPanels, 1, 'The dock is the only Quick Tools navigation')
-    assert.deepEqual(layout.dockLabels.map(([label]) => label), ['Konvertor WebP', 'Screenshot', 'Edit', 'QR generátor', 'Kapátko'])
+    assert.deepEqual(layout.dockLabels.map(([label]) => label), ['Konvertor WebP', 'Screenshot', 'Edit', 'QR generátor', 'Kapátko', 'PDF'])
     assert(layout.dockLabels.every(([, text]) => !text), 'The dock shows icons without permanent labels')
     assert(layout.dockBottom <= height, 'The dock is inside the viewport')
     assert(layout.cards.every(card => card.height > 70))
@@ -2724,6 +2731,11 @@ async function checkExtensionFoundation(app, extensionId) {
   // AXO packaged in the extension: same app, own origin, own service worker connection.
   const target = await newPage(fixture + '/nofollow?view=native')
   await until(() => evaluate(target, 'document.title.includes("Fixture /nofollow")'), 'native fixture')
+  await evaluate(target, `for (const suffix of ['1', '1#page=2', '2', '3']) {
+    const a = document.createElement('a')
+    a.href = '/guide.PDF?sampleKey=' + suffix
+    document.body.append(a)
+  }`)
   const native = await newPage(`chrome-extension://${extensionId}/app/index.html#/tools/seo`)
   await until(() => evaluate(native, `document.body?.textContent.includes('Connected · v${manifest.version}')`), 'native AXO connected')
   const nativeHello = await settle(native, `new Promise((resolve) => chrome.runtime.sendMessage({ type: 'AXO_HELLO' }, resolve))`)
@@ -2740,6 +2752,25 @@ async function checkExtensionFoundation(app, extensionId) {
     .find(({ url, method }) => url === fixture + '/nofollow' && method === 'rendered-dom')
   assert.deepEqual([nativeEvidence?.channel, nativeEvidence?.data?.title.includes('Fixture /nofollow')], ['variant', true], 'native collector evidence')
   assert(!JSON.stringify(nativeEvidence).includes('view=native'), 'the page query is not stored')
+  await evaluate(native, `document.querySelector('nav.dock a[href="#/tools/pdf"]').click()`)
+  const pdf = 'document.querySelector(\'section[aria-label="PDF"]\')'
+  await until(() => evaluate(native, pdf + '?.querySelectorAll("li").length === 3'), 'deduplicated PDF list')
+  assert(!await evaluate(native, pdf + '.textContent.includes("sampleKey")'))
+  assert(!JSON.stringify(nativeEvidence).includes('sampleKey'))
+  assert.equal(pdfRequests.length, 0)
+  await evaluate(native, `HTMLAnchorElement.prototype.click = function () {
+    window.pdfArchive = fetch(this.href).then(r => r.arrayBuffer()).then(b => Array.from(new Uint8Array(b)))
+  }
+  ${pdf}.querySelector("li input").click()`)
+  await until(() => evaluate(native, pdf + '.textContent.includes("Vybráno 1 z 3")'), 'individual selection')
+  await evaluate(native, pdf + '.querySelector("input").click()')
+  await until(() => evaluate(native, pdf + '.textContent.includes("Stáhnout ZIP")'), 'all PDF selected')
+  await evaluate(native, pdf + '.querySelector("button").click()')
+  await until(() => evaluate(native, pdf + '.textContent.includes("Předáno ke stažení: 2 z 3")'), 'partial PDF success')
+  assert.deepEqual(pdfRequests.splice(0), ['1', '2', '3'])
+  const archive = unzipSync(Uint8Array.from(await settle(native, 'window.pdfArchive')))
+  assert.deepEqual(Object.keys(archive), ['guide.pdf', 'guide-2.pdf'])
+  assert.equal(new TextDecoder().decode(archive['guide-2.pdf']), '%PDF-1.7\n2\n%%EOF')
   await call('Target.closeTarget', { targetId: (await call('Target.getTargetInfo', {}, native)).targetInfo.targetId })
   console.log('Typed protocol: capabilities, strict validation and closed foreign ports; native AXO page connected, read a tab and stored evidence locally.')
 }
@@ -3093,6 +3124,7 @@ async function checkSiteAccessHeadless(app, extensionId) {
     .tabs.find(({ url }) => url.endsWith('/access-fixture')).id`)
   post({ type: 'AXO_METADATA', id: 42, source: { kind: 'tab', tabId } })
   const capture = (await reply('AXO_RESULT', 42)).result
+  assert(!capture.pdfs && !JSON.stringify(capture).includes('sampleKey'), 'hosted preview receives no PDF request addresses')
   assert.deepEqual(capture.data.images.map(({ alt }) => alt), ['own', 'other'])
   post({ type: 'AXO_IMAGE', id: 43, capture: capture.imageCapture, index: 0, mode: 'metadata' })
   post({ type: 'AXO_IMAGE', id: 44, capture: capture.imageCapture, index: 1, mode: 'metadata' })
