@@ -4155,6 +4155,30 @@ try {
     if (process.env.AXO_PREFLIGHT_ONLY) return checkPreflightRules(await newPage('about:blank'))
     if (process.env.AXO_PANEL_ONLY) return checkSidePanel()
     if (process.env.AXO_CORE_ONLY) {
+      // Temporary public-page reproduction for #42. Only aggregate counts and markup shapes.
+      try {
+        const url = 'https://www.o2.cz/osobni/ceniky-a-dokumenty'
+        const source = await fetch(url,{redirect:'error',signal:AbortSignal.timeout(10000)})
+        const html = await source.text()
+        console.log('O2 HTML',source.status, html.length,html.match(/\.pdf/gi)?.length,html.match(/stáhnout/gi)?.length)
+        const page = await newPage(url)
+        await delay(4000)
+        const counts = doc => {
+          const links = [...doc.querySelectorAll('a[href]')]
+          const rows = links.filter(a=>/stáhnout|\.pdf|download/i.test(a.outerHTML))
+          const count = values=>Object.fromEntries([...new Set(values)].map(v=>[v,values.filter(x=>x===v).length]))
+          return {links:links.length, pdf:links.filter(a=>/\.pdf$/i.test(a.pathname)).length,
+            labels:doc.body.textContent.match(/stáhnout/gi)?.length, rows:rows.length,
+            types:count(rows.map(a=>[a.className,a.pathname.split('/')[1],a.pathname.match(/\.[a-z0-9]{1,6}$/i)?.[0],!!a.search].join('|'))),
+            templates:doc.querySelectorAll('template').length,
+            sections:[...doc.querySelectorAll('h1,h2,h3,h4')].filter(h=>/ceníky|ostatní dokumenty|marketingov|archiv/i.test(h.textContent)).map(h=>[h.parentElement.className,h.parentElement.parentElement.className]),
+            scripts:[...doc.scripts].map(x=>x.textContent.match(/\.pdf/gi)?.length).filter(Boolean),
+            other:count([...doc.querySelectorAll('*')].filter(e=>[...e.attributes].some(a=>/\.pdf/i.test(a.value))).map(e=>e.tagName+':'+[...e.attributes].filter(a=>/\.pdf/i.test(a.value)).map(a=>a.name)))}
+        }
+        console.log('O2 live',JSON.stringify(await evaluate(page,'('+counts+')(document)')))
+        console.log('O2 raw',JSON.stringify(await evaluate(page,'('+counts+')(new DOMParser().parseFromString('+JSON.stringify(html)+',"text/html"))')))
+        await call('Target.closeTarget',{targetId:(await call('Target.getTargetInfo',{},page)).targetInfo.targetId})
+      } catch (e) { console.log('O2 check',e.message.slice(0,160)) }
       await checkTransfer()
       await checkConverter(nativeUrl)
       await checkEditor(nativeUrl)
