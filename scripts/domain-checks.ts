@@ -6,6 +6,7 @@ import { storableCollection } from '../src/core/data/identity'
 import { layersOf } from '../src/modules/xray/layers'
 import { componentsOf, inspectIdentifiers } from '../src/core/domains/inspect'
 import { o2 } from '../src/core/domains/o2'
+import { characters, guides, isO2, lengthBand, o2Title, textLimit } from '../src/modules/inspector/metadataRules'
 
 export { inspectIdentifiers }
 
@@ -103,6 +104,20 @@ export function run(): Case[] {
       { kind: 'derived', id: 'a100020/d3-infobox#0', type: 'd3-infobox', tracking: 'a100025', parentIndex: 0 },
       { kind: 'derived', id: 'a100024/d3-text#0', type: 'd3-text', tracking: undefined, parentIndex: undefined },
     ]],
+    // #55: the O2 title rule only on O2 sites; indicative ranges, counted in characters, not limits.
+    ['O2 rule scope', ['https://www.o2.cz/osobni', 'https://o2.cz/', 'https://o2.cz./', 'https://example.test/', 'https://o2.cz.example.test/', 'https://fakeo2.cz/', 'bad'].map(isO2),
+      [true, true, true, false, false, false, false]],
+    ['O2 title prefix', ['O2 | Tarify', 'O2|Tarify', 'O2 | Tarify | O2', 'Tarify | O2', 'Tarify – O2', 'Tarify', 'O2 Tarify', '  '].map(o2Title),
+      ['ok', 'ok', 'duplicate', 'suffix-only', 'suffix-only', 'missing-prefix', 'missing-prefix', 'missing']],
+    // Codex review of #58: any separator before a final O2 is a duplicate label; words ending in O2 are not.
+    ['O2 title label at the end', ['O2 | Tarify • O2', 'O2 | Tarify · O2', 'O2 | Tarify / O2', 'O2 | Tarify, O2', 'O2 | O2', 'O2|O2',
+      'O2 | Emise CO2', 'O2 | O2 TV', 'O2 | Volání v síti O2', 'O2 | Nabídka tarifů O2'.normalize('NFD'), 'Tarify • O2', 'Emise CO2'].map(o2Title),
+      ['duplicate', 'duplicate', 'duplicate', 'duplicate', 'duplicate', 'duplicate', 'ok', 'ok', 'ok', 'ok', 'suffix-only', 'missing-prefix']],
+    ['O2 title cut by the Collector', ['O2 | ' + 'x'.repeat(textLimit - 5), 'x'.repeat(textLimit), 'O2 | ' + 'x'.repeat(100) + ' | O2'].map(o2Title),
+      ['unverified', 'missing-prefix', 'duplicate']],
+    ['indicative title lengths', [0, 29, 30, 60, 61].map(n => lengthBand(n, guides.title)), ['missing', 'short', 'within', 'within', 'long']],
+    ['indicative description lengths', [119, 120, 160, 161].map(n => lengthBand(n, guides.description)), ['short', 'within', 'within', 'long']],
+    ['characters, not UTF-16 units', [characters('Příliš žluťoučký'), characters('O2 📱')], [16, 4]],
   ]
 }
 

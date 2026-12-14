@@ -1,5 +1,5 @@
 import type { BridgePort } from '../../core/bridge/bridge'
-import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react'
+import { useEffect, useId, useRef, useState, type Dispatch, type SetStateAction } from 'react'
 import { ImagePreview } from './ImagePreview'
 import type { WorkspaceImage } from '../../core/data/imageWorkspace'
 import { takeScreenshot, type ScreenshotMode } from '../../core/bridge/screenshot'
@@ -26,8 +26,17 @@ export function Screenshot({ port, selected, sourceUrl, images, setImages, onImp
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [checked, setChecked] = useState<Set<string>>(new Set())
+  const confirmationText = useId()
+  const confirmation = useRef<HTMLDialogElement>(null)
   const operation = useRef<AbortController | null>(null)
   useEffect(() => () => operation.current?.abort(), [])
+
+  function remove(ids: ReadonlySet<string>) {
+    // A capture may finish while confirmation is open. Only remove the IDs the user selected.
+    setImages(current => current.filter(image => image.source !== 'screenshot' || !ids.has(image.id)))
+    setChecked(previous => images.length - ids.size < 2 ? new Set() : new Set([...previous].filter(id => !ids.has(id))))
+  }
 
   async function capture() {
     if (!selected || !port || operation.current) return
@@ -104,11 +113,34 @@ export function Screenshot({ port, selected, sourceUrl, images, setImages, onImp
         {message && <p role="status" className="text-sm">{message}</p>}
         {error && <p role="alert" className="text-sm">{error}</p>}
       </div>
+      {images.length > 1 && (
+        <div className="flex flex-wrap items-center gap-2">
+          <button type="button" className={action}
+            onClick={() => setChecked(checked.size === images.length ? new Set() : new Set(images.map(image => image.id)))}>
+            {checked.size === images.length ? 'Zrušit výběr' : 'Vybrat vše'}
+          </button>
+          <button type="button" className={action} disabled={!checked.size} aria-haspopup="dialog"
+            onClick={() => confirmation.current?.showModal()}>Smazat vybrané ({checked.size})</button>
+          <dialog ref={confirmation} aria-label="Smazat vybrané snímky?" aria-describedby={confirmationText}
+            className="m-auto w-[min(440px,90vw)] rounded-lg border border-neutral-200 bg-white p-5 backdrop:bg-black/25">
+            <h2 className="mb-3 font-semibold">Smazat vybrané snímky?</h2>
+            <p id={confirmationText} className="text-sm">Počet snímků ke smazání: {checked.size}. Tuto akci nelze vrátit.</p>
+            <div className="mt-4 flex flex-wrap justify-end gap-2">
+              <button type="button" className={action} onClick={() => confirmation.current?.close()}>Zrušit</button>
+              <button type="button" className="rounded bg-neutral-900 px-3 py-2 text-sm text-white"
+                onClick={() => {
+                  confirmation.current?.close()
+                  remove(checked)
+                }}>Smazat snímky</button>
+            </div>
+          </dialog>
+        </div>
+      )}
       {images.map((image) => {
         const { file, metadata } = image.original
         return file && (
           <article key={image.id} className="widget min-w-0 space-y-3">
-            <ImagePreview file={file} label={image.outputName ?? 'Screenshot'} />
+            <ImagePreview expandable file={file} label={image.outputName || image.original.name || 'Screenshot'} />
             <p className="text-sm">{metadata.width} × {metadata.height} px · {file.size.toLocaleString('cs-CZ')} B · PNG</p>
             <label className="flex flex-wrap items-center gap-2 text-sm">
               Název snímku
@@ -117,6 +149,17 @@ export function Screenshot({ port, selected, sourceUrl, images, setImages, onImp
                 setImages((current) => current.map((item) => item.id === image.id ? { ...item, outputName } : item))
               }} />
             </label>
+            {images.length > 1 && (
+              <label className="flex items-center gap-2 text-sm">
+                <input type="checkbox" className="accent-neutral-900" checked={checked.has(image.id)} onChange={event => {
+                  const next = new Set(checked)
+                  if (event.target.checked) next.add(image.id)
+                  else next.delete(image.id)
+                  setChecked(next)
+                }} />
+                Vybrat snímek<span className="sr-only"> {image.outputName || image.original.name}</span>
+              </label>
+            )}
             <div className="flex flex-wrap gap-2">
               <button type="button" className={action} onClick={() => downloadImage(file, pngName(image.outputName))}>Stáhnout PNG</button>
               <button type="button" className={action} onClick={() => { setError(''); setMessage(''); void copy(file) }}>Kopírovat snímek</button>
@@ -126,8 +169,7 @@ export function Screenshot({ port, selected, sourceUrl, images, setImages, onImp
                 outputName: webpName(pngName(image.outputName).slice(0, -4)),
               })}>Odeslat snímek do konvertoru</button>
               <button type="button" className={action} onClick={() => onEdit(image)}>Upravit snímek</button>
-              <button type="button" className={action} onClick={() => setImages((current) =>
-                current.filter(({ id }) => id !== image.id))}>Odebrat snímek</button>
+              <button type="button" className={action} onClick={() => remove(new Set([image.id]))}>Odebrat snímek</button>
             </div>
           </article>
         )

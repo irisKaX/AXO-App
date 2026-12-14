@@ -5,7 +5,7 @@ import type { Collection } from '../../core/collector/collector'
 
 export const statuses = ['Chyba', 'Varování', 'V pořádku', 'Neověřeno'] as const
 type Status = typeof statuses[number]
-export type InspectorSection = 'SEO' | 'Headings' | 'Structured Data' | 'Links' | 'Images' | 'Social'
+export type InspectorSection = 'Metadata' | 'Headings' | 'Structured Data' | 'Links' | 'Images' | 'Social'
 export type Finding = { category: string; title: string; status: Status; evidence: string; reason: string; advice: string; section?: InspectorSection }
 export type Profile = 'CMS Preview' | 'Live Web'
 export type Purpose = 'unknown' | 'indexed' | 'private'
@@ -23,7 +23,7 @@ export function indexedText(record?: Collection, page?: StoredPage) {
 export function checkPage(data: Evidence, complete: boolean, profile: Profile, purpose: Purpose, o2?: O2Rules, body?: string): Finding[] {
   const findings: Finding[] = []
   let category = 'SEO'
-  let section: InspectorSection | undefined = 'SEO'
+  let section: InspectorSection | undefined = 'Metadata'
   const ok = 'V pořádku', unknown = 'Neověřeno', warn = 'Varování', error = 'Chyba'
   // Earlier snapshots have only collection-wide completeness.
   const covered = (area: Area) => data.diagnostics?.incomplete ? !data.diagnostics.incomplete.includes(area) : complete
