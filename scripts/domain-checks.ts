@@ -8,6 +8,8 @@ import { componentsOf, inspectIdentifiers } from '../src/core/domains/inspect'
 import { o2 } from '../src/core/domains/o2'
 import { characters, guides, isO2, lengthBand, o2Title, textLimit } from '../src/modules/inspector/metadataRules'
 
+import { linkContext } from '../src/core/collector/linkContext'
+import { checkLink } from '../src/modules/inspector/linkCheck'
 export { inspectIdentifiers }
 
 type Case = [string, unknown, unknown]
@@ -133,4 +135,58 @@ function xrayOccurrences() {
     const data = { headings: [], images: [], components } as unknown as Parameters<typeof layersOf>[0]
     return layersOf(data, bindings).Assets.map((entry) => entry.label + ' · ' + entry.fields.find((field) => field.startsWith('Výskyt')))
   } finally { element.remove() }
+}
+
+
+export async function linkChecks(): Promise<Case[]> {
+  const cases: Case[] = []
+  const base = 'https://www.o2.cz/osobni'
+  const url = base + '/oneplay'
+  const doc = new DOMParser().parseFromString(`
+    <header><a></a><nav class="d3-mega-menu"><a></a></nav></header>
+    <main><header><a></a></header></main><footer><a></a></footer><a></a>`, 'text/html')
+  const links = Array.from(doc.querySelectorAll('a'))
+  cases.push(['occurrence locations', links.map(link => linkContext(link, base, '').location),
+    ['header', 'mega', 'main', 'footer', 'unknown']])
+  const a = links[0]
+  for (const href of ['/osobni/oneplay', url + '?token=x', url + '#anchor', 'https://user@www.o2.cz/osobni/oneplay']) {
+    a.setAttribute('href', href)
+    cases.push(['exact address ' + href, linkContext(a, base, url).exact, href.startsWith('/')])
+  }
+  a.setAttribute('href', url)
+  a.setAttribute('download', '')
+  cases.push(['download ineligible', linkContext(a, base, url).exact, false])
+
+  const original = window.fetch
+  const calls: [string, RequestInit | undefined][] = []
+  let status = 200
+  window.fetch = async (target, options) => {
+    calls.push([String(target), options])
+    if (status === -1) throw new TypeError('network')
+    return { status, type: status === 0 ? 'opaqueredirect' : 'basic' } as Response
+  }
+  try {
+    const controller = new AbortController()
+    const verify = (target: string, exact = true, granted = true) => checkLink(target, exact, async () => granted, controller.signal)
+    for (const unsafe of ['http://www.o2.cz/', 'https://localhost/', 'https://127.0.0.1/', 'https://[::1]/',
+      'https://www.o2.cz.test/', 'https://www.o2.cz:8443/', 'https://u:p@www.o2.cz/', url + '?id=x', url + '#x',
+      url + '/remove', url + '/profile', url + '/secret', url + '//', url + '/logout', url + '/objednavka', url + '/%61', base + '/ccc', 'https://www.o2.cz/login']) {
+      cases.push(['no request ' + unsafe, await verify(unsafe), 'Neověřeno'])
+    }
+    await verify(url, false)
+    await verify(url, true, false)
+    cases.push(['blocked before fetch', calls.length, 0])
+    for (const [code, label] of [[200,'Dostupné'], [0,'Přesměrování'], [403,'Omezený přístup'], [429,'Omezený přístup'],
+      [404,'Nenalezeno'], [405,'Neověřeno'], [503,'Chyba serveru'], [-1,'Neověřeno']] as const) {
+      status = code
+      cases.push(['HTTP ' + code, (await verify(url)).split(' · ')[0], label])
+    }
+    controller.abort()
+    await verify(url)
+    cases.push(['exactly one anonymous HEAD per allowed check, no retry', calls.length, 8])
+    cases.push(['network boundary', calls.every(([target, init]) => target === url && init?.method === 'HEAD' &&
+      init.credentials === 'omit' && init.redirect === 'manual' && init.referrerPolicy === 'no-referrer' &&
+      init.cache === 'no-store' && !!init.signal), true])
+  } finally { window.fetch = original }
+  return cases
 }

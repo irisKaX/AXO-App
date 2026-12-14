@@ -58,7 +58,7 @@ export async function checkQr({ appUrl, profile, newPage, evaluate, call, until,
 
   await until(() => evaluate(app, 'Boolean(document.querySelector("main > .dashboard"))'), 'QR app loaded')
   await openTool(app, 'QR')
-  assert.equal(await evaluate(app, `document.querySelector('main nav a[href="#/tools/qr"]').getAttribute('aria-current')`), 'page')
+  assert.equal(await evaluate(app, 'location.hash'), '#/tools/qr')
   const selectedTab = () => evaluate(app, 'document.querySelector(\'[aria-labelledby="qr-type-label"] [aria-selected="true"]\')?.textContent.trim()')
   assert.equal(await selectedTab(), 'URL')
   await evaluate(app, 'document.getElementById("qr-type-tab-0").focus()')
@@ -111,7 +111,7 @@ export async function checkQr({ appUrl, profile, newPage, evaluate, call, until,
   await evaluate(app, 'document.querySelector(".url-trigger").click()')
   await set('document.querySelector("#manual-url")', 'https://example.org/from-header')
   await click('Use URL')
-  assert.equal(await evaluate(app, `document.querySelector('main nav a[href="#/tools/qr"]').getAttribute('aria-current')`), 'page')
+  assert.equal(await evaluate(app, 'location.hash'), '#/tools/qr')
   await click('Použít URL z lišty')
   const expected = 'https://example.org/from-header'
   await decode(expected)

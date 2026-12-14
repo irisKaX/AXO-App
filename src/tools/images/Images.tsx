@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom'
 import { useEffect, useId, useRef, useState } from 'react'
 import { ImageLightbox } from './ImageLightbox'
 import type { ImageMetadata, WebWorkspaceImage, WorkspaceImage } from '../../core/data/imageWorkspace'
@@ -153,7 +154,8 @@ function WebImageRow({ image, filter, checked, onCheck, name, onRename, request,
   )
 }
 
-export function Images({ images, visibilityAvailable, request, onImport, onEdit }: {
+export function Images({ host, images, visibilityAvailable, request, onImport, onEdit }: {
+  host: HTMLDivElement | null
   images: WebWorkspaceImage[]
   visibilityAvailable: boolean
   request?: Request
@@ -245,7 +247,10 @@ export function Images({ images, visibilityAvailable, request, onImport, onEdit 
     }
   }
 
-  return (
+  // Keep the user's filter, selection and filenames across tool switches. Only the live
+  // Inspector host mounts previews and their metadata requests.
+  if (!host) return null
+  return createPortal(
     <section className="space-y-3">
       <h2 className="font-semibold">Obrázky{(visibilityAvailable || filter === 'all') && ` (${listed.length})`}</h2>
       <label className="flex items-center gap-2 text-sm">
@@ -293,6 +298,6 @@ export function Images({ images, visibilityAvailable, request, onImport, onEdit 
           })}
           onDownload={() => void process([image], 'download')} onEdit={() => void process([image], 'edit')} onCopy={() => void copy(image.sourceUrl ?? '')} />
       ))}
-    </section>
+    </section>, host
   )
 }

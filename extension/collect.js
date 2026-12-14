@@ -1,3 +1,4 @@
+import { linkContext } from '../src/core/collector/linkContext'
 import { hasUrlVariant } from './protocol.js'
 import { altDiagnostics, canonicalOf, countLink, documentDiagnostics, hasImageSource, headingName, robotsContent, trackAreas } from '../src/core/collector/diagnostics'
 import { componentsOf } from '../src/core/domains/inspect'
@@ -370,8 +371,9 @@ export async function collectMetadata(expectedUrl, bindings) {
   const linkDetails = measure('links', () => collect('a[href]', (element) => {
     const href = element.getAttribute('href') ?? ''
     countLink(diagnostics, href, document.baseURI)
+    const url = httpUrl(href)
     return bind(element, {
-      url: httpUrl(href),
+      url, ...linkContext(element, document.baseURI, url),
       anchor: element.closest('form, [contenteditable]') ? '' : text(element.textContent, 256),
       rel: text(element.getAttribute('rel'), 128), target: text(element.getAttribute('target'), 64),
       ...scope(element),

@@ -81,6 +81,9 @@ export function Converter({ images, setImages, onEdit }: {
   const inputRef = useRef<HTMLInputElement>(null)
   const operation = useRef(false)
   const [quality, setQuality] = useState(85)
+  const [lossless, setLossless] = useState(false)
+  const [transparent, setTransparent] = useState(true)
+  const [background, setBackground] = useState('#ffffff')
   const [resizeEnabled, setResizeEnabled] = useState(false)
   const [resize, setResize] = useState(initialResize)
   const [busy, setBusy] = useState(false)
@@ -135,7 +138,8 @@ export function Converter({ images, setImages, onEdit }: {
         if (!file) continue
         update(image.id, { status: 'processing' })
         try {
-          const result = await convertWebp(file, quality, resizeEnabled ? resize : undefined)
+          const result = await convertWebp(file, lossless ? 'lossless' : quality, resizeEnabled ? resize : undefined,
+            transparent ? undefined : background)
           update(image.id, { ...result, status: 'complete' })
         } catch {
           update(image.id, { status: 'error' })
@@ -159,11 +163,24 @@ export function Converter({ images, setImages, onEdit }: {
     <div className="grid items-start gap-4 md:grid-cols-[minmax(230px,18rem)_minmax(0,1fr)]">
       <div className="widget space-y-4">
         <h2 className="font-semibold">Nastavení převodu do WebP</h2>
+        <label className="flex gap-2 text-sm">
+          <input type="checkbox" checked={lossless} disabled={busy} onChange={event => setLossless(event.target.checked)} />
+          Bezztrátová komprese
+        </label>
+        {lossless ? <p className="text-sm">Bez další ztráty po změně rozměrů a pozadí. Soubor může být větší.</p> :
         <label className="grid gap-1 text-sm">
           Kvalita · {quality} %
           <input type="range" min="1" max="100" value={quality} disabled={busy}
             onChange={(event) => setQuality(event.target.valueAsNumber)} />
+        </label>}
+        <label className="flex gap-2 text-sm">
+          <input type="checkbox" checked={transparent} disabled={busy} onChange={event => setTransparent(event.target.checked)} />
+          Zachovat průhlednost
         </label>
+        {!transparent && <label className="flex items-center gap-2 text-sm">
+          Pozadí <input type="color" value={background} disabled={busy} onChange={event => setBackground(event.target.value)} />
+          {background}
+        </label>}
         <label className="flex gap-2 text-sm">
           <input type="checkbox" checked={resizeEnabled} disabled={busy}
             onChange={(event) => setResizeEnabled(event.target.checked)} />
