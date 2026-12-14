@@ -5,11 +5,13 @@ import { colors, layersOf, type Entry, type Layer } from './layers'
 import type { LiveTarget, LocateResult } from './locate'
 import { htmlEvidence } from '../../core/collector/htmlEvidence'
 
+type Captured = { ref: WeakRef<Element>; href?: string; base?: string }
+
 declare global {
   interface Window {
     axoContent: { read: typeof read; prepare: typeof prepare; locate: typeof locate; evidence: typeof evidence }
     axoLocated?: () => void
-    axoCaptures?: Map<string, WeakRef<Element>[]>
+    axoCaptures?: Map<string, Captured[]>
   }
 }
 
@@ -29,6 +31,12 @@ function prepare(url: string, nonce: string) {
 }
 
 async function inspect(port: chrome.runtime.Port, url: string) {
+  // One expiring identity for the selected X-Ray occurrence. No markup is sent on selection.
+  let selection: string | undefined
+  function forgetSelection() {
+    if (selection) window.axoCaptures?.delete(selection)
+    selection = undefined
+  }
   const events = new AbortController()
   const { signal } = events
   const host = document.createElement('div')
@@ -39,6 +47,7 @@ async function inspect(port: chrome.runtime.Port, url: string) {
   let resize: ResizeObserver | undefined
   function stop(reason?: string) {
     if (signal.aborted) return
+    forgetSelection()
     events.abort()
     changes?.disconnect()
     clearTimeout(refreshTimer)
@@ -175,7 +184,25 @@ async function inspect(port: chrome.runtime.Port, url: string) {
       schedule()
     }
     function publish() {
-      const detail = locked && { layer, label: locked.label, value: locked.value, fields: locked.fields }
+      forgetSelection()
+      let target: LiveTarget | undefined
+      if (locked && (layer === 'Headings' || layer === 'Links')) {
+        const element = locked.element
+        const href = element.getAttribute('href')
+        const locator = crypto.randomUUID()
+        const ref = new WeakRef(element)
+        const captures = window.axoCaptures ??= new Map()
+        if (layer === 'Headings') {
+          target = { locator, index: 0, level: Number(element.tagName[1]), text: locked.value }
+          captures.set(locator, [{ ref }])
+        } else if (href && href.length <= 4096 && address(href)) {
+          const anchor = element.closest('form, [contenteditable]') ? '' : (element.textContent ?? '').trim().slice(0, 256)
+          target = { kind: 'link', locator, index: 0, url: address(href), anchor }
+          captures.set(locator, [{ ref, href, base: document.baseURI }])
+        }
+        selection = target?.locator
+      }
+      const detail = locked && { layer, label: locked.label, value: locked.value, fields: locked.fields, target }
       port.postMessage({ detail, layer, partial })
     }
     function step(direction: number) {
@@ -286,31 +313,27 @@ async function inspect(port: chrome.runtime.Port, url: string) {
 /**
  * #56/#53: a read also remembers, in this document's isolated world only, which live elements its headings
  * and links came from. Its `headingLocator` and `linkLocator` name those lists; nothing about the elements
- * leaves the page. The elements are read right after the Collector returned, with no await in between, and
- * kept only when they match the collected rows (level, or resolved address). A reload discards the lists.
+ * leaves the page. Bind during collection, before a mutation can replace a node by an identical one.
  */
 async function read(url: string) {
-  const data = await collectMetadata(url)
+  const bindings = new WeakMap<object, Captured>()
+  const data = await collectMetadata(url, undefined, (row, element) => {
+    if (element.localName === 'a') {
+      const href = element.getAttribute('href')
+      if (href && href.length <= 4096) bindings.set(row, { ref: new WeakRef(element), href, base: document.baseURI })
+    } else if (/^h[1-6]$/.test(element.localName)) bindings.set(row, { ref: new WeakRef(element) })
+  })
   if (!data) return data
   const captures = window.axoCaptures ??= new Map()
-  function remember(elements: Element[]) {
+  function remember(rows: object[]) {
     const id = crypto.randomUUID()
-    captures.set(id, elements.map(e => new WeakRef(e)))
+    const elements = rows.map(row => bindings.get(row))
+    if (!elements.every((entry): entry is Captured => !!entry)) return
+    captures.set(id, elements)
     for (const old of [...captures.keys()].slice(0, -16)) captures.delete(old)
     return id
   }
-  const result: typeof data & { headingLocator?: string; linkLocator?: string } = { ...data }
-  const headings = Array.from(document.querySelectorAll('h1,h2,h3,h4,h5,h6')).slice(0, data.headings.length)
-  if (headings.length === data.headings.length && headings.every((e, i) => Number(e.tagName[1]) === data.headings[i].level)) {
-    result.headingLocator = remember(headings)
-  }
-  // The Collector keeps the first 250 `a[href]` that resolve to an http(s) address, in document order.
-  const details = data.linkDetails
-  const links = Array.from(document.querySelectorAll('a[href]')).slice(0, 250).filter(e => address(e.getAttribute('href')))
-  if (details && links.length === details.length && links.every((e, i) => address(e.getAttribute('href')) === details[i].url)) {
-    result.linkLocator = remember(links)
-  }
-  return result
+  return { ...data, headingLocator: remember(data.headings), linkLocator: remember(data.linkDetails) }
 }
 
 /** The Collector's link key: http(s), no credentials, query or fragment. */
@@ -331,10 +354,12 @@ function address(href: string | null) {
  */
 function resolve(url: string, target: LiveTarget): Element | Exclude<LocateResult, 'found' | 'hidden'> {
   if (location.href !== url) return 'unavailable'
-  const element = window.axoCaptures?.get(target.locator)?.[target.index]?.deref()
+  const capture = window.axoCaptures?.get(target.locator)?.[target.index]
+  const element = capture?.ref.deref()
   if (!element) return 'changed'
-  if (!element.isConnected) return 'missing'
+  if (!element.isConnected || element.ownerDocument !== document) return 'missing'
   if (target.kind === 'link') {
+    if (capture?.href !== element.getAttribute('href') || capture.base !== document.baseURI) return 'changed'
     const anchor = element.closest('form, [contenteditable]') ? '' : (element.textContent ?? '').trim().slice(0, 256)
     return element.localName === 'a' && address(element.getAttribute('href')) === target.url && anchor === target.anchor ? element : 'changed'
   }
@@ -361,6 +386,12 @@ function evidence(url: string, target: LiveTarget): { result: LocateResult; html
 }
 function outline(element: Element) {
   window.axoLocated?.()
+  // One expiring identity for the selected X-Ray occurrence. No markup is sent on selection.
+  let selection: string | undefined
+  function forgetSelection() {
+    if (selection) window.axoCaptures?.delete(selection)
+    selection = undefined
+  }
   const events = new AbortController()
   const host = document.createElement('div')
   const shell = host.attachShadow({ mode: 'closed' })
@@ -368,6 +399,7 @@ function outline(element: Element) {
   let timer = 0
   function clear() {
     if (events.signal.aborted) return
+    forgetSelection()
     events.abort()
     cancelAnimationFrame(frame)
     clearTimeout(timer)

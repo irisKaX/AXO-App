@@ -8,13 +8,15 @@ import { adapterFor } from '../src/core/domains'
 /** One DOM read for Bridge and X-Ray. Optional bindings never leave the isolated world.
  * @param {string} expectedUrl
  * @param {WeakMap<object, Element>} [bindings]
+ * @param {(row: object, element: Element) => void} [remember] Inspector-only identity capture, independent of overlay mode.
  */
-export async function collectMetadata(expectedUrl, bindings) {
+export async function collectMetadata(expectedUrl, bindings, remember) {
   if (location.href !== expectedUrl) return null
 
   /** @template {object} T @param {Element} element @param {T} row @returns {T} */
   function bind(element, row) {
     bindings?.set(row, element)
+    remember?.(row, element)
     return row
   }
 

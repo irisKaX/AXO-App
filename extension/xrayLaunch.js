@@ -41,7 +41,7 @@ export function installXrayLaunch(trusted, pageUrl) {
       locate(m).then(reply, () => reply('unavailable'))
       return true
     }
-    if (m.type === 'AXO_XRAY_EVIDENCE' && sender.tab && Number.isInteger(m.id) && Number.isInteger(m.windowId)) {
+    if (m.type === 'AXO_XRAY_EVIDENCE' && (sender.tab || panelTabId(sender.url) === m.id) && Number.isInteger(m.id) && Number.isInteger(m.windowId)) {
       evidence(m).then(reply, () => reply({ result: 'unavailable' }))
       return true
     }

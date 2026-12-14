@@ -1792,7 +1792,7 @@ async function run() {
   // The legacy bookmark and the integrated #56 hierarchy must both retain level and text in one row.
   const renderedH1 = path => evaluate(app, `[...document.querySelectorAll('article li')].some(row =>
     row.textContent === 'H1: Rendered heading ' + '${path}' ||
-    (row.children[0]?.textContent === 'H1' && row.children[1]?.textContent === 'Rendered heading ' + '${path}'))`)
+    (row.children[0]?.textContent === 'H1' && row.children[1]?.firstElementChild?.textContent === 'Rendered heading ' + '${path}'))`)
   const captured = () => evaluate(app, `document.querySelector('[data-captured]')?.dataset.captured`)
   const indicator = () => evaluate(app, 'document.querySelector(".index-dot")?.title')
   const indicatorColor = () => evaluate(app, 'getComputedStyle(document.querySelector(".index-dot")).backgroundColor')
@@ -3535,6 +3535,10 @@ async function checkXray(app, panelView) {
   await layer('Headings')
   await clickAt('h2')
   await until(async () => (await panelText()).includes('Fixture heading'), 'heading detail')
+  const openPanelEvidence = () => panel(`querySelector('[aria-label="X-Ray"] details').open = true`)
+  assert(!(await panelText()).includes('<h2>Fixture heading'), 'panel does not preload HTML')
+  await openPanelEvidence()
+  await until(async () => (await panelText()).includes('<h2>Fixture heading</h2>'), 'real heading evidence in X-Ray panel')
   await evaluate(target,`document.addEventListener('scroll', () => document.body.classList.toggle('sticky', scrollY > 0));
     document.querySelector('#counter').textContent = '2';window.scrollBy(0,40)`)
   await until(async () => await evaluate(target, "document.body.classList.contains('sticky')") && (await panelText()).includes('Fixture heading'), 'sticky header and countdown preserve selection')
@@ -3563,6 +3567,8 @@ async function checkXray(app, panelView) {
   await clickAt('a')
   await until(async () => (await panelText()).includes('Fixture anchor') && (await panelText()).includes('nofollow'), 'link attributes')
   assert.equal(await inOverlay("root.querySelector('.tip').textContent"), 'https://www.o2.cz/unused', 'selected link keeps its target URL')
+  await openPanelEvidence()
+  await until(async () => (await panelText()).includes('<a href="https://www.o2.cz/unused"'), 'real link evidence in X-Ray panel')
   assert.equal(await evaluate(target,'location.href'), url, 'selection did not navigate')
   await layer('Images')
   await clickAt('img[alt=First]')
@@ -3807,6 +3813,12 @@ async function checkHeadingLocation(app, inspector, target, id, inspectButton) {
   await until(async () => (await linkStatus()).includes('Odkaz je zvýrazněn na kartě.'), 'link located')
   assert(await active(), 'link localization switches to the exact tab')
   await until(async () => !await outlined(), 'link outline removed')
+  await away()
+  await evaluate(target, `document.querySelector('a').setAttribute('href', '/unused?session=secret#m-a2')`)
+  await showLink()
+  await until(async () => (await linkStatus()).includes('Odkaz se od analýzy změnil'), 'changed fragment refused')
+  assert(!await active() && !await outlined(), 'no localization for changed fragment')
+  await evaluate(target, `document.querySelector('a').setAttribute('href', '/unused?session=secret#m-a1')`)
   await evaluate(target, `document.querySelector('a').textContent = 'Changed anchor'`)
   await away()
   await showLink()

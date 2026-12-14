@@ -13,22 +13,12 @@ const maxChildren = 12
 const maxAttributes = 16
 const opaque = new Set(['script', 'style', 'noscript', 'template', 'svg', 'math', 'iframe', 'object', 'embed', 'canvas', 'video', 'audio'])
 const voids = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'source', 'track', 'wbr'])
-const urlAttribute = /^(href|src|action|formaction|poster|cite|data|background|xlink:href|data-[\w-]*(url|href|src|link))$/i
-const secretName = /token|secret|passw|auth|session|csrf|xsrf|nonce|signature|credential|api[-_]?key|e-?mail|phone|tel\b|user|customer|account|^value$|^srcdoc$|^integrity$/i
-
+// Unknown attributes can contain JSON, CSS, lists of URLs, or arbitrary form data.
 function mask(name: string, value: string, base: string) {
-  if (/^on/i.test(name) || secretName.test(name)) return '…'
-  if (/^srcset$/i.test(name)) return value.split(',').map(part => {
-    const [address, size] = part.trim().split(/\s+/)
-    return [presentTarget(address, base) || '…', size].filter(Boolean).join(' ')
-  }).join(', ').slice(0, 200)
-  if (urlAttribute.test(name)) {
-    const scheme = /^\s*([a-z][a-z0-9+.-]*):/i.exec(value)?.[1]?.toLowerCase()
-    if (scheme && !['http', 'https'].includes(scheme)) return scheme + ':…'
-    if (/^\s*#/.test(value)) return /^#[\w-]{1,64}$/.test(value.trim()) ? value.trim() : '#…'
-    return presentTarget(value, base) || '…'
-  }
-  return value.length > 120 ? value.slice(0, 120) + '…' : value
+  if (/^(href|src)$/i.test(name)) return presentTarget(value, base) || '…'
+  if (/^(id|class|role|rel|target|lang|dir|aria-level)$/i.test(name) &&
+      /^[a-z0-9_ -]{1,120}$/i.test(value)) return value
+  return '…'
 }
 
 const escape = (text: string) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')

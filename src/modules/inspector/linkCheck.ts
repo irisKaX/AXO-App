@@ -8,10 +8,10 @@ import { covers, type SiteAccess } from '../../core/bridge/siteAccess'
 const pages = new Set(['/', '/osobni', '/osobni/oneplay', '/osobni/internet', '/osobni/volani',
   '/osobni/volani/mobilni-tarify', '/osobni/telefony-a-zarizeni', '/osobni/televize',
   '/osobni/mobilni-tarify', '/osobni/sluzby'])
-// A segment is lowercase words joined by hyphens, or an O2 content ID suffix (`-a123456`).
-const segment = /^(?:[a-z0-9]+(?:-[a-z0-9]+)*|-a\d{1,12})$/
-// Any segment naming an account, transaction, action or non-page resource is never requested.
-const sensitive = /prihl|odhl|login|logout|sign|regist|ucet|account|moje|muj|profil|kosik|cart|basket|objedn|order|checkout|platb|pay|faktur|invoice|api|admin|auth|token|secret|heslo|passw|reset|aktiv|activ|potvr|confirm|zrus|cancel|smaz|delete|remove|unsub|download|export|upload|formular|form|search|hledat|vyhled|eshop|shop|xml|json|pdf/
+// Only extend known product sections with editorial slugs, never arbitrary IDs or action paths.
+const editorial = new Set(['oneplay', 'internet', 'volani', 'mobilni-tarify', 'televize'])
+const segment = /^[a-z]{1,20}(?:-[a-z]{1,20}){0,7}$/
+const sensitive = /verify|overit|odeslat|send|subscribe|pridat|add|koupit|buy|purchase|kontakt|contact|souhlas|consent|nastav|change|update|redirect|prihl|odhl|login|logout|sign|regist|ucet|account|moje|muj|profil|kosik|cart|basket|objedn|order|checkout|platb|pay|faktur|invoice|api|admin|auth|token|secret|heslo|passw|reset|aktiv|activ|potvr|confirm|zrus|cancel|smaz|delete|remove|unsub|download|export|upload|formular|form|search|hledat|vyhled|eshop|shop|xml|json|pdf/
 
 export function publicPage(url: string) {
   const match = /^https:\/\/(?:www\.)?o2\.cz(\/[a-z0-9/-]*)$/.exec(url)
@@ -19,7 +19,7 @@ export function publicPage(url: string) {
   const path = match[1] === '/' ? '/' : match[1].replace(/\/$/, '')
   if (pages.has(path)) return true
   const parts = path.split('/').slice(1)
-  return parts[0] === 'osobni' && parts.length <= 6 && path.length <= 200 &&
+  return parts[0] === 'osobni' && editorial.has(parts[1]) && parts.length <= 4 && path.length <= 200 &&
     parts.every(part => segment.test(part) && !sensitive.test(part))
 }
 
