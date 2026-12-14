@@ -1,6 +1,6 @@
 import { panelTabId } from '../../../extension/tabPanel.js'
 import { collectMetadata } from '../../../extension/collect'
-import { headingName } from '../../core/collector/diagnostics'
+import { headingName, privateText } from '../../core/collector/diagnostics'
 import { colors, layersOf, type Entry, type Layer } from './layers'
 import type { LiveTarget, LocateResult } from './locate'
 import { htmlEvidence } from '../../core/collector/htmlEvidence'
@@ -196,7 +196,7 @@ async function inspect(port: chrome.runtime.Port, url: string) {
           target = { locator, index: 0, level: Number(element.tagName[1]), text: locked.value }
           captures.set(locator, [{ ref }])
         } else if (href && href.length <= 4096 && address(href)) {
-          const anchor = element.closest('form, [contenteditable]') ? '' : (element.textContent ?? '').trim().slice(0, 256)
+          const anchor = privateText(element) ? '' : (element.textContent ?? '').trim().slice(0, 256)
           target = { kind: 'link', locator, index: 0, url: address(href), anchor }
           captures.set(locator, [{ ref, href, base: document.baseURI }])
         }
@@ -360,10 +360,10 @@ function resolve(url: string, target: LiveTarget): Element | Exclude<LocateResul
   if (!element.isConnected || element.ownerDocument !== document) return 'missing'
   if (target.kind === 'link') {
     if (capture?.href !== element.getAttribute('href') || capture.base !== document.baseURI) return 'changed'
-    const anchor = element.closest('form, [contenteditable]') ? '' : (element.textContent ?? '').trim().slice(0, 256)
+    const anchor = privateText(element) ? '' : (element.textContent ?? '').trim().slice(0, 256)
     return element.localName === 'a' && address(element.getAttribute('href')) === target.url && anchor === target.anchor ? element : 'changed'
   }
-  const text = element.closest('form, [contenteditable]') ? '' : headingName(element, (element as HTMLElement).innerText ?? '').trim().slice(0, 2048)
+  const text = privateText(element) ? '' : headingName(element, (element as HTMLElement).innerText ?? '').trim().slice(0, 2048)
   return Number(element.tagName[1]) === target.level && text === target.text ? element : 'changed'
 }
 

@@ -1,5 +1,5 @@
 import { linkContext } from './linkContext'
-import { altDiagnostics, canonicalOf, countLink, documentDiagnostics, hasImageSource, headingName, robotsContent, trackAreas } from './diagnostics'
+import { privateText, altDiagnostics, canonicalOf, countLink, documentDiagnostics, hasImageSource, headingName, robotsContent, trackAreas } from './diagnostics'
 import type { Section, StoredPage } from '../data/database'
 import { secretParameter } from '../data/identity'
 
@@ -199,7 +199,7 @@ export function servedFields(document: Document, baseUrl: string) {
     const url = httpUrl(href)
     return {
       url, ...linkContext(element, baseUrl, url),
-      anchor: element.closest('form, [contenteditable]') ? '' : text(element.textContent, 256),
+      anchor: privateText(element) ? '' : text(element.textContent, 256),
       rel: text(element.getAttribute('rel'), 128), target: text(element.getAttribute('target'), 64),
     }
   }).filter(link => link.url))
@@ -218,8 +218,8 @@ export function servedFields(document: Document, baseUrl: string) {
     })).filter(({ name }) => robotsName.test(name))),
     headings: measure('headings', () => all('h1,h2,h3,h4,h5,h6', (element) => ({
       level: Number(element.tagName[1]),
-      ...(element.closest('form, [contenteditable]') ? { textUnavailable: true } : {}),
-      text: element.closest('form, [contenteditable]') ? '' : text(headingName(element, element.textContent ?? '')),
+      ...(privateText(element) ? { textUnavailable: true } : {}),
+      text: privateText(element) ? '' : text(headingName(element, element.textContent ?? '')),
     }))),
     links: linkDetails.map(link => link.url), linkDetails,
     openGraph: measure('social', () => all('head meta[property^="og:" i], head meta[name^="og:" i]', (element) => {

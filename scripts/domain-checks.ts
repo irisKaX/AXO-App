@@ -166,6 +166,7 @@ export async function linkChecks(): Promise<Case[]> {
   cases.push(['occurrence carries presented target', linkContext(a, base, url).display, 'https://www.o2.cz/osobni/oneplay/hbo-a-max#m-tarif-a293181'])
   // #53: the public O2 personal section is eligible; accounts, actions, files, other hosts and odd paths are not.
   for (const [address, allowed] of [['https://www.o2.cz/osobni/oneplay/hbo-a-max', true], ['https://www.o2.cz/osobni/x/-a100039', false],
+    ['https://www.o2.cz/osobni/oneplay/redeem', false], ['https://www.o2.cz/osobni/volani/zmenit-tarif', false],
     ['https://www.o2.cz/osobni/123456789', false], ['https://www.o2.cz/osobni/verify/abcdef1234', false],
     ['https://www.o2.cz/osobni/oneplay/odeslat', false], ['https://www.o2.cz/osobni/ccc', false],
     ['https://o2.cz/osobni/internet/', true], ['https://www.o2.cz/', true], ['https://www.o2.cz/firmy/internet', false],
@@ -177,8 +178,10 @@ export async function linkChecks(): Promise<Case[]> {
   // #63: a bounded, masked text excerpt of the real element.
   const sample = new DOMParser().parseFromString(`<h4 id="t" class="d3-title" onclick="steal()" data-token="abc">Tarif <b>Max</b><script>secret()</script></h4>
     <a href="/x?session=s3cr3t#m-a1" data-user-id="42" style="background:url(/?key=private)">Text<img src="https://cdn.example.test/a.png?sig=1" alt="A" data-config="private" srcset="data:image/png,private"></a>
+    <h2><textarea form="remote">private</textarea><select><option>private</option></select><output>private</output></h2>
     <form><a href="/f">Jan Novák</a><input value="heslo"></form><a id="long">${'x'.repeat(3000)}</a>`, 'text/html')
   const evidence = (selector: string) => htmlEvidence(sample.querySelector(selector)!, base).html
+  cases.push(['standalone control values stay private', evidence('h2').includes('private'), false])
   cases.push(['html evidence heading', evidence('h4'), '<h4 id="t" class="d3-title" onclick="…" data-token="…">Tarif <b>Max</b><script>…</script></h4>'])
   cases.push(['html evidence link', evidence('a'), '<a href="https://www.o2.cz/x?session=…#m-a1" data-user-id="…" style="…">Text<img src="https://cdn.example.test/a.png?sig=…" alt="…" data-config="…" srcset="…"></a>'])
   cases.push(['html evidence form text and value masked', evidence('form'), '<form><a href="https://www.o2.cz/f">…</a><input value="…"></form>'])

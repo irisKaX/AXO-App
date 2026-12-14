@@ -11,7 +11,7 @@ const maxLength = 1500
 const maxDepth = 3
 const maxChildren = 12
 const maxAttributes = 16
-const opaque = new Set(['script', 'style', 'noscript', 'template', 'svg', 'math', 'iframe', 'object', 'embed', 'canvas', 'video', 'audio'])
+const opaque = new Set(['textarea', 'select', 'option', 'output', 'script', 'style', 'noscript', 'template', 'svg', 'math', 'iframe', 'object', 'embed', 'canvas', 'video', 'audio'])
 const voids = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'source', 'track', 'wbr'])
 // Unknown attributes can contain JSON, CSS, lists of URLs, or arbitrary form data.
 function mask(name: string, value: string, base: string) {
@@ -27,7 +27,7 @@ const quote = (text: string) => escape(text).replace(/"/g, '&quot;')
 /** Returns the excerpt and whether anything was left out. */
 export function htmlEvidence(element: Element, base = element.ownerDocument.baseURI) {
   let cut = false
-  const secret = (node: Element) => Boolean(node.closest('form, [contenteditable]:not([contenteditable="false" i])'))
+  const secret = (node: Element) => Boolean(node.closest('form, textarea, select, option, output, [contenteditable]:not([contenteditable="false" i])'))
   function open(node: Element) {
     const name = node.localName
     const attributes = Array.from(node.attributes)

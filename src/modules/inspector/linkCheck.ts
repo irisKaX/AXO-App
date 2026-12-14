@@ -4,23 +4,16 @@ import { covers, type SiteAccess } from '../../core/bridge/siteAccess'
 
 // The extension has no DNS/IP inspection permission. Do not fetch arbitrary hostnames, even if a broad
 // host permission is present: a private DNS target could not be excluded. Only the public O2 web, whose
-// host is known, and only editorial paths: the 10 original landing pages and readable pages under /osobni.
+// host is known, and only editorial paths: the original landing pages and explicitly identified public product pages.
 const pages = new Set(['/', '/osobni', '/osobni/oneplay', '/osobni/internet', '/osobni/volani',
   '/osobni/volani/mobilni-tarify', '/osobni/telefony-a-zarizeni', '/osobni/televize',
-  '/osobni/mobilni-tarify', '/osobni/sluzby'])
-// Only extend known product sections with editorial slugs, never arbitrary IDs or action paths.
-const editorial = new Set(['oneplay', 'internet', 'volani', 'mobilni-tarify', 'televize'])
-const segment = /^[a-z]{1,20}(?:-[a-z]{1,20}){0,7}$/
-const sensitive = /verify|overit|odeslat|send|subscribe|pridat|add|koupit|buy|purchase|kontakt|contact|souhlas|consent|nastav|change|update|redirect|prihl|odhl|login|logout|sign|regist|ucet|account|moje|muj|profil|kosik|cart|basket|objedn|order|checkout|platb|pay|faktur|invoice|api|admin|auth|token|secret|heslo|passw|reset|aktiv|activ|potvr|confirm|zrus|cancel|smaz|delete|remove|unsub|download|export|upload|formular|form|search|hledat|vyhled|eshop|shop|xml|json|pdf/
+  '/osobni/mobilni-tarify', '/osobni/sluzby', '/osobni/oneplay/hbo-a-max'])
 
 export function publicPage(url: string) {
   const match = /^https:\/\/(?:www\.)?o2\.cz(\/[a-z0-9/-]*)$/.exec(url)
   if (!match || match[0] !== url || url.includes('//', 8)) return false
   const path = match[1] === '/' ? '/' : match[1].replace(/\/$/, '')
-  if (pages.has(path)) return true
-  const parts = path.split('/').slice(1)
-  return parts[0] === 'osobni' && editorial.has(parts[1]) && parts.length <= 4 && path.length <= 200 &&
-    parts.every(part => segment.test(part) && !sensitive.test(part))
+  return pages.has(path)
 }
 
 /** The outcome of one explicit check. `unverified` is never evidence that a link is broken. */
