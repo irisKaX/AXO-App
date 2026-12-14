@@ -3,14 +3,17 @@ import type { PageMetadata } from '../../core/bridge/bridge'
 import { isPageContent } from '../../core/collector/relevance'
 
 export const places = { main: 'Tělo stránky', mega: 'Mega menu', header: 'Hlavička', footer: 'Patička', unknown: 'Nezařazeno' }
-export const findings = {
+export const localFindings = {
   empty: 'Prázdný cíl', name: 'Možná chybí přístupný název', fragment: 'Kotva v zachycené stránce nenalezena',
-  http: 'Nešifrované HTTP', redirect: 'Přesměrování', broken: 'Nefunkční cíl',
+  http: 'Nešifrované HTTP',
+}
+export const findings = {
+  ...localFindings, redirect: 'Přesměrování', broken: 'Nefunkční cíl',
 }
 export type LinkData = Pick<PageMetadata, 'url' | 'links' | 'linkDetails' | 'otherLinks' | 'diagnostics'> & { finalUrl?: string }
 type Detail = NonNullable<LinkData['linkDetails']>[number]
 
-export function linkRows(data: LinkData, result: (url: string, detail: Detail) => LinkCheck | undefined) {
+export function linkRows(data: LinkData, result?: (url: string, detail: Detail) => LinkCheck | undefined) {
   const origin = new URL(data.finalUrl || data.url).origin
   const counts = new Map<string, number>()
   const urls = data.links.concat((data.otherLinks ?? []).map(() => ''))
@@ -20,7 +23,7 @@ export function linkRows(data: LinkData, result: (url: string, detail: Detail) =
     const display = detail?.display || url
     if (url) counts.set(display, (counts.get(display) ?? 0) + 1)
     // A redacted variant can share its request key with a checked public page.
-    const check = detail?.exact === true ? result(url, detail) : undefined
+    const check = detail?.exact === true ? result?.(url, detail) : undefined
     const issues: (keyof typeof findings)[] = []
     if (detail?.emptyTarget) issues.push('empty')
     if (detail?.missingName) issues.push('name')

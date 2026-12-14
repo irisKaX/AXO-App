@@ -3815,12 +3815,24 @@ async function checkHeadingLocation(app, inspector, target, id, inspectButton) {
   assert.equal(await evaluate(inspector, `document.querySelector('[aria-label="Hierarchie nadpisů"] details pre b, [aria-label="Hierarchie nadpisů"] details pre h2')`), null, 'evidence is text, never rendered')
   // #53/#36: one link of the analysis: safe presented target, evidence and localization of that exact element.
   await evaluate(target, `(a => (a.setAttribute('href', '/unused?session=secret#m-a1'), a.textContent = 'Fixture anchor'))(document.querySelector('a'))`)
-  await evaluate(target, `document.body.insertAdjacentHTML('beforeend', '<div id="many-links">' +
+  await evaluate(target, `document.body.insertAdjacentHTML('beforeend', '<div id="many-links"><a href="/osobni/oneplay">Eligible fixture</a>' +
     '<a href="https://other.example.test/path">Many</a>'.repeat(300) + '<a href="/last">Beyond limit</a></div>')`)
   await inspectButton('Analyzovat')
   await inspectButton('Links')
   const row = `[...document.querySelectorAll('[aria-label="Page Inspector"] article tbody tr')].find(tr => tr.textContent.includes('Fixture anchor'))`
   await until(async () => (await evaluate(inspector, `${row}?.innerText ?? ''`)).includes('https://www.o2.cz/unused?…#m-a1'), 'Link Inspector shows the presented target with plain fragment')
+  // Even an eligible live O2 target has no individual or batch check in the local Inspector.
+  await evaluate(inspector, `[...document.querySelectorAll('article tbody button')].find(b => b.textContent.includes('Eligible fixture')).click()`)
+  const local = await evaluate(inspector, `(section => ({
+    summaries: section.querySelectorAll('button[aria-pressed]').length,
+    filters: [...section.querySelectorAll('select')[2].options].map(option => option.value),
+    text: section.textContent, progress: !!section.querySelector('progress')
+  }))(document.querySelector('[aria-label="Analýza odkazů"]'))`)
+  assert.equal(local.summaries, 4)
+  assert.deepEqual(local.filters, ['all', 'any', 'empty', 'name', 'fragment', 'http'])
+  assert.match(local.text, /Skrýt detail/)
+  assert.doesNotMatch(local.text, /Ověřit|Ověřování|Neověřeno|Přesměrování|Nefunkční cíl|Stav a nálezy|Anonymní HEAD|Zastavit/)
+  assert.equal(local.progress, false)
   await evaluate(inspector, `(() => {
     const field = document.querySelector('article input[type=search]')
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(field, 'Beyond limit')
