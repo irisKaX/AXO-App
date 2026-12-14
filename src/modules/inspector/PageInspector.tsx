@@ -10,6 +10,7 @@ import { pageAddress } from '../../core/data/identity'
 import { Headings } from '../../tools/seo/Headings'
 import { StructuredData } from '../../tools/seo/StructuredData'
 import { InspectorMetadata } from './InspectorMetadata'
+import { InspectorLinks } from './InspectorLinks'
 import { InspectorSocial } from './InspectorSocial'
 
 const sections = ['Overview', 'Metadata', 'Headings', 'Structured Data', 'Social', 'Links', 'Images', 'Assets', 'Components'] as const
@@ -107,7 +108,7 @@ function InspectorEvidence({ url, hasQuery, page, onImageHost, detail, source: i
         {section === 'Headings' && <Headings data={data} />}
         {section === 'Structured Data' && <StructuredData data={data} stored={!currentLive} />}
         {section === 'Social' && <InspectorSocial data={data} page={page} />}
-        {section === 'Links' && <InspectorLinks data={data} />}
+        {section === 'Links' && collected && <InspectorLinks key={JSON.stringify([source,at])} data={collected} access={page.access} />}
         {section === 'Images' && <>
           <p>Obrázky · {count ?? 'nedostupné'}</p>
           {currentLive ? <div ref={onImageHost} /> : saved?.alts ? <ul>{saved.alts.map((alt,i) => <li key={i}>ALT · {alt || 'prázdný'}</li>)}</ul>
@@ -126,19 +127,6 @@ function InspectorEvidence({ url, hasQuery, page, onImageHost, detail, source: i
           <li key={i}>{c.type} · {c.id ?? 'ID nedostupné'} · {c.kind} · {c.source}{c.kind === 'derived' ? ' · odvozeno AXO, není CMS ID' : ''}{c.tracking && c.source !== 'tracking-id' ? ' · tracking ' + c.tracking + ' (není CMS ID)' : ''}{c.reference ? ' · načítá obsah ' + c.reference + ' (odkaz)' : ''}</li>)}</ul> : <p>{data.components && !partial ? 'Ve sběru nejsou rozpoznané komponenty.' : 'Evidence komponent není pro tento sběr dostupná.'}</p>)}
     </article>
   </div>
-}
-
-function InspectorLinks({ data }: { data: Pick<PageMetadata, 'url'|'links'|'linkDetails'> }) {
-  const [filter, setFilter] = useState('')
-  const origin = new URL(data.url).origin
-  const links = data.links.map((url,i) => ({ url, details: data.linkDetails?.[i] }))
-    .filter(({ url, details }) => (url + ' ' + (details?.anchor ?? '')).toLowerCase().includes(filter.toLowerCase()))
-  return <><label>Filtrovat odkazy <input className="border px-2" value={filter} onChange={e => setFilter(e.target.value)} /></label>
-    {!data.linkDetails && <p>Text a atributy odkazů nejsou v této evidenci dostupné.</p>}
-    {[true, false].map(internal => <div key={String(internal)}><h3 className="font-semibold">{internal ? 'Interní' : 'Externí'} odkazy ({links.filter(l => (new URL(l.url).origin === origin) === internal).length})</h3>
-      <ul>{links.filter(l => (new URL(l.url).origin === origin) === internal).map(({ url, details },i) =>
-        <li key={i}>{url} {details?.anchor} {details?.rel && 'rel=' + details.rel} {details?.target && 'target=' + details.target}</li>)}</ul>
-    </div>)}</>
 }
 
 /** Real CMS IDs of components and sections (#30); derived identities stay in Components. Occurrences per ID. */

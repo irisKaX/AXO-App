@@ -1,3 +1,4 @@
+import { linkContext } from './linkContext'
 import { altDiagnostics, canonicalOf, countLink, documentDiagnostics, hasImageSource, headingName, robotsContent, trackAreas } from './diagnostics'
 import type { Section, StoredPage } from '../data/database'
 import { secretParameter } from '../data/identity'
@@ -195,8 +196,9 @@ export function servedFields(document: Document, baseUrl: string) {
   const linkDetails = measure('links', () => all('a[href]', (element) => {
     const href = element.getAttribute('href') ?? ''
     countLink(diagnostics, href, baseUrl)
+    const url = httpUrl(href)
     return {
-      url: httpUrl(href),
+      url, ...linkContext(element, baseUrl, url),
       anchor: element.closest('form, [contenteditable]') ? '' : text(element.textContent, 256),
       rel: text(element.getAttribute('rel'), 128), target: text(element.getAttribute('target'), 64),
     }

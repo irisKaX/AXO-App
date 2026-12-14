@@ -3149,6 +3149,7 @@ async function checkSiteAccessHeadless(app, extensionId) {
 async function checkDomainIdentity(app) {
   await evaluate(app, await domainModule())
   const results = await settle(app, 'axoDomains.run()')
+  results.push(...await settle(app, 'axoDomains.linkChecks()'))
   for (const [name, actual, expected] of results) assert.deepEqual(actual, expected, name)
 
   // A database written by AXO with schema version 1 (Dexie stores it as IndexedDB version 10).
