@@ -8,7 +8,7 @@ AXO je jednotné pracovní prostředí pro webové editory a SEO specialisty. Pr
 **Hlavní produktová priorita (schváleno Iris 10. 12. 2026): Web Brain + X-Ray + Impact.** Web Brain vyhledá známé výskyty napříč webem, X-Ray ukáže konkrétní prvek a jeho identitu, Impact vyhodnotí dopady plánované změny a připraví pracovní checklist. Preflight ověřuje upravenou stránku před publikací; opakovaná kontrola Impact/Web Brain ověřuje provedení změn. Milník 0.5 je cílovým prvním uceleným pracovním tokem tohoto komba, nikoli příslibem úplnosti indexu nebo analytických integrací. Níže uvedené cílové schopnosti jsou referenční požadavky z původních poznámek Iris, nikoli tvrzení, že již fungují.
 
 ## 2. Pracovní prostředí
-- AXO App: celá karta, Dashboard, Tools, Workspace, Settings.
+- AXO App: celá karta, Dashboard/Home a Workspace vlevo, Settings vpravo, samostatné utility přímo v Quick Tools ve spodní části Dashboardu. Bez samostatné položky Tools v headeru (schválené upřesnění #46; přechod v druhém balíku Polish & Fixes 2).
 - Side Panel: kompaktní kontext aktuální stránky (Overview, Assets, SEO, Links, Images; Analytics a History až s dostupnými daty).
 - Page Inspector: plnohodnotný detail jedné URL v AXO App, sjednocení dosavadních analytických Tools; sdílí Collector, data a vhodné komponenty se Side Panelem.
 - Overlay: vizuální inspekce, zvýrazňování a identifikace prvků, bez editace webu.
@@ -16,7 +16,7 @@ AXO je jednotné pracovní prostředí pro webové editory a SEO specialisty. Pr
 
 ## 3. Core a Tools
 Core sdílí společná data: Page Inspector, Web Brain, X-Ray, Impact, Content Radar, Preflight, SEO Intelligence, Time Machine, Ask AXO.
-Tools zachovávají existující funkce: QR, konverze obrázků, stahování obrázků, screenshoty, editor obrázků, pipeta, další utility. Hledání frází se postupně integruje do Web Brain. Metadata, strukturovaná data, nadpisy, odkazy, Open Graph a analytické informace o obrázcích se sjednotí do Page Inspectoru; stahování obrázků zůstává utilitou. Dosavadní samostatné vstupy zachovat do ověřené funkční parity a schválení přechodu.
+Tools jako samostatné utility zachovávají existující funkce: QR, konverze obrázků, screenshoty, editor obrázků, pipeta (s ochranou macOS #44) a další utility. Hledání frází zůstává dostupné do řešení #47 a postupně se integruje do Web Brain. Metadata, strukturovaná data, nadpisy, odkazy, Open Graph a Obrázky z webu včetně zachovaných akcí se sjednotí do Page Inspectoru. [Schválené upřesnění Iris 14. 12. 2026](https://github.com/irisKaX/AXO-App/issues/46#issuecomment-7696111230): jediný seznam obrázků se zachovaným zdrojem a přenosem, původní přímé odkazy kompatibilní, Workspace zatím bez nové funkcionality. Jde o schválenou cílovou navigaci druhého balíku, nikoli potvrzení jeho vydání. Zachovat funkční paritu a oprávnění.
 
 ## 4. Dashboard
 Řídicí centrum, ne katalog utilit. Global Search, AXO Office s maskotem, Web Brain (stav indexu), X-Ray (rychlá inspekce), Content Radar (problémy), Impact (projekty), SEO Intelligence (výkon), Preflight (kontrola), kompaktní Quick Tools. Přizpůsobitelné widgety, bez vertikálního scrollu na referenčních desktopových viewports 1366×768, 1366×657, 1280×800 a 1920×1080. Widget informuje, nabízí rychlou akci a navigaci. Žádné fiktivní statistiky ani zavádějící ovládání.
