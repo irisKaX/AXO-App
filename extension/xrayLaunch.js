@@ -37,6 +37,10 @@ export function installXrayLaunch(trusted, pageUrl) {
       }).then(reply, () => reply(false))
       return true
     }
+    if (m.type === 'AXO_XRAY_LOCATE' && sender.tab && Number.isInteger(m.id) && Number.isInteger(m.windowId)) {
+      locate(m).then(reply, () => reply('unavailable'))
+      return true
+    }
     if (m.type === 'AXO_XRAY_TAKE' && !sender.tab && panelTabId(sender.url) === m.id) {
       const intent = intents.get(m.windowId)
       const match = intent && intent.id === m.id && intent.url === m.url && intent.expires > Date.now()
@@ -44,6 +48,42 @@ export function installXrayLaunch(trusted, pageUrl) {
       reply(Boolean(match))
     }
   })
+  /**
+   * #56: outline one heading of Inspector evidence on its exact live tab. The tab must still show the very
+   * URL the app checked, with access to the site; the page itself confirms the occurrence before the tab is
+   * shown and again before it is outlined. Nothing is read back except the outcome.
+   * @param {{id:number,windowId:number,url:unknown,target:unknown}} m
+   */
+  async function locate(m) {
+    const t = /** @type {{level?:unknown,text?:unknown,occurrence?:unknown,count?:unknown}} */ (m.target ?? {})
+    if (typeof t !== 'object' || !Number.isInteger(t.level) || Number(t.level) < 1 || Number(t.level) > 6 ||
+        typeof t.text !== 'string' || t.text.length > 2048 || !Number.isInteger(t.count) || !Number.isInteger(t.occurrence) ||
+        Number(t.occurrence) < 0 || Number(t.occurrence) >= Number(t.count) || typeof m.url !== 'string' || !pageUrl(m.url)) return 'unavailable'
+    const url = m.url
+    const target = { level: Number(t.level), text: t.text, occurrence: Number(t.occurrence), count: Number(t.count) }
+    const valid = async () => {
+      const tab = await chrome.tabs.get(m.id)
+      return tab.windowId === m.windowId && tab.url === url && !tab.incognito && !tab.pendingUrl && tab.status === 'complete'
+    }
+    if (!await valid()) return 'unavailable'
+    const grant = await accessState(url)
+    if (!grant.granted) return 'access'
+    /** @param {boolean} reveal */
+    const run = async reveal => {
+      const [loaded] = await chrome.scripting.executeScript({target:{tabId:m.id},files:['app/content.js']})
+      const [found] = await chrome.scripting.executeScript({target:{tabId:m.id,documentIds:[loaded.documentId]},
+        func:(/** @type {string} */ address, /** @type {typeof target} */ heading, /** @type {boolean} */ show) =>
+          window.axoContent.locate(address, heading, show), args:[url, target, reveal]})
+      return typeof found?.result === 'string' ? found.result : 'unavailable'
+    }
+    const checked = await run(false)
+    if (checked !== 'found') return checked
+    if (await accessLost(grant)) return 'access'
+    if (!await valid()) return 'unavailable'
+    await chrome.windows.update(m.windowId, { focused: true })
+    await chrome.tabs.update(m.id, { active: true })
+    return run(true)
+  }
   chrome.runtime.onConnect.addListener(port => {
     if (port.name !== 'axo-xray-panel' || !trusted(port.sender) || port.sender?.tab) return
     let closed = false
