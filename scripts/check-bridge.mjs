@@ -3623,7 +3623,8 @@ async function checkXray(app, panelView) {
   let inspectorTarget
   await until(async () => (inspectorTarget = (await call('Target.getTargets')).targetInfos.find(t=>t.url===inspectorUrl)), 'Inspector opens for the exact X-Ray tab')
   const {sessionId:inspector} = await call('Target.attachToTarget',{targetId:inspectorTarget.targetId,flatten:true})
-  const inspectButton = name => evaluate(inspector,`[...document.querySelectorAll('[aria-label="Page Inspector"] button')].find(b=>b.textContent===${JSON.stringify(name)}).click()`)
+  // Categories appear only once evidence exists (#54), so a click waits for its button.
+  const inspectButton = name => until(() => evaluate(inspector,`(b => (b?.click(), Boolean(b)))([...document.querySelectorAll('[aria-label="Page Inspector"] button')].find(b=>b.textContent===${JSON.stringify(name)}))`), 'Inspector button ' + name)
   await until(() => evaluate(inspector,`document.querySelector('[aria-label="Page Inspector"] header button')?.disabled===false`),'Inspector ready')
   await inspectButton('Analyzovat')
   await until(async () => (await readDatabase(app,'axo',['collections'])).collections.some(r=>
@@ -3808,8 +3809,8 @@ async function checkSidePanel() {
     .find(t => t.url.startsWith(nativeUrl + '#/inspector?tab='))), 'panel opens detail for its tab')
   const { sessionId: inspector } = await call('Target.attachToTarget', { targetId: inspectorTarget.targetId, flatten: true })
   const inspectorText = () => evaluate(inspector, `document.querySelector('section[aria-label="Page Inspector"]')?.textContent`)
-  const inspectorClick = label => evaluate(inspector, `Array.from(document.querySelectorAll('section[aria-label="Page Inspector"] button'))
-    .find(b => b.textContent === ${JSON.stringify(label)}).click()`)
+  const inspectorClick = label => until(() => evaluate(inspector, `(b => (b?.click(), Boolean(b)))(Array.from(document.querySelectorAll('section[aria-label="Page Inspector"] button'))
+    .find(b => b.textContent === ${JSON.stringify(label)}))`), 'Inspector button ' + label)
   await until(async () => (await inspectorText())?.includes('Poslední uložený sběr'), 'Inspector reads shared evidence on entry')
   await inspectorClick('Structured Data')
   assert((await inspectorText()).includes('Uložená evidence neobsahuje obsah produktových karet.'))
@@ -3836,8 +3837,8 @@ async function checkSidePanel() {
   await until(async () => (await inspectorText()).includes('Aktuální analýza'), 'explicit Inspector capture')
   await until(async () => (await attempt()) > toolAt, 'Inspector capture committed')
   const inspectorAt = await attempt()
-  for (const [section, evidence] of [['SEO', 'Metadata /open'], ['Headings', 'Rendered heading /open'],
-    ['Structured Data', 'WebPage'], ['Social', 'Social title /open'], ['Links', 'Internal fixture'],
+  for (const [section, evidence] of [['Metadata', 'Metadata /open'], ['Metadata', 'orientačně 120–160'], ['Metadata', 'Canonical je preferovaná adresa'], ['Headings', 'Rendered heading /open'],
+    ['Structured Data', 'WebPage'], ['Social', 'Social title /open'], ['Social', 'og:description'], ['Social', 'Orientační náhled'], ['Links', 'Internal fixture'],
     ['Images', 'Kopírovat URL'], ['Assets', 'Assety · 4'], ['Components', 'není pro tento sběr dostupná']]) {
     await inspectorClick(section)
     try {
@@ -3851,7 +3852,8 @@ async function checkSidePanel() {
     await evaluate(inspector, `document.querySelector('.url-trigger').click();
       document.querySelector('#manual-url').value = ${JSON.stringify(url)};
       document.querySelector('.url-dialog form').requestSubmit()`)
-    await until(async () => (await inspectorText()).includes('Evidence pro tuto stránku není dostupná.'), 'manual URL isolates query evidence')
+    await until(async () => (await inspectorText()).includes('Stránka zatím nebyla analyzována') &&
+      !(await inspectorText()).includes('Structured Data'), 'manual URL isolates query evidence; categories wait for evidence')
   }
   await manual(fixture + '/open#inspector-first')
   await inspectorClick('Analyzovat')
