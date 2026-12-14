@@ -851,6 +851,29 @@ async function trustedClick(session, expression) {
   }
 }
 
+// Exercise the hosted fallback without accessing the system picker or clipboard.
+async function checkMacColorHistory() {
+  const app = await newTab(true)
+  await call('Page.enable', {}, app)
+  await call('Page.addScriptToEvaluateOnNewDocument', { source: `
+    Object.defineProperty(navigator, 'platform', { value: 'MacIntel' })
+    window.nativePickerReads = 0
+    Object.defineProperty(window, 'EyeDropper', { get() { window.nativePickerReads++; throw Error('unexpected picker') } })
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText: async value => { window.copiedColor = value } } })
+    localStorage.setItem('axo.color-picker.history', JSON.stringify(['#114477']))
+  ` }, app)
+  await call('Page.navigate', { url: appUrl }, app)
+  const trigger = 'button[aria-label="Color Picker"]'
+  const swatch = 'button[aria-label="Zkopírovat #114477"]'
+  await until(() => evaluate(app, `Boolean(document.querySelector('${trigger}'))`), 'Mac color history trigger')
+  assert.equal(await evaluate(app, 'window.nativePickerReads'), 0)
+  await evaluate(app, `document.querySelector('${trigger}').click()`)
+  await until(() => evaluate(app, `Boolean(document.querySelector('.color-picker-panel:not([hidden]) ${swatch}'))`), 'saved Mac color')
+  await evaluate(app, `document.querySelector('${swatch}').click()`)
+  assert.equal(await evaluate(app, 'window.copiedColor'), '#114477')
+  assert.equal(await evaluate(app, 'window.nativePickerReads'), 0)
+}
+
 async function checkColorPicker() {
   const app = await newPage(appUrl, true)
   const { targetInfo: { targetId: appTarget } } = await call('Target.getTargetInfo', {}, app)
@@ -1020,6 +1043,12 @@ async function checkColorPickerOnTab() {
   await until(async () => (await text()).includes('Přepněte na cílovou kartu'), 'header armed without native lock')
   await switchTab()
   await until(promptOpen, 'non-modal control on the target tab')
+  await evaluate(target, "history.replaceState(null, '', location.pathname + location.search + '#color-check')")
+  await until(async () => !await promptOpen(), 'same-document navigation removes the old picker')
+  await focusApp()
+  await arm()
+  await switchTab()
+  await until(promptOpen, 'fresh picker after URL change')
   wheel()
   await until(async () => await scrollY() > 0, 'native wheel scrolled with the control open')
   await delay(350)
@@ -1348,6 +1377,17 @@ async function checkScreenshots() {
   assert.equal(await articles(), 0)
   assert(await evaluate(app, `[...document.querySelectorAll('${activePanel} button:enabled')].some(b => b.textContent === 'Pořídit snímek')`),
     'header selection enables screenshots before analysis')
+  // #45: while Chrome waits for the click on AXO, the target tab says so (badge; the page notice needs site access).
+  // Leaving that tab cancels with this reason, not with an unexplained cancellation.
+  const subjectTab = await settle(app, `chrome.tabs.query({ title: 'Screenshot fixture' }).then(([tab]) => tab.id)`)
+  const badge = () => settle(app, `chrome.action.getBadgeText({ tabId: ${subjectTab} })`)
+  await click('Pořídit snímek')
+  await until(async () => await badge() === '!', 'target tab asks for the click on AXO')
+  await call('Page.bringToFront', {}, app)
+  await until(() => evaluate(app, `Boolean(document.querySelector('${activePanel} [role=alert]')?.textContent.includes('nejdřív potřeba potvrdit snímek'))`),
+    'leaving the waiting tab explains the cancellation')
+  assert.equal(await badge(), '', 'badge cleared after the cancellation')
+  await until(() => evaluate(app, `[...document.querySelectorAll('${activePanel} button:enabled')].some(b => b.textContent === 'Pořídit snímek')`), 'ready again')
   await click('Pořídit snímek')
   await until(async () => {
     const error = await evaluate(app, `document.querySelector('${activePanel} [role=alert]')?.textContent`)
@@ -1360,6 +1400,7 @@ async function checkScreenshots() {
   const [viewportWidth, viewportHeight] = await evaluate(subject, '[innerWidth, innerHeight]')
   await waitResult(1, viewportWidth, viewportHeight)
   assert.deepEqual(await colorAt(60, 100), [34, 170, 68, 255])
+  assert.equal(await badge(), '', 'badge cleared after the grant')
 
   await evaluate(subject, 'scrollTo(0, 120)')
   await setMode('full')
@@ -1440,6 +1481,118 @@ async function checkScreenshots() {
   await until(() => evaluate(app, `document.querySelector('${activePanel} canvas')?.width === ${viewportWidth}`), 'screenshot opened in editor')
   assert(await evaluate(app, `document.querySelector('${activePanel} select').selectedOptions[0].textContent.startsWith('screenshot-')`))
   console.log('Verified actual Viewport, Full Page, CSS and pointer Element, and Area PNG captures, clipboard, converter, cancellation, and manual URL cleanup.')
+}
+
+/**
+ * #45: the real screenshot worker module (extension/screenshots.js) and page function in a page, with Chrome's
+ * tab APIs replaced. Covers cancellations while the confirmation is cleaned up and while the page is read,
+ * the notice after a same-document URL change, and a notice painted only after the confirmation.
+ */
+async function checkScreenshotRaces() {
+  const page = await newPage(fixture + '/screenshot-fixture')
+  await until(() => evaluate(page, 'document.title === "Screenshot fixture"'), 'race fixture')
+  await evaluate(page, `(() => {
+    const events = () => { const set = new Set(); return { addListener: f => set.add(f), removeListener: f => set.delete(f), fire: (...a) => set.forEach(f => f(...a)) } }
+    const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
+    const notice = () => Boolean(document.querySelector('[data-axo-screenshot-prompt]'))
+    window.race = { log: [], delays: {}, granted: false, notice }
+    const tab = () => ({ id: 5, windowId: 1, active: true, status: 'complete', url: location.href })
+    Object.defineProperty(window, 'chrome', { configurable: true, value: {
+      tabs: { get: async () => tab(), update: async () => {}, query: async () => [],
+        onActivated: events(), onUpdated: events(), onRemoved: events(),
+        captureVisibleTab: async () => {
+          if (!race.granted) throw new Error("Either the '<all_urls>' or 'activeTab' permission is required.")
+          race.log.push('capture' + (notice() ? ' with notice' : ''))
+          return 'data:image/png;base64,'
+        } },
+      windows: { get: async () => ({ focused: true }), update: async () => {} },
+      action: { setBadgeText: async () => {} },
+      scripting: { executeScript: async ({ func, args: [url, command] }) => {
+        race.log.push(command.kind)
+        await sleep(race.delays[command.kind] ?? 0)
+        return [{ result: await func(url, command) }]
+      } },
+    } })
+  })()`)
+  await evaluate(page, await bundle('extension/screenshots.js', 'axoShots'))
+  await evaluate(page, `(() => {
+    const events = () => { const set = new Set(); return { addListener: f => set.add(f), removeListener: f => set.delete(f), fire: (...a) => set.forEach(f => f(...a)) } }
+    const port = { sender: { tab: { id: 9, windowId: 1 } }, onMessage: events(), onDisconnect: events(),
+      postMessage: message => { if (/ERROR|DONE/.test(message.type)) race.log.push(message.error ?? 'done') } }
+    axoShots.attachScreenshots(port, () => ({ kind: 'tab', tabId: 5 }), new Set())
+    let id = 0
+    race.start = (mode, granted = false, delays = {}) => {
+      Object.assign(race, { log: [], granted, delays })
+      port.onMessage.fire({ type: 'AXO_SCREENSHOT', id: ++id, mode, selector: '' })
+    }
+    race.cancel = () => port.onMessage.fire({ type: 'AXO_SCREENSHOT_CANCEL' })
+    race.grant = () => { race.granted = true; return axoShots.grantScreenshot({ id: 5 }) }
+  })()`)
+  const log = () => evaluate(page, 'race.log')
+  const finished = (label) => until(async () => (await log()).some(entry => entry === 'done' || /\./.test(entry)), label)
+  const waitFor = (kind, label) => until(async () => (await log()).includes(kind), label)
+  const pause = ms => new Promise(resolve => setTimeout(resolve, ms))
+  const layers = () => evaluate(page, 'document.documentElement.children.length')
+  const baseLayers = await layers()
+
+  // Cancelled while the notice is removed after the confirmation: no read, no selection layer.
+  await evaluate(page, `race.start('area', false, { cancel: 300 })`)
+  await waitFor('prompt', 'notice requested')
+  await pause(100)
+  assert(await evaluate(page, 'race.notice()'), 'notice on the page while waiting')
+  assert(await evaluate(page, 'race.grant()'))
+  await pause(50)
+  await evaluate(page, 'race.cancel()')
+  await finished('cancelled during cleanup')
+  await pause(500)
+  let entries = await log()
+  assert(!entries.includes('inspect') && !entries.includes('select'), 'no selection after a cancellation during cleanup: ' + entries)
+  assert.equal(await layers(), baseLayers, 'no AXO layer left on the page')
+
+  // Cancelled while the page is read: the selection layer is not opened afterwards.
+  await evaluate(page, `race.start('area', true, { inspect: 300 })`)
+  await waitFor('inspect', 'page read started')
+  await evaluate(page, 'race.cancel()')
+  await finished('cancelled during the read')
+  await pause(500)
+  entries = await log()
+  assert(!entries.includes('select'), 'no selection after a cancellation during the read: ' + entries)
+  assert.equal(await layers(), baseLayers)
+
+  // A same-document URL change cancels the capture and removes the notice of the old address.
+  await evaluate(page, `race.start('viewport')`)
+  await until(() => evaluate(page, 'race.notice()'), 'notice shown')
+  await evaluate(page, `history.replaceState(null, '', '#moved'); chrome.tabs.onUpdated.fire(5, { url: location.href })`)
+  await finished('cancelled by the URL change')
+  await until(async () => !await evaluate(page, 'race.notice()'), 'notice removed after the URL change')
+  await evaluate(page, `history.replaceState(null, '', location.pathname)`)
+
+  // A notice painted only after the confirmation is removed before the frame is taken.
+  await evaluate(page, `race.start('viewport', false, { prompt: 400 })`)
+  await waitFor('prompt', 'slow notice requested')
+  assert(await evaluate(page, 'race.grant()'))
+  await finished('slow notice capture')
+  entries = await log()
+  assert.deepEqual(entries.filter(entry => entry.startsWith('capture') || entry === 'done'), ['capture', 'done'], 'frame without the notice: ' + entries)
+  assert(!await evaluate(page, 'race.notice()'))
+
+  // A slow notice cleanup of cancelled capture A must not remove the notice of capture B started right after A ended.
+  await evaluate(page, `race.start('viewport', false, { cancel: 1500 })`)
+  await until(() => evaluate(page, 'race.notice()'), 'notice of capture A')
+  await evaluate(page, 'race.cancel()')
+  await finished('capture A cancelled')
+  await evaluate(page, `race.start('viewport')`)
+  await until(() => evaluate(page, 'race.notice()'), 'notice of capture B')
+  // B shows its notice only after its first frame is refused; outlast the slow cleanup of A in any order.
+  await pause(1700)
+  assert(await evaluate(page, 'race.notice()'), 'notice of capture B survives the cleanup of A: ' + await log())
+  assert(await evaluate(page, 'race.grant()'), 'capture B can be confirmed')
+  await finished('capture B')
+  entries = await log()
+  assert.deepEqual(entries.filter(entry => entry.startsWith('capture') || entry === 'done'), ['capture', 'done'], 'capture B completes: ' + entries)
+  assert(!await evaluate(page, 'race.notice()'))
+  assert.equal(await layers(), baseLayers)
+  console.log('Verified screenshot cancellation during confirmation cleanup and page read, notice removal after a URL change, a late notice and a new capture after a slow cleanup.')
 }
 
 async function checkPublicImages() {
@@ -3804,6 +3957,7 @@ try {
   const checks = async () => {
     if (process.env.AXO_RC_STAGE) return checkReleaseProfile({ root: process.env.AXO_RC_ROOT, stage: process.env.AXO_RC_STAGE,
       nativeUrl, bridgeId, version: manifest.version, trustedClick, newTab, newPage, call, evaluate, settle, until, allowSite, readDatabase })
+    if (process.env.AXO_COLOR_SAFE_ONLY) return checkMacColorHistory()
     if (process.env.AXO_PREFLIGHT_ONLY) return checkPreflightRules(await newPage('about:blank'))
     if (process.env.AXO_PANEL_ONLY) return checkSidePanel()
     if (process.env.AXO_CORE_ONLY) {
@@ -3817,6 +3971,8 @@ try {
     if (process.env.AXO_PUBLIC_IDS) return checkPublicIdentifiers()
     if (process.env.AXO_SCREENSHOT_ONLY) {
       await checkScreenshots()
+      await checkMacColorHistory()
+      await checkScreenshotRaces()
       await checkColorPicker()
       await checkSiteAccess()
       return checkColorPickerOnTab()
