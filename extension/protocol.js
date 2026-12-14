@@ -60,7 +60,7 @@ export const CAPABILITIES = Object.freeze(['metadata', 'tabs', 'images', 'screen
  *   hasQuery?: boolean,
  *   title: string, metaTitle: string, description: string, canonical: string,
  *   robots: Pair[], headings: { level: number, text: string, textUnavailable?: boolean, global?: boolean }[], links: string[],
- *   linkDetails?: { url: string, anchor: string, rel: string, target: string, global?: boolean, location?: 'main'|'header'|'mega'|'footer'|'unknown', exact?: boolean }[],
+ *   linkDetails?: { url: string, anchor: string, cmsId?: string, missingName?: boolean, missingFragment?: boolean, emptyTarget?: boolean, rel: string, target: string, global?: boolean, location?: 'main'|'header'|'mega'|'footer'|'unknown', exact?: boolean }[],
  *   diagnostics?: import('../src/core/collector/diagnostics').Diagnostics,
  *   imageVisibility?: true, images: PageImage[], openGraph: Pair[], structured: string[],
  *   components?: import('../src/core/domains/adapter').ComponentIdentity[],

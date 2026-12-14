@@ -1,3 +1,4 @@
+import { linkDiagnostics } from './linkDiagnostics'
 import { linkContext } from './linkContext'
 import { altDiagnostics, canonicalOf, countLink, documentDiagnostics, hasImageSource, headingName, robotsContent, trackAreas } from './diagnostics'
 import type { Section, StoredPage } from '../data/database'
@@ -143,10 +144,15 @@ export function servedFields(document: Document, baseUrl: string) {
     if (cleaned.length > limit) cuts++
     return cleaned.slice(0, limit)
   }
-  const httpUrl = (value: string | null | undefined) => {
+  let linkBase = baseUrl
+  try {
+    const declared = new URL(document.querySelector('base[href]')?.getAttribute('href') ?? '', baseUrl)
+    if (!['data:', 'javascript:'].includes(declared.protocol)) linkBase = declared.href
+  } catch { /* Invalid base falls back to the response address. */ }
+  const httpUrl = (value: string | null | undefined, base = baseUrl) => {
     if (!value?.trim()) return ''
     try {
-      const url = new URL(value, baseUrl)
+      const url = new URL(value, base)
       if (url.protocol !== 'http:' && url.protocol !== 'https:') return ''
       url.username = ''
       url.password = ''
@@ -195,10 +201,11 @@ export function servedFields(document: Document, baseUrl: string) {
 
   const linkDetails = measure('links', () => all('a[href]', (element) => {
     const href = element.getAttribute('href') ?? ''
-    countLink(diagnostics, href, baseUrl)
-    const url = httpUrl(href)
+    countLink(diagnostics, href, linkBase)
+    const url = httpUrl(href, linkBase)
     return {
-      url, ...linkContext(element, baseUrl, url),
+      url, ...linkContext(element, linkBase, url),
+      ...linkDiagnostics(element, baseUrl, url, linkBase),
       anchor: element.closest('form, [contenteditable]') ? '' : text(element.textContent, 256),
       rel: text(element.getAttribute('rel'), 128), target: text(element.getAttribute('target'), 64),
     }

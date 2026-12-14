@@ -1,3 +1,5 @@
+import { servedFields } from '../src/core/collector/html'
+import { filterRows, initial, linkRows } from '../src/modules/inspector/linkAnalysis'
 // Checks of the domain adapters with synthetic identifiers, bundled by check-bridge.mjs and run in Chrome.
 import { componentIdentity } from '../src/core/domains'
 import { currentComponent } from '../src/core/domains/adapter'
@@ -13,6 +15,33 @@ import { checkLink } from '../src/modules/inspector/linkCheck'
 export { inspectIdentifiers }
 
 type Case = [string, unknown, unknown]
+
+function linkDiagnosticsChecks(): Case[] {
+  const page = 'https://www.o2.cz/osobni'
+  const sample = new DOMParser().parseFromString(`
+    <a href=""></a><a href="#missing" id="link-a123"></a><a href="#found"><img alt="Logo"></a>
+    <a name="found"></a><a href="#" aria-label="Menu"></a><a href="http://example.test/">Other</a>
+    <a href="/osobni/oneplay">Clean</a><a href="/osobni/oneplay?token=private">Variant</a>
+    <footer><a href="/osobni/oneplay">Footer</a></footer>`, 'text/html')
+  const fields = servedFields(sample, page)
+  const rows = linkRows({ ...fields, url: page }, () => ({ state: 'notfound', status: 404, label: 'Nenalezeno' }))
+  const rebased = servedFields(new DOMParser().parseFromString(
+    '<base href="https://example.test/"><a href="/osobni"><span aria-hidden="true">icon</span></a>', 'text/html'), page)
+  return [
+    ['served base resolves before eligibility', rebased.links, ['https://example.test/osobni']],
+    ['hidden icon is not a name', rebased.linkDetails[0].missingName, true],
+    ['empty outside HTTP evidence', fields.diagnostics.emptyLinks, 1],
+    ['unnamed missing local fragment', rows[0].issues, ['name','fragment']],
+    ['own CMS evidence', rows[0].detail?.cmsId, 'a123'],
+    ['named anchor and image alt', rows[1].issues.includes('fragment') || rows[1].issues.includes('name'), false],
+    ['placeholder with accessible name', rows[2].issues.includes('empty') && !rows[2].issues.includes('name'), true],
+    ['HTTP target', rows[3].issues.includes('http'), true],
+    ['no inherited verification on variant', rows[5].issues, []],
+    ['unique after location and search', filterRows(rows, { ...initial, unique: true, place: 'footer', query: 'FOOT' }).map(r => r.index), [6]],
+    ['confirmed failure', filterRows(rows, { ...initial, issue: 'broken', query: 'oneplay' }).map(r => r.index), [4,6]],
+    ['old evidence has no invented diagnosis', linkRows({ url: page, links: [page] }, () => undefined)[0].issues, []],
+  ]
+}
 
 export function run(): Case[] {
   const rules = o2.componentRules
@@ -44,6 +73,7 @@ export function run(): Case[] {
   const page = (content: string) => componentsOf(new DOMParser().parseFromString(`<meta name="lbxid" content="${content}">`, 'text/html'), 'www.o2.cz')[0]?.id ?? null
   const rows = componentsOf(sections, 'www.o2.cz').map(({ kind, id, type, tracking, parentIndex }) => ({ kind, id, type, tracking, parentIndex }))
   return [
+    ...linkDiagnosticsChecks(),
     ['O2 asset ID with rendition', asset('https://www.o2.cz/osobni/-a100001?field=data2x&_linka=a900001'), { key: 'a100001', source: 'url-path', variant: 'data2x' }],
     ['O2 asset ID without a valid rendition', asset('https://www.o2.cz/-a100001?field=%3Cscript%3E'), { key: 'a100001', source: 'url-path' }],
     ['no ID inside a longer segment', asset('https://www.o2.cz/x-a100001'), null],
