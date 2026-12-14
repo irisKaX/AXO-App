@@ -4176,6 +4176,20 @@ try {
             other:count([...doc.querySelectorAll('*')].filter(e=>[...e.attributes].some(a=>/\.pdf/i.test(a.value))).map(e=>e.tagName+':'+[...e.attributes].filter(a=>/\.pdf/i.test(a.value)).map(a=>a.name)))}
         }
         console.log('O2 live',JSON.stringify(await evaluate(page,'('+counts+')(document)')))
+        const shape = doc => {
+          const links = [...doc.querySelectorAll('a[href]')].filter(a=>/stáhnout|\.pdf|download/i.test(a.outerHTML))
+          const count = values=>Object.fromEntries([...new Set(values)].map(v=>[v,values.filter(x=>x===v).length]))
+          const chain = a => {
+            const result=[]
+            for(let el=a; el && result.length<6; el=el.parentElement) result.push([el.tagName,el.className,el.textContent.trim().length,el.textContent.match(/\b(pdf|docx?|xlsx?|zip|pptx?)\b/gi)?.slice(0,3),[...el.children].map(c=>c.tagName+'.'+c.className).slice(0,6)])
+            return result
+          }
+          return {unique:new Set(links.map(a=>a.href.split('#')[0])).size, paths:new Set(links.map(a=>a.pathname)).size,
+            patterns:count(links.map(a=>a.pathname.split('/').slice(0,-1).map(v=>v.replace(/[0-9]+/g,'X')).join('/'))),
+            rows:count(links.map(a=>[a.parentElement.className,a.parentElement.parentElement.className,a.parentElement.parentElement.textContent.match(/\b(pdf|docx?|xlsx?|zip|pptx?)\b/gi),a.textContent.trim(),[...a.attributes].map(x=>x.name).join(' ')].join('|'))),
+            samples:[chain(links[0]),chain(links[6])]}
+        }
+        console.log('O2 structure',JSON.stringify(await evaluate(page,'('+shape+')(document)')))
         console.log('O2 raw',JSON.stringify(await evaluate(page,'('+counts+')(new DOMParser().parseFromString('+JSON.stringify(html)+',"text/html"))')))
         await call('Target.closeTarget',{targetId:(await call('Target.getTargetInfo',{},page)).targetInfo.targetId})
       } catch (e) { console.log('O2 check',e.message.slice(0,160)) }
