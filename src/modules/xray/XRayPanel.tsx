@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
+import { HtmlEvidence } from '../inspector/HtmlEvidence'
+import type { LiveTarget } from './locate'
 import type { Detail, Layer } from './layers'
 
 type Subject = { id: number; windowId: number; url: string }
 export function XRayPanel({ subject }: { subject: Subject }) {
   const [active, setActive] = useState(false)
   const [layer, setLayer] = useState<Layer>()
-  const [detail, setDetail] = useState<Detail>()
+  const [detail, setDetail] = useState<Detail & { target?: LiveTarget }>()
   const [message, setMessage] = useState('')
   const session = useRef<{ control: chrome.runtime.Port; document?: chrome.runtime.Port }>(undefined)
   function stop() {
@@ -60,6 +62,8 @@ export function XRayPanel({ subject }: { subject: Subject }) {
     void take()
     return () => { live = false; chrome.runtime.onMessage.removeListener(signal); stop() }
   }, [subject])
+  const page = new URL(subject.url)
+  page.hash = page.search = ''
   return <section aria-label="X-Ray" className="space-y-2">
     <button className="rounded border px-3 py-2" onClick={active ? () => { stop(); setMessage('') } : start}>
       {active ? 'Vypnout X-Ray' : 'Spustit X-Ray'}</button>
@@ -69,6 +73,8 @@ export function XRayPanel({ subject }: { subject: Subject }) {
       <p>{detail.value || 'Hodnota nedostupná'}</p>{detail.fields.map(f => <p key={f}>{f}</p>)}
       {detail.value && <button className="underline" onClick={() => void navigator.clipboard.writeText(detail.value)
         .then(() => setMessage('Zkopírováno.'), () => setMessage('Kopírování se nezdařilo.'))}>Kopírovat hodnotu</button>}
+      {detail.target && <HtmlEvidence key={detail.target.locator} target={detail.target}
+        live={{ tabId: subject.id, url: page.href, locator: detail.target.locator }} />}
     </div>}
   </section>
 }

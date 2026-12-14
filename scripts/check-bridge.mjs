@@ -1792,7 +1792,7 @@ async function run() {
   // The legacy bookmark and the integrated #56 hierarchy must both retain level and text in one row.
   const renderedH1 = path => evaluate(app, `[...document.querySelectorAll('article li')].some(row =>
     row.textContent === 'H1: Rendered heading ' + '${path}' ||
-    (row.children[0]?.textContent === 'H1' && row.children[1]?.textContent === 'Rendered heading ' + '${path}'))`)
+    (row.children[0]?.textContent === 'H1' && row.children[1]?.firstElementChild?.textContent === 'Rendered heading ' + '${path}'))`)
   const captured = () => evaluate(app, `document.querySelector('[data-captured]')?.dataset.captured`)
   const indicator = () => evaluate(app, 'document.querySelector(".index-dot")?.title')
   const indicatorColor = () => evaluate(app, 'getComputedStyle(document.querySelector(".index-dot")).backgroundColor')
@@ -3535,6 +3535,10 @@ async function checkXray(app, panelView) {
   await layer('Headings')
   await clickAt('h2')
   await until(async () => (await panelText()).includes('Fixture heading'), 'heading detail')
+  const openPanelEvidence = () => panel(`querySelector('[aria-label="X-Ray"] details').open = true`)
+  assert(!(await panelText()).includes('<h2>Fixture heading'), 'panel does not preload HTML')
+  await openPanelEvidence()
+  await until(async () => (await panelText()).includes('<h2>Fixture heading</h2>'), 'real heading evidence in X-Ray panel')
   await evaluate(target,`document.addEventListener('scroll', () => document.body.classList.toggle('sticky', scrollY > 0));
     document.querySelector('#counter').textContent = '2';window.scrollBy(0,40)`)
   await until(async () => await evaluate(target, "document.body.classList.contains('sticky')") && (await panelText()).includes('Fixture heading'), 'sticky header and countdown preserve selection')
@@ -3550,14 +3554,21 @@ async function checkXray(app, panelView) {
   await evaluate(target, "document.querySelector('a').setAttribute('href','/unused?access_token=secret&ref=x#part')")
   await until(async () => (await inOverlay("root.querySelectorAll('.box').length")) === 1, 'Links layer after href change')
   const anchor = await evaluate(target, `(()=>{const r=document.querySelector('a').getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()`)
-  await call('Input.dispatchMouseEvent', {type:'mouseMoved',...anchor,button:'none'}, target)
-  await until(async () => await inOverlay("!root.querySelector('.tip').hidden && root.querySelector('.tip').textContent") === 'https://www.o2.cz/unused?access_token=…&ref=…#part', 'hover shows target URL with masked parameter values')
+  // The overlay refreshes shortly after the href change and drops a hover from before it; hover again until shown.
+  await until(async () => {
+    await call('Input.dispatchMouseEvent', {type:'mouseMoved',...anchor,button:'none'}, target)
+    await delay(100)
+    return await inOverlay("!root.querySelector('.tip').hidden && root.querySelector('.tip').textContent") === 'https://www.o2.cz/unused?…#part'
+  }, 'hover shows target URL with masked parameter values')
   assert(!(await panelText()).includes('Fixture anchor'), 'hover alone selects nothing')
   await evaluate(target, "document.querySelector('a').setAttribute('href','/unused')")
   await until(async () => await inOverlay("root.querySelector('.tip').hidden"), 'refresh drops the stale hover tip')
+  await delay(300)
   await clickAt('a')
   await until(async () => (await panelText()).includes('Fixture anchor') && (await panelText()).includes('nofollow'), 'link attributes')
   assert.equal(await inOverlay("root.querySelector('.tip').textContent"), 'https://www.o2.cz/unused', 'selected link keeps its target URL')
+  await openPanelEvidence()
+  await until(async () => (await panelText()).includes('<a href="https://www.o2.cz/unused"'), 'real link evidence in X-Ray panel')
   assert.equal(await evaluate(target,'location.href'), url, 'selection did not navigate')
   await layer('Images')
   await clickAt('img[alt=First]')
@@ -3780,6 +3791,40 @@ async function checkHeadingLocation(app, inspector, target, id, inspectButton) {
   // The new analysis replaces the locator; retry until its result is shown.
   await until(async () => { await show(); await delay(300); return (await status()).includes('skrytý') }, 'hidden heading of a new analysis reported')
   await evaluate(target, `document.querySelector('h2').style.display = ''`)
+  // #63: the collapsed HTML evidence is the live element's real markup, read only when opened, as text.
+  const openEvidence = scope => evaluate(inspector, `(d => (d.open = true, true))(document.querySelector('${scope} details'))`)
+  const evidenceText = scope => evaluate(inspector, `document.querySelector('${scope} details')?.textContent ?? ''`)
+  await openEvidence('[aria-label="Hierarchie nadpisů"]')
+  await until(async () => /<h2 id="original"[^>]*>Fixture heading<\/h2>/.test(await evidenceText('[aria-label="Hierarchie nadpisů"]')), 'heading HTML evidence from the live element')
+  assert.equal(await evaluate(inspector, `document.querySelector('[aria-label="Hierarchie nadpisů"] details pre b, [aria-label="Hierarchie nadpisů"] details pre h2')`), null, 'evidence is text, never rendered')
+  // #53/#36: one link of the analysis: safe presented target, evidence and localization of that exact element.
+  await evaluate(target, `(a => (a.setAttribute('href', '/unused?session=secret#m-a1'), a.textContent = 'Fixture anchor'))(document.querySelector('a'))`)
+  await inspectButton('Analyzovat')
+  await inspectButton('Links')
+  const row = `[...document.querySelectorAll('[aria-label="Page Inspector"] article li')].find(li => li.textContent.includes('Fixture anchor'))`
+  await until(async () => (await evaluate(inspector, `${row}?.innerText ?? ''`)).includes('https://www.o2.cz/unused?…#m-a1'), 'Link Inspector shows the presented target with plain fragment')
+  await evaluate(inspector, `${row}.querySelector('details').open = true`)
+  await until(async () => (await evaluate(inspector, `${row}.querySelector('details').textContent`)).includes('<a href="https://www.o2.cz/unused?…#m-a1" rel="nofollow"'), 'link HTML evidence masks parameter values')
+  assert(!(await evaluate(inspector, `document.body.innerText`)).includes('secret'), 'no parameter value on screen')
+  const showLink = () => evaluate(inspector, `[...${row}.querySelectorAll('button')].find(b => b.textContent === 'Ukázat').click()`)
+  const linkStatus = () => evaluate(inspector, `[...${row}.querySelectorAll('[role=status]')].map(s => s.textContent).join(' ')`)
+  await away()
+  await showLink()
+  await until(async () => (await linkStatus()).includes('Odkaz je zvýrazněn na kartě.'), 'link located')
+  assert(await active(), 'link localization switches to the exact tab')
+  await until(async () => !await outlined(), 'link outline removed')
+  await away()
+  await evaluate(target, `document.querySelector('a').setAttribute('href', '/unused?session=secret#m-a2')`)
+  await showLink()
+  await until(async () => (await linkStatus()).includes('Odkaz se od analýzy změnil'), 'changed fragment refused')
+  assert(!await active() && !await outlined(), 'no localization for changed fragment')
+  await evaluate(target, `document.querySelector('a').setAttribute('href', '/unused?session=secret#m-a1')`)
+  await evaluate(target, `document.querySelector('a').textContent = 'Changed anchor'`)
+  await away()
+  await showLink()
+  await until(async () => (await linkStatus()).includes('Odkaz se od analýzy změnil'), 'changed link refused')
+  assert(!await active() && !await outlined(), 'no tab switch or outline for a changed link')
+  await evaluate(target, `(a => (a.setAttribute('href', '/new'), a.textContent = 'Fixture anchor'))(document.querySelector('a'))`)
   await call('Page.bringToFront', {}, target)
 }
 

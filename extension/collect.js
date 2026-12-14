@@ -1,6 +1,6 @@
 import { linkContext } from '../src/core/collector/linkContext'
 import { hasUrlVariant } from './protocol.js'
-import { altDiagnostics, canonicalOf, countLink, documentDiagnostics, hasImageSource, headingName, robotsContent, trackAreas } from '../src/core/collector/diagnostics'
+import { privateText, altDiagnostics, canonicalOf, countLink, documentDiagnostics, hasImageSource, headingName, robotsContent, trackAreas } from '../src/core/collector/diagnostics'
 import { componentsOf } from '../src/core/domains/inspect'
 import { isGlobalElement, relevanceOf } from '../src/core/collector/relevance'
 import { adapterFor } from '../src/core/domains'
@@ -8,13 +8,15 @@ import { adapterFor } from '../src/core/domains'
 /** One DOM read for Bridge and X-Ray. Optional bindings never leave the isolated world.
  * @param {string} expectedUrl
  * @param {WeakMap<object, Element>} [bindings]
+ * @param {(row: object, element: Element) => void} [remember] Inspector-only identity capture, independent of overlay mode.
  */
-export async function collectMetadata(expectedUrl, bindings) {
+export async function collectMetadata(expectedUrl, bindings, remember) {
   if (location.href !== expectedUrl) return null
 
   /** @template {object} T @param {Element} element @param {T} row @returns {T} */
   function bind(element, row) {
     bindings?.set(row, element)
+    remember?.(row, element)
     return row
   }
 
@@ -374,7 +376,7 @@ export async function collectMetadata(expectedUrl, bindings) {
     const url = httpUrl(href)
     return bind(element, {
       url, ...linkContext(element, document.baseURI, url),
-      anchor: element.closest('form, [contenteditable]') ? '' : text(element.textContent, 256),
+      anchor: privateText(element) ? '' : text(element.textContent, 256),
       rel: text(element.getAttribute('rel'), 128), target: text(element.getAttribute('target'), 64),
       ...scope(element),
     })
@@ -410,8 +412,8 @@ export async function collectMetadata(expectedUrl, bindings) {
     })).filter(({ name }) => /^(robots|[\w-]*bot[\w-]*|slurp|baiduspider|yandex)$/i.test(name))),
     headings: measure('headings', () => collect('h1,h2,h3,h4,h5,h6', (element) => bind(element, {
       level: Number(element.tagName[1]),
-      ...(element.closest('form, [contenteditable]') ? { textUnavailable: true } : {}),
-      text: element.closest('form, [contenteditable]')
+      ...(privateText(element) ? { textUnavailable: true } : {}),
+      text: privateText(element)
         ? '' : text(headingName(element, /** @type {HTMLElement} */ (element).innerText)),
       ...scope(element),
     }))),
