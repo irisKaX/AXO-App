@@ -1,4 +1,4 @@
-import { Camera, FileImage, PencilLine, Pipette, QrCode, type LucideIcon } from 'lucide-react'
+import { Camera, FileDown, FileImage, PencilLine, Pipette, QrCode, type LucideIcon } from 'lucide-react'
 import type { AppPath, ToolPath } from './routes'
 
 export interface QuickTool {
@@ -21,6 +21,5 @@ export const quickTools: readonly QuickTool[] = [
   { id: 'editor', label: 'Edit', path: '/tools/images/editor', tool: '/tools/images', icon: PencilLine },
   { id: 'qr', label: 'QR generátor', path: '/tools/qr', tool: '/tools/qr', icon: QrCode },
   { id: 'color', label: 'Kapátko', path: '/tools/color-picker', tool: '/tools/color-picker', icon: Pipette },
-  // PDF (#42, Codex): enable together with the '/tools/pdf' route, e.g.
-  // { id: 'pdf', label: 'PDF', path: '/tools/pdf', tool: '/tools/pdf', icon: FileDown },
+  { id: 'pdf', label: 'PDF', path: '/tools/pdf', tool: '/tools/pdf', icon: FileDown },
 ]

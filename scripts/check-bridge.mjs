@@ -392,10 +392,10 @@ async function checkDashboard(app) {
     assert(!layout.cards[5].unavailable && layout.cards[5].links === 1)
     assert.deepEqual(layout.quickLinks, [
       '#/tools/images/converter', '#/tools/images/screenshot',
-      '#/tools/images/editor', '#/tools/qr', '#/tools/color-picker',
+      '#/tools/images/editor', '#/tools/qr', '#/tools/color-picker', '#/tools/pdf',
     ])
     assert.equal(layout.quickPanels, 1, 'The dock is the only Quick Tools navigation')
-    assert.deepEqual(layout.dockLabels.map(([label]) => label), ['Konvertor WebP', 'Screenshot', 'Edit', 'QR generátor', 'Kapátko'])
+    assert.deepEqual(layout.dockLabels.map(([label]) => label), ['Konvertor WebP', 'Screenshot', 'Edit', 'QR generátor', 'Kapátko', 'PDF'])
     assert(layout.dockLabels.every(([, text]) => !text), 'The dock shows icons without permanent labels')
     assert(layout.dockBottom <= height, 'The dock is inside the viewport')
     assert(layout.cards.every(card => card.height > 70))
@@ -2752,7 +2752,7 @@ async function checkExtensionFoundation(app, extensionId) {
     .find(({ url, method }) => url === fixture + '/nofollow' && method === 'rendered-dom')
   assert.deepEqual([nativeEvidence?.channel, nativeEvidence?.data?.title.includes('Fixture /nofollow')], ['variant', true], 'native collector evidence')
   assert(!JSON.stringify(nativeEvidence).includes('view=native'), 'the page query is not stored')
-  await evaluate(native, 'location.hash = "/tools/pdf"')
+  await evaluate(native, `document.querySelector('nav.dock a[href="#/tools/pdf"]').click()`)
   const pdf = 'document.querySelector(\'section[aria-label="PDF"]\')'
   await until(() => evaluate(native, pdf + '?.querySelectorAll("li").length === 3'), 'deduplicated PDF list')
   assert(!await evaluate(native, pdf + '.textContent.includes("sampleKey")'))
