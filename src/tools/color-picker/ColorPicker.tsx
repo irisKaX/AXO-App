@@ -1,3 +1,4 @@
+import { macColorPickerDisabled, macColorPickerMessage } from '../../../extension/colorPickerPlatform.js'
 import { useEffect, useEffectEvent, useId, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { readPreference, savePreference } from '../../core/data/preferences'
@@ -123,7 +124,7 @@ export function ColorPicker({ bridge, actionHost }: { bridge: ColorBridge, actio
   }
 
   async function pickHere() {
-    if (picker.current) return
+    if (macColorPickerDisabled || picker.current) return
     setOpen(true)
     setStatus('')
     const EyeDropper = (window as Window & { EyeDropper?: EyeDropperConstructor }).EyeDropper
@@ -157,6 +158,10 @@ export function ColorPicker({ bridge, actionHost }: { bridge: ColorBridge, actio
   }
 
   function pick() {
+    if (macColorPickerDisabled) {
+      setOpen(value => !value)
+      return
+    }
     if (picker.current) return
     if (bridge.armed) {
       bridge.cancel()
@@ -188,11 +193,12 @@ export function ColorPicker({ bridge, actionHost }: { bridge: ColorBridge, actio
 
       {actionHost && createPortal(
         <button type="button" className="nav-item border border-neutral-300" onClick={pick}
-          aria-expanded={open} aria-controls={panelId}>Vybrat barvu</button>, actionHost,
+          aria-expanded={open} aria-controls={panelId}>{macColorPickerDisabled ? 'Historie barev' : 'Vybrat barvu'}</button>, actionHost,
       )}
 
       <section id={panelId} hidden={!open} className="color-picker-panel widget space-y-3"
         aria-label="Color Picker">
+        {macColorPickerDisabled && <p className="text-sm">{macColorPickerMessage}</p>}
         {picking && <p role="status" className="text-sm">Vyberte barvu na obrazovce. Esc výběr zruší.</p>}
         {bridge.armed && (
           <div className="space-y-2 text-sm">
