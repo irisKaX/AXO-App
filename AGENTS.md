@@ -30,7 +30,7 @@ Použij odpovídající sdílený skill v `.agents/skills/axo-*/SKILL.md` (Claud
 - Dot je pouze volitelný asistent pro research nebo doplňkové QA. Jeho report ani automatické spuštění nejsou podmínkou převzetí, vydání nebo další etapy. Nečekej na Dot a nezadávej mu duplicitní kontroly.
 - Zachovej potřebné ověření nativních funkcí, integrity dat, bezpečnosti a rollbacku; zrušení povinného Dot QA neznamená jejich vynechání.
 
-## Efektivní vývoj (schváleno Iris 10. 12. 2026)
+## Efektivní vývoj (schváleno Iris 10. 12. 2026; doplněno níže 14. 12. 2026)
 
 - Měř pokrok prakticky použitelným výsledkem, nikoli počtem PR, zelených kontrol nebo dokumentů. Jeden schválený balík má jasný uživatelský výsledek, vlastníky, kritéria a hranice; jeden souhrnný handoff a převzetí, pokud nejsou zásadní blokace.
 - V rámci autorizace balíku není nutné žádat Iris o každý commit, rutinní test, lokální opravu či technickou volbu splňující kritéria. Nový rozsah, významné riziko, bezpečnostní oprávnění, destruktivní změna, merge bez předem udělené výslovné autorizace, publikace a další etapa vyžadují souhlas. Schválení procesu samo o sobě neautorizuje merge, publikaci ani zahájení balíku.
@@ -41,3 +41,12 @@ Použij odpovídající sdílený skill v `.agents/skills/axo-*/SKILL.md` (Claud
 ## Oddělení vývoje a uživatelských nálezů (schváleno Iris 10. 12. 2026)
 - Pevný rozsah balíku #37; nové neblokující UX připomínky eviduj v následném User Experience Polish, nikoli jako automatické rozšíření. P0/P1 a skutečně blokující P2 eskaluj. Další UX balík ohraničit a samostatně schválit před 0.4.
 - Po spuštění CI agent předá SHA, odkazy, aktuální stav a ukončí relaci. PM kontroluje výsledky, agent nečeká uvnitř relace. Povinné kontroly zůstávají. Jeden integrovaný praktický test na balík.
+
+## Zrychlený režim (schváleno Iris 14. 12. 2026)
+
+- Na začátku jeden souhlas s jasně ohraničeným balíkem: Issues, vlastníci, kritéria, integrační větev a výslovná podmíněná autorizace integrace jmenovaných task PR. Po splnění podmínek agent pokračuje bez dalších mikro-souhlasů; pokud integrace nebyla výslovně autorizována, vyžádat ji společně za balík.
+- Vývojář samostatně implementuje, ověřuje a opravuje nálezy v rozsahu. Nezávislé review jen při významném riziku podle pravidel výše; kontrola souvisejících regresí najednou, nikoli řetězení dílčích review. Povinné testy a release gates zůstávají.
+- Jedno společné praktické převzetí balíku. Poté jeden výslovný souhlas Iris s vydáním přesně identifikované verze a SHA-256, včetně přípravy pinu, merge do main a publikace při splnění všech release kontrol. Nevyžadovat druhé schválení téhož hashe a vydání, pokud se schválený artefakt, rozsah ani riziko nezmění. Nezávislou kontrolu pinu, shodu výsledného stromu, integritu ZIPu, update/rollback a ověření publikace zachovat.
+- Další již schválený balík smí běžet paralelně s přípravou vydání předchozího, na oddělené větvi či worktree; koordinovat závislosti a nezahrnout neodsouhlasený kód do vydávaného ZIPu.
+- Jeden souhrnný handoff na balík nebo skutečnou blokaci. Živé Issues jsou průběžná evidence; PROJECT_STATE.md a další dokumentaci aktualizovat souhrnně na hranicích balíků, při zásadní změně stavu, schválení nebo blokaci, nikoli po každém rutinním commitu/CI. PM má přednostně předávat jen potřebnou akci a výsledek.
+- Nový rozsah, významné riziko, bezpečnostní oprávnění, destruktivní změna a neautorizované merge/publikace stále vyžadují výslovný souhlas. Schválení tohoto procesu samo neautorizuje konkrétní release ani nový balík.
