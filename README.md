@@ -1,17 +1,17 @@
-# AXO 0.2 pro Chrome
+# AXO 0.3 pro Chrome
 
-AXO 0.2 je nativní aplikace v rozšíření **AXO Data Bridge 0.6.0**. Kliknutí na ikonu AXO otevře aplikaci v samostatné kartě. Pro vydání 0.2 je zvolen první start s čistou databází.
+AXO 0.3 je nativní aplikace v rozšíření **AXO Data Bridge 0.6.3**. Kliknutí na ikonu AXO otevře aplikaci v samostatné kartě. Pokud už používáte nativní AXO, pokračujte podle odstavce **Další aktualizace**, abyste zachovali data a nastavení.
 
-### Instalace po vydání
+### První instalace
 
 1. V Chromu vytvořte nový místní profil bez synchronizace. Původní profil s AXO 0.1 si ponechte.
-2. Z [vydání na GitHubu](https://github.com/irisKaX/AXO-App/releases) stáhněte přílohu **AXO-Extension-v0.6.0.zip** a rozbalte ji do trvalé složky, například `AXO-native`.
+2. Z [vydání na GitHubu](https://github.com/irisKaX/AXO-App/releases/tag/v0.6.3) stáhněte přílohu **AXO-Extension-v0.6.3.zip** a rozbalte ji do trvalé složky, například `AXO-native`.
 3. Otevřete `chrome://extensions`, zapněte **Režim pro vývojáře**, zvolte **Načíst rozbalené** a vyberte složku přímo obsahující `manifest.json`.
 4. V nabídce rozšíření klikněte na **AXO Data Bridge**. Nativní AXO začne s prázdným úložištěm. Přístup k webu potvrďte, až ho příslušný nástroj potřebuje.
 
 **Další aktualizace.** Dokončete rozpracovanou práci, zavřete kartu AXO a rozbalte další oficiální ZIP. Nahraďte obsah stejné instalační složky celým novým balíčkem. Na `chrome://extensions` klikněte u AXO na **Znovu načíst**. Zachovejte instalaci i profil; stejný klíč v manifestu zachovává ID a přístup k místním datům. Rozbalená instalace se aktualizuje ručně.
 
-**Návrat k 0.1.** Otevřete původní profil a [AXO 0.1 na Pages](https://iriskax.github.io/AXO-App/). Původní instalace Bridge v něm zůstává k dispozici. Pro obnovu Bridge je dostupný [balíček v0.5.0](https://github.com/irisKaX/AXO-App/releases/tag/v0.5.0). Nová práce z nativního profilu zůstává v AXO 0.2.
+**Návrat k 0.1.** Otevřete původní profil a [AXO 0.1 na Pages](https://iriskax.github.io/AXO-App/). Původní instalace Bridge v něm zůstává k dispozici. Pro obnovu Bridge je dostupný [balíček v0.5.0](https://github.com/irisKaX/AXO-App/releases/tag/v0.5.0). Nová práce z nativního profilu zůstává v nativním AXO.
 
 ### Vývoj a nasazení webu
 
@@ -80,11 +80,13 @@ Od verze 0.4.4 se obrázky dají filtrovat podle viditelnosti v analyzovaném DO
 
 ## Color Picker
 
-S Data Bridge 0.4.7 klikněte na pipetu v liště AXO, přepněte na cílovou kartu ve stejném okně a na stránce najděte požadované místo. Potom klikněte na plovoucí tlačítko **Spustit pipetu AXO**. Chrome tím získá uživatelské gesto pro nativní odběr. Odběr lze vyvolat i klávesami **Alt + Shift + C**, pokud je zkratka přiřazená. Některé verze Chromu ji standardně používají pro skupiny karet. Pro AXO ji lze přiřadit na `chrome://extensions/shortcuts` u příkazu **Pick a screen color with AXO**. Když Chrome vyžaduje potvrzení, objeví se stejné tlačítko. **Esc** ukončí nativní odběr a vrátí plovoucí tlačítko, takže můžete znovu posouvat stránku. Další **Esc** tlačítko zavře. HEX se kopíruje automaticky a barva se přidá do místní historie AXO. Odběr v samotném AXO zůstává dostupný přes **Vybrat v AXO**. Nativní pipeta vyžaduje kartu s dostupným EyeDropper API, typicky stránku na HTTPS.
+**macOS.** Ve verzi 0.6.3 je nativní odběr barev dočasně vypnutý. Můžete otevřít historii a zkopírovat uloženou barvu. Příčina [zamrznutí systému](https://github.com/irisKaX/AXO-App/issues/44) zůstává neobjasněná. Na pracovním Macu nespouštějte pipetu ani její zkratku, a to ani ve starších verzích.
+
+**Windows a Linux.** Klikněte na pipetu v liště AXO, přepněte na cílovou kartu ve stejném okně a na stránce najděte požadované místo. Potom klikněte na plovoucí tlačítko **Spustit pipetu AXO**. Chrome tím získá uživatelské gesto pro nativní odběr. Odběr lze vyvolat i klávesami **Alt + Shift + C**, pokud je zkratka přiřazená. Některé verze Chromu ji standardně používají pro skupiny karet. Pro AXO ji lze přiřadit na `chrome://extensions/shortcuts` u příkazu **Pick a screen color with AXO**. Když Chrome vyžaduje potvrzení, objeví se stejné tlačítko. **Esc** ukončí nativní odběr a vrátí plovoucí tlačítko, takže můžete znovu posouvat stránku. Další **Esc** tlačítko zavře. HEX se kopíruje automaticky a barva se přidá do místní historie AXO. Odběr v samotném AXO zůstává dostupný přes **Vybrat v AXO**. Nativní pipeta vyžaduje kartu s dostupným EyeDropper API, typicky stránku na HTTPS.
 
 ## Screenshot
 
-Vyberte URL v horní liště a v **Obrázky → Screenshot** zvolte režim. Snímání začne po kliknutí na **Pořídit snímek**. Vyžaduje Data Bridge 0.4.3. Pokud karta ještě nemá dočasné oprávnění Chrome `activeTab`, potvrďte ho kliknutím na ikonu rozšíření na cílové kartě. Stejnou akci lze vyvolat zkratkou Alt + Shift + S, pokud ji prohlížeč přiřadil. V režimu Element můžete zadat CSS selektor v hlavním rámci nebo kliknout na prvek přímo na stránce. V režimu Area přetáhněte rámeček přes viditelnou část karty. Výběr lze zrušit klávesou Esc.
+Vyberte URL v horní liště a v **Obrázky → Screenshot** zvolte režim. Snímání začne po kliknutí na **Pořídit snímek**. Pokud Chrome vyžaduje potvrzení oprávnění `activeTab`, na ikoně AXO se zobrazí vykřičník. Když má AXO povolený přístup k webu, zobrazí výzvu i na stránce. Zůstaňte na cílové kartě a klikněte na ikonu AXO v liště prohlížeče. Stejnou akci lze vyvolat zkratkou Alt + Shift + S, pokud ji prohlížeč přiřadil. V režimu Element můžete zadat CSS selektor v hlavním rámci nebo kliknout na prvek přímo na stránce. V režimu Area přetáhněte rámeček přes viditelnou část karty. Výběr lze zrušit klávesou Esc.
 
 Výsledkem je lokální PNG s náhledem, rozměry a velikostí. Snímek lze stáhnout, kopírovat do schránky nebo poslat do konvertoru. Full Page skládá viditelné výřezy a obnoví původní pozici posunu. Limit je 36 výřezů, 32 megapixelů a 16 384 px na stranu výsledku. Obsah, který se při posunu mění, se může mezi výřezy lišit.
 

@@ -1,5 +1,10 @@
 # AXO Changelog
 
+## 0.3 – 14. 12. 2026 (nativní rozšíření 0.6.3)
+- [#44](https://github.com/irisKaX/AXO-App/issues/44) – Na macOS je nativní pipeta dočasně vypnutá. Historie a kopírování uložených barev zůstávají dostupné. Zrušení odběru funguje i po změně adresy ve stejném dokumentu. Příčina zamrznutí macOS zůstává neobjasněná.
+- [#45](https://github.com/irisKaX/AXO-App/issues/45) – AXO upozorní na nutnost potvrzení snímání odznakem a při povoleném přístupu i výzvou na stránce. Po zrušení se neotevře výběr a úklid předchozí relace neodstraní novou výzvu. Iris na Windows ověřila všechny režimy, zrušení i opakování snímání.
+- [Vydání v0.6.3](https://github.com/irisKaX/AXO-App/releases/tag/v0.6.3) · [PR #49](https://github.com/irisKaX/AXO-App/pull/49) · [SHA-256 instalačního ZIPu](scripts/release-pins/v0.6.3.sha256). Oprávnění rozšíření zůstávají stejná.
+
 ## 0.3 – 11. 12. 2026 (nativní rozšíření 0.6.2, Polish & Fixes)
 - #29 / PR #38: centrální kontext URL/karty, návaznost analytických modulů, Side Panel v kontextu karty, oprava screenshot kontextu. Release gates zachovány, historický pin oddělen od nového schváleného kandidáta.
 - #30 / PR #39: doložené CMS identity, sjednocení souhrnného počtu Assets; širší pokrytí mimo testovanou evidenci neověřeno. PR #40: oprava kolizí názvů modulů na macOS a cílená stabilizace X-Ray testu.
