@@ -106,7 +106,7 @@ class PageError extends Error {
 const noAccess = (origin) => new PageError(`AXO nemá přístup k webu ${new URL(origin).host}.`, origin)
 
 /** @param {number} tabId @param {AbortSignal} signal */
-async function readTab(tabId, signal, waitForNavigation = false) {
+async function readTab(tabId, signal, native = false, waitForNavigation = false) {
   for (;;) {
     signal.throwIfAborted()
     const tab = await chrome.tabs.get(tabId)
@@ -122,8 +122,9 @@ async function readTab(tabId, signal, waitForNavigation = false) {
         const [loaded] = await chrome.scripting.executeScript({ target: { tabId }, files: ['app/content.js'] })
         ;[injection] = await chrome.scripting.executeScript({
           target: { tabId, documentIds: [loaded.documentId] },
-          func: (url) => window.axoContent.read(url),
-          args: [tab.url],
+          func: async ({ url, includePdf }) => ({ data: await window.axoContent.read(url),
+            pdfs: includePdf && location.href === url ? window.axoContent.pdfTargets(document) : undefined }),
+          args: [{ url: tab.url, includePdf: native }],
         })
       } catch (error) {
         // Without access to the site, the tab is readable only after the user clicks AXO on it (activeTab).
@@ -132,8 +133,8 @@ async function readTab(tabId, signal, waitForNavigation = false) {
       }
       signal.throwIfAborted()
       const current = await chrome.tabs.get(tabId)
-      if (injection?.result?.url && current.url === tab.url && !current.pendingUrl) {
-        return { data: injection.result, capturedAt: Date.now(), access: [access] }
+      if (injection?.result?.data?.url && current.url === tab.url && !current.pendingUrl) {
+        return { data: injection.result.data, pdfs: injection.result.pdfs, capturedAt: Date.now(), access: [access] }
       }
       throw new PageError('The page changed while it was being read.')
     }
@@ -142,11 +143,11 @@ async function readTab(tabId, signal, waitForNavigation = false) {
 }
 
 /** @param {{kind: 'tab', tabId: number} | {kind: 'url', url: string}} source @param {AbortSignal} signal @param {number | undefined} windowId */
-async function readSource(source, signal, windowId) {
+async function readSource(source, signal, windowId, native = false) {
   signal.throwIfAborted()
   if (source.kind === 'tab') {
     if (temporaryTabs.has(source.tabId)) throw new PageError('This tab is unavailable.')
-    return readTab(source.tabId, signal)
+    return readTab(source.tabId, signal, native)
   }
   // A page opened from an address can only be read with access to its site; delivery checks that this
   // access was not removed while the page loaded.
@@ -174,7 +175,7 @@ async function readSource(source, signal, windowId) {
   try {
     signal.throwIfAborted()
     await chrome.tabs.update(tabId, { url: source.url })
-    const read = await readTab(tabId, signal, true)
+    const read = await readTab(tabId, signal, native, true)
     return { ...read, access: [started, ...read.access] }
   } finally {
     signal.removeEventListener('abort', cancel)
@@ -390,7 +391,7 @@ function serve(port) {
     }, 15000)
     signal.addEventListener('abort', () => clearTimeout(timer), { once: true })
 
-    readSource(source, signal, port.sender?.tab?.windowId).then(
+    readSource(source, signal, port.sender?.tab?.windowId, isNativeAppSender(port.sender)).then(
       async ({ access: start, ...result }) => {
         // Access removed during the read (also when granted again since): the page is not delivered.
         let access

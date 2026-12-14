@@ -1,3 +1,4 @@
+import { pdfTargets, pdfName, allowed } from '../src/tools/pdf/documents'
 import { servedFields } from '../src/core/collector/html'
 import { filterRows, initial, linkRows } from '../src/modules/inspector/linkAnalysis'
 // Checks of the domain adapters with synthetic identifiers, bundled by check-bridge.mjs and run in Chrome.
@@ -180,6 +181,16 @@ function xrayOccurrences() {
 
 export async function linkChecks(): Promise<Case[]> {
   const cases: Case[] = []
+  const pdfDoc = new DOMParser().parseFromString(`<base href="https://docs.test/files/">
+    <object data="real.pdf" href="wrong.pdf"></object><iframe src="real.pdf#page=1" href="other.pdf"></iframe>
+    <iframe srcdoc="" src="ignored.pdf"></iframe><embed src="embedded.PDF" href="wrong.pdf">
+    <a type="application/pdf" href="file?id=1"></a><area href="file?id=2" download="guide.pdf">
+    <a href="javascript:bad.pdf"></a><a href="https://user@docs.test/book.pdf"></a>`, 'text/html')
+  cases.push(['PDF sources and distinct requests', pdfTargets(pdfDoc),
+    ['real.pdf', 'embedded.PDF', 'file?id=1', 'file?id=2'].map(path => 'https://docs.test/files/' + path)])
+  cases.push(['PDF filename', pdfName('https://docs.test/a%2Fb.pdf?secret'), 'a_b.pdf'])
+  const access = { managed: true, grants: [{ pattern: 'https://*/*', persistent: true }], request: async () => false, revoke() {} }
+  cases.push(['wildcard cannot authorize external PDFs', allowed(access, 'https://docs.test/', 'https://other.test/x.pdf'), false])
   const base = 'https://www.o2.cz/osobni'
   const url = base + '/oneplay'
   const doc = new DOMParser().parseFromString(`
