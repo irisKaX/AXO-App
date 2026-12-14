@@ -30,17 +30,17 @@ const plainFragment = /^[\w-]{1,64}$/
 
 /**
  * #36: the one safe presentation of a link target, shared by the X-Ray tooltip, its detail and copy and the
- * Link Inspector. Without credentials; parameter values and any fragment other than a plain anchor are masked,
- * so tokens never appear on screen while names stay readable. Not a request address: checks use `url` only.
+ * Link Inspector. Without credentials; the query and any fragment other than a plain anchor are masked,
+ * so tokens and parameter names never appear on screen or in stored evidence. Not a request address: checks use `url` only.
  * Returns '' for anything other than an http(s) target.
  */
 export function presentTarget(href: string, base: string) {
   try {
     const address = new URL(href, base)
     if (!/^https?:$/.test(address.protocol)) return ''
-    const query = [...address.searchParams.keys()].map(name => name.slice(0, 40) + '=…').join('&')
+    // The whole query is masked: even parameter names can be private, and the value is stored as evidence.
     const hash = !address.hash ? '' : plainFragment.test(address.hash.slice(1)) ? address.hash : '#…'
-    const shown = address.origin + address.pathname + (query ? '?' + query : address.search ? '?…' : '') + hash
+    const shown = address.origin + address.pathname + (address.search ? '?…' : '') + hash
     return shown.length > 600 ? shown.slice(0, 600) + '…' : shown
   } catch { return '' }
 }

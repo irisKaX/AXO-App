@@ -158,7 +158,7 @@ export async function linkChecks(): Promise<Case[]> {
   }
   // #36: one safe presentation for tooltip, detail, copy and Link Inspector.
   for (const [href, shown] of [['/osobni/oneplay/hbo-a-max#m-tarif-a293181', 'https://www.o2.cz/osobni/oneplay/hbo-a-max#m-tarif-a293181'],
-    ['/x?access_token=secret&ref=y#part', 'https://www.o2.cz/x?access_token=…&ref=…#part'], ['/x?secret', 'https://www.o2.cz/x?secret=…'],
+    ['/x?access_token=secret&ref=y#part', 'https://www.o2.cz/x?…#part'], ['/x?secret', 'https://www.o2.cz/x?…'],
     ['/x#token=abc', 'https://www.o2.cz/x#…'], ['https://u:p@example.com/a', 'https://example.com/a'], ['javascript:alert(1)', ''], ['mailto:a@b.cz', '']] as const) {
     cases.push(['presented target ' + href, presentTarget(href, base), shown])
   }
@@ -183,7 +183,7 @@ export async function linkChecks(): Promise<Case[]> {
   const evidence = (selector: string) => htmlEvidence(sample.querySelector(selector)!, base).html
   cases.push(['standalone control values stay private', evidence('h2').includes('private'), false])
   cases.push(['html evidence heading', evidence('h4'), '<h4 id="t" class="d3-title" onclick="…" data-token="…">Tarif <b>Max</b><script>…</script></h4>'])
-  cases.push(['html evidence link', evidence('a'), '<a href="https://www.o2.cz/x?session=…#m-a1" data-user-id="…" style="…">Text<img src="https://cdn.example.test/a.png?sig=…" alt="…" data-config="…" srcset="…"></a>'])
+  cases.push(['html evidence link', evidence('a'), '<a href="https://www.o2.cz/x?…#m-a1" data-user-id="…" style="…">Text<img src="https://cdn.example.test/a.png?…" alt="…" data-config="…" srcset="…"></a>'])
   cases.push(['html evidence form text and value masked', evidence('form'), '<form><a href="https://www.o2.cz/f">…</a><input value="…"></form>'])
   cases.push(['html evidence bounded', htmlEvidence(sample.querySelector('#long')!, base).cut && evidence('#long').length < 400, true])
   a.setAttribute('href', url)

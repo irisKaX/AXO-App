@@ -3558,7 +3558,7 @@ async function checkXray(app, panelView) {
   await until(async () => {
     await call('Input.dispatchMouseEvent', {type:'mouseMoved',...anchor,button:'none'}, target)
     await delay(100)
-    return await inOverlay("!root.querySelector('.tip').hidden && root.querySelector('.tip').textContent") === 'https://www.o2.cz/unused?access_token=…&ref=…#part'
+    return await inOverlay("!root.querySelector('.tip').hidden && root.querySelector('.tip').textContent") === 'https://www.o2.cz/unused?…#part'
   }, 'hover shows target URL with masked parameter values')
   assert(!(await panelText()).includes('Fixture anchor'), 'hover alone selects nothing')
   await evaluate(target, "document.querySelector('a').setAttribute('href','/unused')")
@@ -3802,9 +3802,9 @@ async function checkHeadingLocation(app, inspector, target, id, inspectButton) {
   await inspectButton('Analyzovat')
   await inspectButton('Links')
   const row = `[...document.querySelectorAll('[aria-label="Page Inspector"] article li')].find(li => li.textContent.includes('Fixture anchor'))`
-  await until(async () => (await evaluate(inspector, `${row}?.innerText ?? ''`)).includes('https://www.o2.cz/unused?session=…#m-a1'), 'Link Inspector shows the presented target with plain fragment')
+  await until(async () => (await evaluate(inspector, `${row}?.innerText ?? ''`)).includes('https://www.o2.cz/unused?…#m-a1'), 'Link Inspector shows the presented target with plain fragment')
   await evaluate(inspector, `${row}.querySelector('details').open = true`)
-  await until(async () => (await evaluate(inspector, `${row}.querySelector('details').textContent`)).includes('<a href="https://www.o2.cz/unused?session=…#m-a1" rel="nofollow"'), 'link HTML evidence masks parameter values')
+  await until(async () => (await evaluate(inspector, `${row}.querySelector('details').textContent`)).includes('<a href="https://www.o2.cz/unused?…#m-a1" rel="nofollow"'), 'link HTML evidence masks parameter values')
   assert(!(await evaluate(inspector, `document.body.innerText`)).includes('secret'), 'no parameter value on screen')
   const showLink = () => evaluate(inspector, `[...${row}.querySelectorAll('button')].find(b => b.textContent === 'Ukázat').click()`)
   const linkStatus = () => evaluate(inspector, `[...${row}.querySelectorAll('[role=status]')].map(s => s.textContent).join(' ')`)
