@@ -1,8 +1,19 @@
 import { webOrigin, originPattern } from '../../../extension/protocol.js'
 import { covers, type SiteAccess } from '../../core/bridge/siteAccess'
+import { o2 } from '../../core/domains/o2'
+
+// O2 also serves files at extensionless CMS addresses. The format belongs to the
+// individual file row, never to the entire table or every link labelled "Stáhnout".
+function isPdfAsset(element: Element, url: URL, pageUrl: string) {
+  if (!element.matches('td.d3-file-tables__download > a[href]') ||
+      !o2.isPublicUrl(url) || !o2.assetIdentity(url) || url.origin !== new URL(pageUrl).origin) return false
+  const row = element.closest('tr')
+  return row && Array.from(row.querySelectorAll('svg use')).some(icon =>
+    icon.closest('tr') === row && (icon.getAttribute('href') ?? icon.getAttribute('xlink:href')) === '#o3-file-pdf')
+}
 
 // Only the native capture holds these request addresses. Never persist them in PageMetadata.
-export function pdfTargets(doc: Document) {
+export function pdfTargets(doc: Document, pageUrl = doc.URL) {
   const targets = new Set<string>()
   for (const element of doc.querySelectorAll('a[href], area[href], embed[src], iframe[src]:not([srcdoc]), object[data], link[type][href]')) {
     const attribute = element.matches('object') ? 'data' : element.matches('embed, iframe') ? 'src' : 'href'
@@ -13,7 +24,7 @@ export function pdfTargets(doc: Document) {
       if (!webOrigin(url.href)) continue
       const type = element.getAttribute('type')?.split(';')[0].trim().toLowerCase()
       if (!/\.pdf$/i.test(url.pathname) && type !== 'application/pdf' &&
-          !/\.pdf$/i.test(element.getAttribute('download') ?? '')) continue
+          !/\.pdf$/i.test(element.getAttribute('download') ?? '') && !isPdfAsset(element, url, pageUrl)) continue
       url.hash = ''
       targets.add(url.href)
     } catch { /* Invalid document address. */ }
