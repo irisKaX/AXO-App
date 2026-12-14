@@ -4176,6 +4176,14 @@ try {
             other:count([...doc.querySelectorAll('*')].filter(e=>[...e.attributes].some(a=>/\.pdf/i.test(a.value))).map(e=>e.tagName+':'+[...e.attributes].filter(a=>/\.pdf/i.test(a.value)).map(a=>a.name)))}
         }
         console.log('O2 live',JSON.stringify(await evaluate(page,'('+counts+')(document)')))
+        console.log('O2 markers',JSON.stringify(await evaluate(page,`(() => {
+          const links = [...document.querySelectorAll('td.d3-file-tables__download a[href]')]
+          const count = values=>Object.fromEntries([...new Set(values)].map(v=>[v,values.filter(x=>x===v).length]))
+          return count(links.map(a=>[a.origin===location.origin, a.pathname.replace(/\\\\d+/g,'#').split('/').pop().slice(0,8),
+            (a.ariaLabel||'').match(/pdf|docx?|xlsx?|zip/ig),a.closest('tr').innerHTML.match(/pdf|docx?|xlsx?|zip/ig)?.slice(0,4),
+            [...a.closest('tr').querySelectorAll('use')].map(e=>e.getAttribute('href')||e.getAttribute('xlink:href')),
+            a.closest('tr').querySelector('.d3-file-tables__size')?.textContent.trim().replace(/[0-9.,]+/g,'#').slice(0,12)].join('|')))
+        })()`)))
         const shape = doc => {
           const links = [...doc.querySelectorAll('a[href]')].filter(a=>/stáhnout|\.pdf|download/i.test(a.outerHTML))
           const count = values=>Object.fromEntries([...new Set(values)].map(v=>[v,values.filter(x=>x===v).length]))
