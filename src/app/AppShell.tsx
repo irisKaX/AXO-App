@@ -1,9 +1,10 @@
-import type { ReactNode } from 'react'
+import { useLayoutEffect, useRef, type ReactNode } from 'react'
 import { Settings as SettingsIcon } from 'lucide-react'
 import { linkTo, sections, type Route } from './routes'
 import type { BrowserTab, PageSelection } from '../core/bridge/bridge'
 import type { ColorBridge } from '../core/bridge/colorBridge'
 import { ColorPicker } from '../tools/color-picker/ColorPicker'
+import { BrandMark } from '../components/BrandMark'
 import { HeaderClock } from '../components/HeaderClock'
 import { QuickToolsDock } from '../components/shell/QuickToolsDock'
 import { UrlNavigation, type IndexStatus } from '../components/UrlNavigation'
@@ -23,11 +24,35 @@ interface AppShellProps {
 
 export function AppShell({ colorBridge, colorAction, route, url, indexStatus, tabs, onSelectPage, rail, children }: AppShellProps) {
   const { section } = route
+  const nav = useRef<HTMLElement>(null)
+
+  // The active pill slides to the current section; it is hidden where no section is current.
+  useLayoutEffect(() => {
+    const element = nav.current
+    if (!element) return
+    function place() {
+      const active = element!.querySelector<HTMLElement>('a[aria-current="page"]')
+      const visible = active && active.offsetWidth > 0
+      element!.style.setProperty('--indicator-opacity', visible ? '1' : '0')
+      if (!visible) return
+      element!.style.setProperty('--indicator-x', `${active.offsetLeft}px`)
+      element!.style.setProperty('--indicator-width', `${active.offsetWidth}px`)
+    }
+    place()
+    const observer = new ResizeObserver(place)
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [section])
+
   return (
     <div className="app-shell">
       <header className="app-header flex items-center">
-        <a className="brand" href={linkTo('/dashboard')} aria-label="AXO Dashboard">AXO</a>
-        <nav className="main-nav flex items-center whitespace-nowrap" aria-label="Main navigation">
+        <a className="brand" href={linkTo('/dashboard')} aria-label="AXO Dashboard">
+          <BrandMark />
+          <span className="brand-word">AXO</span>
+        </a>
+        <nav ref={nav} className="main-nav flex items-center whitespace-nowrap" aria-label="Main navigation" data-indicator="">
+          <span className="nav-indicator" aria-hidden="true" />
           {sections.map(({ path, label }) => (
             <a key={path} className={path === '/dashboard' ? 'nav-item nav-dashboard' : 'nav-item'}
               href={linkTo(path)} aria-current={section === path ? 'page' : undefined}>{label}</a>

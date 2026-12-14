@@ -1,6 +1,8 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useState, type CSSProperties, type ReactNode } from 'react'
 import { liveQuery } from 'dexie'
+import { ListChecks, ScanSearch } from 'lucide-react'
 import { AccessNotice } from '../../components/AccessNotice'
+import { ScanStage } from '../../components/ScanStage'
 import type { PageCaptureProps } from '../../components/PageCapture'
 import { covers, missingOrigins } from '../../core/bridge/siteAccess'
 import { readPage, type PageEvidence } from '../../core/collector/collector'
@@ -16,7 +18,7 @@ export function Preflight(props: Props) {
   const [enabled, enable] = useState(false)
   const [o2, configure] = useState({ avoid: '', required: '', urlPrefix: '' })
   const controls = (
-    <div className="widget flex flex-wrap items-center gap-4">
+    <div className="widget preflight-controls flex flex-wrap items-center gap-4">
       <label>Profil <select value={profile} onChange={e => setProfile(e.target.value as Profile)}><option>CMS Preview</option><option>Live Web</option></select></label>
       {profile === 'Live Web' && <label>Účel stránky <select value={purpose} onChange={e => setPurpose(e.target.value as Purpose)}>
         <option value="unknown">Neurčený</option><option value="indexed">Má být indexována</option><option value="private">Nemá být indexována</option></select></label>}
@@ -65,12 +67,13 @@ function Report({ page, url, hasQuery, tabId, analyze, controls, profile, purpos
   const findings = data && allowed ? checkPage(data, complete, profile, purpose, rules, indexedText(saved?.data, stored?.indexed)) : []
   const requiredOrigins = missingOrigins(page.access, failure?.access ? [url, failure.access] : [url])
   const newer = live && records.some(r => r.method === 'rendered-dom' && r.attempt.at > live.capturedAt)
+  const total = findings.length
   return <section aria-label="Preflight" className="space-y-4">
-    <header className="flex items-center gap-4"><h1 className="text-xl font-semibold">Preflight</h1>
-      <button className="nav-item border disabled:opacity-50" disabled={!allowed || page.reading}
-        onClick={() => { setSource('snapshot'); analyze() }}>{page.reading ? 'Probíhá kontrola…' : data ? 'Zkontrolovat znovu' : 'Spustit kontrolu'}</button></header>
-    {address ? <p>{address}{hasQuery && ' · varianta URL'}{tabId !== undefined && ' · karta ' + tabId}</p> : <p>Vyberte webovou kartu nebo adresu v horní URL liště.</p>}
-    {page.connection.label !== 'Connected' || !page.access.managed ? <p role="status">Vyžaduje AXO Data Bridge s přístupem na vyžádání · {page.connection.label}</p>
+    <header className="screen-header"><h1>Preflight</h1>
+      <button className="axo-action" disabled={!allowed || page.reading} data-busy={page.reading ? '' : undefined}
+        onClick={() => { setSource('snapshot'); analyze() }}><ListChecks className="action-icon" aria-hidden="true" />{page.reading ? 'Probíhá kontrola…' : data ? 'Zkontrolovat znovu' : 'Spustit kontrolu'}</button></header>
+    {address ? <p className="screen-subject">{address}{hasQuery && ' · varianta URL'}{tabId !== undefined && ' · karta ' + tabId}</p> : <ScanStage live={false} title="Kterou stránku zkontrolovat?"><p>Vyberte webovou kartu nebo adresu v horní URL liště.</p></ScanStage>}
+    {page.connection.label !== 'Connected' || !page.access.managed ? <p role="status" className="bridge-state" data-state={page.connection.label}>Vyžaduje AXO Data Bridge s přístupem na vyžádání · {page.connection.label}</p>
       : <AccessNotice access={page.access} origins={requiredOrigins}>Pro kontrolu povolte přístup k webu</AccessNotice>}
     {failure && <p role="alert">{failure.error}</p>}
     {controls}
@@ -79,20 +82,25 @@ function Report({ page, url, hasQuery, tabId, analyze, controls, profile, purpos
         <option value="snapshot">Snímek z vybrané stránky · DOM</option>
         {records.map(r => <option key={r.method} value={r.method}>Uložená evidence · {r.method === 'served-html' ? 'HTML' : 'DOM'}</option>)}</select></label>
       {storageError && <p role="alert">Uloženou evidenci nelze načíst.</p>}
-      {(!data || at === undefined) ? <p role="status">Pro tento zdroj chybí snímek. Spusťte kontrolu nebo vyberte uloženou evidenci.</p>
-        : <><p className="break-all">{data.url} · {new Date(at).toLocaleString()} · {complete ? 'úplný sběr' : 'částečný sběr'}
+      {(!data || at === undefined) ? <ScanStage live={page.reading} url={address} title={page.reading ? 'Kontroluji stránku' : 'Připraveno ke kontrole'}>
+          <p role="status">Pro tento zdroj chybí snímek. Spusťte kontrolu nebo vyberte uloženou evidenci.</p></ScanStage>
+        : <><p className="evidence-meta break-all">{data.url} · {new Date(at).toLocaleString()} · {complete ? 'úplný sběr' : 'částečný sběr'}
         {(newer || saved?.current === false) && ' · po snímku proběhl další pokus o sběr'}</p>
-        <div className="flex flex-wrap gap-4" aria-label="Souhrn kontrol">{statuses.map(s => <span key={s}>{s} · {findings.filter(f => f.status === s).length}</span>)}</div>
+        {total > 0 && <div key={at} className="preflight-meter" aria-hidden="true">{statuses.map(s => {
+          const share = findings.filter(f => f.status === s).length
+          return share > 0 && <span key={s} data-status={s} style={{ '--share': share } as CSSProperties} />
+        })}</div>}
+        <div className="preflight-summary" aria-label="Souhrn kontrol">{statuses.map(s => <span className="status-chip" data-status={s} key={s}>{s} · {findings.filter(f => f.status === s).length}</span>)}</div>
         <label>Výsledek <select value={filter} onChange={e => setFilter(e.target.value)}>{['Vše', ...statuses].map(s => <option key={s}>{s}</option>)}</select></label>
         {filter !== 'Vše' && !findings.some(f => f.status === filter) && <p>Žádná kontrola s tímto výsledkem.</p>}
         {[...new Set(findings.map(f => f.category))].map(group => {
           const rows = findings.filter(f => f.category === group && (filter === 'Vše' || filter === f.status))
-          return rows.length > 0 && <details className="widget" key={group}><summary className="cursor-pointer font-semibold">{group} · {rows.length}</summary>
-            <ul className="space-y-3">{rows.map((f,i) => <li className="break-words" key={i}><strong>{f.title} · {f.status}</strong>
+          return rows.length > 0 && <details className="widget finding-group" key={group}><summary className="font-semibold">{group} · {rows.length}<span className="finding-dots" aria-hidden="true">{rows.map((f, i) => <span key={i} data-status={f.status} />)}</span></summary>
+            <ul>{rows.map((f,i) => <li className="finding break-words" data-status={f.status} key={i}><strong>{f.title} · {f.status}</strong>
               <p>{f.evidence}</p><p>{f.reason}</p><p>{f.advice}</p>
-              {f.section && <a className="underline" href={'#/inspector?' + new URLSearchParams({
+              {f.section && <a className="inline-flex items-center gap-1.5 font-medium text-signal" href={'#/inspector?' + new URLSearchParams({
                 ...(tabId === undefined ? {} : {tab:String(tabId)}), detail:f.section, ...(saved ? {source:saved.method} : {}),
-              })}>Page Inspector · {f.section}</a>}</li>)}</ul></details>
+              })}><ScanSearch size={15} strokeWidth={1.75} aria-hidden="true" />Page Inspector · {f.section}</a>}</li>)}</ul></details>
         })}</>}
     </>}
   </section>

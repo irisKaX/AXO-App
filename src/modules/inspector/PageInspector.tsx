@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
 import { liveQuery } from 'dexie'
+import { Braces, Boxes, Component, Heading, Image, LayoutDashboard, Link2, ListChecks, ScanLine, Share2, Tags, type LucideIcon } from 'lucide-react'
 import { AccessNotice } from '../../components/AccessNotice'
+import { ScanStage } from '../../components/ScanStage'
 import type { PageCaptureProps } from '../../components/PageCapture'
 import type { PageMetadata } from '../../core/bridge/bridge'
 import { covers, missingOrigins } from '../../core/bridge/siteAccess'
@@ -16,6 +18,10 @@ import { InspectorSocial } from './InspectorSocial'
 
 const sections = ['Overview', 'Metadata', 'Headings', 'Structured Data', 'Social', 'Links', 'Images', 'Assets', 'Components'] as const
 type Section = typeof sections[number]
+const sectionIcons: Record<Section, LucideIcon> = {
+  Overview: LayoutDashboard, Metadata: Tags, Headings: Heading, 'Structured Data': Braces, Social: Share2,
+  Links: Link2, Images: Image, Assets: Boxes, Components: Component,
+}
 type Props = { detail: string | null; source: string | null; tabId?: number; page: PageCaptureProps; url: string; hasQuery?: boolean; analyze: () => void; onImageHost: (host: HTMLDivElement | null) => void }
 
 export function PageInspector(props: Props) {
@@ -24,14 +30,16 @@ export function PageInspector(props: Props) {
   const requiredOrigins = missingOrigins(page.access, failure?.access ? [url, failure.access] : [url])
   const allowed = url && page.connection.label === 'Connected' && covers(page.access, url)
   return <section aria-label="Page Inspector" data-detail={props.detail} className="space-y-4">
-    <header className="flex items-center gap-4">
-      <h1 className="text-xl font-semibold">Page Inspector</h1>
-      <button className="nav-item border disabled:opacity-50" disabled={!allowed || page.reading}
-        onClick={props.analyze}>{page.reading ? 'Probíhá analýza…' : 'Analyzovat'}</button>
-      <a className="underline" href={'#/preflight' + (props.tabId === undefined ? '' : '?tab=' + props.tabId)}>Preflight</a>
+    <header className="screen-header">
+      <h1>Page Inspector</h1>
+      <button className="axo-action" disabled={!allowed || page.reading} data-busy={page.reading ? '' : undefined}
+        onClick={props.analyze}><ScanLine className="action-icon" aria-hidden="true" />{page.reading ? 'Probíhá analýza…' : 'Analyzovat'}</button>
+      <a className="screen-link" href={'#/preflight' + (props.tabId === undefined ? '' : '?tab=' + props.tabId)}>
+        <ListChecks size={16} strokeWidth={1.75} aria-hidden="true" />Preflight</a>
     </header>
-    {!url && <p>Vyberte webovou kartu nebo zadejte adresu v horní URL liště.</p>}
-    <p role="status" className="text-sm">AXO Data Bridge · {page.connection.label}
+    {!url && <ScanStage live={false} title="Kterou stránku přečíst?">
+      <p>Vyberte webovou kartu nebo zadejte adresu v horní URL liště.</p></ScanStage>}
+    <p role="status" className="bridge-state" data-state={page.connection.label}>AXO Data Bridge · {page.connection.label}
       {'version' in page.connection && ' · v' + page.connection.version}</p>
     {url && <AccessNotice access={page.access} origins={requiredOrigins}>Pro analýzu povolte přístup k webu</AccessNotice>}
     {failure && <p role="alert">{failure.error}</p>}
@@ -79,32 +87,38 @@ function InspectorEvidence({ url, hasQuery, page, onImageHost, detail, source: i
   const componentIds = cmsAssets(data?.components)
   const partial = currentLive ? currentLive.truncated !== false : saved?.reliability === 'partial'
   // #54: categories only once evidence exists; until then one clear state and the analysis action.
-  if (!data || at === undefined) return <div className="widget max-w-xl space-y-3" data-inspector-state={error ? 'error' : !stored ? 'loading' : page.reading ? 'reading' : 'empty'}>
-    {error ? <p role="alert">Uloženou evidenci nelze načíst. Novou analýzou ji můžete získat znovu.</p>
-      : !stored ? <p role="status">Načítání uložené evidence…</p>
-      : page.reading ? <p role="status">Probíhá analýza stránky…</p>
-      : <><h2 className="text-lg font-semibold">Stránka zatím nebyla analyzována</h2>
-        <p role="status">Pro tuto stránku není uložená evidence. Analýza přečte aktuální stav stránky a zpřístupní Overview a další kategorie.</p></>}
-    {(error || stored) && !page.reading && <button className="nav-item border" onClick={analyze}>Analyzovat stránku</button>}
-  </div>
-  return <div className="grid items-start gap-4 sm:grid-cols-[10rem_minmax(0,1fr)]">
-    <nav aria-label="Sekce Page Inspectoru" className="flex flex-wrap gap-1 sm:flex-col">
-      {sections.map(name => <button key={name} className="nav-item text-left" aria-current={section === name ? 'page' : undefined}
-        onClick={() => select(name)}>{name}</button>)}
+  if (!data || at === undefined) {
+    const state = error ? 'error' : !stored ? 'loading' : page.reading ? 'reading' : 'empty'
+    return <ScanStage live={page.reading} url={url} data-inspector-state={state}
+      title={error ? 'Evidenci nelze načíst' : page.reading ? 'Čtu stránku' : !stored ? 'Hledám uloženou evidenci' : 'Stránka zatím nebyla analyzována'}>
+      {error ? <p role="alert">Uloženou evidenci nelze načíst. Novou analýzou ji můžete získat znovu.</p>
+        : !stored ? <p role="status">Načítání uložené evidence…</p>
+        : page.reading ? <p role="status">Probíhá analýza stránky…</p>
+        : <p role="status">Pro tuto stránku není uložená evidence. Analýza přečte aktuální stav stránky a zpřístupní Overview a další kategorie.</p>}
+      {(error || stored) && !page.reading && <button className="axo-action" onClick={analyze}>
+        <ScanLine className="action-icon" aria-hidden="true" />Analyzovat stránku</button>}
+    </ScanStage>
+  }
+  return <div className="inspector-layout">
+    <nav aria-label="Sekce Page Inspectoru" className="inspector-nav">
+      {sections.map(name => { const Glyph = sectionIcons[name]
+        return <button key={name} className="nav-item text-left" aria-current={section === name ? 'page' : undefined}
+          onClick={() => select(name)}><Glyph strokeWidth={1.75} aria-hidden="true" />{name}</button> })}
     </nav>
-    <article className="widget min-w-0 space-y-3 break-words">
-      <h2 className="text-lg font-semibold">{section}</h2>
+    <article key={section} className="widget inspector-article relative min-w-0 space-y-3 break-words">
+      <span key={at} className="scan-wash" aria-hidden="true" />
+      <h2>{section}</h2>
       {choices.length + Number(Boolean(live)) > 1 && <label>Evidence <select className="border" value={currentLive ? 'latest' : record?.method}
         onChange={event => setSource(event.target.value)}>
         {live && <option value="latest">Aktuální analýza · DOM</option>}
         {choices.map(r => <option key={r.method} value={r.method}>Uložená · {r.method === 'served-html' ? 'HTML' : 'DOM'}</option>)}
       </select></label>}
       {error && <p role="alert">Uloženou evidenci nelze načíst.</p>}
-        <p data-captured={at}>{currentLive ? 'Aktuální analýza' : record?.current ? 'Poslední uložený sběr' : 'Starší evidence'} · {saved?.method === 'served-html' ? 'HTML' : 'DOM'} · {new Date(at).toLocaleString()} · {partial ? 'částečná data' : 'úplná data'}</p>
+        <p className="evidence-meta" data-captured={at}>{currentLive ? 'Aktuální analýza' : record?.current ? 'Poslední uložený sběr' : 'Starší evidence'} · {saved?.method === 'served-html' ? 'HTML' : 'DOM'} · {new Date(at).toLocaleString()} · {partial ? 'částečná data' : 'úplná data'}</p>
         {record && !record.current && <p>Poslední pokus · {record.attempt.outcome === 'failed' ? 'sběr selhal' : 'částečná data'}</p>}
-        {section === 'Overview' && <><p className="font-semibold">{data.title}</p><p>{data.url}</p>
-          <div className="flex flex-wrap gap-3">{(['Headings', 'Links', 'Images'] as const).map((name, i) =>
-            <button className="underline" key={name} onClick={() => select(name)}>{name} · {[data.headings.length, data.links.length, count][i] ?? 'nedostupné'}</button>)}</div></>}
+        {section === 'Overview' && <><p className="overview-title">{data.title}</p><p className="overview-url">{data.url}</p>
+          <div className="overview-stats">{(['Headings', 'Links', 'Images'] as const).map((name, i) => { const Glyph = sectionIcons[name]
+            return <button className="overview-stat" key={name} onClick={() => select(name)}><Glyph strokeWidth={1.75} aria-hidden="true" /><span>{name}<span className="stat-sep"> · </span><strong className="stat-value">{[data.headings.length, data.links.length, count][i] ?? 'nedostupné'}</strong></span></button> })}</div></>}
         {section === 'Metadata' && <InspectorMetadata data={data} method={currentLive ? 'rendered-dom' : saved?.method} />}
         {section === 'Headings' && <InspectorHeadings headings={data.headings} all={collected.headings}
           complete={collected.diagnostics?.incomplete ? !collected.diagnostics.incomplete.includes('headings') : !partial}

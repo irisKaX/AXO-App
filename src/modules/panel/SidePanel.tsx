@@ -65,7 +65,7 @@ function Panel() {
   }, [])
   const revision = generation.current
   const allowed = subject && bridge.access.managed && covers(bridge.access, subject.url)
-  return <main className="space-y-3 p-4 text-sm">
+  return <main className="side-panel space-y-3 p-4 text-sm">
     <h1 className="text-lg font-bold">AXO Side Panel</h1>
     {subject ? <>
       <a className="underline" target="_blank" rel="noopener noreferrer"
@@ -136,7 +136,7 @@ function Evidence({ subject, port, valid }: { subject: Subject; port: chrome.run
     ? r.channel === 'variant' && r.method === 'rendered-dom' && captured !== undefined && r.data?.collectedAt === captured
     : r.channel === 'page')
   return <>
-    <button className="rounded border px-3 py-2" onClick={refresh} disabled={busy}>{busy ? 'Obnovování…' : 'Obnovit z karty'}</button>
+    <button className="rounded border px-3 py-2" onClick={refresh} disabled={busy} data-busy={busy ? '' : undefined}>{busy ? 'Obnovování…' : 'Obnovit z karty'}</button>
     {error && <p role="alert">{error}</p>}
     {!evidence && !error && <p role="status">Načítání evidence…</p>}
     {records?.length === 0 && <p role="status">Pro tuto stránku zatím není dostupná evidence.</p>}

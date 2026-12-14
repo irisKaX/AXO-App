@@ -2,7 +2,7 @@
  * AXO design tokens – shadcn/ui preset b6o7yBN3Ro (ui.shadcn.com/create).
  * Decoded with shadcn 4.24.1: style maia, base color neutral, theme blue, font Geist,
  * heading font Montserrat, icons lucide, radius default, menu default/subtle, charts fuchsia.
- * Values follow the preset's light theme. Edit tokens here; components read them via Tailwind
+ * Token names follow the preset; values are AXO's own Lens palette. Edit tokens here; components read them via Tailwind
  * utilities (bg-primary, text-muted-foreground, rounded-lg, font-heading …) or var(--…).
  */
 
@@ -44,41 +44,68 @@
 }
 
 :root {
-  --radius: 0.625rem;
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.145 0 0);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.145 0 0);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.145 0 0);
-  --primary: oklch(0.488 0.243 264.376);
-  --primary-foreground: oklch(0.97 0.014 254.604);
-  --secondary: oklch(0.967 0.001 286.375);
-  --secondary-foreground: oklch(0.21 0.006 285.885);
-  --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.556 0 0);
-  --accent: oklch(0.97 0 0);
-  --accent-foreground: oklch(0.205 0 0);
-  --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.922 0 0);
-  --input: oklch(0.922 0 0);
-  --ring: oklch(0.708 0 0);
+  /*
+   * AXO "Lens" palette (Iris, 14 Dec 2026 redesign). Cool optical paper, deep ink, one violet signal
+   * for actions and one teal scan colour reserved for live reading of a page. Status colours carry
+   * meaning only (pass / warning / fail), never decoration.
+   */
+  --radius: 0.75rem;
+  --paper: #f2f3f8;
+  --ink: #161a33;
+  --ink-soft: #2a2f52;
+  --signal: #5b3df5;
+  --signal-soft: #ece8ff;
+  --scan: #00b8ad;
+  --scan-soft: #d9f6f3;
+  --ok: #12a150;
+  --ok-soft: #e3f6ea;
+  --warn: #c98a06;
+  --warn-soft: #fdf3d9;
+  --bad: #e03e44;
+  --bad-soft: #fde8e8;
+
+  --background: #ffffff;
+  --foreground: var(--ink);
+  --card: #ffffff;
+  --card-foreground: var(--ink);
+  --popover: #ffffff;
+  --popover-foreground: var(--ink);
+  --primary: var(--signal);
+  --primary-foreground: #ffffff;
+  --secondary: #e9ebf3;
+  --secondary-foreground: var(--ink);
+  --muted: #eef0f6;
+  --muted-foreground: #646a8a;
+  --accent: #eceef6;
+  --accent-foreground: var(--ink);
+  --destructive: var(--bad);
+  --border: #e1e4ee;
+  --input: #d6daea;
+  --ring: var(--signal);
   --chart-1: oklch(0.833 0.145 321.434);
   --chart-2: oklch(0.667 0.295 322.15);
   --chart-3: oklch(0.591 0.293 322.896);
   --chart-4: oklch(0.518 0.253 323.949);
   --chart-5: oklch(0.452 0.211 324.591);
-  --sidebar: oklch(0.985 0 0);
-  --sidebar-foreground: oklch(0.145 0 0);
-  --sidebar-primary: oklch(0.546 0.245 262.881);
-  --sidebar-primary-foreground: oklch(0.97 0.014 254.604);
-  --sidebar-accent: oklch(0.97 0 0);
-  --sidebar-accent-foreground: oklch(0.205 0 0);
-  --sidebar-border: oklch(0.922 0 0);
-  --sidebar-ring: oklch(0.708 0 0);
+  --sidebar: var(--paper);
+  --sidebar-foreground: var(--ink);
+  --sidebar-primary: var(--signal);
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: var(--accent);
+  --sidebar-accent-foreground: var(--ink);
+  --sidebar-border: var(--border);
+  --sidebar-ring: var(--signal);
+
+  /* Depth: ink-tinted, two layers, used by floating elements only. */
+  --lift-1: 0 1px 0 rgb(22 26 51 / 4%), 0 1px 3px rgb(22 26 51 / 6%);
+  --lift-2: 0 1px 0 rgb(22 26 51 / 4%), 0 12px 32px -14px rgb(22 26 51 / 28%);
+  --lift-3: 0 2px 0 rgb(22 26 51 / 4%), 0 24px 48px -20px rgb(22 26 51 / 40%);
+  /* Motion: one spring for things the person moves, one ease for state changes. */
+  --spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
 
   /* AXO additions: page canvas behind floating shell elements, and the bottom dock reserve. */
-  --canvas: var(--sidebar);
+  --canvas: var(--paper);
   --dock-size: 44px;
   --dock-reserve: calc(var(--dock-size) + 28px);
 }
@@ -118,6 +145,12 @@
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-ring: var(--sidebar-ring);
   --color-canvas: var(--canvas);
+  --color-ink: var(--ink);
+  --color-signal: var(--signal);
+  --color-scan: var(--scan);
+  --color-ok: var(--ok);
+  --color-warn: var(--warn);
+  --color-bad: var(--bad);
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);

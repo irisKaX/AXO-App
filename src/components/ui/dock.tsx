@@ -40,12 +40,22 @@ export function Dock({ label, items }: { label: string; items: readonly DockItem
     list.current?.querySelectorAll<HTMLElement>('.dock-item').forEach((item) => item.style.removeProperty('--dock-scale'))
   }
 
+  // A short hop of the icon confirms which tool was opened.
+  function launch(item: HTMLElement) {
+    if (reducedMotion()) return
+    item.removeAttribute('data-launch')
+    void item.offsetWidth
+    item.setAttribute('data-launch', '')
+    item.addEventListener('animationend', () => item.removeAttribute('data-launch'), { once: true })
+  }
+
   return (
     <nav className="dock" aria-label={label} onPointerMove={magnify} onPointerLeave={reset}>
       <ul ref={list} className="dock-list">
         {items.map(({ id, label: name, href, icon: Icon, current }) => (
           <li key={id} className="dock-slot">
-            <a className="dock-item" href={href} aria-label={name} aria-current={current ? 'page' : undefined}>
+            <a className="dock-item" href={href} aria-label={name} aria-current={current ? 'page' : undefined}
+              onClick={(event) => launch(event.currentTarget)}>
               <Icon aria-hidden="true" strokeWidth={1.75} />
               <span className="dock-tooltip" aria-hidden="true">{name}</span>
             </a>

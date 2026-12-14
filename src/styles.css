@@ -1,17 +1,93 @@
 @import "tailwindcss";
 @import "./theme.css";
 
+/*
+ * AXO "Lens" — an instrument for reading web pages.
+ * The paper is cool and quiet, actions are violet, and teal appears only while AXO is actually
+ * reading a page. Motion answers what the person did; the one orchestrated moment is the scan.
+ */
+
 :root {
   font-family: var(--font-sans);
   color: var(--foreground);
   background: var(--canvas);
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
   --gutter: clamp(16px, 3vw, 48px);
   --gap: clamp(12px, 2vh, 20px);
+}
+
+body {
+  background:
+    radial-gradient(1200px 520px at 8% -10%, rgb(91 61 245 / 7%), transparent 60%),
+    radial-gradient(900px 480px at 100% 0%, rgb(0 184 173 / 5%), transparent 55%),
+    var(--canvas);
+  background-attachment: fixed;
+}
+
+::selection {
+  background: var(--signal-soft);
+  color: var(--ink);
 }
 
 h1, h2, .brand {
   font-family: var(--font-heading);
 }
+
+h1 {
+  letter-spacing: -0.025em;
+}
+
+@layer base {
+  /* Form controls share one quiet, tactile look across every screen. */
+  :where(main, dialog, .color-picker-panel) :where(input:not([type=checkbox], [type=radio], [type=range], [type=file], [type=color]), select, textarea) {
+    min-height: 34px;
+    padding: 6px 10px;
+    border: 1px solid var(--input);
+    border-radius: calc(var(--radius) - 4px);
+    background: var(--card);
+    color: var(--ink);
+    transition: border-color 150ms, box-shadow 150ms;
+  }
+
+  :where(main, dialog) select {
+    padding-inline-end: 28px;
+    appearance: none;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23646a8a' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 9px center;
+  }
+
+  :where(main, dialog) :where(input, select, textarea):hover:not(:disabled) {
+    border-color: color-mix(in oklab, var(--signal) 35%, var(--input));
+  }
+
+  :where(main, dialog, .color-picker-panel) :where(input, select, textarea):focus-visible {
+    outline: none;
+    border-color: var(--signal);
+    box-shadow: 0 0 0 3px rgb(91 61 245 / 18%);
+  }
+
+  :where(main, dialog) :where(input[type=checkbox], input[type=radio], input[type=range]) {
+    accent-color: var(--signal);
+  }
+
+  :where(main, dialog) summary {
+    cursor: pointer;
+  }
+
+  :where(main) a:not([class]) {
+    color: var(--signal);
+  }
+}
+
+button:focus-visible, a:focus-visible, summary:focus-visible, [tabindex]:focus-visible {
+  outline: 2px solid var(--signal);
+  outline-offset: 3px;
+}
+
+/* ———————————————————————————————— App Shell ———————————————————————————————— */
 
 .app-shell {
   display: grid;
@@ -20,13 +96,15 @@ h1, h2, .brand {
   min-height: 100dvh;
 }
 
-/* App Shell (Finexy layout): logo left, floating main navigation, system actions right. */
+/* Logo left, floating main navigation, the page being read, system actions right. */
 .app-header {
+  position: relative;
+  z-index: 10;
   grid-column: 1 / -1;
   min-height: 60px;
   min-width: 0;
   padding-inline: var(--gutter);
-  gap: clamp(12px, 3vw, 40px);
+  gap: clamp(12px, 2.4vw, 32px);
 }
 
 /* Left rail reserved for the future Workspace/Notebook; hidden while it has no content. */
@@ -48,29 +126,77 @@ h1, h2, .brand {
 }
 
 .brand {
-  font-size: 19px;
-  font-weight: 750;
-  letter-spacing: -0.04em;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--ink);
+  font-size: 20px;
+  font-weight: 800;
+  letter-spacing: -0.06em;
+  text-decoration: none;
+}
+
+.brand-mark {
+  flex: none;
+  width: 26px;
+  height: 26px;
+  transition: rotate 600ms var(--spring);
+}
+
+.brand:hover .brand-mark {
+  rotate: 60deg;
+}
+
+.brand-word {
+  translate: 0 -1px;
 }
 
 .main-nav {
+  position: relative;
   gap: 2px;
   padding: 2px;
   border: 1px solid var(--border);
   border-radius: 999px;
-  background: var(--card);
-  box-shadow: 0 1px 2px rgb(0 0 0 / 4%);
+  background: color-mix(in oklab, var(--card) 80%, transparent);
+  box-shadow: var(--lift-1);
+  backdrop-filter: blur(10px);
+}
+
+/* The active pill slides between sections instead of jumping. */
+.nav-indicator {
+  position: absolute;
+  inset-block: 2px;
+  inset-inline-start: 0;
+  width: var(--indicator-width, 0);
+  translate: var(--indicator-x, 0) 0;
+  border-radius: 999px;
+  background: var(--ink);
+  box-shadow: 0 6px 14px -8px rgb(22 26 51 / 60%);
+  opacity: var(--indicator-opacity, 0);
+  transition: translate 420ms var(--spring), width 420ms var(--spring), opacity 200ms;
+  pointer-events: none;
 }
 
 .main-nav .nav-item {
+  position: relative;
   min-height: 30px;
   padding-inline: 14px;
   border-radius: 999px;
 }
 
+.main-nav .nav-item:hover {
+  background: transparent;
+  color: var(--ink);
+}
+
 .main-nav .nav-item[aria-current="page"] {
-  background: var(--primary);
-  color: var(--primary-foreground);
+  background: transparent;
+  color: #fff;
+  transition: color 250ms 80ms;
+}
+
+.main-nav:not([data-indicator]) .nav-item[aria-current="page"] {
+  background: var(--ink);
 }
 
 .brand, .nav-item {
@@ -82,10 +208,11 @@ h1, h2, .brand {
   place-items: center;
   min-height: 36px;
   padding-inline: 10px;
-  border-radius: var(--radius);
+  border-radius: calc(var(--radius) - 2px);
   color: var(--muted-foreground);
   font-size: 14px;
   font-weight: 500;
+  transition: background-color 150ms, color 150ms;
 }
 
 .nav-item:hover, .nav-item[aria-current="page"] {
@@ -93,14 +220,10 @@ h1, h2, .brand {
   color: var(--accent-foreground);
 }
 
-button:focus-visible, a:focus-visible {
-  outline: 2px solid var(--foreground);
-  outline-offset: 3px;
-}
-
 .header-actions {
   position: relative;
   display: flex;
+  align-items: center;
   gap: 4px;
   margin-inline-start: auto;
 }
@@ -111,11 +234,20 @@ button:focus-visible, a:focus-visible {
   border-radius: 999px;
 }
 
+.header-icon-button svg {
+  transition: rotate 500ms var(--spring);
+}
+
+.header-icon-button:hover svg {
+  rotate: 45deg;
+}
+
 .header-clock {
   display: grid;
   align-content: center;
   flex: 0 0 88px;
-  padding-inline-start: 4px;
+  padding-inline-start: 10px;
+  border-inline-start: 1px solid var(--border);
   font-variant-numeric: tabular-nums;
   font-size: 15px;
   font-weight: 650;
@@ -132,25 +264,333 @@ button:focus-visible, a:focus-visible {
 
 .color-picker-panel {
   position: absolute;
-  z-index: 3;
-  inset-block-start: calc(100% + 4px);
+  z-index: 30;
+  inset-block-start: calc(100% + 8px);
   inset-inline-end: 0;
   width: min(18rem, calc(100vw - 2 * var(--gutter)));
+  animation: pop-in 220ms var(--ease) both;
 }
 
 .main-content {
   grid-column: -2 / -1;
   display: grid;
   min-width: 0;
-  padding: clamp(16px, 3vh, 36px) var(--gutter);
+  padding: clamp(16px, 3vh, 32px) var(--gutter);
   /* Keep the floating Quick Tools Dock from covering the end of any screen. */
   padding-block-end: calc(clamp(16px, 3vh, 36px) + var(--dock-reserve));
+}
+
+/* Every screen arrives the same way; hidden tool screens restart it when they are shown again. */
+.main-content > section:not(.dashboard) {
+  animation: screen-in 360ms var(--ease) both;
+}
+
+/* Tool screens have no heading of their own; their name is shown from the accessible label. */
+.main-content > :is(section[aria-label="Obrázky"], section[aria-label="QR generátor"], section[aria-label="Hledání"],
+  section[aria-label="Color Picker"], section[aria-label="Settings"], section[aria-label="PDF"], section[aria-label="Workspace"])::before {
+  content: attr(aria-label);
+  display: block;
+  margin-block-end: 14px;
+  font-family: var(--font-heading);
+  font-size: clamp(22px, 2.2vw, 28px);
+  font-weight: 800;
+  letter-spacing: -0.035em;
+  line-height: 1.1;
 }
 
 .main-content:has(> .tools-navigation) {
   align-content: start;
   row-gap: 12px;
 }
+
+/* ———————————————————————————————— URL target ———————————————————————————————— */
+
+.url-navigation {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  max-width: 36rem;
+  flex: 1;
+}
+
+.url-trigger {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 36px;
+  padding-inline: 12px 30px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--card);
+  box-shadow: var(--lift-1);
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 150ms, box-shadow 200ms;
+}
+
+.url-trigger::before {
+  content: "";
+  flex: none;
+  width: 14px;
+  height: 14px;
+  background: var(--muted-foreground);
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Ccircle cx='12' cy='12' r='3.5'/%3E%3Cpath d='M12 1v4M12 19v4M1 12h4M19 12h4'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+
+.url-trigger:hover {
+  border-color: color-mix(in oklab, var(--signal) 40%, var(--border));
+  box-shadow: 0 0 0 4px rgb(91 61 245 / 8%);
+}
+
+.url-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.url-navigation:has(.url-trigger[aria-label="Choose URL"]) .url-label {
+  color: var(--muted-foreground);
+}
+
+/* Robots state of the page being read, inside the target field. */
+.index-dot {
+  position: absolute;
+  inset-inline-end: 12px;
+  flex: 0 0 8px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  /* Exact robots colours are part of the verified contract (unknown, noindex, index). */
+  background: #737373;
+  pointer-events: auto;
+}
+
+.index-dot[data-index-status^="noindex/"] {
+  background: #b91c1c;
+  box-shadow: 0 0 0 3px var(--bad-soft);
+}
+
+.index-dot[data-index-status^="index/"] {
+  background: #15803d;
+  box-shadow: 0 0 0 3px var(--ok-soft);
+}
+
+.url-dialog {
+  width: min(460px, calc(100% - 32px));
+  margin: auto;
+  padding: 22px;
+  border: 1px solid var(--border);
+  border-radius: calc(var(--radius) + 6px);
+  background: var(--popover);
+  box-shadow: var(--lift-3);
+}
+
+dialog[open] {
+  animation: pop-in 260ms var(--ease) both;
+}
+
+dialog::backdrop {
+  background: rgb(22 26 51 / 28%);
+  backdrop-filter: blur(3px);
+}
+
+.url-dialog h2 {
+  margin-bottom: 14px;
+  font-size: 20px;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+}
+
+.url-dialog h3 {
+  color: var(--muted-foreground);
+}
+
+.url-dialog ul {
+  display: grid;
+  gap: 2px;
+}
+
+.url-dialog li .nav-item {
+  gap: 1px;
+  padding-block: 6px;
+  color: var(--ink);
+}
+
+.url-dialog label,
+.url-dialog input {
+  display: block;
+  width: 100%;
+  font-size: 14px;
+}
+
+.url-dialog input {
+  margin-block: 4px 8px;
+}
+
+.url-dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.url-submit {
+  border: 1px solid var(--signal);
+  background: var(--signal);
+  color: #fff;
+}
+
+.url-submit:hover {
+  background: color-mix(in oklab, var(--signal) 86%, black);
+  color: #fff;
+}
+
+/* ———————————————————————————————— Actions ———————————————————————————————— */
+
+/* Buttons that start work. Existing `nav-item border` actions inside screens become this button. */
+.axo-action, main .nav-item.border, .side-panel button.rounded.border {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 36px;
+  padding-inline: 16px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: var(--ink);
+  color: #fff;
+  font-size: 14px;
+  font-weight: 600;
+  box-shadow: 0 8px 18px -10px rgb(22 26 51 / 70%);
+  transition: background-color 150ms, translate 200ms var(--spring), box-shadow 200ms, opacity 150ms;
+  cursor: pointer;
+}
+
+.axo-action:hover:not(:disabled), main .nav-item.border:hover:not(:disabled), .side-panel button.rounded.border:hover:not(:disabled) {
+  background: var(--signal);
+  color: #fff;
+  translate: 0 -1px;
+  box-shadow: 0 10px 22px -10px rgb(91 61 245 / 80%);
+}
+
+.axo-action:active:not(:disabled), main .nav-item.border:active:not(:disabled) {
+  translate: 0 1px;
+  transition-duration: 60ms;
+}
+
+.axo-action:disabled, main .nav-item.border:disabled, .side-panel button.rounded.border:disabled {
+  background: var(--muted);
+  color: var(--muted-foreground);
+  box-shadow: none;
+  cursor: not-allowed;
+  opacity: 1;
+}
+
+/* While a page is being read the action itself shows the teal scan. */
+.axo-action[data-busy], .side-panel button.rounded.border[data-busy] {
+  position: relative;
+  overflow: hidden;
+  background: var(--ink-soft);
+  color: #fff;
+}
+
+.axo-action[data-busy]::after, .side-panel button.rounded.border[data-busy]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, rgb(0 184 173 / 55%), transparent);
+  translate: -100% 0;
+  animation: sweep-x 1.4s var(--ease) infinite;
+}
+
+.action-icon {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+
+/* ———————————————————————————————— Surfaces ———————————————————————————————— */
+
+.widget {
+  padding: clamp(14px, 1.5vw, 20px);
+  border: 1px solid var(--border);
+  border-radius: calc(var(--radius) + 6px);
+  background: var(--card);
+  box-shadow: var(--lift-1);
+}
+
+.screen-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 16px;
+}
+
+.screen-header h1 {
+  margin-inline-end: auto;
+  font-size: clamp(24px, 2.4vw, 32px);
+  font-weight: 800;
+  line-height: 1.05;
+}
+
+.screen-header .screen-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding-inline: 14px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--card);
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 500;
+  transition: border-color 150ms, background-color 150ms;
+}
+
+.screen-header .screen-link:hover {
+  border-color: var(--signal);
+  color: var(--signal);
+}
+
+.screen-subject {
+  color: var(--muted-foreground);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+/* Small inline state of the Data Bridge, with a dot that pulses only while connected. */
+.bridge-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted-foreground);
+  font-size: 12.5px;
+}
+
+.bridge-state::before {
+  content: "";
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #a4a9c2;
+}
+
+.bridge-state[data-state="Connected"]::before {
+  background: var(--ok);
+  animation: live 2.4s ease-out infinite;
+}
+
+.bridge-state[data-state="Update required"]::before {
+  background: var(--warn);
+}
+
+/* ———————————————————————————————— Dashboard ———————————————————————————————— */
 
 .app-shell:has(> .main-content > .dashboard) {
   block-size: 100dvh;
@@ -170,38 +610,130 @@ button:focus-visible, a:focus-visible {
 
 .dashboard-top {
   display: grid;
-  grid-template-columns: minmax(200px, 1fr) minmax(0, 2fr);
+  grid-template-columns: minmax(220px, 1fr) minmax(0, 2fr);
   gap: var(--gap);
+}
+
+/* AXO Office: the one dark surface, the instrument's own status. */
+.dashboard .dashboard-office {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: space-between;
+  gap: 8px;
+  overflow: hidden;
+  padding-inline-end: 84px;
+  border-color: transparent;
+  background:
+    radial-gradient(160px 160px at calc(100% - 40px) 50%, rgb(91 61 245 / 55%), transparent 70%),
+    radial-gradient(120px 120px at calc(100% - 20px) 10%, rgb(0 184 173 / 35%), transparent 70%),
+    var(--ink);
+  color: #fff;
+  box-shadow: var(--lift-2);
+}
+
+.dashboard .dashboard-office h2 {
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.dashboard .dashboard-office .dashboard-detail {
+  color: rgb(255 255 255 / 72%);
+}
+
+.dashboard .dashboard-office .bridge-state {
+  color: rgb(255 255 255 / 80%);
+}
+
+.dashboard .dashboard-office .nav-item {
+  min-height: 30px;
+  padding-inline: 12px;
+  border: 1px solid rgb(255 255 255 / 18%);
+  border-radius: 999px;
+  background: rgb(255 255 255 / 8%);
+  color: #fff;
+  font-size: 13px;
+}
+
+.dashboard .dashboard-office .nav-item:hover {
+  background: #fff;
+  color: var(--ink);
 }
 
 .office-mascot {
   position: absolute;
-  inset-inline-end: 12px;
+  inset-inline-end: 16px;
   inset-block-start: 50%;
   translate: 0 -50%;
-  width: 52px;
-  height: 52px;
+  width: 56px;
+  height: 56px;
+  color: #fff;
+  animation: float 6s ease-in-out infinite;
+}
+
+.office-mascot .eye {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: blink 5.5s infinite;
+}
+
+/* Global Search: the biggest input on the screen, because finding is the most common start. */
+.dashboard-global-search {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: center;
+  gap: 4px;
+}
+
+.dashboard-global-search h2 {
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.dashboard-global-search form {
+  position: relative;
+}
+
+.dashboard-global-search input[type=search] {
+  min-height: 44px;
+  padding-inline: 40px 12px;
+  border-radius: 999px;
+  background: var(--paper) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23646a8a' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='m20 20-3.5-3.5'/%3E%3C/svg%3E") no-repeat 14px center;
+  font-size: 15px;
+}
+
+.dashboard-global-search input[type=search]:focus-visible {
+  background-color: var(--card);
+}
+
+.dashboard-global-search button[type=submit] {
+  min-height: 44px;
+  padding-inline: 20px;
+  border-radius: 999px;
+  background: var(--ink);
+  color: #fff;
+  font-weight: 600;
+}
+
+.dashboard-global-search button[type=submit]:hover:enabled {
+  background: var(--signal);
+  color: #fff;
+}
+
+.dashboard-global-search button[type=submit]:disabled {
+  background: var(--muted);
+  color: var(--muted-foreground);
+  opacity: 1;
 }
 
 .dashboard-detail {
   margin-block-start: 6px;
   font-size: 13px;
-  color: #525252;
+  color: var(--muted-foreground);
 }
 
 .dashboard-edit-control {
-  inset-block-start: calc(-1 * clamp(16px, 3vh, 36px));
-}
-
-.widget-grid > .widget[data-move-source] {
-  outline: 1px dashed #737373;
-  outline-offset: -2px;
-}
-
-.widget-grid > .widget[data-drop-target] {
-  background: #f5f5f5;
-  outline: 2px solid #525252;
-  outline-offset: -2px;
+  z-index: 2;
+  inset-block-start: calc(-1 * clamp(16px, 3vh, 32px) + 2px);
 }
 
 .widget-grid {
@@ -209,6 +741,138 @@ button:focus-visible, a:focus-visible {
   grid-template-columns: repeat(3, minmax(0, 1fr));
   grid-template-rows: repeat(2, minmax(0, 1fr));
   gap: var(--gap);
+}
+
+/* Module cards: one icon tile in the module's colour, title, what it does, and its state. */
+.widget-grid > .widget {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  overflow: hidden;
+  /* No movement on hover: the grid is a drag target and must keep its geometry. */
+  transition: box-shadow 260ms var(--ease), border-color 200ms;
+}
+
+.widget-grid > .widget::after {
+  /* A faint lens arc that brightens when the card can be opened. */
+  content: "";
+  position: absolute;
+  inset-inline-end: -60px;
+  inset-block-end: -60px;
+  width: 160px;
+  height: 160px;
+  border: 1px solid color-mix(in oklab, var(--tone, var(--signal)) 18%, transparent);
+  border-radius: 50%;
+  box-shadow: 0 0 0 22px color-mix(in oklab, var(--tone, var(--signal)) 4%, transparent);
+  transition: scale 500ms var(--spring), opacity 300ms;
+  opacity: 0.6;
+  pointer-events: none;
+}
+
+.widget-grid > .widget:has(.widget-tool-button):hover {
+  border-color: color-mix(in oklab, var(--tone, var(--signal)) 35%, var(--border));
+  box-shadow: var(--lift-2);
+}
+
+.widget-grid > .widget:has(.widget-tool-button):hover::after {
+  scale: 1.25;
+  opacity: 1;
+}
+
+.widget-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.widget-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 11px;
+  background: color-mix(in oklab, var(--tone, var(--signal)) 12%, white);
+  color: var(--tone, var(--signal));
+  transition: rotate 400ms var(--spring), scale 400ms var(--spring);
+}
+
+.widget-icon svg {
+  width: 18px;
+  height: 18px;
+}
+
+.widget-grid > .widget:has(.widget-tool-button):hover .widget-icon {
+  rotate: -8deg;
+  scale: 1.08;
+}
+
+.widget-head h2 {
+  min-width: 0;
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+/* Modules that are not available yet stay quiet: dashed, without colour, never pretending. */
+.widget-grid > .widget[data-state="dormant"] {
+  border-style: dashed;
+  background: color-mix(in oklab, var(--card) 55%, transparent);
+  box-shadow: none;
+}
+
+.widget-grid > .widget[data-state="dormant"] .widget-icon {
+  background: var(--muted);
+  color: var(--muted-foreground);
+}
+
+.widget-grid > .widget[data-state="dormant"]::after {
+  opacity: 0.25;
+}
+
+.widget-grid > .widget[data-state="empty"] {
+  border-style: dashed;
+  background: transparent;
+  box-shadow: none;
+}
+
+.widget-grid > .widget[data-state="empty"] .widget-head h2 {
+  color: var(--muted-foreground);
+  font-weight: 500;
+}
+
+.widget-grid > .widget .dashboard-detail p.font-medium {
+  display: inline-block;
+  margin-block-start: 6px;
+  padding: 1px 9px;
+  border-radius: 999px;
+  background: var(--muted);
+  color: var(--muted-foreground);
+  font-size: 11.5px;
+}
+
+.widget-grid > .widget .nav-item.border {
+  align-self: flex-start;
+  margin-block-start: auto;
+  min-height: 32px;
+  font-size: 13px;
+}
+
+.widget-grid > .widget[data-move-source] {
+  outline: 2px dashed var(--signal);
+  outline-offset: -2px;
+}
+
+.widget-grid > .widget[data-drop-target] {
+  background: var(--signal-soft);
+  outline: 2px solid var(--signal);
+  outline-offset: -2px;
+}
+
+/* Editing: every card shows a signal ring once, without moving, so geometry stays put. */
+.dashboard[data-editing] .widget-grid > .widget {
+  animation: edit-ring 700ms var(--ease) both;
 }
 
 @media (max-width: 720px), (max-height: 520px) {
@@ -233,121 +897,710 @@ button:focus-visible, a:focus-visible {
   }
 }
 
-.widget {
-  padding: clamp(12px, 1.5vw, 20px);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--card);
+.widget-tool-button {
+  z-index: 1;
+  color: var(--muted-foreground);
+  transition: color 150ms, background-color 150ms, translate 300ms var(--spring);
 }
 
-.dashboard .dashboard-office {
-  padding-inline-end: 72px;
+/* The arrow opens the module, and so does the rest of its card (one link, larger target). */
+.widget-tool-button::after {
+  content: "";
+  position: absolute;
+  inset: 0;
 }
 
-.widget-tool-button:hover {
-  background: #f5f5f5;
-  color: #171717;
+.dashboard[data-editing] .widget-tool-button::after {
+  display: none;
+}
+
+.widget-tool-button:hover, .widget:hover .widget-tool-button {
+  background: var(--ink);
+  color: #fff;
+}
+
+.widget:hover .widget-tool-button svg {
+  translate: 1px -1px;
+  transition: translate 300ms var(--spring);
 }
 
 .qr-transparent {
-  background: repeating-conic-gradient(#eee 0% 25%, #fff 0% 50%) 0 0 / 16px 16px;
+  background: repeating-conic-gradient(#eceef6 0% 25%, #fff 0% 50%) 0 0 / 16px 16px;
 }
 
-.url-navigation {
-  position: relative;
-  display: flex;
-  align-items: center;
-  min-width: 0;
-  max-width: 36rem;
-  flex: 1;
+/* ———————————————————————————————— Tabs ———————————————————————————————— */
+
+[role="tablist"] {
+  gap: 2px;
 }
 
-.url-trigger {
-  display: flex;
-  align-items: center;
-  min-width: 0;
-  min-height: 36px;
-  padding-inline: 10px;
+main [role="tablist"] {
+  align-self: start;
+  width: fit-content;
+  max-width: 100%;
+  padding: 3px;
   border: 1px solid var(--border);
-  border-radius: var(--radius);
+  border-radius: 999px;
   background: var(--card);
-  font-size: 13px;
-  text-align: left;
-  cursor: pointer;
+  box-shadow: var(--lift-1);
 }
 
-.index-dot {
-  flex: 0 0 8px;
-  height: 8px;
-  margin-inline-start: 8px;
-  border-radius: 50%;
-  background: #737373;
+main [role="tablist"] [role="tab"] {
+  min-height: 30px;
+  padding-inline: 14px;
+  border-radius: 999px;
 }
 
-.index-dot[data-index-status^="noindex/"] {
-  background: #b91c1c;
+main [role="tablist"] [role="tab"][aria-selected="true"] {
+  background: var(--ink);
+  color: #fff;
 }
 
-.index-dot[data-index-status^="index/"] {
-  background: #15803d;
+main [role="tablist"] + [role="tabpanel"], main [role="tabpanel"] {
+  border-radius: calc(var(--radius) + 6px);
 }
 
-.url-trigger:hover {
-  background: var(--accent);
+/* ———————————————————————————————— Page Inspector ———————————————————————————————— */
+
+.inspector-layout {
+  display: grid;
+  align-items: start;
+  gap: 16px;
 }
 
-.url-label {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+@media (min-width: 640px) {
+  .inspector-layout {
+    grid-template-columns: 12rem minmax(0, 1fr);
+  }
 }
 
-.url-dialog {
-  width: min(440px, calc(100% - 32px));
-  margin: auto;
-  padding: 20px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--popover);
-}
-
-.url-dialog::backdrop {
-  background: rgb(0 0 0 / 25%);
-}
-
-.url-dialog h2 {
-  margin-bottom: 16px;
-  font-weight: 650;
-}
-
-.url-dialog label,
-.url-dialog input {
-  display: block;
-  width: 100%;
-  font-size: 14px;
-}
-
-.url-dialog input {
-  margin-block: 4px 8px;
-  padding: 8px 10px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-}
-
-.url-dialog-actions {
+.inspector-nav {
+  position: sticky;
+  inset-block-start: 12px;
   display: flex;
-  justify-content: flex-end;
-  gap: 8px;
-  margin-top: 16px;
+  flex-wrap: wrap;
+  gap: 2px;
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: calc(var(--radius) + 6px);
+  background: var(--card);
+  box-shadow: var(--lift-1);
 }
 
-.url-submit {
-  border: 1px solid var(--border);
+@media (min-width: 640px) {
+  .inspector-nav {
+    flex-direction: column;
+  }
 }
+
+.inspector-nav .nav-item {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 10px;
+  min-height: 34px;
+  color: var(--ink);
+}
+
+.inspector-nav .nav-item svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  color: var(--muted-foreground);
+  transition: color 150ms;
+}
+
+.inspector-nav .nav-item[aria-current="page"] {
+  background: var(--signal-soft);
+  color: var(--signal);
+  font-weight: 600;
+}
+
+.inspector-nav .nav-item[aria-current="page"] svg {
+  color: var(--signal);
+}
+
+.inspector-article {
+  animation: screen-in 300ms var(--ease) both;
+}
+
+.inspector-article > h2 {
+  font-size: 22px;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+}
+
+.evidence-meta {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--paper);
+  color: var(--muted-foreground);
+  font-size: 12.5px;
+}
+
+.inspector-article h3, .inspector-article :where(strong, .font-semibold) {
+  color: var(--ink);
+}
+
+.inspector-article :where(ul) {
+  display: grid;
+  gap: 4px;
+}
+
+.inspector-article details {
+  border-radius: calc(var(--radius) - 2px);
+}
+
+.inspector-article :where(table) {
+  font-size: 13px;
+}
+
+.inspector-article :where(th) {
+  color: var(--muted-foreground);
+  font-weight: 500;
+}
+
+.overview-title {
+  font-family: var(--font-heading);
+  font-size: clamp(18px, 1.8vw, 24px);
+  font-weight: 750;
+  letter-spacing: -0.025em;
+  line-height: 1.2;
+}
+
+.overview-url {
+  color: var(--muted-foreground);
+  font-size: 13px;
+}
+
+/* Overview counts: three doors into the evidence, revealed once with a short stagger. */
+.overview-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 10px;
+}
+
+.overview-stat {
+  position: relative;
+  display: grid;
+  justify-items: start;
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: linear-gradient(180deg, var(--card), var(--paper));
+  font-weight: 600;
+  text-align: start;
+  animation: rise 520ms var(--ease) both;
+  transition: border-color 150ms, translate 260ms var(--spring), box-shadow 260ms;
+}
+
+.overview-stat:nth-child(2) { animation-delay: 70ms; }
+.overview-stat:nth-child(3) { animation-delay: 140ms; }
+
+.overview-stat svg {
+  width: 20px;
+  height: 20px;
+  color: var(--signal);
+}
+
+.overview-stat:hover {
+  translate: 0 -2px;
+  border-color: var(--signal);
+  box-shadow: var(--lift-2);
+}
+
+/* ———————————————————————————————— The scan ———————————————————————————————— */
+
+/*
+ * Shown only while AXO is really reading a page (Bridge request in flight) or has nothing yet.
+ * The page outline is abstract; the host name is real; nothing claims a step that is not happening.
+ */
+.scan-stage {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 168px) minmax(0, 1fr);
+  align-items: center;
+  gap: clamp(16px, 3vw, 36px);
+  max-width: 44rem;
+  padding: clamp(18px, 2.5vw, 28px);
+  border: 1px solid var(--border);
+  border-radius: calc(var(--radius) + 6px);
+  background: var(--card);
+  box-shadow: var(--lift-1);
+}
+
+@media (max-width: 520px) {
+  .scan-stage {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.scan-page {
+  position: relative;
+  display: grid;
+  gap: 7px;
+  align-content: start;
+  aspect-ratio: 4 / 5;
+  padding: 14px 12px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--card);
+  box-shadow: var(--lift-2);
+}
+
+.scan-page i {
+  display: block;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--muted);
+}
+
+.scan-page i:nth-child(1) { width: 40%; height: 5px; }
+.scan-page i:nth-child(2) { width: 85%; height: 10px; background: var(--secondary); }
+.scan-page i:nth-child(3) { width: 100%; height: 38px; border-radius: 6px; }
+.scan-page i:nth-child(4) { width: 92%; }
+.scan-page i:nth-child(5) { width: 70%; }
+.scan-page i:nth-child(6) { width: 100%; height: 26px; border-radius: 6px; }
+.scan-page i:nth-child(7) { width: 60%; }
+
+.scan-stage[data-live] .scan-page i {
+  animation: shimmer 1.6s ease-in-out infinite;
+}
+
+.scan-stage[data-live] .scan-page i:nth-child(odd) { animation-delay: 160ms; }
+
+.scan-beam {
+  position: absolute;
+  inset-inline: 0;
+  inset-block-start: 0;
+  height: 36%;
+  background: linear-gradient(180deg, transparent, rgb(0 184 173 / 22%) 70%, rgb(0 184 173 / 85%) 100%);
+  border-block-end: 2px solid var(--scan);
+  translate: 0 -100%;
+  opacity: 0;
+}
+
+.scan-stage[data-live] .scan-beam {
+  opacity: 1;
+  animation: sweep-y 1.8s var(--ease) infinite;
+}
+
+.scan-page::after {
+  /* Lens reticle over the page. */
+  content: "";
+  position: absolute;
+  inset-inline-end: 10px;
+  inset-block-end: 10px;
+  width: 34px;
+  height: 34px;
+  border: 2px solid var(--signal);
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 5px var(--card), inset 0 0 0 7px var(--signal-soft);
+  opacity: 0.85;
+}
+
+.scan-stage[data-live] .scan-page::after {
+  border-color: var(--scan);
+  animation: lens 2.4s var(--ease) infinite;
+}
+
+.scan-copy {
+  display: grid;
+  gap: 10px;
+  justify-items: start;
+}
+
+.scan-copy h2 {
+  font-size: clamp(20px, 2vw, 26px);
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  line-height: 1.15;
+}
+
+.scan-copy p {
+  max-width: 46ch;
+  color: var(--muted-foreground);
+}
+
+.scan-host {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 10px 3px 8px;
+  border-radius: 999px;
+  background: var(--scan-soft);
+  color: #00756e;
+  font-size: 12.5px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.scan-stage:not([data-live]) .scan-host {
+  background: var(--signal-soft);
+  color: var(--signal);
+}
+
+.scan-host::before {
+  content: "";
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.scan-stage[data-live] .scan-host::before {
+  animation: live-scan 1.4s ease-out infinite;
+}
+
+/* Results replace the scan with a brief teal wash at the top of the evidence. */
+.scan-wash {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: linear-gradient(180deg, rgb(0 184 173 / 16%), transparent 40%);
+  animation: wash 900ms var(--ease) both;
+  pointer-events: none;
+}
+
+/* ———————————————————————————————— Preflight ———————————————————————————————— */
+
+.preflight-controls {
+  font-size: 13.5px;
+}
+
+.preflight-controls > label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted-foreground);
+}
+
+.preflight-controls fieldset {
+  padding-block-start: 10px;
+  border-block-start: 1px solid var(--border);
+}
+
+.preflight-controls fieldset label {
+  display: grid;
+  gap: 4px;
+}
+
+.preflight-controls legend {
+  font-weight: 600;
+}
+
+/* Score bar: the share of each result across all checks, so the balance reads at a glance. */
+.preflight-meter {
+  display: flex;
+  gap: 3px;
+  height: 10px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--muted);
+}
+
+.preflight-meter span {
+  flex: var(--share) 1 0;
+  min-width: 0;
+  transform-origin: left;
+  animation: grow 700ms var(--ease) both;
+}
+
+.preflight-meter span:nth-child(2) { animation-delay: 80ms; }
+.preflight-meter span:nth-child(3) { animation-delay: 160ms; }
+.preflight-meter span:nth-child(4) { animation-delay: 240ms; }
+
+.preflight-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.status-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 3px 11px 3px 9px;
+  border-radius: 999px;
+  background: var(--tone-soft, var(--muted));
+  color: var(--tone, var(--muted-foreground));
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.status-chip::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+[data-status] {
+  --tone: var(--muted-foreground);
+  --tone-soft: var(--muted);
+}
+
+[data-status="V pořádku"] {
+  --tone: var(--ok);
+  --tone-soft: var(--ok-soft);
+}
+
+[data-status="Varování"] {
+  --tone: var(--warn);
+  --tone-soft: var(--warn-soft);
+}
+
+[data-status="Chyba"] {
+  --tone: var(--bad);
+  --tone-soft: var(--bad-soft);
+}
+
+.preflight-meter span[data-status] {
+  background: var(--tone);
+}
+
+.finding-group {
+  padding: 0;
+  overflow: hidden;
+}
+
+.finding-group > summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 18px;
+  font-family: var(--font-heading);
+  font-size: 15px;
+  list-style: none;
+}
+
+.finding-group > summary::-webkit-details-marker {
+  display: none;
+}
+
+.finding-group > summary::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-block-end: 2px solid var(--muted-foreground);
+  border-inline-end: 2px solid var(--muted-foreground);
+  rotate: -45deg;
+  transition: rotate 250ms var(--spring);
+}
+
+.finding-group[open] > summary::before {
+  rotate: 45deg;
+}
+
+.finding-group > ul {
+  padding: 0 18px 16px;
+}
+
+.finding {
+  position: relative;
+  display: grid;
+  gap: 2px;
+  padding: 10px 0 10px 16px;
+  border-block-start: 1px solid var(--border);
+  color: var(--muted-foreground);
+}
+
+.finding::before {
+  content: "";
+  position: absolute;
+  inset-block: 12px;
+  inset-inline-start: 0;
+  width: 3px;
+  border-radius: 3px;
+  background: var(--tone);
+}
+
+.finding strong {
+  color: var(--ink);
+}
+
+.finding-group[open] .finding {
+  animation: rise 360ms var(--ease) both;
+}
+
+/* ———————————————————————————————— Side Panel ———————————————————————————————— */
+
+.side-panel {
+  min-height: 100dvh;
+}
+
+.side-panel > h1 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 18px;
+  font-weight: 800;
+}
+
+.side-panel > h1::before {
+  content: "";
+  width: 22px;
+  height: 22px;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='15' fill='%23161a33'/%3E%3Ccircle cx='16' cy='16' r='9' fill='none' stroke='%235b3df5' stroke-width='3'/%3E%3Ccircle cx='16' cy='16' r='3.5' fill='%2300b8ad'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+
+.side-panel > a.underline {
+  display: inline-flex;
+  padding: 3px 12px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--card);
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.side-panel > a.underline:hover {
+  border-color: var(--signal);
+  color: var(--signal);
+}
+
+.side-panel details > summary {
+  font-weight: 600;
+}
+
+/* ———————————————————————————————— Quick Tools Dock ———————————————————————————————— */
+
+.dock {
+  position: fixed;
+  z-index: 20;
+  inset-block-end: 12px;
+  inset-inline-start: 50%;
+  translate: -50% 0;
+  max-width: calc(100vw - 16px);
+  animation: dock-in 600ms var(--spring) 120ms both;
+}
+
+.dock-list {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  height: calc(var(--dock-size) + 16px);
+  padding: 8px 10px;
+  border: 1px solid rgb(255 255 255 / 10%);
+  border-radius: calc(var(--radius) + 12px);
+  background: color-mix(in oklab, var(--ink) 92%, transparent);
+  box-shadow: 0 18px 40px -16px rgb(22 26 51 / 55%), inset 0 1px 0 rgb(255 255 255 / 8%);
+  backdrop-filter: blur(14px) saturate(1.4);
+}
+
+.dock-item {
+  --size: calc(var(--dock-size) * var(--dock-scale, 1));
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: var(--size);
+  height: var(--size);
+  border-radius: 14px;
+  background: rgb(255 255 255 / 8%);
+  color: rgb(255 255 255 / 86%);
+  transition: width 180ms var(--spring), height 180ms var(--spring), background-color 150ms, color 150ms;
+}
+
+.dock-item svg {
+  width: 46%;
+  height: 46%;
+}
+
+.dock-item:hover {
+  background: rgb(255 255 255 / 16%);
+  color: #fff;
+}
+
+.dock-item:focus-visible {
+  --dock-scale: 1.15;
+  outline-color: #fff;
+  outline-offset: 2px;
+}
+
+.dock-item[aria-current="page"] {
+  background: var(--signal);
+  color: #fff;
+  box-shadow: 0 6px 16px -6px rgb(91 61 245 / 90%);
+}
+
+/* A dot under the open tool, like an app that is running. */
+.dock-item[aria-current="page"]::after {
+  content: "";
+  position: absolute;
+  inset-block-end: -6px;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--scan);
+}
+
+.dock-item[data-launch] svg {
+  animation: launch 520ms var(--spring);
+}
+
+.dock-tooltip {
+  position: absolute;
+  inset-block-end: calc(100% + 10px);
+  inset-inline-start: 50%;
+  translate: -50% 4px;
+  padding: 4px 9px;
+  border-radius: 8px;
+  background: var(--ink);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  box-shadow: var(--lift-2);
+  pointer-events: none;
+  visibility: hidden;
+  opacity: 0;
+  transition: opacity 120ms, translate 160ms var(--spring), visibility 120ms;
+}
+
+.dock-item:hover .dock-tooltip, .dock-item:focus-visible .dock-tooltip {
+  visibility: visible;
+  opacity: 1;
+  translate: -50% 0;
+}
+
+@media (max-width: 480px), (max-height: 520px) {
+  :root {
+    /* Leave room for all six tools and their magnified neighbours. */
+    --dock-size: clamp(30px, 12vw - 5px, 38px);
+  }
+
+  .dock-list {
+    gap: 6px;
+  }
+}
+
+@media (max-width: 420px) {
+  .dock-slot:first-child .dock-tooltip {
+    inset-inline-start: 0;
+    translate: 0;
+  }
+}
+
+/* ———————————————————————————————— Responsive header ———————————————————————————————— */
 
 @media (max-width: 860px) {
   /* The AXO logo opens the Dashboard, so narrow headers leave room for the other sections. */
   .app-header .main-nav .nav-dashboard {
+    display: none;
+  }
+}
+
+@media (max-width: 640px) {
+  .brand-word {
     display: none;
   }
 }
@@ -396,110 +1649,409 @@ button:focus-visible, a:focus-visible {
   }
 }
 
-/* Quick Tools Dock (#68): floating, icon-only, magnifies icons near the pointer. */
-.dock {
-  position: fixed;
-  z-index: 20;
-  inset-block-end: 12px;
-  inset-inline-start: 50%;
-  translate: -50% 0;
-  max-width: calc(100vw - 16px);
+/* ———————————————————————————————— Motion ———————————————————————————————— */
+
+/* Entrances only fade, so nothing a person (or a test) points at moves under the pointer. */
+@keyframes screen-in {
+  from { opacity: 0; }
 }
 
-.dock-list {
-  display: flex;
-  align-items: flex-end;
-  gap: 8px;
-  height: calc(var(--dock-size) + 16px);
-  padding: 8px 10px;
-  border: 1px solid var(--border);
-  border-radius: calc(var(--radius) + 10px);
-  background: color-mix(in oklab, var(--card) 88%, transparent);
-  box-shadow: 0 8px 24px rgb(0 0 0 / 8%), 0 1px 2px rgb(0 0 0 / 6%);
-  backdrop-filter: blur(12px);
+@keyframes pop-in {
+  from { opacity: 0; }
 }
 
-.dock-item {
-  --size: calc(var(--dock-size) * var(--dock-scale, 1));
-  position: relative;
-  display: grid;
-  place-items: center;
-  width: var(--size);
-  height: var(--size);
-  border-radius: 999px;
-  background: var(--muted);
-  color: var(--accent-foreground);
-  transition: width 180ms cubic-bezier(0.34, 1.56, 0.64, 1), height 180ms cubic-bezier(0.34, 1.56, 0.64, 1),
-    background-color 150ms;
+@keyframes rise {
+  from { opacity: 0; }
 }
 
-.dock-item svg {
-  width: 46%;
-  height: 46%;
+@keyframes grow {
+  from { scale: 0 1; }
 }
 
-.dock-item:hover {
-  background: var(--secondary);
+@keyframes dock-in {
+  from { opacity: 0; }
 }
 
-.dock-item:focus-visible {
-  --dock-scale: 1.15;
-  outline-offset: 2px;
+@keyframes launch {
+  40% { translate: 0 -5px; scale: 1.12; }
 }
 
-.dock-item[aria-current="page"] {
-  background: var(--primary);
-  color: var(--primary-foreground);
+@keyframes float {
+  50% { translate: 0 calc(-50% - 4px); }
 }
 
-.dock-tooltip {
-  position: absolute;
-  inset-block-end: calc(100% + 8px);
-  inset-inline-start: 50%;
-  translate: -50% 4px;
-  padding: 3px 8px;
-  border-radius: calc(var(--radius) - 4px);
-  background: var(--foreground);
-  color: var(--background);
-  font-size: 12px;
-  font-weight: 500;
-  white-space: nowrap;
-  pointer-events: none;
-  visibility: hidden;
-  opacity: 0;
-  transition: opacity 120ms, translate 120ms, visibility 120ms;
+@keyframes blink {
+  0%, 92%, 100% { scale: 1 1; }
+  95% { scale: 1 0.1; }
 }
 
-.dock-item:hover .dock-tooltip, .dock-item:focus-visible .dock-tooltip {
-  visibility: visible;
-  opacity: 1;
-  translate: -50% 0;
+@keyframes edit-ring {
+  from { box-shadow: 0 0 0 0 rgb(91 61 245 / 45%); }
+  to { box-shadow: 0 0 0 6px rgb(91 61 245 / 0%); }
 }
 
-@media (max-width: 480px), (max-height: 520px) {
-  :root {
-    /* Leave room for all six tools and their magnified neighbours. */
-    --dock-size: clamp(30px, 12vw - 5px, 38px);
-  }
-
-  .dock-list {
-    gap: 6px;
-  }
+@keyframes live {
+  0% { box-shadow: 0 0 0 0 rgb(18 161 80 / 55%); }
+  100% { box-shadow: 0 0 0 8px rgb(18 161 80 / 0%); }
 }
 
-@media (max-width: 420px) {
-  .dock-slot:first-child .dock-tooltip {
-    inset-inline-start: 0;
-    translate: 0;
-  }
+@keyframes live-scan {
+  0% { box-shadow: 0 0 0 0 rgb(0 184 173 / 60%); }
+  100% { box-shadow: 0 0 0 8px rgb(0 184 173 / 0%); }
+}
+
+@keyframes sweep-y {
+  0% { translate: 0 -100%; }
+  100% { translate: 0 290%; }
+}
+
+@keyframes sweep-x {
+  to { translate: 100% 0; }
+}
+
+@keyframes shimmer {
+  50% { opacity: 0.45; }
+}
+
+@keyframes lens {
+  0%, 100% { translate: 0 0; }
+  25% { translate: -70px -90px; }
+  50% { translate: -40px -40px; }
+  75% { translate: -10px -110px; }
+}
+
+@keyframes wash {
+  from { opacity: 1; }
+  to { opacity: 0; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .dock-item, .dock-tooltip {
-    transition: none;
+  *, *::before, *::after {
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+    animation-delay: 0ms !important;
+    transition-duration: 1ms !important;
   }
 
   .dock-item:focus-visible {
     --dock-scale: 1;
   }
+
+  /* The scan still says it is working, without movement. */
+  .scan-stage[data-live] .scan-beam {
+    translate: 0 80%;
+  }
+}
+
+/* Widget catalogue in Dashboard editing. */
+.catalog-option {
+  display: flex;
+  justify-content: flex-start;
+  gap: 10px;
+  color: var(--ink);
+}
+
+.catalog-option[aria-pressed="true"] {
+  background: var(--signal-soft);
+  color: var(--signal);
+  font-weight: 600;
+}
+
+.workspace-empty {
+  display: grid;
+  justify-items: start;
+  gap: 12px;
+  max-width: 34rem;
+  padding: 28px;
+  border: 1px dashed var(--input);
+  border-radius: calc(var(--radius) + 6px);
+  color: var(--muted-foreground);
+}
+
+.workspace-empty svg {
+  color: var(--signal);
+}
+
+.access-notice {
+  padding: 12px 14px;
+  border-radius: var(--radius);
+  background: var(--warn-soft);
+  color: #6b4a00;
+}
+
+.scan-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: #00756e;
+}
+
+.scan-inline::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--scan);
+  animation: live-scan 1.4s ease-out infinite;
+}
+
+/*
+ * Tool screens keep their markup; their neutral utility buttons take the Lens look here so every
+ * screen speaks one language: ink pill = start work, outlined pill = secondary, dashed = drop zone.
+ */
+:where(main, dialog, .side-panel) :is(button.rounded.border, button.border-neutral-300, a.rounded.border, label.rounded.border) {
+  border-color: var(--input);
+  border-radius: 999px;
+  background-color: var(--card);
+  color: var(--ink);
+  font-weight: 500;
+  transition: border-color 150ms, background-color 150ms, color 150ms, translate 200ms var(--spring);
+}
+
+:where(main, dialog, .side-panel) :is(button.rounded.border, button.border-neutral-300, a.rounded.border, label.rounded.border):hover:not(:disabled) {
+  border-color: var(--signal);
+  background-color: var(--card);
+  color: var(--signal);
+}
+
+:where(main, dialog) :is(button.rounded.border, button.border-neutral-300)[aria-pressed="true"] {
+  border-color: var(--ink);
+  background-color: var(--ink);
+  color: #fff;
+}
+
+:where(main, dialog) button.bg-neutral-900 {
+  border-radius: 999px;
+  background-color: var(--ink);
+  font-weight: 600;
+  box-shadow: 0 8px 18px -10px rgb(22 26 51 / 70%);
+  transition: background-color 150ms, translate 200ms var(--spring);
+}
+
+:where(main, dialog) button.bg-neutral-900:hover:not(:disabled) {
+  background-color: var(--signal);
+  translate: 0 -1px;
+}
+
+:where(main, dialog) button.bg-neutral-900:disabled {
+  background-color: var(--muted);
+  color: var(--muted-foreground);
+  box-shadow: none;
+  opacity: 1;
+}
+
+main .border-dashed {
+  border-color: color-mix(in oklab, var(--signal) 30%, var(--input));
+  border-radius: calc(var(--radius) + 2px);
+  background-color: color-mix(in oklab, var(--signal-soft) 35%, transparent);
+  transition: border-color 200ms, background-color 200ms;
+}
+
+main .border-dashed:hover {
+  border-color: var(--signal);
+}
+
+main :is(.rounded-lg.border.border-neutral-200) {
+  border-color: var(--border);
+  border-radius: calc(var(--radius) + 2px);
+}
+
+main :is(.text-neutral-600, .text-neutral-500) {
+  color: var(--muted-foreground);
+}
+
+/* Web Brain: share of known URLs already read into the local index. */
+.index-meter {
+  display: block;
+  height: 6px;
+  margin-block-start: 8px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--muted);
+}
+
+.index-meter > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, var(--signal), var(--scan));
+  transform-origin: left;
+  animation: grow 900ms var(--ease) both;
+}
+
+.overview-stat > span {
+  display: flex;
+  width: 100%;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--muted-foreground);
+  font-size: 13px;
+}
+
+.stat-sep {
+  font-size: 0;
+}
+
+.stat-value {
+  display: inline-block;
+  color: var(--ink);
+  font-family: var(--font-heading);
+  font-size: 30px;
+  font-weight: 800;
+  letter-spacing: -0.04em;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+/* One dot per check in a Preflight group, in result colour. */
+.finding-dots {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-inline-start: auto;
+}
+
+.finding-dots > span {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--tone);
+}
+
+/* The page AXO is pointed at, so the Dashboard starts from the current context. */
+.office-page {
+  overflow: hidden;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Small or short windows: the same Dashboard, tighter, so both rows of modules stay in reach. */
+@media (max-width: 720px), (max-height: 520px) {
+  .dashboard .widget {
+    padding: 10px 14px;
+  }
+
+  .widget-grid > .widget {
+    gap: 2px;
+  }
+
+  .widget-grid .widget-tool-button {
+    width: 26px;
+    height: 26px;
+  }
+
+  .widget-head {
+    gap: 8px;
+  }
+
+  .widget-icon {
+    width: 26px;
+    height: 26px;
+    border-radius: 8px;
+  }
+
+  .widget-icon svg {
+    width: 15px;
+    height: 15px;
+  }
+
+  .widget-head h2, .dashboard-global-search h2, .dashboard .dashboard-office h2 {
+    font-size: 14px;
+  }
+
+  .dashboard .dashboard-detail {
+    margin-block-start: 2px;
+    font-size: 12.5px;
+    line-height: 1.4;
+  }
+
+  .widget-grid > .widget .dashboard-detail p.font-medium {
+    margin-block-start: 3px;
+  }
+
+  .dashboard-global-search input[type=search], .dashboard-global-search button[type=submit] {
+    min-height: 36px;
+  }
+
+  .dashboard-global-search form {
+    margin-block-start: 4px;
+  }
+
+  .office-mascot {
+    width: 44px;
+    height: 44px;
+  }
+
+  /* The launch button says enough where space is short. */
+  .widget-grid .widget-about {
+    display: none;
+  }
+
+  .widget-grid > .widget .nav-item.border {
+    min-height: 30px;
+  }
+
+  .dashboard .dashboard-office {
+    gap: 4px;
+  }
+}
+
+/* Text actions (Ukázat, Kopírovat, links to detail): signal colour, underline only on hover. */
+:where(main, .side-panel) :is(a, button).underline {
+  color: var(--signal);
+  font-weight: 500;
+  text-decoration-color: transparent;
+  text-underline-offset: 3px;
+  transition: text-decoration-color 150ms, color 150ms;
+}
+
+:where(main, .side-panel) :is(a, button).underline:hover {
+  text-decoration-color: currentColor;
+}
+
+/* Evidence disclosures read as quiet secondary controls with a turning chevron. */
+.inspector-article details > summary, .side-panel details > summary {
+  width: fit-content;
+  list-style: none;
+  color: var(--muted-foreground);
+  font-size: 13px;
+}
+
+.inspector-article details > summary::-webkit-details-marker, .side-panel details > summary::-webkit-details-marker {
+  display: none;
+}
+
+.inspector-article details > summary::before, .side-panel details > summary::before {
+  content: "";
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-inline-end: 8px;
+  border-block-end: 1.5px solid currentColor;
+  border-inline-end: 1.5px solid currentColor;
+  rotate: -45deg;
+  translate: 0 -1px;
+  transition: rotate 220ms var(--spring);
+}
+
+.inspector-article details[open] > summary::before, .side-panel details[open] > summary::before {
+  rotate: 45deg;
+}
+
+.inspector-article details > summary:hover, .side-panel details > summary:hover {
+  color: var(--signal);
+}
+
+.side-panel details > summary {
+  color: var(--ink);
+  font-size: 14px;
+}
+
+.inspector-article :where(pre, code) {
+  border-radius: 8px;
+  background: var(--paper);
 }
