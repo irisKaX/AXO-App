@@ -359,7 +359,8 @@ async function checkDashboard(app) {
         scrollHeight: document.documentElement.scrollHeight,
         scrollWidth: document.documentElement.scrollWidth,
         clientWidth: document.documentElement.clientWidth,
-        quickBottom: dashboard.querySelector('.dashboard-quick-tools').getBoundingClientRect().bottom,
+        dockTop: document.querySelector('nav.dock').getBoundingClientRect().top,
+        dockBottom: document.querySelector('nav.dock').getBoundingClientRect().bottom,
         cards: [...dashboard.querySelectorAll('.widget-grid .widget')].map(card => {
           const { bottom, top, height } = card.getBoundingClientRect()
           return {
@@ -369,7 +370,9 @@ async function checkDashboard(app) {
             top, bottom, height,
           }
         }),
-        quickLinks: [...dashboard.querySelectorAll('nav[aria-label="Quick Tools"] a')].map(link => link.hash),
+        quickLinks: [...document.querySelectorAll('nav[aria-label="Quick Tools"] a')].map(link => link.hash),
+        dockLabels: [...document.querySelectorAll('nav[aria-label="Quick Tools"] a')].map(link => [link.getAttribute('aria-label'), link.innerText.trim()]),
+        quickPanels: document.querySelectorAll('nav[aria-label="Quick Tools"]').length,
         office: dashboard.querySelector('.dashboard-office h2').textContent,
       }
     })()`)
@@ -382,21 +385,24 @@ async function checkDashboard(app) {
     assert(!layout.cards[5].unavailable && layout.cards[5].links === 1)
     assert.deepEqual(layout.quickLinks, [
       '#/tools/images/converter', '#/tools/images/screenshot',
-      '#/tools/images/editor', '#/tools/qr', '#/tools/search', '#/tools/color-picker',
+      '#/tools/images/editor', '#/tools/qr', '#/tools/color-picker',
     ])
+    assert.equal(layout.quickPanels, 1, 'The dock is the only Quick Tools navigation')
+    assert.deepEqual(layout.dockLabels.map(([label]) => label), ['Konvertor WebP', 'Screenshot', 'Edit', 'QR generátor', 'Kapátko'])
+    assert(layout.dockLabels.every(([, text]) => !text), 'The dock shows icons without permanent labels')
+    assert(layout.dockBottom <= height, 'The dock is inside the viewport')
     assert(layout.cards.every(card => card.height > 70))
     assert.equal(layout.scrollWidth, layout.clientWidth, "Dashboard has no horizontal scroll")
     if (width > 720) {
       assert.equal(layout.scrollHeight, height, `Dashboard has no vertical scroll at ${width} × ${height}`)
-      assert(layout.cards.every(card => card.bottom < layout.quickBottom))
-      assert(layout.quickBottom < height, 'Quick Tools are visible without scrolling')
+      assert(layout.cards.every(card => card.bottom < layout.dockTop), 'The dock does not cover Dashboard widgets')
       await evaluate(app, `document.querySelector('[aria-label="Upravit dashboard"]').click()`)
       assert.equal(await evaluate(app, 'document.documentElement.scrollHeight'), height, 'Editing adds no scroll')
       await evaluate(app, `document.querySelector('[aria-label="Uložit rozložení"]').click(); localStorage.removeItem("axo.dashboard.layout.v2")`)
     }
   }
   await setViewport(app)
-  await evaluate(app, `document.querySelector('.dashboard-quick-tools a[href="#/tools/qr"]').click()`)
+  await evaluate(app, `document.querySelector('nav.dock a[href="#/tools/qr"]').click()`)
   await until(() => evaluate(app, `Boolean(document.querySelector('main section[aria-label="QR generátor"]:not([hidden])'))`), 'Quick Tools opens QR')
   await evaluate(app, `document.querySelector('header a[href="#/dashboard"]').click()`)
   await until(() => evaluate(app, 'Boolean(document.querySelector("main > .dashboard"))'), 'return from Quick Tools')

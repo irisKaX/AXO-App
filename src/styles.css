@@ -1,34 +1,76 @@
 @import "tailwindcss";
+@import "./theme.css";
 
 :root {
-  font-family: system-ui, sans-serif;
-  color: #171717;
-  background: #f7f7f7;
+  font-family: var(--font-sans);
+  color: var(--foreground);
+  background: var(--canvas);
   --gutter: clamp(16px, 3vw, 48px);
   --gap: clamp(12px, 2vh, 20px);
-  --border: #dedede;
-  --radius: 8px;
+}
+
+h1, h2, .brand {
+  font-family: var(--font-heading);
 }
 
 .app-shell {
   display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
   grid-template-rows: auto 1fr;
   min-height: 100dvh;
 }
 
+/* App Shell (Finexy layout): logo left, floating main navigation, system actions right. */
 .app-header {
+  grid-column: 1 / -1;
   min-height: 60px;
   min-width: 0;
   padding-inline: var(--gutter);
   gap: clamp(12px, 3vw, 40px);
-  background: #fff;
-  border-bottom: 1px solid var(--border);
+}
+
+/* Left rail reserved for the future Workspace/Notebook; hidden while it has no content. */
+.app-rail {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 56px;
+  margin-block: 0 var(--dock-reserve);
+  margin-inline-start: var(--gutter);
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: calc(var(--radius) + 8px);
+  background: var(--card);
+}
+
+.app-rail:empty {
+  display: none;
 }
 
 .brand {
   font-size: 19px;
   font-weight: 750;
   letter-spacing: -0.04em;
+}
+
+.main-nav {
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--card);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 4%);
+}
+
+.main-nav .nav-item {
+  min-height: 30px;
+  padding-inline: 14px;
+  border-radius: 999px;
+}
+
+.main-nav .nav-item[aria-current="page"] {
+  background: var(--primary);
+  color: var(--primary-foreground);
 }
 
 .brand, .nav-item {
@@ -41,18 +83,18 @@
   min-height: 36px;
   padding-inline: 10px;
   border-radius: var(--radius);
-  color: #525252;
+  color: var(--muted-foreground);
   font-size: 14px;
   font-weight: 500;
 }
 
 .nav-item:hover, .nav-item[aria-current="page"] {
-  background: #eee;
-  color: #171717;
+  background: var(--accent);
+  color: var(--accent-foreground);
 }
 
 button:focus-visible, a:focus-visible {
-  outline: 2px solid #171717;
+  outline: 2px solid var(--foreground);
   outline-offset: 3px;
 }
 
@@ -66,6 +108,7 @@ button:focus-visible, a:focus-visible {
 .header-icon-button {
   min-width: 36px;
   padding-inline: 0;
+  border-radius: 999px;
 }
 
 .header-clock {
@@ -81,7 +124,7 @@ button:focus-visible, a:focus-visible {
 }
 
 .header-clock span:last-child {
-  color: #737373;
+  color: var(--muted-foreground);
   font-size: 10px;
   font-weight: 400;
   line-height: 14px;
@@ -96,8 +139,12 @@ button:focus-visible, a:focus-visible {
 }
 
 .main-content {
+  grid-column: -2 / -1;
   display: grid;
+  min-width: 0;
   padding: clamp(16px, 3vh, 36px) var(--gutter);
+  /* Keep the floating Quick Tools Dock from covering the end of any screen. */
+  padding-block-end: calc(clamp(16px, 3vh, 36px) + var(--dock-reserve));
 }
 
 .main-content:has(> .tools-navigation) {
@@ -117,7 +164,7 @@ button:focus-visible, a:focus-visible {
 .dashboard {
   position: relative;
   display: grid;
-  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-rows: auto minmax(0, 1fr);
   gap: var(--gap);
 }
 
@@ -140,18 +187,6 @@ button:focus-visible, a:focus-visible {
   margin-block-start: 6px;
   font-size: 13px;
   color: #525252;
-}
-
-.dashboard-quick-tools {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 16px;
-}
-
-.dashboard-quick-tools .nav-item {
-  min-height: 30px;
-  font-size: 13px;
 }
 
 .dashboard-edit-control {
@@ -182,7 +217,7 @@ button:focus-visible, a:focus-visible {
   }
 
   .dashboard {
-    grid-template-rows: auto auto auto;
+    grid-template-rows: auto auto;
   }
 
   .widget-grid {
@@ -202,7 +237,7 @@ button:focus-visible, a:focus-visible {
   padding: clamp(12px, 1.5vw, 20px);
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  background: #fff;
+  background: var(--card);
 }
 
 .dashboard .dashboard-office {
@@ -235,6 +270,7 @@ button:focus-visible, a:focus-visible {
   padding-inline: 10px;
   border: 1px solid var(--border);
   border-radius: var(--radius);
+  background: var(--card);
   font-size: 13px;
   text-align: left;
   cursor: pointer;
@@ -257,7 +293,7 @@ button:focus-visible, a:focus-visible {
 }
 
 .url-trigger:hover {
-  background: #f7f7f7;
+  background: var(--accent);
 }
 
 .url-label {
@@ -272,7 +308,7 @@ button:focus-visible, a:focus-visible {
   padding: 20px;
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  background: #fff;
+  background: var(--popover);
 }
 
 .url-dialog::backdrop {
@@ -311,7 +347,7 @@ button:focus-visible, a:focus-visible {
 
 @media (max-width: 860px) {
   /* The AXO logo opens the Dashboard, so narrow headers leave room for the other sections. */
-  .app-header nav .nav-dashboard {
+  .app-header .main-nav .nav-dashboard {
     display: none;
   }
 }
@@ -357,5 +393,105 @@ button:focus-visible, a:focus-visible {
 
   .app-header nav .nav-item {
     padding-inline: clamp(1px, calc(5.5vw - 30px), 10px);
+  }
+}
+
+/* Quick Tools Dock (#68): floating, icon-only, magnifies icons near the pointer. */
+.dock {
+  position: fixed;
+  z-index: 20;
+  inset-block-end: 12px;
+  inset-inline-start: 50%;
+  translate: -50% 0;
+  max-width: calc(100vw - 16px);
+}
+
+.dock-list {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  height: calc(var(--dock-size) + 16px);
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: calc(var(--radius) + 10px);
+  background: color-mix(in oklab, var(--card) 88%, transparent);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 8%), 0 1px 2px rgb(0 0 0 / 6%);
+  backdrop-filter: blur(12px);
+}
+
+.dock-item {
+  --size: calc(var(--dock-size) * var(--dock-scale, 1));
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: var(--size);
+  height: var(--size);
+  border-radius: 999px;
+  background: var(--muted);
+  color: var(--accent-foreground);
+  transition: width 180ms cubic-bezier(0.34, 1.56, 0.64, 1), height 180ms cubic-bezier(0.34, 1.56, 0.64, 1),
+    background-color 150ms;
+}
+
+.dock-item svg {
+  width: 46%;
+  height: 46%;
+}
+
+.dock-item:hover {
+  background: var(--secondary);
+}
+
+.dock-item:focus-visible {
+  --dock-scale: 1.15;
+  outline-offset: 2px;
+}
+
+.dock-item[aria-current="page"] {
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+
+.dock-tooltip {
+  position: absolute;
+  inset-block-end: calc(100% + 8px);
+  inset-inline-start: 50%;
+  translate: -50% 4px;
+  padding: 3px 8px;
+  border-radius: calc(var(--radius) - 4px);
+  background: var(--foreground);
+  color: var(--background);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  pointer-events: none;
+  visibility: hidden;
+  opacity: 0;
+  transition: opacity 120ms, translate 120ms, visibility 120ms;
+}
+
+.dock-item:hover .dock-tooltip, .dock-item:focus-visible .dock-tooltip {
+  visibility: visible;
+  opacity: 1;
+  translate: -50% 0;
+}
+
+@media (max-width: 480px), (max-height: 520px) {
+  :root {
+    --dock-size: 38px;
+  }
+
+  .dock-list {
+    gap: 6px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dock-item, .dock-tooltip {
+    transition: none;
+  }
+
+  .dock-item:focus-visible {
+    --dock-scale: 1;
   }
 }
