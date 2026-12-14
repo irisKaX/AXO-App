@@ -11,7 +11,7 @@ declare global {
   interface Window {
     axoContent: { read: typeof read; prepare: typeof prepare; locate: typeof locate; evidence: typeof evidence }
     axoLocated?: () => void
-    axoCaptures?: Map<string, Captured[]>
+    axoCaptures?: Map<string, (Captured | undefined)[]>
   }
 }
 
@@ -318,7 +318,7 @@ async function inspect(port: chrome.runtime.Port, url: string) {
 async function read(url: string) {
   const bindings = new WeakMap<object, Captured>()
   const data = await collectMetadata(url, undefined, (row, element) => {
-    if (element.localName === 'a') {
+    if (element.matches('a, area')) {
       const href = element.getAttribute('href')
       if (href && href.length <= 4096) bindings.set(row, { ref: new WeakRef(element), href, base: document.baseURI })
     } else if (/^h[1-6]$/.test(element.localName)) bindings.set(row, { ref: new WeakRef(element) })
@@ -328,7 +328,6 @@ async function read(url: string) {
   function remember(rows: object[]) {
     const id = crypto.randomUUID()
     const elements = rows.map(row => bindings.get(row))
-    if (!elements.every((entry): entry is Captured => !!entry)) return
     captures.set(id, elements)
     for (const old of [...captures.keys()].slice(0, -16)) captures.delete(old)
     return id
@@ -361,7 +360,7 @@ function resolve(url: string, target: LiveTarget): Element | Exclude<LocateResul
   if (target.kind === 'link') {
     if (capture?.href !== element.getAttribute('href') || capture.base !== document.baseURI) return 'changed'
     const anchor = privateText(element) ? '' : (element.textContent ?? '').trim().slice(0, 256)
-    return element.localName === 'a' && address(element.getAttribute('href')) === target.url && anchor === target.anchor ? element : 'changed'
+    return element.matches('a, area') && address(element.getAttribute('href')) === target.url && anchor === target.anchor ? element : 'changed'
   }
   const text = privateText(element) ? '' : headingName(element, (element as HTMLElement).innerText ?? '').trim().slice(0, 2048)
   return Number(element.tagName[1]) === target.level && text === target.text ? element : 'changed'

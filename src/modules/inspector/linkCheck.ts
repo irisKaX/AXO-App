@@ -56,57 +56,68 @@ export async function checkLink(url: string, exact: boolean, granted: () => Prom
 }
 
 type Detail = NonNullable<PageMetadata['linkDetails']>[number]
-/** The most unique addresses one explicit batch requests, one at a time. */
-export const batchLimit = 25
-const pause = 300
+const batchSize = 25
 
-/**
- * #53: explicit availability checks for one Link Inspector evidence. Results are per address and kept only
- * while the evidence is shown; nothing is stored. One request at a time, a single batch of at most
- * `batchLimit` unique eligible addresses, and every pending request stops when access to the site goes.
- */
+/** Process every unique eligible request. The batch boundary only changes pacing. */
+export async function checkQueue(urls: string[], signal: AbortSignal,
+  grant: (url: string) => Promise<boolean>, report: (url: string, result?: LinkCheck) => void,
+  wait = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms))) {
+  const unique = [...new Set(urls)]
+  for (let i = 0; i < unique.length && !signal.aborted; i++) {
+    if (i) await wait(i % batchSize ? 300 : 1000)
+    if (signal.aborted) break
+    const url = unique[i]
+    report(url)
+    const result = await checkLink(url, true, () => grant(url), signal)
+    if (!signal.aborted) report(url, result)
+  }
+}
+
 export function useLinkChecks(access: SiteAccess) {
   const [results, setResults] = useState(new Map<string, LinkCheck>())
-  const [pending, setPending] = useState('')
+  const [progress, setProgress] = useState({ done: 0, total: 0, pending: '', stopped: false })
   const active = useRef<AbortController | null>(null)
-  useEffect(() => () => active.current?.abort(), [])
+  useEffect(() => () => {
+    active.current?.abort()
+    active.current = null
+  }, [])
   useEffect(() => {
-    if (pending && (!access.managed || !covers(access, pending))) {
-      active.current?.abort()
-      active.current = null
-      setPending('')
-    }
-  }, [access, pending])
-  const eligible = useCallback((url: string, detail?: Detail) => detail?.exact === true && detail.url === url &&
-    publicPage(url) && nativeApp && access.managed && covers(access, url), [access])
-  async function run(urls: string[]) {
-    if (active.current || !nativeApp) return
+    if (progress.pending && (!access.managed || !covers(access, progress.pending))) active.current?.abort()
+  }, [access, progress.pending])
+
+  const reason = useCallback((url: string, detail?: Detail) => {
+    if (!url) return 'Bez ověřitelného HTTP(S) cíle'
+    if (!detail || detail.url !== url || detail.exact === undefined) return 'Chybí původní údaje pro bezpečné ověření'
+    if (detail.exact !== true) return 'Maskovaná adresa nebo akční odkaz'
+    if (!url.startsWith('https:')) return 'Kontrola vyžaduje HTTPS'
+    if (!publicPage(url)) return 'Cíl není na seznamu bezpečných veřejných adres'
+    if (!nativeApp || !access.managed) return 'Vyžaduje nativní rozšíření'
+    if (!covers(access, url)) return 'Chybí přístup k webu'
+    return ''
+  }, [access])
+
+  async function verify(rows: { url: string; detail?: Detail }[]) {
+    if (active.current) return
+    const urls = [...new Set(rows.filter(row => !reason(row.url, row.detail)).map(row => row.url))]
+    if (!urls.length) return
     const controller = new AbortController()
     active.current = controller
+    setProgress({ done: 0, total: urls.length, pending: urls[0], stopped: false })
     try {
-      for (const [i, url] of urls.entries()) {
-        if (controller.signal.aborted || !access.managed || !covers(access, url)) break
-        if (i) await new Promise(resolve => setTimeout(resolve, pause))
-        if (controller.signal.aborted) break
-        setPending(url)
-        const result = await checkLink(url, true, () =>
-          chrome.permissions.contains({ origins: [new URL(url).origin + '/*'] }), controller.signal)
-        if (controller.signal.aborted) break
-        setResults(previous => new Map(previous).set(url, result))
-      }
+      await checkQueue(urls, controller.signal, async url => {
+        const granted = await chrome.permissions.contains({ origins: [new URL(url).origin + '/*'] })
+        if (!granted) controller.abort()
+        return granted
+      }, (url, result) => {
+        if (result) setResults(previous => new Map(previous).set(url, result))
+        setProgress(previous => ({ ...previous, pending: url, done: previous.done + Number(!!result) }))
+      })
     } finally {
       if (active.current === controller) {
         active.current = null
-        setPending('')
+        setProgress(previous => ({ ...previous, pending: '', stopped: controller.signal.aborted }))
       }
     }
   }
-  return {
-    results, pending, eligible,
-    verify: (url: string, detail?: Detail) => eligible(url, detail) ? run([url]) : Promise.resolve(),
-    /** Checks the not yet checked eligible addresses among `rows`, in order, up to `batchLimit`. */
-    verifyAll: (rows: { url: string; details?: Detail }[]) => run([...new Set(rows
-      .filter(row => eligible(row.url, row.details) && !results.has(row.url)).map(row => row.url))].slice(0, batchLimit)),
-    cancel: () => active.current?.abort(),
-  }
+  return { results, progress, reason, verify, cancel: () => active.current?.abort() }
 }

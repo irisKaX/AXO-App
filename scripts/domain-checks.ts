@@ -1,3 +1,5 @@
+import { servedFields } from '../src/core/collector/html'
+import { filterRows, initial, linkRows } from '../src/modules/inspector/linkAnalysis'
 // Checks of the domain adapters with synthetic identifiers, bundled by check-bridge.mjs and run in Chrome.
 import { componentIdentity } from '../src/core/domains'
 import { currentComponent } from '../src/core/domains/adapter'
@@ -10,10 +12,46 @@ import { characters, guides, isO2, lengthBand, o2Title, textLimit } from '../src
 
 import { linkContext, presentTarget } from '../src/core/collector/linkContext'
 import { htmlEvidence } from '../src/core/collector/htmlEvidence'
-import { checkLink, publicPage } from '../src/modules/inspector/linkCheck'
+import { checkQueue, checkLink, publicPage } from '../src/modules/inspector/linkCheck'
 export { inspectIdentifiers }
 
 type Case = [string, unknown, unknown]
+
+function linkDiagnosticsChecks(): Case[] {
+  const page = 'https://www.o2.cz/osobni'
+  const sample = new DOMParser().parseFromString(`
+    <a href=""></a><a href="#missing" id="link-a123"></a><a href="#found"><img alt="Logo"></a>
+    <a name="found"></a><a href="#" aria-label="Menu"></a><a href="http://example.test/">Other</a>
+    <a class="d3-btn" data-tracking-button-id="a345" href="/osobni/oneplay">Clean</a><a data-tracking-button-id="a456" href="/osobni/oneplay?token=private">Variant</a>
+    <footer><a href="/osobni/oneplay">Footer</a></footer>`, 'text/html')
+  const fields = servedFields(sample, page)
+  const allRows = linkRows({ ...fields, url: page }, url => url.endsWith('/oneplay') ? { state: 'notfound', status: 404, label: 'Nenalezeno' } : undefined)
+  const rows = allRows.filter(row => row.url)
+  const many = servedFields(new DOMParser().parseFromString('<a href="/item">Same</a>'.repeat(1100) +
+    '<area href="/last" alt="Last"><a href="mailto:hidden@test.invalid">Contact</a>', 'text/html'), 'https://other.example.test/catalog')
+  const complete = linkRows({ ...many, url: 'https://other.example.test/catalog' }, () => undefined)
+  const rebased = servedFields(new DOMParser().parseFromString(
+    '<base href="https://example.test/"><a href="/osobni"><span aria-hidden="true">icon</span></a>', 'text/html'), page)
+  return [
+    ['full list on another host', [complete.length, complete[0].count, many.truncated], [1102, 1100, false]],
+    ['search past old limits', filterRows(complete, { ...initial, query: '/last' }).map(row => row.position), [1100]],
+    ['masked action occurrence', [complete[1101].display, JSON.stringify(many).includes('hidden@test.invalid')], ['mailto:…', false]],
+    ['empty first in original order', [allRows[0].display, allRows[0].issues.includes('empty')], ['Prázdné href', true]],
+    ['served base resolves before eligibility', rebased.links, ['https://example.test/osobni']],
+    ['hidden icon is not a name', rebased.linkDetails[0].missingName, true],
+    ['empty outside HTTP evidence', fields.diagnostics.emptyLinks, 1],
+    ['unnamed missing local fragment', rows[0].issues, ['name','fragment']],
+    ['own CMS evidence', rows[0].detail?.cmsId, 'a123'],
+    ['named anchor and image alt', rows[1].issues.includes('fragment') || rows[1].issues.includes('name'), false],
+    ['placeholder with accessible name', rows[2].issues.includes('empty') && !rows[2].issues.includes('name'), true],
+    ['HTTP target', rows[3].issues.includes('http'), true],
+    ['CMS ID only for documented button', [rows[4].detail?.cmsId, rows[5].detail?.cmsId ?? null], ['a345', null]],
+    ['no inherited verification on variant', rows[5].issues, []],
+    ['unique after location and search', filterRows(rows, { ...initial, unique: true, place: 'footer', query: 'FOOT' }).map(r => r.index), [6]],
+    ['confirmed failure', filterRows(rows, { ...initial, issue: 'broken', query: 'oneplay' }).map(r => r.index), [4,6]],
+    ['old evidence has no invented diagnosis', linkRows({ url: page, links: [page] }, () => undefined)[0].issues, []],
+  ]
+}
 
 export function run(): Case[] {
   const rules = o2.componentRules
@@ -45,6 +83,7 @@ export function run(): Case[] {
   const page = (content: string) => componentsOf(new DOMParser().parseFromString(`<meta name="lbxid" content="${content}">`, 'text/html'), 'www.o2.cz')[0]?.id ?? null
   const rows = componentsOf(sections, 'www.o2.cz').map(({ kind, id, type, tracking, parentIndex }) => ({ kind, id, type, tracking, parentIndex }))
   return [
+    ...linkDiagnosticsChecks(),
     ['O2 asset ID with rendition', asset('https://www.o2.cz/osobni/-a100001?field=data2x&_linka=a900001'), { key: 'a100001', source: 'url-path', variant: 'data2x' }],
     ['O2 asset ID without a valid rendition', asset('https://www.o2.cz/-a100001?field=%3Cscript%3E'), { key: 'a100001', source: 'url-path' }],
     ['no ID inside a longer segment', asset('https://www.o2.cz/x-a100001'), null],
@@ -222,6 +261,22 @@ export async function linkChecks(): Promise<Case[]> {
     cases.push(['network boundary', calls.every(([target, init]) => target === url && init?.method === 'HEAD' &&
       init.credentials === 'omit' && init.redirect === 'manual' && init.referrerPolicy === 'no-referrer' &&
       init.cache === 'no-store' && !!init.signal), true])
+    const addresses = ['www.o2.cz','o2.cz'].flatMap(host =>
+      ['oneplay', 'internet', 'volani', 'mobilni-tarify', 'televize', 'sluzby', 'oneplay/hbo-a-max'].flatMap(path =>
+        ['', '/'].map(suffix => 'https://' + host + '/osobni/' + path + suffix)))
+    const done: string[] = []
+    const pauses: number[] = []
+    status = 200
+    await checkQueue([...addresses, ...addresses], new AbortController().signal, async () => true,
+      (target, result) => { if (result?.state === 'ok') done.push(target) }, async ms => { pauses.push(ms) })
+    cases.push(['all 28 unique requests across batches', done, addresses])
+    cases.push(['paced batch boundary', pauses[24], 1000])
+    const stop = new AbortController()
+    const before = calls.length
+    await checkQueue(addresses, stop.signal, async () => true, (_, result) => {
+      if (result) stop.abort()
+    }, async () => {})
+    cases.push(['stop prevents next request', calls.length - before, 1])
   } finally { window.fetch = original }
   return cases
 }

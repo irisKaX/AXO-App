@@ -60,7 +60,7 @@ export function installXrayLaunch(trusted, pageUrl) {
   function liveTarget(m) {
     const t = /** @type {{kind?:unknown,locator?:unknown,index?:unknown,level?:unknown,text?:unknown,url?:unknown,anchor?:unknown}} */ (m.target ?? {})
     if (typeof t !== 'object' || typeof t.locator !== 'string' || !/^[0-9a-f-]{36}$/.test(t.locator) ||
-        !Number.isInteger(t.index) || Number(t.index) < 0 || Number(t.index) > 1000 ||
+        !Number.isSafeInteger(t.index) || Number(t.index) < 0 ||
         typeof m.url !== 'string' || !pageUrl(m.url)) return undefined
     const base = { locator: t.locator, index: Number(t.index) }
     if (t.kind === 'link') {

@@ -64,6 +64,7 @@ export type Collection = {
   headings: PageMetadata['headings']
   diagnostics?: PageMetadata['diagnostics']
   linkDetails?: PageMetadata['linkDetails']
+  otherLinks?: PageMetadata['otherLinks']
   links: string[]
   openGraph: Pair[]
   /** JSON-LD blocks as JSON, without secret-looking keys and parameters. */
@@ -127,7 +128,7 @@ export async function collectRendered(data: PageMetadata, capturedAt: number) {
     scope: ['metadata', 'headings', 'links', 'openGraph', 'structured', 'images', ...(data.components ? ['components' as const] : [])],
     ...(data.components ? { components: data.components } : {}),
     title: data.title, metaTitle: data.metaTitle, description: data.description, canonical: storableCanonical(data.canonical) ?? '',
-    robots: data.robots, headings: data.headings, links: data.links, linkDetails: data.linkDetails, openGraph: data.openGraph, structured: data.structured,
+    robots: data.robots, headings: data.headings, links: data.links, linkDetails: data.linkDetails, otherLinks: data.otherLinks, openGraph: data.openGraph, structured: data.structured,
     images: data.images.length, contentImages: data.images.filter(isPageContent).length, diagnostics: data.diagnostics,
   }
   const db = await database()

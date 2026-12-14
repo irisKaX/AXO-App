@@ -1839,8 +1839,14 @@ async function run() {
   await navigate('Nadpisy')
   assert(await renderedH1('/open'))
   await navigate('Odkazy')
-  assert(await hasText('Interní odkazy (1)'))
-  assert(await hasText('Externí odkazy (1)'))
+  const summary = label => evaluate(app, `Array.from(document.querySelectorAll('article button[aria-pressed]'))
+    .find(button => button.textContent === '1' + ${JSON.stringify(label)}).click()`)
+  await summary('Interní')
+  assert(await hasText('Zobrazeno 1 z 2'))
+  assert(!(await hasText('External fixture')))
+  await summary('Externí')
+  assert(!(await hasText('Internal fixture')))
+  await summary('Externí')
   assert(await hasText(fixture + '/internal/open'))
   assert(await hasText('https://example.test/external/open'))
   const filterLinks = (index, value) => evaluate(app, `(() => {
@@ -1855,6 +1861,16 @@ async function run() {
   assert(await hasText('Zobrazeno 1 z 2'))
   assert(!(await hasText('Internal fixture')))
   assert(await hasText('External fixture'))
+  await click('b.textContent.includes("External fixture")')
+  assert(await hasText('Výskyt č. 2'))
+  await evaluate(app, `(() => {
+    const input = document.querySelector('article input[type=search]')
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, 'internal')
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+  })()`)
+  assert(await hasText('Zobrazeno 0 z 2'))
+  await click('b.textContent === "Zrušit filtry"')
+  assert(await hasText('Zobrazeno 2 z 2'))
   assert(!(await hasText('Ověřit dostupnost')))
   await navigate('Strukturovaná data')
   assert(await hasText('Zdrojové JSON-LD bloky (1)'))
@@ -2447,7 +2463,7 @@ async function checkPreflightRules(app) {
   for (const name of ['H1','Hierarchie H1–H6','Prázdné nadpisy','Robots','Canonical','Viewport','Jazyk dokumentu','og:title']) assert.equal(big.snapshot[name][0], 'V pořádku', name)
   assert.equal(big.snapshot.Canonical[1], 'https://preview.test/page?page=2')
   assert.equal(big.snapshot.Description[0], 'Varování')
-  assert.equal(big.snapshot['Neplatné cíle'][0], 'Neověřeno')
+  assert.equal(big.snapshot['Neplatné cíle'][0], 'V pořádku')
   assert.deepEqual(big.snapshot['Syntaxe JSON-LD'], ['Neověřeno','Ve snímku není žádný blok JSON-LD.'])
   for (const name of ['Terminologie','Povinný text']) {
     assert.equal(big.snapshot[name][0], 'Neověřeno')
@@ -2596,9 +2612,9 @@ async function checkCollector(app) {
   assert.deepEqual([stored.status, stored.error], ['error', 'HTTP 404'])
 
   // Hledání stores the content the evidence takes: an older complete read and a later partial read
-  // (251 links) leave the newer complete content in the index.
+  // (an overlong anchor) leave the newer complete content in the index.
   const servedAt = (at, title, links = 1) => ({ page: { finalUrl: served, status: 200, contentType: 'text/html',
-    body: `<title>${title}</title>` + Array.from({ length: links }, (_, i) => `<a href="/l${i}">l</a>`).join('') } })
+    body: `<title>${title}</title>` + Array.from({ length: links }, (_, i) => `<a href="/l${i}">${i === 250 ? 'l'.repeat(257) : 'l'}</a>`).join('') } })
   stored = await run(`return c.collectServed(${JSON.stringify(served)}, 'custom', ${JSON.stringify(servedAt(400, 'Nový'))}, 400)`)
   assert.equal(stored.title, 'Nový')
   stored = await run(`return c.collectServed(${JSON.stringify(served)}, 'custom', ${JSON.stringify(servedAt(350, 'Starší'))}, 350)`)
@@ -3620,7 +3636,7 @@ async function checkXray(app, panelView) {
   await start()
   await evaluate(target,"history.pushState(null,'','?q=two')")
   await until(async () => !await shown(),'query change ends inspection')
-  await evaluate(target,`document.body.insertAdjacentHTML('beforeend', '<a href="/unused">entry</a>'.repeat(251))`)
+  await evaluate(target,`document.body.insertAdjacentHTML('beforeend', '<a href="/unused">entry</a>'.repeat(251) + '<a href="/unused">' + 'x'.repeat(257) + '</a>')`)
   await start()
   await until(async () => (await panelText()).includes('Částečná data'),'bounded snapshot marked partial')
   await evaluate(target, `document.querySelectorAll('a[href="/unused"]').forEach(link => link.remove())`)
@@ -3701,9 +3717,9 @@ async function checkXray(app, panelView) {
     '<link rel="canonical" href="?page=2&access_token=secret&api_key=private&X-Amz-Signature=signed&preview=canary24&opaque=canary24#section"><meta name="viewport" content="width=device-width"><meta property="og:title" content="Fixture">');
     document.body.insertAdjacentHTML('beforeend','<h1>Fixture</h1>'+'<a href="/valid">link</a>'.repeat(300))`)
   await recheck()
-  await until(async () => (await text()).includes('částečný sběr') && (await text()).includes('Robots · V pořádku'), 'complete robots on page with 300 links')
+  await until(async () => (await text()).includes('Neplatné cíle · V pořádku') && (await text()).includes('Robots · V pořádku'), 'complete robots on page with 300 links')
   for (const name of ['Canonical','Viewport','Jazyk dokumentu','og:title','H1']) assert((await text()).includes(name+' · V pořádku'),name)
-  assert((await text()).includes('Neplatné cíle · Neověřeno'))
+  assert(!(await text()).includes('částečný sběr'), '300 links no longer truncate the DOM capture')
   assert(!(await text()).includes('access_token'))
   await evaluate(target, `document.head.insertAdjacentHTML('beforeend','<meta name="robots" content="noindex">')`)
   await evaluate(target, `document.querySelector('h2').textContent='Updated Preflight heading'; document.title='Fresh Preflight title';
@@ -3799,15 +3815,27 @@ async function checkHeadingLocation(app, inspector, target, id, inspectButton) {
   assert.equal(await evaluate(inspector, `document.querySelector('[aria-label="Hierarchie nadpisů"] details pre b, [aria-label="Hierarchie nadpisů"] details pre h2')`), null, 'evidence is text, never rendered')
   // #53/#36: one link of the analysis: safe presented target, evidence and localization of that exact element.
   await evaluate(target, `(a => (a.setAttribute('href', '/unused?session=secret#m-a1'), a.textContent = 'Fixture anchor'))(document.querySelector('a'))`)
+  await evaluate(target, `document.body.insertAdjacentHTML('beforeend', '<div id="many-links">' +
+    '<a href="https://other.example.test/path">Many</a>'.repeat(300) + '<a href="/last">Beyond limit</a></div>')`)
   await inspectButton('Analyzovat')
   await inspectButton('Links')
-  const row = `[...document.querySelectorAll('[aria-label="Page Inspector"] article li')].find(li => li.textContent.includes('Fixture anchor'))`
+  const row = `[...document.querySelectorAll('[aria-label="Page Inspector"] article tbody tr')].find(tr => tr.textContent.includes('Fixture anchor'))`
   await until(async () => (await evaluate(inspector, `${row}?.innerText ?? ''`)).includes('https://www.o2.cz/unused?…#m-a1'), 'Link Inspector shows the presented target with plain fragment')
-  await evaluate(inspector, `${row}.querySelector('details').open = true`)
-  await until(async () => (await evaluate(inspector, `${row}.querySelector('details').textContent`)).includes('<a href="https://www.o2.cz/unused?…#m-a1" rel="nofollow"'), 'link HTML evidence masks parameter values')
+  await evaluate(inspector, `(() => {
+    const field = document.querySelector('article input[type=search]')
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(field, 'Beyond limit')
+    field.dispatchEvent(new Event('input', { bubbles: true }))
+  })()`)
+  await until(() => evaluate(inspector, `document.querySelector('article tbody')?.textContent.includes('/last')`), 'search beyond 250 DOM occurrences')
+  await inspectButton('Zrušit filtry')
+  await evaluate(target, `document.querySelector('#many-links').remove()`)
+  await evaluate(inspector, `${row}.querySelector('button').click()`)
+  const detail = `${row}.nextElementSibling`
+  await evaluate(inspector, `${detail}.querySelector('details').open = true`)
+  await until(async () => (await evaluate(inspector, `${detail}.querySelector('details').textContent`)).includes('<a href="https://www.o2.cz/unused?…#m-a1" rel="nofollow"'), 'link HTML evidence masks parameter values')
   assert(!(await evaluate(inspector, `document.body.innerText`)).includes('secret'), 'no parameter value on screen')
-  const showLink = () => evaluate(inspector, `[...${row}.querySelectorAll('button')].find(b => b.textContent === 'Ukázat').click()`)
-  const linkStatus = () => evaluate(inspector, `[...${row}.querySelectorAll('[role=status]')].map(s => s.textContent).join(' ')`)
+  const showLink = () => evaluate(inspector, `[...${detail}.querySelectorAll('button')].find(b => b.textContent === 'Ukázat').click()`)
+  const linkStatus = () => evaluate(inspector, `[...${detail}.querySelectorAll('[role=status]')].map(s => s.textContent).join(' ')`)
   await away()
   await showLink()
   await until(async () => (await linkStatus()).includes('Odkaz je zvýrazněn na kartě.'), 'link located')
@@ -4030,7 +4058,7 @@ async function checkSidePanel() {
   await evaluate(subject, "location.hash = ''")
   await until(() => has('historie stránky'), 'plain page history restored without a variant')
   assert.equal(await has('second image'), false)
-  const addLinks = session => evaluate(session, `document.body.insertAdjacentHTML('beforeend', '<a href="/item">Item</a>'.repeat(251))`)
+  const addLinks = session => evaluate(session, `document.body.insertAdjacentHTML('beforeend', '<a href="/item">Item</a>'.repeat(251) + '<a href="/item">' + 'x'.repeat(257) + '</a>')`)
   await addLinks(subject)
   await inPanel('querySelector("main button").click()')
   await until(() => has('Starší evidence'), 'partial refresh retains older complete evidence')
