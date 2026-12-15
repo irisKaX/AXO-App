@@ -53,8 +53,18 @@
   --paper: #f2f3f8;
   --ink: #161a33;
   --ink-soft: #2a2f52;
-  --signal: #5b3df5;
-  --signal-soft: #ece8ff;
+  /* Evolution of the earlier AXO brand violet (15 Dec 2026): the scale keeps tints and text shades in one hue. */
+  --signal: #7a00e6;
+  --signal-soft: #f2e5ff;
+  --brand-25: #fdfbff;
+  --brand-50: #faf5ff;
+  --brand-100: #f2e5ff;
+  --brand-200: #e7ccff;
+  --brand-300: #cfa3ff;
+  --brand-500: #a041ff;
+  --brand-600: #8c00ff;
+  --brand-700: #7400d6;
+  --brand-800: #5f00b0;
   --scan: #00b8ad;
   --scan-soft: #d9f6f3;
   --ok: #12a150;

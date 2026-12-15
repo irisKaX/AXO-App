@@ -95,6 +95,7 @@ function InspectorEvidence({ url, hasQuery, page, onImageHost, detail, source: i
         : !stored ? <p role="status">Načítání uložené evidence…</p>
         : page.reading ? <p role="status">Probíhá analýza stránky…</p>
         : <p role="status">Pro tuto stránku není uložená evidence. Analýza přečte aktuální stav stránky a zpřístupní Overview a další kategorie.</p>}
+      {section === 'Metadata' && !error && <HeadPreview reading={page.reading} />}
       {(error || stored) && !page.reading && <button className="axo-action" onClick={analyze}>
         <ScanLine className="action-icon" aria-hidden="true" />Analyzovat stránku</button>}
     </ScanStage>
@@ -119,7 +120,7 @@ function InspectorEvidence({ url, hasQuery, page, onImageHost, detail, source: i
         {section === 'Overview' && <><p className="overview-title">{data.title}</p><p className="overview-url">{data.url}</p>
           <div className="overview-stats">{(['Headings', 'Links', 'Images'] as const).map((name, i) => { const Glyph = sectionIcons[name]
             return <button className="overview-stat" key={name} onClick={() => select(name)}><Glyph strokeWidth={1.75} aria-hidden="true" /><span>{name}<span className="stat-sep"> · </span><strong className="stat-value">{[data.headings.length, data.links.length, count][i] ?? 'nedostupné'}</strong></span></button> })}</div></>}
-        {section === 'Metadata' && <InspectorMetadata data={data} method={currentLive ? 'rendered-dom' : saved?.method} />}
+        {section === 'Metadata' && <InspectorMetadata data={data} method={currentLive ? 'rendered-dom' : saved?.method} reading={page.reading} />}
         {section === 'Headings' && <InspectorHeadings headings={data.headings} all={collected.headings}
           complete={collected.diagnostics?.incomplete ? !collected.diagnostics.incomplete.includes('headings') : !partial}
           locate={nativeApp && tabId !== undefined && currentLive?.headingLocator ? { tabId, url: data.url, locator: currentLive.headingLocator } : undefined} />}
@@ -144,6 +145,16 @@ function InspectorEvidence({ url, hasQuery, page, onImageHost, detail, source: i
         {section === 'Components' && (data.components?.length ? <ul>{data.components.map((c,i) =>
           <li key={i}>{c.type} · {c.id ?? 'ID nedostupné'} · {c.kind} · {c.source}{c.kind === 'derived' ? ' · odvozeno AXO, není CMS ID' : ''}{c.tracking && c.source !== 'tracking-id' ? ' · tracking ' + c.tracking + ' (není CMS ID)' : ''}{c.reference ? ' · načítá obsah ' + c.reference + ' (odkaz)' : ''}</li>)}</ul> : <p>{data.components && !partial ? 'Ve sběru nejsou rozpoznané komponenty.' : 'Evidence komponent není pro tento sběr dostupná.'}</p>)}
     </article>
+  </div>
+}
+
+/** What the Metadata analysis reads from the page head. The lines name the tags, not progress: nothing is ticked off. */
+function HeadPreview({ reading }: { reading: boolean }) {
+  return <div className="head-preview" data-reading={reading ? '' : undefined} aria-label="Metadata čtená z hlavičky stránky">
+    <code>&lt;head&gt;</code>
+    {['<title>', '<meta name="description">', '<meta name="title">', '<link rel="canonical">', '<meta name="robots">'].map(tag =>
+      <code key={tag} className="head-line">{tag}<i aria-hidden="true" /></code>)}
+    <code>&lt;/head&gt;</code>
   </div>
 }
 
