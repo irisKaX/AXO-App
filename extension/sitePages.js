@@ -153,7 +153,12 @@ export async function fetchSitePage(value, signal) {
   } catch (error) {
     if (error instanceof SiteError) throw error
     if (signal.aborted) throw error
-    throw new SiteError(controller.signal.aborted ? 'Vypršel časový limit.' : 'Síťová chyba.', 'error')
+    if (controller.signal.aborted) throw new SiteError('Vypršel časový limit.', 'error')
+    // #47: a redirect to an address without access fails like a network error. One request that does not follow
+    // redirects tells the two apart; the target itself stays unknown (opaque) and is not read.
+    const redirected = await fetch(url.href, { credentials: 'omit', redirect: 'manual', referrerPolicy: 'no-referrer', signal: controller.signal })
+      .then((response) => response.type === 'opaqueredirect', () => false)
+    throw new SiteError(redirected ? 'Přesměrováno na adresu, kterou AXO nečte (síťová chyba po přesměrování).' : 'Síťová chyba.', 'error')
   } finally {
     clearTimeout(timer)
     signal.removeEventListener('abort', cancel)
