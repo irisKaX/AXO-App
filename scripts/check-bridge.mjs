@@ -2572,6 +2572,14 @@ async function checkPreflightRules(app) {
     const report = preflightPeriods.periods([card],[row],${JSON.stringify(url)},'CMS Preview',${at})
     return [report.results.get(row).validity.state,report.next,report.findings.filter(f => f.title.startsWith('Rozpor')).length,!!report.verified[0].compared]
   })()`)
+  for (const offerEnd of ['2099-12-31','']) {
+    assert.deepEqual(await evaluate(app,`(() => {
+      const row = { entity:{validThrough:${JSON.stringify(offerEnd)},priceValidUntil:'2020-01-01'},block:0 }
+      const result = preflightPeriods.periods([],[row],'https://www.o2.cz/','Live Web',Date.UTC(2026,11,31))
+      return [result.results.get(row)?.validity.state ?? null,result.pricePeriods.get(row).validity.state,
+        result.findings.some(f => f.title.startsWith('Platnost ceny') && f.status === 'Varování')]
+    })()`), [offerEnd ? 'active' : null,'ended',true], 'offer and price have independent validity')
+  }
   const midnight = Date.UTC(2026,11,31,23)
   assert.deepEqual(await period('https://www.o2.cz/',midnight-1),['active',midnight,0,true])
   assert.deepEqual(await period('https://www.o2.cz/',midnight),['ended',null,0,true])

@@ -17,26 +17,28 @@ export function periodText(period: Period) {
 
 export function periods(cards: OfferCard[] = [], offers: Offer[], url: string, profile: Profile, now: number) {
   const results = new Map<Offer | OfferCard,Period>()
+  const pricePeriods = new Map<Offer,Period>()
   const findings: Finding[] = []
   const uncertain = new Set<Offer>()
   const local = isO2(url)
   let next = Infinity
   const add = (title: string, status: Finding['status'], evidence: string, reason: string, advice: string) =>
     findings.push({ section:'offers', category:'Nabídky', title,status,evidence,reason,advice })
-  function record(key: Offer | OfferCard, title: string, from: string, to: string, raw?: string, uncertain = false) {
+  function record(key: Offer | OfferCard | undefined, title: string, from: string, to: string, raw?: string, uncertain = false) {
     if (!raw && !from && !to) return
     const zoned = [from,to].some(bound => bound && !/(?:Z|[+-]\d\d:?\d\d)$/i.test(bound))
     const validity: Validity = uncertain || (zoned && !local) ? { state:'unknown',problems:[] } : offerValidity(from,to,now)
     const evidence = (raw || [from && 'od ' + safe(from),to && 'do ' + safe(to)].filter(Boolean).join(' · ')) +
       (zoned ? ' · ' + (local ? defaultZone : 'zóna nedoložena') : '')
     const period = { validity, evidence }
-    results.set(key,period)
+    if (key) results.set(key,period)
     if (validity.nextChange) next = Math.min(next,validity.nextChange)
     const status = validity.problems.length ? 'Varování' : validity.state === 'unknown' ? 'Neověřeno' :
       validity.state === 'ended' || (validity.state === 'future' && profile === 'Live Web') ? 'Varování' : 'V pořádku'
     add(title,status,periodText(period),
       validity.problems.length ? 'Termín nebo pořadí hranic nelze použít.' : 'Stav vychází z doložených časových hranic.',
       'Ověřte období kampaně a zónu v CMS.')
+    return period
   }
   for (const card of cards) {
     const text = [...new Set([...card.priceNotes,...card.lines])].join(' ')
@@ -49,19 +51,18 @@ export function periods(cards: OfferCard[] = [], offers: Offer[], url: string, p
   }
   for (const row of offers) {
     const { entity, spec, card, product, block } = row
-    const from = scalar(entity.validFrom ?? spec?.validFrom)
-    const to = scalar(entity.validThrough ?? spec?.validThrough)
-    const priceEnd = scalar(entity.priceValidUntil ?? spec?.priceValidUntil)
+    const from = scalar(entity.validFrom), to = scalar(entity.validThrough)
+    const priceStart = scalar(spec?.validFrom)
+    const priceEnd = scalar(entity.priceValidUntil ?? spec?.priceValidUntil ?? spec?.validThrough)
     const title = (product || 'Nabídka') + ' · JSON-LD ' + (block + 1)
-    record(row,title,from,to || priceEnd)
-    if (priceEnd && to && priceEnd !== to) {
-      add('Odlišný konec ceny · ' + title,'Neověřeno',safe(priceEnd) + ' · ' + safe(to),
-        'Cena a nabídka mohou mít různá období.', 'Ověřte význam obou termínů.')
-    }
+    record(row,'Platnost nabídky · ' + title,from,to)
+    const price = record(undefined,'Platnost ceny · ' + title,priceStart,priceEnd)
+    if (price) pricePeriods.set(row,price)
+    if (price && ((priceStart && priceStart !== from) || (priceEnd && priceEnd !== to))) uncertain.add(row)
     const dom = card && results.get(card), json = results.get(row)
     if (!row.compared || (!dom && !json)) continue
     if (!card || card.prices.length !== 1 || !dom || !json || dom.validity.state === 'unknown' ||
-        json.validity.state === 'unknown' || (priceEnd && to && priceEnd !== to)) {
+        json.validity.state === 'unknown') {
       uncertain.add(row)
       continue
     }
@@ -81,7 +82,9 @@ export function periods(cards: OfferCard[] = [], offers: Offer[], url: string, p
     const copy = { ...row, compared: undefined }
     const period = results.get(row)
     if (period) results.set(copy,period)
+    const price = pricePeriods.get(row)
+    if (price) pricePeriods.set(copy,price)
     return copy
   })
-  return { results, findings, next, verified }
+  return { results, pricePeriods, findings, next, verified }
 }

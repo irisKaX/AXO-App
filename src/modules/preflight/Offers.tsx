@@ -6,14 +6,15 @@ import type { priceRows } from './prices'
 
 type Row = ReturnType<typeof priceRows>[number]
 
-function Declaration({ row, period }: { row: Row; period?: Period }) {
+function Declaration({ row, period, pricePeriod }: { row: Row; period?: Period; pricePeriod?: Period }) {
   const { entity, spec, price, currency, compared, block, evidence } = row
   const terms = [entity.name, spec?.name, spec?.unitCode, spec?.billingDuration].map(scalar).map(safe).filter(Boolean)
   const amount = price || [entity.lowPrice, entity.highPrice].map(scalar).map(safe).filter(Boolean).join(' – ')
   return <div className="space-y-1 border-t border-border pt-2">
     <p>JSON-LD · <strong>{amount || 'Cena nedoložena'} {currency || '· měna nedoložena'}</strong></p>
     {!!terms.length && <p>{terms.join(' · ')}</p>}
-    <p>Platnost · {period ? periodText(period) : 'Neověřeno'}</p>
+    {pricePeriod && <p>Platnost ceny · {periodText(pricePeriod)}</p>}
+    <p>Platnost nabídky · {period ? periodText(period) : 'Neověřeno'}</p>
     <p>{!compared ? 'Shoda cen · Neověřeno' : compared.same ? 'Shodná cena' : 'Rozpor v ceně'}</p>
     <details><summary className="cursor-pointer">Důkaz JSON-LD · blok {block + 1}</summary>
       <pre className="max-h-48 overflow-auto whitespace-pre-wrap rounded bg-muted p-2 text-xs">{evidence}</pre>
@@ -37,7 +38,7 @@ function Tariff({ card, period }: { card: OfferCard; period?: Period }) {
   </>
 }
 
-export function Offers({ cards, rows, periods }: { cards?: OfferCard[]; rows: Row[]; periods: Map<Row | OfferCard,Period> }) {
+export function Offers({ cards, rows, periods, pricePeriods }: { cards?: OfferCard[]; rows: Row[]; periods: Map<Row | OfferCard,Period>; pricePeriods: Map<Row,Period> }) {
   const [all, expand] = useState(false)
   const groups = [
     ...(cards ?? []).map(card => ({ card, title: card.title, offers: rows.filter(r => r.card === card) })),
@@ -51,7 +52,7 @@ export function Offers({ cards, rows, periods }: { cards?: OfferCard[]; rows: Ro
         <h3 className="font-semibold">{title || 'Nabídka ' + (index + 1)}{card && !card.visible && ' · skrytá'}</h3>
         {card && <Tariff card={card} period={periods.get(card)} />}
         {!offers.length && <p>Odpovídající nabídka JSON-LD nedoložena.</p>}
-        {offers.map((offer,i) => <Declaration key={i} row={offer} period={periods.get(offer)} />)}
+        {offers.map((offer,i) => <Declaration key={i} row={offer} period={periods.get(offer)} pricePeriod={pricePeriods.get(offer)} />)}
       </div>)}
     </div>
     {groups.length > 3 && <button className="ui-button ui-button-sm" aria-expanded={all}

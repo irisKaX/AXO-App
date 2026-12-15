@@ -122,7 +122,7 @@ function Report({ port, page, url, hasQuery, tabId, analyze, controls, profile, 
             {stale && <strong> · Zastaralá evidence, po snímku proběhl další pokus o sběr.</strong>}</p>
           <ProfileGrid key={JSON.stringify([source,at,live?.imageCapture])} {...{ findings, source, tabId, at }}>
             {{
-              offers: <Offers cards={data.offerCards} rows={timing.verified} periods={timing.results} />,
+              offers: <Offers cards={data.offerCards} rows={timing.verified} periods={timing.results} pricePeriods={timing.pricePeriods} />,
               Metadata: <Metadata data={data} complete={complete} evidence={live?.data.metaEvidence} />,
               Social: social.content,
               'Structured Data': <Structured blocks={data.structured} report={report} />,
