@@ -1631,10 +1631,12 @@ async function checkScreenshots() {
   assert.deepEqual(await evaluate(cold,`[!!${notice},scrollY]`),[false,55])
   await evaluate(app,`window.firstPreview = document.querySelector('${previews}')
     window.firstPreview.parentElement.scrollTop = 55`)
-  await call('Page.bringToFront',{},subject)
+  const otherTab = await settle(app,`chrome.tabs.getCurrent().then(tab =>
+    chrome.tabs.create({windowId:tab.windowId,active:true,url:'about:blank'})).then(tab=>tab.id)`)
   await until(() => evaluate(app,'document.hidden'),'AXO is in the background')
-  await call('Page.bringToFront',{},app)
+  await settle(app,`chrome.tabs.getCurrent().then(tab => chrome.tabs.update(tab.id,{active:true}))`)
   await until(() => evaluate(app,'!document.hidden'),'AXO is visible again')
+  await settle(app,`chrome.tabs.remove(${otherTab})`)
   assert(await evaluate(app,`window.firstPreview === document.querySelector('${previews}') &&
     window.firstPreview.parentElement.scrollTop > 0 && document.querySelector('[data-settings] input[type=checkbox]').checked`),
     'same Preflight report, UI and preview scroller survive tab switch')

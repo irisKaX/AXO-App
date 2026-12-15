@@ -83,7 +83,7 @@ function products(cards: OfferCard[], rows: Row[]) {
 
 function CardDiagnostics({ data }: { data: Data }) {
   const d = data.diagnostics?.offers
-  const cards = data.offerCards
+  const cards = data.offerCards ?? (d ? [] : undefined)
   const visible = cards?.filter(c => c.visible) ?? []
   return <div className="space-y-1 text-xs text-muted-foreground">
     <p>Viditelné karty · {cards ? visible.length : 'Neověřeno'}{cards && ' · skryté ' + (cards.length - visible.length)}</p>
