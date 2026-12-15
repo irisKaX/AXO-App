@@ -19,6 +19,45 @@ export function grantScreenshot(tab) {
   return true
 }
 
+/**
+ * Shared with the Responsive Service (responsive.js, #74): one capture at a time, Chrome's capture rate, and the
+ * same user gesture (activeTab) on the selected tab.
+ */
+export const captureState = {
+  get busy() { return busy },
+  set busy(value) { busy = value },
+  /** Waits until Chrome's captureVisibleTab quota allows the next frame. */
+  async pace() {
+    await delay(Math.max(0, 600 - (Date.now() - lastFrame)))
+    lastFrame = Date.now()
+  },
+}
+
+/**
+ * Waits for the AXO action gesture on a tab, marked by the action badge only (no page notice).
+ * @param {number} tabId @param {AbortSignal} signal
+ */
+export function waitForGesture(tabId, signal) {
+  return new Promise((resolve, reject) => {
+    signal.throwIfAborted()
+    void chrome.action.setBadgeText({ tabId, text: '!' }).catch(() => {})
+    function clear() {
+      grants.delete(tabId)
+      void chrome.action.setBadgeText({ tabId, text: '' }).catch(() => {})
+    }
+    function abort() {
+      clear()
+      reject(signal.reason)
+    }
+    grants.set(tabId, () => {
+      clear()
+      signal.removeEventListener('abort', abort)
+      resolve(undefined)
+    })
+    signal.addEventListener('abort', abort, { once: true })
+  })
+}
+
 /** @param {number} ms */
 function delay(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms))

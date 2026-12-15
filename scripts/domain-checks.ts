@@ -14,6 +14,9 @@ import { characters, guides, isO2, lengthBand, o2Title, textLimit } from '../src
 import { linkContext, presentTarget } from '../src/core/collector/linkContext'
 import { htmlEvidence } from '../src/core/collector/htmlEvidence'
 import { checkQueue, checkLink, publicPage } from '../src/modules/inspector/linkCheck'
+import { imageFormat, offerValidity, parseBound, robotsState, visibleValidity } from '../src/core/collector/profile'
+import { controlOf, controlSelector, isCtaLink } from '../src/core/collector/controls'
+import { analyze } from '../src/tools/seo/structuredDataAnalysis'
 export { inspectIdentifiers }
 
 type Case = [string, unknown, unknown]
@@ -54,6 +57,78 @@ function linkDiagnosticsChecks(): Case[] {
   ]
 }
 
+/** #74: URL profile derivations and CTA evidence with synthetic values; fixed instants, Europe/Prague. */
+function profileChecks(): Case[] {
+  const robots = (pairs: [string, string][], header: string | undefined, complete = true) => {
+    const { index, follow, explicitIndex, conflicts, header: state } = robotsState(pairs.map(([name, content]) => ({ name, content })), header, complete)
+    return { index, follow, explicitIndex, conflicts, header: state }
+  }
+  const validity = (from: string | undefined, to: string | undefined, now: number) => {
+    const { state, daysLeft, nextChange, problems } = offerValidity(from, to, now)
+    return { state, daysLeft, nextChange, problems }
+  }
+  const page = 'https://www.o2.cz/osobni'
+  const controls = new DOMParser().parseFromString(`<form action="https://other.test/x"><button>Odeslat</button></form>
+    <button aria-haspopup="dialog">Menu</button><div role="button" aria-expanded="false">Více</div>
+    <button class="d3-btn" data-tracking-button-id="a123">Koupit</button><input type="button" value="Spočítat">
+    <button aria-label="Zavřít" disabled>×</button><a role="button" href="/x">Not a control</a>`, 'text/html')
+  const withheld = new DOMParser().parseFromString('<span id="embedded">Example<script type="application/json">{"token":"PRIVATE"}</script></span><button aria-labelledby="embedded"></button><textarea id="private">SECRET</textarea><button aria-labelledby="private"></button>' +
+    '<form id="form"></form><input type="submit" form="form" value="SECRET" formaction="https://other.test/x">','text/html')
+  const links = new DOMParser().parseFromString('<a class="d3-btn"></a><a class="nav-link"></a><a class="button-primary"></a><a class="actual"></a><a role="button"></a>', 'text/html')
+  const product = (offer: object) => JSON.stringify({ '@type': 'Product', name: 'Tarif', offers: [{ '@type': 'Offer', price: '199', priceCurrency: 'CZK', ...offer }] })
+  const check = (offer: object) => analyze([product(offer)], undefined, page, new Date(Date.UTC(2026, 11, 15, 12)))
+    .products[0].offers[0].checks.filter(c => c.label.startsWith('Platnost')).map(({ label, status, data }) => ({ label, status, data }))
+  return [
+    ['robots default', robots([], '', true), { index: 'index', follow: 'follow', explicitIndex: false, conflicts: [], header: 'absent' }],
+    ['robots header conflict', robots([['robots', 'index, follow']], 'noindex', true), { index: 'noindex', follow: 'follow', explicitIndex: true, conflicts: ['index'], header: 'present' }],
+    ['googlebot none, header unavailable', robots([['googlebot', 'none']], undefined), { index: 'noindex', follow: 'nofollow', explicitIndex: true, conflicts: [], header: 'unavailable' }],
+    ['incomplete robots stay unknown', robots([], undefined, false), { index: 'unknown', follow: 'unknown', explicitIndex: false, conflicts: [], header: 'unavailable' }],
+    ['other agent in header ignored', robots([], 'otherbot: noindex', true).index, 'index'],
+    ['scoped googlebot header', robots([], 'googlebot: noindex, nofollow', true).follow, 'nofollow'],
+    ['date-only end lasts the Prague day', parseBound('2026-12-31', 'end')?.at, Date.UTC(2026, 11, 31, 23)],
+    ['date-only start in summer time', parseBound('2026-07-01', 'start')?.at, Date.UTC(2026, 5, 30, 22)],
+    ['local time across DST', parseBound('2026-03-29T03:30:00', 'start')?.at, Date.UTC(2026, 2, 29, 1, 30)],
+    ['explicit offset', parseBound('2026-12-31T12:00:00+01:00', 'end')?.at, Date.UTC(2026, 11, 31, 11)],
+    ['withheld labels and remote form owners',Array.from(withheld.querySelectorAll(controlSelector), e => controlOf(e,page)), [
+      { kind:'button', name:'', nameSource:'none', action:'unknown' },
+      { kind:'button', name:'', nameSource:'none', action:'unknown' },
+      { kind:'submit', name:'', nameSource:'withheld', action:'submit', form:'other-origin' },
+    ]],
+    ['impossible and ambiguous local times', ['2026-03-29T02:30','2026-10-25T02:30','2026-02-31T12:00Z','2026-02-28T29:70']
+      .every(v => parseBound(v,'start') === undefined), true],
+    ['impossible date', parseBound('2026-02-30', 'end'), undefined],
+    ['future until Prague midnight', validity('2026-12-16', '2026-12-31', Date.UTC(2026, 11, 15, 22, 59, 59)),
+      { state: 'future', daysLeft: undefined, nextChange: Date.UTC(2026, 11, 15, 23), problems: [] }],
+    ['active from Prague midnight', validity('2026-12-16', '2026-12-31', Date.UTC(2026, 11, 15, 23)),
+      { state: 'active', daysLeft: 15, nextChange: Date.UTC(2026, 11, 31, 23), problems: [] }],
+    ['last day', validity(undefined, '2026-12-31', Date.UTC(2026, 11, 31, 22, 59)).daysLeft, 0],
+    ['ended at the boundary', validity(undefined, '2026-12-31', Date.UTC(2026, 11, 31, 23)).state, 'ended'],
+    ['reversed bounds', validity('2026-12-31', '2026-12-01', Date.UTC(2026, 11, 15)), { state: 'unknown', daysLeft: undefined, nextChange: undefined, problems: ['order'] }],
+    ['non-ISO end is no verdict', validity(undefined, '31.12.2026', Date.UTC(2026, 11, 15)), { state: 'unknown', daysLeft: undefined, nextChange: undefined, problems: ['invalid-end'] }],
+    ['no bounds', validity(undefined, undefined, 0).state, 'unknown'],
+    ['visible end date', visibleValidity('Akce platí do 31. 12. 2026')?.to?.date, '2026-12-31'],
+    ['visible range inherits the year', [visibleValidity('Jen 1. 12. – 31. 12. 2026')?.from?.date, visibleValidity('Jen 1. 12. – 31. 12. 2026')?.to?.date], ['2026-12-01', '2026-12-31']],
+    ['visible month names without year', visibleValidity('Nabídka od 1. prosince do 24. 12.'), {
+      from: { text: 'od 1. prosince ', missingYear: true }, to: { text: 'do 24. 12.', missingYear: true }, text: 'od 1. prosince  · do 24. 12.' }],
+    ['price text is no period', visibleValidity('199 Kč měsíčně'), undefined],
+    ['image formats', ['data:image/svg+xml;base64,AA', 'https://x.test/a/photo.JPEG?x=1', 'https://www.o2.cz/-a1?field=data', 'https://x.test/i?fm=webp'].map(imageFormat), [
+      { format: 'svg', certainty: 'declared' }, { format: 'jpg', certainty: 'guess' }, { certainty: 'unknown' }, { format: 'webp', certainty: 'guess' }]],
+    ['controls read only and withheld in forms', Array.from(controls.querySelectorAll(controlSelector), e => controlOf(e, page)), [
+      { kind: 'submit', name: '', nameSource: 'withheld', action: 'submit', form: 'other-origin' },
+      { kind: 'button', name: 'Menu', nameSource: 'text', action: 'popup' },
+      { kind: 'role-button', name: 'Více', nameSource: 'text', action: 'toggle' },
+      { kind: 'button', name: 'Koupit', nameSource: 'text', action: 'unknown', cmsId: 'a123' },
+      { kind: 'button', name: 'Spočítat', nameSource: 'value', action: 'unknown' },
+      { kind: 'button', name: 'Zavřít', nameSource: 'label', action: 'unknown', disabled: true },
+    ]],
+    ['CTA links', Array.from(links.querySelectorAll('a'), isCtaLink), [true, false, true, false, true]],
+    ['future offer is a notice', check({ validFrom: '2027-01-01' }), [{ label: 'Platnost nabídky (validFrom/validThrough)', status: 'warning', data: 'od 1. 1. 2027' }]],
+    ['active offer and price end', check({ validThrough: '2026-12-31', priceValidUntil: '2026-12-01' }), [
+      { label: 'Platnost nabídky (validFrom/validThrough)', status: 'match', data: 'do 31. 12. 2026' },
+      { label: 'Platnost ceny (priceValidUntil)', status: 'mismatch', data: 'do 1. 12. 2026' }]],
+  ]
+}
+
 export function run(): Case[] {
   const rules = o2.componentRules
   const asset = (address: string) => o2.assetIdentity(new URL(address)) ?? null
@@ -84,6 +159,7 @@ export function run(): Case[] {
   const page = (content: string) => componentsOf(new DOMParser().parseFromString(`<meta name="lbxid" content="${content}">`, 'text/html'), 'www.o2.cz')[0]?.id ?? null
   const rows = componentsOf(sections, 'www.o2.cz').map(({ kind, id, type, tracking, parentIndex }) => ({ kind, id, type, tracking, parentIndex }))
   return [
+    ...profileChecks(),
     ...linkDiagnosticsChecks(),
     ['O2 asset ID with rendition', asset('https://www.o2.cz/osobni/-a100001?field=data2x&_linka=a900001'), { key: 'a100001', source: 'url-path', variant: 'data2x' }],
     ['O2 asset ID without a valid rendition', asset('https://www.o2.cz/-a100001?field=%3Cscript%3E'), { key: 'a100001', source: 'url-path' }],

@@ -136,6 +136,24 @@ const server = createServer((request, response) => {
     }, 1000)
     return
   }
+  // #74: CTA controls, concealed headings, a failed image and the robots header.
+  if (page === '/profile-fixture') {
+    response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'X-Robots-Tag': 'noindex' })
+    response.end(`<!doctype html><title>Profile fixture</title><body><main><h1>Profil</h1>
+      <section itemscope itemtype="https://schema.org/Product"><span itemprop="name">Tarif</span><span itemprop="price">200 Kč</span></section>
+      <div hidden class="d3-tariff"><script type="application/json">{"token":"PRIVATE"}</script></div><h2 hidden>Skrytý</h2>
+      <h2 style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0)">Jen pro čtečky</h2>
+      <a class="btn-primary" href="/order">Objednat</a><a href="/info">Více informací</a>
+      <button aria-haspopup="dialog">Detail tarifu</button><div role="button" aria-expanded="false">Rozbalit</div>
+      <form action="/send"><input name="email"><button>Odeslat</button></form>
+      <img src="/profile-broken.png" alt="Rozbitý"><img srcset="/image/own.png?variant=original 1x" alt="Responzivní"></main>`)
+    return
+  }
+  if (page === '/profile-broken.png') {
+    response.writeHead(404, { 'Content-Type': 'image/png' })
+    response.end()
+    return
+  }
   if (page === '/tariffs') {
     response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' })
     response.end(tariffFixture())
@@ -1341,7 +1359,10 @@ async function checkSiteAccess() {
 
 async function checkScreenshots() {
   await call('Extensions.loadUnpacked', { path: resolve('extension') })
-  const subject = await newPage(fixture + '/screenshot-fixture')
+  // A grant remembered by Chrome skips the later denial dialog, even after revoke.
+  // Keep this test on a dedicated loopback host, isolated from the access suite.
+  const responsiveOrigin = fixture.replace('127.0.0.1','viewport.localhost')
+  const subject = await newPage(responsiveOrigin + '/screenshot-fixture')
   await until(() => evaluate(subject, 'document.title === "Screenshot fixture"'), 'screenshot fixture')
   const preview = await newPage(appUrl, true)
   await until(() => evaluate(preview, `document.body?.textContent.includes('Connected · v${manifest.version}')`), 'extension ready before toolbar action')
@@ -1522,6 +1543,39 @@ async function checkScreenshots() {
   await click('Upravit snímek')
   await until(() => evaluate(app, `document.querySelector('${activePanel} canvas')?.width === ${viewportWidth}`), 'screenshot opened in editor')
   assert(await evaluate(app, `document.querySelector('${activePanel} select').selectedOptions[0].textContent.startsWith('screenshot-')`))
+  // #74 Responsive Service: with that grant, real renders of the same tab at two widths; the tab returns unchanged.
+  const caller = await newAccessCaller(appUrl)
+  await allowSite(caller,responsiveOrigin,'session')
+  await evaluate(subject, 'scrollTo(0, 40); window.axoMark = "kept"')
+  const home = await settle(app, `chrome.tabs.get(${subjectTab}).then(({ windowId, index }) => ({ windowId, index }))`)
+  const responsive = await settle(app, `(async () => {
+    const port = chrome.runtime.connect({ name: 'AXO_DATA_V2' })
+    const messages = []
+    port.onMessage.addListener((message) => messages.push(message))
+    await new Promise((resolve,reject) => {
+      port.onMessage.addListener(m => {
+        if (m.type === 'AXO_RESULT') m.result.data ? resolve() : reject(new Error(m.result.error))
+      })
+      port.postMessage({ type:'AXO_METADATA', id:2, source:{kind:'tab',tabId:${subjectTab}} })
+    })
+    port.postMessage({ type: 'AXO_RESPONSIVE', id: 1, widths: [768, 390] })
+    const end = await new Promise((done) => { const timer = setInterval(() => {
+      const found = messages.find((message) => message.id === 1 && /_(DONE|ERROR)$/.test(message.type))
+      if (found) { clearInterval(timer); done(found) }
+    }, 100) })
+    port.disconnect()
+    return { end: end.type, error: end.error, frames: messages.filter(({ type }) => type === 'AXO_RESPONSIVE_FRAME')
+      .map(({ requested, viewportWidth, layout, png }) => ({ requested, viewportWidth, fits: layout.content <= layout.width, png: png.startsWith('data:image/png') })) }
+  })()`)
+  assert.equal(responsive.error, undefined)
+  assert.deepEqual(responsive, { end: 'AXO_RESPONSIVE_DONE', frames: [
+    { requested: 768, viewportWidth: 768, fits: true, png: true }, { requested: 390, viewportWidth: 390, fits: true, png: true }] })
+  assert.deepEqual(await settle(app, `chrome.tabs.get(${subjectTab}).then(({ windowId, index }) => ({ windowId, index }))`), home, 'tab returned to its place')
+  assert.deepEqual(await evaluate(subject, '[window.axoMark, scrollY]'), ['kept', 40], 'tab state kept, not reloaded')
+  await evaluate(subject, 'scrollTo(0, 0)')
+
+  await settle(app,`chrome.permissions.remove({ origins:[${JSON.stringify(originPattern(responsiveOrigin))}] })`)
+  await call('Target.closeTarget', { targetId:(await call('Target.getTargetInfo', {}, caller)).targetInfo.targetId })
   console.log('Verified actual Viewport, Full Page, CSS and pointer Element, and Area PNG captures, clipboard, converter, cancellation, and manual URL cleanup.')
 }
 
@@ -2063,7 +2117,7 @@ async function run() {
   assert(await hasText('Popis: Počet TV kanálů: web 69 · data 66'))
   assert(await hasText('Počet TV kanálů: web 69 · data 66'))
   assert(await hasText('Cena (O2 Spolu): web 249 Kč · aktuální · data 349 Kč'))
-  assert(await hasText('Platnost nabídky (validThrough): data 31. 1. 2020 – Platnost skončila'))
+  assert(await hasText('Platnost nabídky (validFrom/validThrough): data do 31. 1. 2020 – Platnost skončila'))
   assert(await hasText('Karty na webu bez strukturovaných dat (1)'))
   assert(await hasText('Oneplay na zkoušku'))
   assert(await hasText('Fixture otázka?Fixture odpověď.'))
@@ -2508,7 +2562,7 @@ async function checkCollector(app) {
   })()`)
   const rendered = live.collections.find(({ method }) => method === 'rendered-dom')
   assert(rendered?.current && rendered.data.title.includes('Fixture /open'), 'live page read stored as current rendered evidence')
-  assert.deepEqual(rendered.data.scope, ['metadata', 'headings', 'links', 'openGraph', 'structured', 'images'])
+  assert.deepEqual(rendered.data.scope, ['metadata', 'headings', 'links', 'openGraph', 'structured', 'images', 'controls', 'offers'])
   assert(live.occurrences.length && live.occurrences.every(({ assetId }) => live.assets.some(({ id }) => id === assetId)))
 
   const run = (expression) => settle(app, `(async () => { const c = window.axoCollector; ${expression} })()`)
@@ -2701,7 +2755,7 @@ async function checkExtensionFoundation(app, extensionId) {
   const bridge = JSON.stringify(extensionId)
   const hello = await settle(app, `new Promise((resolve) => chrome.runtime.sendMessage(${bridge}, { type: 'AXO_HELLO' }, resolve))`)
   assert.deepEqual([hello.protocol, hello.version], [2, manifest.version])
-  assert.deepEqual(hello.capabilities, ['metadata', 'tabs', 'images', 'screenshots', 'color-picker', 'site-fetch', 'page-query', 'native-app', 'site-access'])
+  assert.deepEqual(hello.capabilities, ['metadata', 'tabs', 'images', 'screenshots', 'color-picker', 'site-fetch', 'page-query', 'native-app', 'site-access', 'responsive'])
   assert.equal(await settle(app, `new Promise((resolve) => chrome.runtime.sendMessage(${bridge}, { type: 'AXO_HELLO', extra: 1 }, resolve))`), undefined,
     'a hello in another shape gets no answer')
 
@@ -3130,6 +3184,33 @@ async function checkSiteAccessHeadless(app, extensionId) {
   post({ type: 'AXO_IMAGE', id: 44, capture: capture.imageCapture, index: 1, mode: 'metadata' })
   assert.equal((await reply('AXO_IMAGE_RESULT', 43)).image.format, 'image/png')
   assert.equal((await reply('AXO_IMAGE_RESULT', 44)).access, other)
+
+  // #74: CTA controls (read only, form text withheld), CTA links, concealed headings and a failed image.
+  const profileSubject = await newPage(fixture + '/profile-fixture')
+  await until(() => evaluate(profileSubject, 'document.readyState === "complete"'), 'profile fixture')
+  let profileTab
+  await until(async () => (profileTab = await evaluate(app, `window.axoAccessTest.messages.findLast(({ type }) => type === 'AXO_TABS')
+    ?.tabs.find(({ url }) => url.endsWith('/profile-fixture'))?.id`)) !== undefined, 'profile fixture listed')
+  post({ type: 'AXO_METADATA', id: 46, source: { kind: 'tab', tabId: profileTab } })
+  const profile = (await reply('AXO_RESULT', 46)).result.data
+  assert.deepEqual(profile.offerCards.map(c => [c.title,c.prices[0].current]),[['Tarif','200 Kč']])
+  assert(!JSON.stringify(profile.offerCards).includes('PRIVATE'))
+  assert.deepEqual(profile.controls.map(({ kind, name, nameSource, action, form, visible }) => ({ kind, name, nameSource, action, form, visible })), [
+    { kind: 'button', name: 'Detail tarifu', nameSource: 'text', action: 'popup', form: undefined, visible: true },
+    { kind: 'role-button', name: 'Rozbalit', nameSource: 'text', action: 'toggle', form: undefined, visible: true },
+    { kind: 'submit', name: '', nameSource: 'withheld', action: 'submit', form: 'same-origin', visible: true },
+  ])
+  assert.deepEqual(profile.linkDetails.map(({ anchor, cta }) => [anchor, cta ?? false]), [['Objednat', true], ['Více informací', false]])
+  assert.deepEqual(profile.headings.map(({ text, hidden, srOnly }) => [text, hidden ?? false, srOnly ?? false]),
+    [['Profil', false, false], ['Skrytý', true, false], ['Jen pro čtečky', false, true]])
+  assert.deepEqual(profile.images.filter(({ kind }) => kind === 'image').map(({ alt, failed, responsive }) => [alt, failed ?? false, responsive ?? false]),
+    [['Rozbitý', true, false], ['Responzivní', false, true]])
+  // The Responsive Service answers only for a selected open tab; malformed requests are ignored.
+  post({ type: 'AXO_RESPONSIVE', id: 47, widths: [100] })
+  post({ type: 'AXO_RESPONSIVE', id: 48, widths: [768] })
+  assert.match((await reply('AXO_RESPONSIVE_ERROR', 48)).error, /vybranou kartu/)
+  assert(!(await evaluate(app, `window.axoAccessTest.messages.some(({ id }) => id === 47)`)), 'invalid widths are not answered')
+  await call('Target.closeTarget', { targetId: (await call('Target.getTargetInfo', {}, profileSubject)).targetInfo.targetId })
 
   // Site search needs access to www.o2.cz; nothing is fetched without it. Other addresses stay blocked.
   post({ type: 'AXO_SITE_FETCH', id: 45, url: 'https://www.o2.cz/robots.txt' })
