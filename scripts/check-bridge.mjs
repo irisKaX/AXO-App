@@ -3734,9 +3734,16 @@ async function checkXray(app, panelView) {
   const recheck = () => evaluate(inspector, `document.querySelector('${module} header button').click()`)
   await until(async () => (await text()).includes('X-Ray fixture'), 'Preflight reuses the selected tab snapshot')
   assert(!await evaluate(inspector, `!!document.querySelector('${module} a[href*=xray]')`), 'no invented live binding')
-  const settings = () => evaluate(inspector, `(()=>{const form=document.querySelector('${module} .widget');
+  assert.equal(await evaluate(inspector, `document.querySelectorAll('${module} article > div > h2').length`), 8)
+  await evaluate(inspector, `[...document.querySelectorAll('${module} nav button')].find(b => b.textContent.startsWith('Obrázky')).click()`)
+  assert.equal(await evaluate(inspector, 'document.activeElement.id'), 'profile-Images', 'summary moves keyboard focus to the card')
+  const carousel = module + ' [aria-roledescription=karusel]'
+  await until(() => evaluate(inspector, `document.querySelector('${carousel}')?.textContent.includes('1 /')`), 'image carousel')
+  await evaluate(inspector, `document.querySelectorAll('${carousel} button')[1].click()`)
+  await until(() => evaluate(inspector, `document.querySelector('${carousel}').textContent.includes('2 /')`), 'second occurrence')
+  const settings = () => evaluate(inspector, `(()=>{const form=document.querySelector('${module} [data-settings]');
     return [...form.querySelectorAll('select, input, textarea')].map(e=>e.type==='checkbox'?e.checked:e.value)})()`)
-  const selectSetting = (index,value) => evaluate(inspector, `(()=>{const s=document.querySelectorAll('${module} .widget select')[${index}];
+  const selectSetting = (index,value) => evaluate(inspector, `(()=>{const s=document.querySelectorAll('${module} [data-settings] select')[${index}];
     s.value=${JSON.stringify(value)};s.dispatchEvent(new Event('change',{bubbles:true}))})()`)
   await selectSetting(0,'Live Web')
   await selectSetting(1,'indexed')
@@ -3769,6 +3776,11 @@ async function checkXray(app, panelView) {
   await until(() => evaluate(inspector,`document.querySelector('[aria-label="Page Inspector"] article h2')?.textContent==='Headings' && document.body.textContent.includes('Updated Preflight heading')`), 'finding opens matching Inspector detail')
   await evaluate(inspector, `document.querySelector('[aria-label="Page Inspector"] a[href*=preflight]').click()`)
   await until(async () => (await text()).includes('Fresh Preflight title'), 'Preflight reopened')
+  await evaluate(inspector, `location.hash = document.querySelector('${module} a[href*="detail=Headings"]').hash.replace(/at=\\d+/, 'at=1')`)
+  await until(() => evaluate(inspector, `document.body.innerText.includes('Původní snímek Preflightu') &&
+    !document.body.innerText.includes('Updated Preflight heading')`), 'a stale deep link never silently substitutes another capture')
+  await evaluate(inspector, `document.querySelector('[aria-label="Page Inspector"] a[href*=preflight]').click()`)
+  await until(async () => (await text()).includes('Fresh Preflight title'), 'back from stale Inspector link')
   await selectSetting(0,'Live Web')
   await evaluate(target, "history.pushState(null,'','?q=third')")
   await until(async () => (await text()).includes('chybí snímek') && !(await text()).includes('Fresh Preflight title'), 'same-path query navigation invalidates the report')

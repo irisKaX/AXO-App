@@ -40,8 +40,8 @@ export function App() {
     <AppShell colorBridge={colorBridge} colorAction={colorAction} route={route} url={url} tabs={tabs}
       onSelectPage={onSelectPage} indexStatus={indexStatus}>
       {route.section === '/dashboard' && <Dashboard selectedTab={selectedTab} connection={page.connection} searchIndex={searchIndex} onSearch={searchFromDashboard} />}
-      {route.section === '/preflight' && <Preflight key={configurationKey} {...{url,hasQuery,tabId,page,analyze}} />}
-      {route.section === '/inspector' && <PageInspector detail={route.detail} source={route.source} tabId={tabId} onImageHost={setImageHost} url={url} hasQuery={hasQuery} page={page} analyze={analyze} />}
+      {route.section === '/preflight' && <Preflight key={configurationKey} {...{url,hasQuery,tabId,page,analyze,port}} />}
+      {route.section === '/inspector' && <PageInspector detail={route.detail} source={route.source} revision={route.revision} tabId={tabId} onImageHost={setImageHost} url={url} hasQuery={hasQuery} page={page} analyze={analyze} />}
       {route.section === '/workspace' && <Workspace />}
       {route.section === '/settings' && <Settings connection={page.connection} access={page.access} />}
       <ToolScreens imageHost={imageHost} route={route} page={page} url={url} port={port} colorAction={setColorAction}

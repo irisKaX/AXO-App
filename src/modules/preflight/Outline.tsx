@@ -1,0 +1,36 @@
+import { useState } from 'react'
+import type { PageMetadata } from '../../core/bridge/bridge'
+import { headingStructure } from '../inspector/headingRules'
+import { HtmlEvidence, ShowOnPage } from '../inspector/HtmlEvidence'
+import { headingTarget, type LiveSource } from '../xray/locate'
+
+export function Outline({ headings, complete, live }: { headings: PageMetadata['headings']; complete: boolean; live?: LiveSource }) {
+  const [all, expand] = useState(false)
+  const { rows } = headingStructure(headings, headings, complete)
+  const lead = headings.find(h => h.level === 1 && !h.global)
+  return <>
+    <p className="text-base font-medium">H1 · {lead ? lead.text || (lead.textUnavailable ? 'Nedostupný' : 'Prázdný') : complete ? 'V obsahu chybí' : 'Neověřeno'}</p>
+    <dl className="grid grid-cols-6 gap-1 text-center">
+      {[1,2,3,4,5,6].map(level => <div className="rounded bg-muted py-2" key={level}>
+        <dt className="text-xs">H{level}</dt><dd className="font-semibold">{headings.filter(h => h.level === level).length}</dd>
+      </div>)}
+    </dl>
+    <p>Obsah · {headings.filter(h => !h.global).length} · Globální · {headings.filter(h => h.global).length}{!complete && ' · částečná evidence'}</p>
+    <ol aria-label="Hierarchie nadpisů" className="divide-y divide-border">
+      {rows.slice(0, all ? rows.length : 6).map(({ heading, issues },i) => {
+        const target = live && headingTarget(headings, heading, live.locator)
+        return <li className="space-y-1 py-2" key={i} style={{ paddingInlineStart: (heading.level - 1) * 10 }}>
+          <p><b>H{heading.level}</b> {heading.text || (heading.textUnavailable ? 'Text nedostupný' : 'Prázdný nadpis')}
+            {heading.global && ' · globální'}</p>
+          {!!issues.length && <p className="text-xs font-medium">{issues.join(' · ')}</p>}
+          {live && target && <div className="flex flex-wrap gap-x-3 text-xs">
+            <ShowOnPage live={live} target={target} label={'H' + heading.level + ' ' + heading.text} />
+            <HtmlEvidence live={live} target={target} />
+          </div>}
+        </li>
+      })}
+    </ol>
+    {rows.length > 6 && <button className="ui-button ui-button-sm" aria-expanded={all}
+      onClick={() => expand(!all)}>{all ? 'Zkrátit seznam' : 'Zobrazit všechny nadpisy · ' + rows.length}</button>}
+  </>
+}
