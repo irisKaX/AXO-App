@@ -2833,7 +2833,30 @@ async function checkSearchStops(app) {
   assert.deepEqual([record.attempt.outcome, record.current], ['complete', true], 'manual stop keeps the evidence current')
   assert.equal(await evidence(unread), undefined)
   await s(`window.axoSearchView.unmount(); await s.clearPages()`)
-  console.log('Hledání: access removed during fetching marked stored evidence not current; manual stop recorded nothing; unread pages left no record.')
+
+  // #47: the site refuses every page alike (HTTP 403): the collection stops after five pages instead of all of them.
+  const listed = Array.from({ length: 7 }, (_, index) => `https://www.o2.cz/search-refused-${index}`)
+  const pending = `await s.savePages(${JSON.stringify(listed)}.map((url) => ({ url, status: 'pending', origin: 'custom' })))`
+  const answer = (body) => `window.axoSearchView.respond = (message) => message.type === 'AXO_SITE_FETCH' ? { type: 'AXO_SITE_RESULT', id: message.id, ${body} } : undefined`
+  await s(`${pending}; window.axoSearchView = s.mount(); ${answer(`error: 'HTTP 403', kind: 'error', status: 403`)}`)
+  await until(() => s(`return window.axoSearchView.enabled('Sbírat neprohledané (7)')`), 'Hledání ready for refusals')
+  await s(`window.axoSearchView.click('Sbírat neprohledané')`)
+  await until(() => s(`return window.axoSearchView.text().includes('Sběr zastaven: prvních 5 stránek selhalo se stejnou chybou (HTTP 403)')`), 'uniform refusal stops the collection')
+  assert((await fetches()) <= 6, 'at most the pages already requested were read')
+  await until(() => s(`return window.axoSearchView.enabled('Sbírat neprohledané')`), 'remaining pages stay unread')
+
+  // A stop neither the user nor lost access caused (Data Bridge gone) is reported, never shown as a finished collection.
+  await s(`${answer(`error: 'Data Bridge se odpojil.', kind: 'stopped'`)}; window.axoSearchView.click('Sbírat neprohledané')`)
+  await until(() => s(`return window.axoSearchView.text().includes('Sběr přerušen: Data Bridge se odpojil.')`), 'interrupted collection reported')
+  assert(!(await s(`return window.axoSearchView.text().includes('Hotovo: 0 načteno, 0 nedostupných')`)))
+
+  // Mixed failures finish normally and name their reasons.
+  await s(`let n = 0; window.axoSearchView.respond = (message) => message.type === 'AXO_SITE_FETCH' ? { type: 'AXO_SITE_RESULT', id: message.id,
+    ...(n++ % 2 ? { error: 'HTTP 404', kind: 'error', status: 404 } : { error: 'Zakázáno v robots.txt.', kind: 'blocked' }) } : undefined
+    window.axoSearchView.click('Aktualizovat vše')`)
+  await until(() => s(`return /Hotovo: 0 načteno, 7 nedostupných\\. Důvody: .*HTTP 404 \\(3×\\)/.test(window.axoSearchView.text())`), 'failure reasons named')
+  await s(`window.axoSearchView.unmount(); await s.clearPages()`)
+  console.log('Hledání: access removed during fetching marked stored evidence not current; manual stop recorded nothing; unread pages left no record; a uniform refusal stops after five pages; an interrupted collection and failure reasons are reported.')
 }
 
 /**

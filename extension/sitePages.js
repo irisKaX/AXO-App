@@ -81,7 +81,11 @@ async function allowedByRobots(url, signal) {
   if (!robots || robots.expires < Date.now()) {
     await acquire(signal)
     try {
-      const response = await fetch(`https://${allowedHost}/robots.txt`, { credentials: 'omit', signal })
+      // A network failure is reported like an unavailable robots.txt (#47), never as a silent stop.
+      const response = await fetch(`https://${allowedHost}/robots.txt`, { credentials: 'omit', signal }).catch((error) => {
+        if (signal.aborted) throw error
+        throw new SiteError('robots.txt není dostupný (síťová chyba), sběr je pozastaven.', 'error')
+      })
       if (response.ok) robots = { rules: parseRobots(await response.text()), expires: Date.now() + 3600000 }
       else if (response.status >= 400 && response.status < 500) robots = { rules: [], expires: Date.now() + 3600000 }
       else throw new SiteError('robots.txt není dostupný, sběr je pozastaven.', 'error', response.status)
