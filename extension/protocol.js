@@ -38,11 +38,11 @@ export const CAPABILITIES = Object.freeze(['metadata', 'tabs', 'images', 'screen
 
 // --- Data ------------------------------------------------------------------------------------------------
 
-/** @typedef {{ name: string, content: string }} Pair */
+/** @typedef {{ name: string, content: string, exact?: true }} Pair */
 /**
  * @typedef {{
  *   id: string, visible: boolean, title: string, subtitle: string,
- *   prices: { current: string, old: string, label: string }[], priceNotes: string[],
+ *   prices: { current: string, old: string, label: string, visible?: boolean }[], priceNotes: string[],
  *   features: { value: string, label: string, source: 'page' | 'html' | 'unavailable' }[], lines: string[],
  * }} OfferCard
  */
@@ -73,7 +73,7 @@ export const CAPABILITIES = Object.freeze(['metadata', 'tabs', 'images', 'screen
  *   diagnostics?: import('../src/core/collector/diagnostics').Diagnostics,
  *   imageVisibility?: true, images: PageImage[], openGraph: Pair[], structured: string[],
  *   components?: import('../src/core/domains/adapter').ComponentIdentity[],
- *   offerCards?: OfferCard[], controls?: PageControl[], structuredMarkup: { type: string, property: string, value: string }[],
+ *   metaEvidence?: string[], offerCards?: OfferCard[], controls?: PageControl[], structuredMarkup: { type: string, property: string, value: string }[],
  *   truncated: boolean,
  *   headingLocator?: string, linkLocator?: string,
  * }} PageMetadata

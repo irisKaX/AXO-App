@@ -143,7 +143,8 @@ export async function fetchSitePage(value, signal) {
     const body = await response.text()
     if (body.length > maxBytes) throw new SiteError('Stránka je příliš velká.', 'error', response.status)
     // #74: only the robots directive header, bounded; '' says it was read and absent.
-    const robotsHeader = (response.headers.get('X-Robots-Tag') ?? '').replace(/\s+/g, ' ').trim().slice(0, 512)
+    const directives = (response.headers.get('X-Robots-Tag') ?? '').replace(/\s+/g, ' ').trim()
+    const robotsHeader = directives.length <= 512 ? directives : undefined
     return { finalUrl: finalUrl.href, status: response.status, contentType, body, robotsHeader }
   } catch (error) {
     if (error instanceof SiteError) throw error

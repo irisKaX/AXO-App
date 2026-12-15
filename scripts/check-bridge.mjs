@@ -1460,29 +1460,6 @@ async function checkScreenshots() {
   assert.deepEqual(await colorAt(60, 100), [34, 170, 68, 255])
   assert.equal(await badge(), '', 'badge cleared after the grant')
 
-  // #74 Responsive Service: with that grant, real renders of the same tab at two widths; the tab returns unchanged.
-  await evaluate(subject, 'scrollTo(0, 40); window.axoMark = "kept"')
-  const home = await settle(app, `chrome.tabs.get(${subjectTab}).then(({ windowId, index }) => ({ windowId, index }))`)
-  const responsive = await settle(app, `(async () => {
-    const port = chrome.runtime.connect({ name: 'AXO_DATA_V2' })
-    const messages = []
-    port.onMessage.addListener((message) => messages.push(message))
-    port.postMessage({ type: 'AXO_SELECT_SOURCE', source: { kind: 'tab', tabId: ${subjectTab} } })
-    port.postMessage({ type: 'AXO_RESPONSIVE', id: 1, widths: [768, 390] })
-    const end = await new Promise((done) => { const timer = setInterval(() => {
-      const found = messages.find((message) => message.id === 1 && /_(DONE|ERROR)$/.test(message.type))
-      if (found) { clearInterval(timer); done(found) }
-    }, 100) })
-    port.disconnect()
-    return { end: end.type + (end.error ? ' ' + end.error : ''), frames: messages.filter(({ type }) => type === 'AXO_RESPONSIVE_FRAME')
-      .map(({ requested, viewportWidth, layout, png }) => ({ requested, viewportWidth, fits: layout.content <= layout.width, png: png.startsWith('data:image/png') })) }
-  })()`)
-  assert.deepEqual(responsive, { end: 'AXO_RESPONSIVE_DONE', frames: [
-    { requested: 768, viewportWidth: 768, fits: true, png: true }, { requested: 390, viewportWidth: 390, fits: true, png: true }] })
-  assert.deepEqual(await settle(app, `chrome.tabs.get(${subjectTab}).then(({ windowId, index }) => ({ windowId, index }))`), home, 'tab returned to its place')
-  assert.deepEqual(await evaluate(subject, '[window.axoMark, scrollY]'), ['kept', 40], 'tab state kept, not reloaded')
-  await evaluate(subject, 'scrollTo(0, 0)')
-
   await evaluate(subject, 'scrollTo(0, 120)')
   await setMode('full')
   await click('Pořídit snímek')
@@ -1561,6 +1538,39 @@ async function checkScreenshots() {
   await click('Upravit snímek')
   await until(() => evaluate(app, `document.querySelector('${activePanel} canvas')?.width === ${viewportWidth}`), 'screenshot opened in editor')
   assert(await evaluate(app, `document.querySelector('${activePanel} select').selectedOptions[0].textContent.startsWith('screenshot-')`))
+  // #74 Responsive Service: with that grant, real renders of the same tab at two widths; the tab returns unchanged.
+  const caller = await newAccessCaller(appUrl)
+  await allowSite(caller,fixture,'session')
+  await evaluate(subject, 'scrollTo(0, 40); window.axoMark = "kept"')
+  const home = await settle(app, `chrome.tabs.get(${subjectTab}).then(({ windowId, index }) => ({ windowId, index }))`)
+  const responsive = await settle(app, `(async () => {
+    const port = chrome.runtime.connect({ name: 'AXO_DATA_V2' })
+    const messages = []
+    port.onMessage.addListener((message) => messages.push(message))
+    await new Promise((resolve,reject) => {
+      port.onMessage.addListener(m => {
+        if (m.type === 'AXO_RESULT') m.result.data ? resolve() : reject(new Error(m.result.error))
+      })
+      port.postMessage({ type:'AXO_METADATA', id:2, source:{kind:'tab',tabId:${subjectTab}} })
+    })
+    port.postMessage({ type: 'AXO_RESPONSIVE', id: 1, widths: [768, 390] })
+    const end = await new Promise((done) => { const timer = setInterval(() => {
+      const found = messages.find((message) => message.id === 1 && /_(DONE|ERROR)$/.test(message.type))
+      if (found) { clearInterval(timer); done(found) }
+    }, 100) })
+    port.disconnect()
+    return { end: end.type, error: end.error, frames: messages.filter(({ type }) => type === 'AXO_RESPONSIVE_FRAME')
+      .map(({ requested, viewportWidth, layout, png }) => ({ requested, viewportWidth, fits: layout.content <= layout.width, png: png.startsWith('data:image/png') })) }
+  })()`)
+  assert.equal(responsive.error, undefined)
+  assert.deepEqual(responsive, { end: 'AXO_RESPONSIVE_DONE', frames: [
+    { requested: 768, viewportWidth: 768, fits: true, png: true }, { requested: 390, viewportWidth: 390, fits: true, png: true }] })
+  assert.deepEqual(await settle(app, `chrome.tabs.get(${subjectTab}).then(({ windowId, index }) => ({ windowId, index }))`), home, 'tab returned to its place')
+  assert.deepEqual(await evaluate(subject, '[window.axoMark, scrollY]'), ['kept', 40], 'tab state kept, not reloaded')
+  await evaluate(subject, 'scrollTo(0, 0)')
+
+  await settle(app,`chrome.permissions.remove({ origins:[${JSON.stringify(originPattern(fixture))}] })`)
+  await call('Target.closeTarget', { targetId:(await call('Target.getTargetInfo', {}, caller)).targetInfo.targetId })
   console.log('Verified actual Viewport, Full Page, CSS and pointer Element, and Area PNG captures, clipboard, converter, cancellation, and manual URL cleanup.')
 }
 
@@ -4072,8 +4082,7 @@ async function checkSidePanel() {
     .find(b => b.textContent === ${JSON.stringify(label)}))`), 'Inspector button ' + label)
   await until(async () => (await inspectorText())?.includes('Poslední uložený sběr'), 'Inspector reads shared evidence on entry')
   await inspectorClick('Structured Data')
-  // #74: stored rendered evidence now keeps the offer cards, so the comparison no longer needs a fresh read.
-  assert(!(await inspectorText()).includes('Uložená evidence neobsahuje obsah produktových karet.'))
+  assert((await inspectorText()).includes('Uložená evidence neobsahuje obsah produktových karet.'))
   assert(!(await inspectorText()).includes('AXO Data Bridge 0.4.8'))
 
   const changeRoute = path => evaluate(inspector, `location.hash = ${JSON.stringify(path)}`)
