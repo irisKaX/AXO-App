@@ -217,7 +217,9 @@ function flattenOffers(value: unknown, resolve: (value: unknown) => unknown): En
 type VisiblePrice = { value: number; text: string; role: 'current' | 'old'; context: Context; label: string }
 
 function visiblePrices(card: OfferCard) {
-  return card.prices.flatMap(({ current, old, label }) => {
+  if (!card.visible || card.partial) return []
+  return card.prices.flatMap(({ current, old, label, visible }) => {
+    if (visible === false) return []
     const context = offerContext(label)
     const result: VisiblePrice[] = []
     const now = parsePrice(current)
@@ -255,6 +257,9 @@ function checkValidity(label: string, fromValue: unknown, toValue: unknown, toda
 }
 
 function analyzeOffers(offers: Entity[], card: OfferCard | undefined, pageUrl: string, today: Date) {
+  const unavailable = !!card && (card.partial || !card.visible || card.prices.some(p => p.visible === false))
+  // Incomplete or concealed DOM evidence cannot establish a price discrepancy or match.
+  if (unavailable) card = undefined
   const prices = card ? visiblePrices(card) : []
   const cardContexts = new Set(card?.prices.map(({ label }) => offerContext(label)))
   const allPrices = offers.map((offer) => parsePrice(offer.price ?? (isEntity(offer.priceSpecification) ? offer.priceSpecification.price : undefined)))
@@ -342,7 +347,7 @@ function analyzeOffers(offers: Entity[], card: OfferCard | undefined, pageUrl: s
     const label = `Cena (${contextLabel[context]})`
     const shown = (price: VisiblePrice) => `${price.text} · ${price.role === 'old' ? 'přeškrtnutá' : 'aktuální'}`
     if (!card) {
-      for (const index of indexes) views[index].checks.unshift({ label, status: 'unknown', data: views[index].price, note: 'Odpovídající karta na webu nebyla nalezena.' })
+      for (const index of indexes) views[index].checks.unshift({ label, status: 'unknown', data: views[index].price, note: unavailable ? 'Karta obsahuje chráněná nebo skrytá data.' : 'Odpovídající karta na webu nebyla nalezena.' })
       continue
     }
     const free = visible.filter(({ value }) => !indexes.some((index) => allPrices[index] === value))

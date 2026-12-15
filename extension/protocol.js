@@ -41,7 +41,7 @@ export const CAPABILITIES = Object.freeze(['metadata', 'tabs', 'images', 'screen
 /** @typedef {{ name: string, content: string, exact?: true }} Pair */
 /**
  * @typedef {{
- *   id: string, visible: boolean, title: string, subtitle: string,
+ *   id: string, visible: boolean, title: string, subtitle: string, partial?: boolean,
  *   prices: { current: string, old: string, label: string, visible?: boolean }[], priceNotes: string[],
  *   features: { value: string, label: string, source: 'page' | 'html' | 'unavailable' }[], lines: string[],
  * }} OfferCard

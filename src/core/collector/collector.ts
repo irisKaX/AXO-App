@@ -135,7 +135,7 @@ export async function collectRendered(data: PageMetadata, capturedAt: number) {
       ...(data.controls ? ['controls' as const] : []), ...(data.offerCards ? ['offers' as const] : [])],
     ...(data.components ? { components: data.components } : {}),
     ...(data.controls ? { controls: data.controls } : {}),
-    ...(data.offerCards?.length ? { offerCards: data.offerCards } : {}),
+    ...(data.offerCards ? { offerCards: data.offerCards } : {}),
     title: data.title, metaTitle: data.metaTitle, description: data.description, canonical: storableCanonical(data.canonical) ?? '',
     robots: data.robots, headings: data.headings, links: data.links, linkDetails: data.linkDetails, otherLinks: data.otherLinks, openGraph: data.openGraph, structured: data.structured,
     images: data.images.length, contentImages: data.images.filter(isPageContent).length, diagnostics: data.diagnostics,

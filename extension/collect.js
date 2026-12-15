@@ -316,9 +316,13 @@ export async function collectMetadata(expectedUrl, bindings, remember) {
   }, 20).filter(Boolean))
 
   // Visible product and tariff cards (O2 d3-tariff components) for comparison with JSON-LD.
-  const cards = document.querySelectorAll('.d3-tariff')
+  // Some templates keep the component ID and its fields but omit the wrapper class.
+  const cards = Array.from(document.querySelectorAll('.d3-tariff, [id^="tariff-a"]')).filter(card =>
+    card.matches('.d3-tariff') || (/^tariff-a\d+$/.test(card.id) && !card.closest('.d3-tariff') &&
+      !card.querySelector('.d3-tariff') && card.querySelector('.d3-tariff__title')))
+  const offers = { components: cards.length, microdata: 0, protected: 0, omitted: 0 }
   if (cards.length > 60) cuts++
-  const cardElements = Array.from(cards).slice(0, 60)
+  const cardElements = cards.slice(0, 60)
   /** @type {Document | undefined} */
   let sourceDocument
   // Animated counters show 0 until they scroll into view; their target stays in the served HTML.
@@ -344,29 +348,37 @@ export async function collectMetadata(expectedUrl, bindings, remember) {
 
   /** @type {import('./protocol.js').OfferCard[]} */
   const offerCards = cardElements.flatMap((card, index) => {
-    // Never collect free text from editable/form descendants into persistent evidence.
-    if (privateEvidence(card)) { cuts++; return [] }
+    // A protected sibling (e.g. the order form) must never be read, but need
+    // not suppress a separate, public title and price. Avoid whole-card text.
+    const restricted = privateEvidence(card)
+    const title = card.querySelector('.d3-tariff__title')
+    if (restricted) {
+      offers.protected++
+      cuts++
+      if (!title || !visibleText(title) || !isVisible(title)) { offers.omitted++; return [] }
+    }
     if (card.querySelectorAll('.d3-tariff__price-comparison__box, .d3-tariff__price-block').length > 12 ||
         card.querySelectorAll('.d3-tariff__price-comparison__legal').length > 6) cuts++
     const source = card.id
       ? sourceCards.find((candidate) => candidate.id === card.id)
       : sourceCards.length === cardElements.length ? sourceCards[index] : undefined
-    const title = card.querySelector('.d3-tariff__title')
     const tooltips = new Set(Array.from(card.querySelectorAll('.d3-tooltip__tip'), (tip) => visibleText(tip)))
-    const lines = /** @type {HTMLElement} */ (card).innerText.split('\n').map((line) => text(line.replace(/\s+/g, ' '), 400))
+    const lines = restricted ? [] : /** @type {HTMLElement} */ (card).innerText.split('\n').map((line) => text(line.replace(/\s+/g, ' '), 400))
       .filter((line) => line && !tooltips.has(line))
     if (lines.length > 120) { cuts++; lines.length = 120 }
     const numbers = Array.from(card.querySelectorAll('.d3-show--number'))
     const sourceNumbers = source ? Array.from(source.querySelectorAll('.d3-show--number')) : []
     return {
-      id: text(card.id, 200),
-      visible: card.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }),
+      id: restricted && !/^tariff-a\d+$/.test(card.id) ? '' : text(card.id, 200),
+      visible: isVisible(card),
+      ...(restricted && { partial: true }),
       title: visibleText(title),
       subtitle: visibleText(title?.nextElementSibling?.matches('.d3-text') ? title.nextElementSibling.firstElementChild?.matches('p, ul, ol')
         ? title.nextElementSibling.firstElementChild : title.nextElementSibling : undefined),
       prices: Array.from(card.querySelectorAll('.d3-tariff__price-comparison__box, .d3-tariff__price-block'), (box) => {
         const current = visibleText(box.querySelector(':scope > strong'))
-        const old = visibleText(box.querySelector(':scope > s'))
+        const previous = box.querySelector(':scope > s, :scope > del')
+        const old = previous && isVisible(previous) ? visibleText(previous) : ''
         return { current, old, visible: isVisible(box.querySelector(':scope > strong') ?? box), label: visibleText(box.querySelector(':scope > .d3-text')) }
       }).slice(0, 12),
       priceNotes: Array.from(card.querySelectorAll('.d3-tariff__price-comparison__legal'), visibleText).filter(Boolean).slice(0, 6),
@@ -388,7 +400,8 @@ export async function collectMetadata(expectedUrl, bindings, remember) {
   // product. Do not infer price roles or terms from unrelated numbers on the page.
   const products = document.querySelectorAll('[itemscope][itemtype~="https://schema.org/Product"], [itemscope][itemtype~="http://schema.org/Product"]')
   for (const product of products) {
-    if (product.closest('.d3-tariff') || product.querySelector('.d3-tariff')) continue
+    if (cards.some(card => product.contains(card) || card.contains(product))) continue
+    offers.microdata++
     if (offerCards.length >= 60) { cuts++; break }
     const selector = '[itemscope][itemtype*="schema.org/Product"]'
     const title = product.querySelector('[itemprop~="name"]')
@@ -424,7 +437,7 @@ export async function collectMetadata(expectedUrl, bindings, remember) {
   if (components && components.length > maxItems) cuts++
   const canonical = canonicalOf(document, document.baseURI, diagnostics)
   return {
-    diagnostics: { ...diagnostics, images: {
+    diagnostics: { ...diagnostics, offers, images: {
       ...altDiagnostics(images),
       missingSource: candidates.filter(({image}) => image.isConnected && !image.currentSrc && !hasImageSource(image)).length,
       noSource: images.filter(image => !image.url).length,

@@ -9,15 +9,13 @@ import { pageAddress } from '../../core/data/identity'
 import { checkPage, indexedText, type Profile, type Purpose, type O2Rules } from './rules'
 
 import { supports } from '../../core/bridge/capabilities'
-import { nativeApp, type BridgePort, type PageMetadata } from '../../core/bridge/bridge'
+import { nativeApp, post, type BridgePort, type PageMetadata } from '../../core/bridge/bridge'
 import { useSocial } from './Preview'
 import { Metadata } from './Metadata'
 import { Images } from './Images'
-import { Offers } from './Offers'
+import { Offers, useOfferReport } from './Offers'
 import { schema } from './schema'
 import { Structured } from './Structured'
-import { periods } from './periods'
-import { priceRows } from './prices'
 import { Responsive, renderFindings, useResponsive } from './Responsive'
 import { Outline } from './Outline'
 import { Actions } from './Actions'
@@ -76,17 +74,25 @@ function Report({ port, page, url, hasQuery, tabId, analyze, controls, profile, 
   const data = live?.data ?? saved?.data
   const complete = live ? live.data.truncated === false : saved?.data?.reliability === 'complete'
   const at = live?.capturedAt ?? saved?.data?.collectedAt
-  const report = useMemo(() => schema(data?.structured ?? []), [data?.structured])
-  const prices = useMemo(() => priceRows(data?.offerCards,report,complete && !data?.diagnostics?.invalidJson), [data,report,complete])
-  const [tick, refreshClock] = useState(0)
-  const timing = useMemo(() => periods(data?.offerCards,prices,data?.url ?? '',profile,Date.now()),[prices,data,profile,tick])
+  // The regular bridge sync sleeps while AXO is hidden. Keep only the open
+  // report connected to document/grant invalidations across browser tab switches.
+  // Never recover a lost port by reusing a snapshot keyed by a redacted URL.
   useEffect(() => {
-    if (!Number.isFinite(timing.next)) return
-    const refresh = () => refreshClock(n => n+1)
-    const timer = window.setTimeout(refresh,Math.min(86400000,Math.max(1,timing.next - Date.now())))
-    document.addEventListener('visibilitychange',refresh)
-    return () => { window.clearTimeout(timer); document.removeEventListener('visibilitychange',refresh) }
-  },[timing])
+    if (!allowed || !port || !data) return
+    const sync = () => {
+      if (!document.hidden) return
+      try { post(port, { type: 'AXO_SYNC' }) } catch { /* useBridge invalidates the disconnected report. */ }
+    }
+    sync()
+    const timer = window.setInterval(sync, 10000)
+    document.addEventListener('visibilitychange', sync)
+    return () => {
+      window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', sync)
+    }
+  }, [allowed, port, data])
+  const report = useMemo(() => schema(data?.structured ?? []), [data?.structured])
+  const timing = useOfferReport(data, report, complete, profile)
   const requiredOrigins = missingOrigins(page.access, failure?.access ? [url, failure.access] : [url])
   const newer = live && records.some(r => r.method === 'rendered-dom' && r.attempt.at > live.capturedAt)
   const stale = newer || saved?.current === false
@@ -122,7 +128,7 @@ function Report({ port, page, url, hasQuery, tabId, analyze, controls, profile, 
             {stale && <strong> · Zastaralá evidence, po snímku proběhl další pokus o sběr.</strong>}</p>
           <ProfileGrid key={JSON.stringify([source,at,live?.imageCapture])} {...{ findings, source, tabId, at }}>
             {{
-              offers: <Offers cards={data.offerCards} rows={timing.verified} periods={timing.results} pricePeriods={timing.pricePeriods} />,
+              offers: <Offers data={data} timing={timing} />,
               Metadata: <Metadata data={data} complete={complete} evidence={live?.data.metaEvidence} />,
               Social: social.content,
               'Structured Data': <Structured blocks={data.structured} report={report} />,
