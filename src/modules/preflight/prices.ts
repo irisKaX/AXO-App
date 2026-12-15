@@ -1,4 +1,5 @@
 import type { OfferCard } from '../../core/bridge/bridge'
+import { visibleValidity } from '../../core/collector/profile'
 import { parsePrice } from '../../tools/seo/structuredDataAnalysis'
 import { list, scalar, safe, type Schema } from './schema'
 
@@ -14,7 +15,10 @@ function sameTerms(card: OfferCard, product: Entity, offer: Entity, label: strin
   if (!conditions || conditions !== normalized(scalar(offer.name)) ||
       periodicity(conditions).length !== 1 || kind(conditions).length !== 1) return false
   if (normalized(card.subtitle) !== normalized(scalar(product.description))) return false
-  if (normalized(card.priceNotes.join(' ')) !== normalized(scalar(offer.description))) return false
+  const notes = normalized(card.priceNotes.join(' '))
+  const period = visibleValidity(notes)
+  const terms = period && period.text === notes ? '' : notes
+  if (terms !== normalized(scalar(offer.description))) return false
   if (['sku','productID','mpn','model','color','size'].some(k => product[k] != null && scalar(product[k]) !== card.id)) return false
   if (['eligibleQuantity','eligibleDuration','eligibleRegion','eligibleCustomerType','itemOffered','priceType','billingDuration','unitCode']
     .some(k => offer[k] != null)) return false
@@ -58,14 +62,16 @@ export function priceRows(cards: OfferCard[] | undefined, report: Schema, comple
     const row = { card, entity, block, evidence, price: safe(price), currency: safe(currency), spec, product: safe(scalar(product?.name)) }
     const matches = card?.prices.filter(p => normalized(p.label) === normalized(scalar(entity.name)))
     const entry = matches?.length === 1 ? matches[0] : undefined
+    const amount = entry?.current.trim().match(/^(\d+(?:[ .\u00a0]\d{3})*(?:[,.]\d{1,2}|,-)?)\s*(Kč|CZK|€|EUR|USD|GBP)$/i)
+    const unit = amount?.[2].toUpperCase()
+    const iso = unit === 'KČ' ? 'CZK' : unit === '€' ? 'EUR' : unit
     if (!complete || report.invalid || !types.includes('Offer') || !product || !card?.visible || !entry?.visible || !sameTerms(card,product,entity,entry.label) ||
         report.resolve(entity) !== entity || report.resolve(product) !== product ||
         names.get(name) !== 1 || terms.get(product)?.get(normalized(entry.label)) !== 1 ||
-        specs.length > 0 || !/^\d+(?:\.\d{1,2})?$/.test(price) || currency !== 'CZK' ||
-        !/^\d+(?:[ .\u00a0]\d{3})*(?:[,.]\d{1,2}|,-)?\s*(?:Kč|CZK)$/i.test(entry.current.trim())) {
+        specs.length > 0 || !/^\d+(?:\.\d{1,2})?$/.test(price) || !amount || currency !== iso) {
       return { ...row, compared: undefined }
     }
-    const value = parsePrice(entry.current)
+    const value = parsePrice(amount[1])
     return { ...row, compared: value === undefined ? undefined : { same: value === Number(price), web: entry.current, terms: entry.label } }
   })
 }

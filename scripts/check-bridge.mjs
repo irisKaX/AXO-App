@@ -2555,6 +2555,8 @@ async function checkPreflightRules(app) {
   for (const result of [
     await pricing({ price:'499', name:'Běžná cena měsíčně · samostatně' }),
     await pricing({ priceCurrency:'EUR' }), await pricing({ name:'Akční cena ročně · samostatně' }),
+    await pricing({ price:'299' },[{ ...card, prices:[{...card.prices[0],visible:false}] }]),
+    await pricing({ price:'299', validThrough:'2027-01-02' }),
     await pricing({ price:'299' },[{ ...card, visible:false }]), await pricing({},[card,card]),
     await pricing({},[card],false), await pricing({},[card],true,[{ ...offer,price:'299' }]),
     await pricing({ name:'Akční cena měsíčně · v balíčku' }), await pricing({ price:'299', eligibleRegion:'CZ' }),
@@ -2563,6 +2565,20 @@ async function checkPreflightRules(app) {
     assert.equal(result['Nespárované ceny'], 'Neověřeno')
   }
   assert.equal((await pricing({},[card],true,[{...offer,price:'299'}]))['Opakované definice @id'],'Varování')
+  await evaluate(app,await bundle('src/modules/preflight/periods.ts','preflightPeriods'))
+  const period = (url, at, late = false) => evaluate(app,`(() => {
+    const card = {...${JSON.stringify(card)},priceNotes:['do 31. 12. 2026']}
+    const row = { card, entity:{validThrough:${late ? "'2027-01-01'" : "'2026-12-31'"}}, compared:{same:true},block:0,product:card.title }
+    const report = preflightPeriods.periods([card],[row],${JSON.stringify(url)},'CMS Preview',${at})
+    return [report.results.get(row).validity.state,report.next,report.findings.filter(f => f.title.startsWith('Rozpor')).length,!!report.verified[0].compared]
+  })()`)
+  const midnight = Date.UTC(2026,11,31,23)
+  assert.deepEqual(await period('https://www.o2.cz/',midnight-1),['active',midnight,0,true])
+  assert.deepEqual(await period('https://www.o2.cz/',midnight),['ended',null,0,true])
+  assert.deepEqual(await period('https://www.o2.cz/',midnight-1,true),['active',midnight,1,false])
+  assert.deepEqual(await period('https://other.test/',midnight-1),['unknown',null,0,false])
+  assert.equal((await check('Live Web','indexed',true,{robots:[],robotsHeader:'noindex'})).Robots,'Chyba')
+  assert.equal((await check('CMS Preview','unknown',true,{robots:[{name:'robots',content:'index'}],robotsHeader:'noindex'})).Robots,'Varování')
   const more = await check('CMS Preview','unknown',true,{
     controls:[{kind:'role-button', action:'unknown', name:'Otevřít', visible:true}],
     images:[{alt:'Foto',url:'https://preview.test/img',failed:true}],

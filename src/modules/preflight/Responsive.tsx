@@ -98,7 +98,7 @@ export function Responsive({ diagnostics, state }: { diagnostics?: Diagnostics; 
       : 'Šířka rozložení není v tomto snímku doložena.'}</p>
     {state.start && <div className="space-y-2">
       <p>AXO dočasně přesune vybranou kartu do samostatného okna, postupně změní jeho šířku a vrátí kartu zpět.
-        Během snímání nepřepínejte ani nezavírejte okna. Pokud Chrome požádá o potvrzení, použijte na dané kartě ikonu AXO.</p>
+        Zavřením okna náhledu zavřete i původní kartu. Během snímání nepřepínejte okna. Pokud Chrome požádá o potvrzení, použijte na dané kartě ikonu AXO.</p>
       {state.busy ? <button className="ui-button" onClick={state.cancel}>Zastavit snímání</button>
         : <button className="ui-button" onClick={state.start}>Pořídit tři náhledy</button>}
     </div>}

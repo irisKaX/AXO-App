@@ -16,6 +16,7 @@ import { Images } from './Images'
 import { Offers } from './Offers'
 import { schema } from './schema'
 import { Structured } from './Structured'
+import { periods } from './periods'
 import { priceRows } from './prices'
 import { Responsive, renderFindings, useResponsive } from './Responsive'
 import { Outline } from './Outline'
@@ -76,15 +77,24 @@ function Report({ port, page, url, hasQuery, tabId, analyze, controls, profile, 
   const complete = live ? live.data.truncated === false : saved?.data?.reliability === 'complete'
   const at = live?.capturedAt ?? saved?.data?.collectedAt
   const report = useMemo(() => schema(data?.structured ?? []), [data?.structured])
-  const prices = useMemo(() => priceRows(data?.offerCards,report,complete), [data?.offerCards,report,complete])
+  const prices = useMemo(() => priceRows(data?.offerCards,report,complete && !data?.diagnostics?.invalidJson), [data,report,complete])
+  const [tick, refreshClock] = useState(0)
+  const timing = useMemo(() => periods(data?.offerCards,prices,data?.url ?? '',profile,Date.now()),[prices,data,profile,tick])
+  useEffect(() => {
+    if (!Number.isFinite(timing.next)) return
+    const refresh = () => refreshClock(n => n+1)
+    const timer = window.setTimeout(refresh,Math.min(86400000,Math.max(1,timing.next - Date.now())))
+    document.addEventListener('visibilitychange',refresh)
+    return () => { window.clearTimeout(timer); document.removeEventListener('visibilitychange',refresh) }
+  },[timing])
   const requiredOrigins = missingOrigins(page.access, failure?.access ? [url, failure.access] : [url])
   const newer = live && records.some(r => r.method === 'rendered-dom' && r.attempt.at > live.capturedAt)
   const stale = newer || saved?.current === false
   const responsive = useResponsive(port, allowed && !stale && nativeApp && tabId !== undefined && supports(page.connection,'responsive')
     ? live?.imageCapture : undefined)
   const social = useSocial(allowed ? data : undefined,page,!!live && !stale)
-  const findings = data && allowed ? checkPage(data, complete, profile, purpose, rules, indexedText(saved?.data, stored?.indexed), report, prices)
-    .filter(f => f.title !== 'HTTP dostupnost odkazů').concat(renderFindings(responsive),social.findings) : []
+  const findings = data && allowed ? checkPage(data, complete, profile, purpose, rules, indexedText(saved?.data, stored?.indexed), report, timing.verified)
+    .filter(f => f.title !== 'HTTP dostupnost odkazů').concat(timing.findings,renderFindings(responsive),social.findings) : []
   const locate = (locator?: string) => !stale && nativeApp && tabId !== undefined && live && locator
     ? { tabId, url: live.data.url, locator } : undefined
   return <section aria-label="Preflight" className="min-w-0 space-y-4 text-sm [overflow-wrap:anywhere]">
@@ -112,7 +122,7 @@ function Report({ port, page, url, hasQuery, tabId, analyze, controls, profile, 
             {stale && <strong> · Zastaralá evidence, po snímku proběhl další pokus o sběr.</strong>}</p>
           <ProfileGrid key={JSON.stringify([source,at,live?.imageCapture])} {...{ findings, source, tabId, at }}>
             {{
-              offers: <Offers cards={data.offerCards} rows={prices} />,
+              offers: <Offers cards={data.offerCards} rows={timing.verified} periods={timing.results} />,
               Metadata: <Metadata data={data} complete={complete} evidence={live?.data.metaEvidence} />,
               Social: social.content,
               'Structured Data': <Structured blocks={data.structured} report={report} />,

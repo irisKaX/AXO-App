@@ -1,5 +1,6 @@
 import { pageAddress } from '../../core/data/identity'
 import { robotsState } from '../../core/collector/profile'
+import { periods } from './periods'
 import { priceRows } from './prices'
 import { schema } from './schema'
 import { isO2, o2Title } from '../inspector/metadataRules'
@@ -26,7 +27,8 @@ export function indexedText(record?: Collection, page?: StoredPage) {
   return [...page.sections.flatMap(s => [s.heading, s.text]), page.layout].join('\n')
 }
 
-export function checkPage(data: Evidence, complete: boolean, profile: Profile, purpose: Purpose, o2?: O2Rules, body?: string, report = schema(data.structured), prices = priceRows(data.offerCards,report,complete)): Finding[] {
+export function checkPage(data: Evidence, complete: boolean, profile: Profile, purpose: Purpose, o2?: O2Rules, body?: string, report = schema(data.structured),
+  prices = periods(data.offerCards,priceRows(data.offerCards,report,complete && !data.diagnostics?.invalidJson),data.url,profile,Date.now()).verified): Finding[] {
   const findings: Finding[] = []
   let category = 'SEO'
   let section: Finding['section'] = 'Metadata'
