@@ -1,4 +1,5 @@
 import { pageAddress } from '../../core/data/identity'
+import { robotsState } from '../../core/collector/profile'
 import { priceRows } from './prices'
 import { schema } from './schema'
 import { isO2, o2Title } from '../inspector/metadataRules'
@@ -57,16 +58,18 @@ export function checkPage(data: Evidence, complete: boolean, profile: Profile, p
     'Starší snímek nerozlišuje chybějící a neplatnou deklaraci.', 'Deklaraci nelze určit.', 'Zopakujte kontrolu.')
   else if (crossOrigin && profile === 'Live Web') add('Canonical', warn, data.canonical, 'Canonical odkazuje na jiný web.', 'Potvrďte záměr konsolidace.')
   else field('canonical', 'Canonical', data.canonical, warn, 'Canonical určuje preferovanou adresu. V preview může mířit na produkci.', 'Ověřte preferovanou veřejnou URL.')
-  const directives = data.robots.filter(r => /^(robots|googlebot)$/i.test(r.name))
-  const blocked = directives.some(r => /(?:^|[\s,])(noindex|none)(?:$|[\s,])/i.test(r.content))
+  const directives = robotsState(data.robots,data.robotsHeader,covered('robots'))
+  const blocked = directives.index === 'noindex'
   let robots: Status = covered('robots') || blocked ? ok : unknown
   if (profile === 'Live Web') {
     if (purpose === 'unknown') robots = unknown
     else if (blocked && purpose === 'indexed') robots = error
     else if (!blocked && covered('robots') && purpose === 'private') robots = warn
   }
-  add('Robots', robots, directives.map(r => r.name + ' · ' + r.content).join(', ') || 'Žádná direktiva robots/googlebot ve snímku.',
-    'Kontrola porovnává meta direktivy s profilem a účelem stránky. HTTP hlavičky nejsou součástí důkazu.',
+  if (directives.conflicts.length && robots !== error) robots = warn
+  add('Robots', robots, [directives.index,directives.follow].join(' · '),
+    directives.conflicts.length ? 'Konfliktní direktivy pro ' + directives.conflicts.join(', ') + '. Přednost má omezení.' :
+      'Kontrola porovnává doložené direktivy s profilem a účelem stránky.',
     'Potvrďte účel stránky a odpovídající direktivy v CMS.')
 
   category = 'Nadpisy'; section = 'Headings'
@@ -116,7 +119,7 @@ export function checkPage(data: Evidence, complete: boolean, profile: Profile, p
   }
   if (!prices.length && !data.offerCards?.length) add('Ceny', complete && data.offerCards ? 'Nepoužije se' : unknown,
     'Nabídky nejsou doložené.', 'Bez údajů nelze ověřit ceny.', 'Ověřte, zda stránka uvádí nabídku.')
-  else if (prices.some(r => !r.compared) || data.offerCards?.some(c => !prices.some(r => r.card === c && r.compared))) {
+  else if (prices.some(r => !r.compared) || data.offerCards?.some(c => !c.prices.length || c.prices.some(p => !prices.some(r => r.card === c && r.compared?.terms === p.label)))) {
     add('Nespárované ceny', unknown, 'Ne všechny ceny jsou jednoznačně porovnatelné.',
       'Chybí jistá vazba na produkt, variantu nebo podmínky.', 'Porovnejte obě deklarace a doložte podmínky.')
   }
@@ -143,7 +146,7 @@ export function checkPage(data: Evidence, complete: boolean, profile: Profile, p
   else if (!controls.length) add('Ovládací prvky', covered('links') ? 'Nepoužije se' : unknown, 'Žádná doložená tlačítka.',
     'Odkazy se hodnotí samostatně.', 'Ověřte případný dynamický obsah.')
   else {
-    const unnamed = controls.filter(c => !c.name && !c.disabled && c.visible)
+    const unnamed = controls.filter(c => c.nameSource !== 'withheld' && !c.name && !c.disabled && c.visible)
     if (unnamed.length) add('Tlačítka bez doloženého názvu', warn, 'Počet · ' + unnamed.length,
       'Účel tlačítka nemusí být zřejmý.', 'Ověřte přístupný název ovládacího prvku.')
     add('Funkce tlačítek', unknown, 'Tlačítka · ' + controls.length,

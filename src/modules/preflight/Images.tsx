@@ -2,6 +2,7 @@ import { useState } from 'react'
 import type { PageMetadata } from '../../core/bridge/bridge'
 import type { SiteAccess } from '../../core/bridge/siteAccess'
 import { Picture, previewSource, usePreview } from './Preview'
+import { imageFormat } from '../../core/collector/profile'
 import { identifyAsset, pageAddress } from '../../core/data/identity'
 
 type Image = PageMetadata['images'][number]
@@ -14,7 +15,7 @@ function Preview({ image, source }: { image: Image; source?: string }) {
   const inline = /^data:image\/[a-z0-9.+-]+[;,]/i.test(image.url)
   const url = pageAddress(image.url)
   const asset = url && identifyAsset(url, url.hostname)
-  const suffix = url?.pathname.match(/\.(avif|gif|jpe?g|png|svg|webp)$/i)?.[1]
+  const { format,certainty } = imageFormat(image.url)
   return <>
     <Picture source={source} file={file} alt={image.alt ?? ''} />
     <p>{inline ? 'Vložený obrázek' : url?.href || 'Zdroj nedoložen'}{asset?.kind === 'real' && ' · CMS/DAM ID ' + asset.key}</p>
@@ -23,7 +24,7 @@ function Preview({ image, source }: { image: Image; source?: string }) {
     <dl className="grid grid-cols-2 gap-2">
       <div><dt>Originál</dt><dd>{size(image.width, image.height)}</dd></div>
       <div><dt>Na stránce</dt><dd>{size(image.renderedWidth, image.renderedHeight)}</dd></div>
-      <div><dt>Formát</dt><dd>{file?.format ?? (suffix ? suffix.toUpperCase() + ' (odhad)' : 'Neověřeno')}</dd></div>
+      <div><dt>Formát</dt><dd>{file?.format ?? (format ? format.toUpperCase() + (certainty === 'guess' ? ' (odhad)' : ' (deklarováno)') : 'Neověřeno')}</dd></div>
       <div><dt>Velikost souboru</dt><dd>{file ? file.bytes.toLocaleString('cs') + ' B' : 'Neověřeno'}</dd></div>
     </dl>
     <p>{image.global ? 'Globální prvek' : 'Obsah'} · {image.visible === undefined ? 'Viditelnost neověřena' : image.visible ? 'Viditelný' : 'Skrytý'}

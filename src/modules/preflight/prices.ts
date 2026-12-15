@@ -58,7 +58,7 @@ export function priceRows(cards: OfferCard[] | undefined, report: Schema, comple
     const row = { card, entity, block, evidence, price: safe(price), currency: safe(currency), spec, product: safe(scalar(product?.name)) }
     const matches = card?.prices.filter(p => normalized(p.label) === normalized(scalar(entity.name)))
     const entry = matches?.length === 1 ? matches[0] : undefined
-    if (!complete || report.invalid || !types.includes('Offer') || !product || !card?.visible || !entry || !sameTerms(card,product,entity,entry.label) ||
+    if (!complete || report.invalid || !types.includes('Offer') || !product || !card?.visible || !entry?.visible || !sameTerms(card,product,entity,entry.label) ||
         report.resolve(entity) !== entity || report.resolve(product) !== product ||
         names.get(name) !== 1 || terms.get(product)?.get(normalized(entry.label)) !== 1 ||
         specs.length > 0 || !/^\d+(?:\.\d{1,2})?$/.test(price) || currency !== 'CZK' ||

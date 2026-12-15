@@ -1,16 +1,48 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { defaultWidths, renderWidths, type ResponsiveRender } from '../../core/bridge/responsive'
+import type { BridgePort } from '../../core/bridge/bridge'
 import { Monitor, Smartphone, Tablet } from 'lucide-react'
 import type { Diagnostics } from '../../core/collector/diagnostics'
 import type { Finding } from './rules'
 
 const devices = [
-  { label: 'Desktop', Icon: Monitor, requested: 1440 },
-  { label: 'Tablet', Icon: Tablet, requested: 768 },
-  { label: 'Mobil', Icon: Smartphone, requested: 390 },
+  { label: 'Desktop', Icon: Monitor, requested: defaultWidths[0] },
+  { label: 'Tablet', Icon: Tablet, requested: defaultWidths[1] },
+  { label: 'Mobil', Icon: Smartphone, requested: defaultWidths[2] },
 ]
 
-type Render = { requested: number; viewportWidth: number; viewportHeight: number; png: string; layout: { width: number; content: number } }
+type Render = ResponsiveRender
 type State = { frames: Render[]; at?: number; busy: boolean; message?: string; start?: () => void; cancel?: () => void }
+
+// Keep screenshots in this view only. Losing the port, document, grant or current
+// selection cancels the service and removes its evidence even on same-URL reload.
+export function useResponsive(port?: BridgePort, capture?: string): State {
+  const [result, setResult] = useState<State & { capture: string }>()
+  const operation = useRef<AbortController | null>(null)
+  useEffect(() => () => {
+    operation.current?.abort()
+    operation.current = null
+    setResult(undefined)
+  }, [port,capture])
+  if (!port || !capture) return { frames:[], busy:false, message:'Náhledy vyžadují aktuální analýzu otevřené karty v nativním AXO.' }
+  const state = result?.capture === capture ? result : { frames:[], busy:false }
+  const start = () => {
+    if (operation.current) return
+    const controller = new AbortController()
+    operation.current = controller
+    const active = () => operation.current === controller
+    const progress = (message: string) => {
+      if (active()) setResult({ capture, frames:[], busy:true, message })
+    }
+    progress('Příprava snímání…')
+    void renderWidths(port,defaultWidths,controller.signal,progress).then(frames => {
+      if (active()) setResult({ capture, frames, busy:false, at:frames.at(-1)?.capturedAt, message:'Snímání dokončeno' })
+    }, error => {
+      if (active()) setResult({ capture, frames:[], busy:false, message:error instanceof Error ? error.message : 'Snímání se nezdařilo.' })
+    }).finally(() => { if (active()) operation.current = null })
+  }
+  return { ...state, start, cancel:() => operation.current?.abort() }
+}
 
 export function renderFindings({ frames }: State): Finding[] {
   return devices.map(({ label, requested }) => {
@@ -31,13 +63,19 @@ export function renderFindings({ frames }: State): Finding[] {
 function Screen({ frame, label }: { frame: Render; label: string }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const [zoom, setZoom] = useState(false)
+  const [png, setPng] = useState<string>()
+  useEffect(() => {
+    const url = URL.createObjectURL(frame.file)
+    setPng(url)
+    return () => URL.revokeObjectURL(url)
+  },[frame.file])
   const dimensions = frame.viewportWidth + ' × ' + frame.viewportHeight + ' CSS px'
   const title = label + ' · ' + dimensions
   return <>
-    <button className="grid w-full cursor-zoom-in justify-items-center gap-2" aria-label={'Zvětšit ' + title}
+    <button disabled={!png} className="grid w-full cursor-zoom-in justify-items-center gap-2" aria-label={'Zvětšit ' + title}
       onClick={() => { setZoom(false); dialog.current?.showModal() }}>
-      <img className="max-h-60 rounded-lg border-4 border-primary" alt={title} src={frame.png} />
-      <span className="underline">{dimensions} · Zvětšit</span>
+      <img className="max-h-60 rounded-lg border-4 border-primary" alt={title} src={png} />
+      <span className="underline">{dimensions} · {new Date(frame.capturedAt).toLocaleTimeString('cs')} · Zvětšit</span>
     </button>
     <dialog ref={dialog} className="m-auto w-[94vw] max-w-none rounded-lg bg-card p-3 backdrop:bg-black/50" aria-label={title}>
       <div className="mb-3 flex flex-wrap items-center gap-3">
@@ -46,7 +84,7 @@ function Screen({ frame, label }: { frame: Render; label: string }) {
         <button className="ui-button" onClick={() => dialog.current?.close()}>Zavřít</button>
       </div>
       <div tabIndex={0} role="region" aria-label="Posun náhledu" className="max-h-[70dvh] overflow-auto">
-        <img className={zoom ? 'mx-auto max-w-none' : 'mx-auto max-h-[70dvh]'} alt={title} src={frame.png} />
+        <img className={zoom ? 'mx-auto max-w-none' : 'mx-auto max-h-[70dvh]'} alt={title} src={png} />
       </div>
     </dialog>
   </>

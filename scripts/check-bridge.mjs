@@ -2539,7 +2539,7 @@ async function checkPreflightRules(app) {
   assert.equal((await check('Live Web','indexed',true,{diagnostics:{ ...evidence.diagnostics,layout:{width:1280,content:1280} }}))['Vodorovný přesah'], 'Neověřeno')
   const terms = 'Akční cena měsíčně · samostatně'
   const card = { title:'Tarif A', subtitle:'', id:'tariff-a', visible:true, features:[], lines:[], priceNotes:[],
-    prices:[{ current:'249 Kč', old:'499 Kč', label:terms }] }
+    prices:[{ current:'249 Kč', old:'499 Kč', label:terms,visible:true }] }
   const offer = { '@type':'Offer', '@id':'#offer', name:terms, price:'249', priceCurrency:'CZK' }
   const pricing = (change = {}, cards = [card], complete = true, extra = []) => check('CMS Preview','unknown',complete,{
     offerCards:cards, diagnostics:{...evidence.diagnostics,invalidJson:0},

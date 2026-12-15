@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { robotsState } from '../../core/collector/profile'
 import { LengthMeter, o2Messages } from '../inspector/InspectorMetadata'
 import { guides, isO2, o2Title, type LengthGuide } from '../inspector/metadataRules'
 import type { Collection } from '../../core/collector/collector'
@@ -23,10 +24,13 @@ function Value({ label, value, guide }: { label: string; value: string; guide?: 
   </div>
 }
 
-type Data = Pick<Collection,'title' | 'metaTitle' | 'description' | 'url' | 'canonical' | 'robots' | 'diagnostics'>
+type Data = Pick<Collection,'title' | 'metaTitle' | 'description' | 'url' | 'canonical' | 'robots' | 'robotsHeader' | 'diagnostics'>
 
-export function Metadata({ data, complete }: { data: Data; complete: boolean }) {
+export function Metadata({ data, complete, evidence }: { evidence?: string[]; data: Data; complete: boolean }) {
   const known = data.diagnostics?.incomplete ? !data.diagnostics.incomplete.includes('robots') : complete
+  const robots = robotsState(data.robots,data.robotsHeader,known)
+  const describe = (directive: string, explicit: boolean) => directive === 'unknown' ? 'Neověřeno' :
+    directive + (explicit ? ' (explicitní)' : ' (výchozí)')
   return <>
     <Value label="Title" value={data.title} guide={guides.title} />
     {data.metaTitle !== data.title && <Value label="Meta Title" value={data.metaTitle} guide={guides.title} />}
@@ -36,9 +40,14 @@ export function Metadata({ data, complete }: { data: Data; complete: boolean }) 
     <div>
       <strong>Robots</strong>
       {data.robots.map((r,i) => <p key={i}>{r.name} · {r.content || 'prázdná direktiva'}</p>)}
-      {!data.robots.length && <p>{known ? 'Výchozí index, follow' : 'Neověřeno'}</p>}
-      <p className="text-xs text-muted-foreground">Meta direktivy nedokládají skutečnou indexaci ani HTTP hlavičky.</p>
+      <p>X-Robots-Tag · {robots.header === 'unavailable' ? 'Neověřeno' : data.robotsHeader || 'Neuveden'}</p>
+      <p>{describe(robots.index,robots.explicitIndex)} · {describe(robots.follow,robots.explicitFollow)}</p>
+      <p className="text-xs text-muted-foreground">Výsledek platí pro získané direktivy. Skutečná indexace není ověřena.</p>
     </div>
+    {!!evidence?.length && <details>
+      <summary className="cursor-pointer">HTML důkaz · maskované značky</summary>
+      <pre className="max-h-44 overflow-auto whitespace-pre-wrap rounded bg-muted p-2 text-xs">{evidence.join('\n')}</pre>
+    </details>}
     <figure className="rounded-lg border border-border p-3">
       <figcaption className="mb-2 text-xs font-medium text-muted-foreground">Orientační náhled ve vyhledávání</figcaption>
       <p className="text-xs">{data.url}</p>

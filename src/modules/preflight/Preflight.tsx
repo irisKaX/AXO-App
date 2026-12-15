@@ -8,6 +8,7 @@ import { database, type StoredPage } from '../../core/data/database'
 import { pageAddress } from '../../core/data/identity'
 import { checkPage, indexedText, type Profile, type Purpose, type O2Rules } from './rules'
 
+import { supports } from '../../core/bridge/capabilities'
 import { nativeApp, type BridgePort, type PageMetadata } from '../../core/bridge/bridge'
 import { useSocial } from './Preview'
 import { Metadata } from './Metadata'
@@ -16,7 +17,7 @@ import { Offers } from './Offers'
 import { schema } from './schema'
 import { Structured } from './Structured'
 import { priceRows } from './prices'
-import { Responsive, renderFindings } from './Responsive'
+import { Responsive, renderFindings, useResponsive } from './Responsive'
 import { Outline } from './Outline'
 import { Actions } from './Actions'
 import { ProfileGrid } from './ProfileCard'
@@ -76,10 +77,11 @@ function Report({ port, page, url, hasQuery, tabId, analyze, controls, profile, 
   const at = live?.capturedAt ?? saved?.data?.collectedAt
   const report = useMemo(() => schema(data?.structured ?? []), [data?.structured])
   const prices = useMemo(() => priceRows(data?.offerCards,report,complete), [data?.offerCards,report,complete])
-  const responsive = { frames: [], busy: false }
   const requiredOrigins = missingOrigins(page.access, failure?.access ? [url, failure.access] : [url])
   const newer = live && records.some(r => r.method === 'rendered-dom' && r.attempt.at > live.capturedAt)
   const stale = newer || saved?.current === false
+  const responsive = useResponsive(port, allowed && !stale && nativeApp && tabId !== undefined && supports(page.connection,'responsive')
+    ? live?.imageCapture : undefined)
   const social = useSocial(allowed ? data : undefined,page,!!live && !stale)
   const findings = data && allowed ? checkPage(data, complete, profile, purpose, rules, indexedText(saved?.data, stored?.indexed), report, prices)
     .filter(f => f.title !== 'HTTP dostupnost odkazů').concat(renderFindings(responsive),social.findings) : []
@@ -87,7 +89,7 @@ function Report({ port, page, url, hasQuery, tabId, analyze, controls, profile, 
     ? { tabId, url: live.data.url, locator } : undefined
   return <section aria-label="Preflight" className="min-w-0 space-y-4 text-sm [overflow-wrap:anywhere]">
     <header className="flex flex-wrap items-center justify-between gap-3"><h1 className="text-xl font-semibold">Preflight</h1>
-      <button className="ui-button ui-button-primary" disabled={!allowed || page.reading}
+      <button className="ui-button ui-button-primary" disabled={!allowed || page.reading || responsive.busy}
         onClick={() => { setSource('snapshot'); analyze() }}>{page.reading ? 'Probíhá kontrola…' : data ? 'Zkontrolovat znovu' : 'Spustit kontrolu'}</button></header>
     {address ? <p>{address}{hasQuery && ' · varianta URL'}{tabId !== undefined && ' · karta ' + tabId}</p> : <p>Vyberte webovou kartu nebo adresu v horní URL liště.</p>}
     {page.connection.label !== 'Connected' || !page.access.managed ? <p role="status">Vyžaduje AXO Data Bridge s přístupem na vyžádání · {page.connection.label}</p>
@@ -95,7 +97,7 @@ function Report({ port, page, url, hasQuery, tabId, analyze, controls, profile, 
     {failure && <p role="alert">{failure.error}</p>}
     <div className="widget flex flex-wrap items-center gap-3">
       {controls}
-      {allowed && <label className="min-w-0">Zdroj <select className="ui-field max-w-full" value={source} onChange={e => setSource(e.target.value)}>
+      {allowed && <label className="min-w-0">Zdroj <select className="ui-field max-w-full" value={source} disabled={responsive.busy} onChange={e => setSource(e.target.value)}>
         <option value="snapshot">Snímek z vybrané stránky · DOM</option>
         {source !== 'snapshot' && !saved && <option value={source}>Evidence nedostupná</option>}
         {records.map(r => <option key={r.method} value={r.method}>Uložená evidence · {r.method === 'served-html' ? 'HTML' : 'DOM'}</option>)}</select></label>}
@@ -111,7 +113,7 @@ function Report({ port, page, url, hasQuery, tabId, analyze, controls, profile, 
           <ProfileGrid key={JSON.stringify([source,at,live?.imageCapture])} {...{ findings, source, tabId, at }}>
             {{
               offers: <Offers cards={data.offerCards} rows={prices} />,
-              Metadata: <Metadata data={data} complete={complete} />,
+              Metadata: <Metadata data={data} complete={complete} evidence={live?.data.metaEvidence} />,
               Social: social.content,
               'Structured Data': <Structured blocks={data.structured} report={report} />,
               Headings: <Outline headings={data.headings} live={locate(live?.data.headingLocator)}
