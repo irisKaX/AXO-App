@@ -71,20 +71,26 @@ function Screen({ frame, label }: { frame: Render; label: string }) {
   },[frame.file])
   const dimensions = frame.viewportWidth + ' × ' + frame.viewportHeight + ' CSS px'
   const title = label + ' · ' + dimensions
+  const content = frame.layout.content
+  const pageSize = content + ' × ' + frame.pageHeight + ' CSS px'
+  const fit = { width: (100 * content / frame.layout.width) + '%' }
   return <>
-    <button disabled={!png} className="grid w-full cursor-zoom-in justify-items-center gap-2" aria-label={'Zvětšit ' + title}
-      onClick={() => { setZoom(false); dialog.current?.showModal() }}>
-      <img className="max-h-60 rounded-lg border-4 border-primary" alt={title} src={png} />
-      <span className="underline">{dimensions} · {new Date(frame.capturedAt).toLocaleTimeString('cs')} · Zvětšit</span>
-    </button>
+    <div role="region" tabIndex={0} aria-label={'Posouvat stránku · ' + title}
+      className="mx-auto max-h-[28rem] w-full overflow-auto overscroll-contain rounded-lg border-4 border-primary bg-card focus-visible:outline-2"
+      style={{ aspectRatio: frame.layout.width + ' / ' + frame.viewportHeight }}>
+      <img className="block h-auto max-w-none" style={fit} alt={'Celá stránka · ' + title} src={png} />
+    </div>
+    <p className="text-xs">Okno · {dimensions}<br />Stránka · {pageSize}<br />{new Date(frame.capturedAt).toLocaleTimeString('cs')}</p>
+    <button disabled={!png} className="ui-button w-full" aria-label={'Zvětšit ' + title}
+      onClick={() => { setZoom(false); dialog.current?.showModal() }}>Zvětšit</button>
     <dialog ref={dialog} className="m-auto w-[94vw] max-w-none rounded-lg bg-card p-3 backdrop:bg-black/50" aria-label={title}>
       <div className="mb-3 flex flex-wrap items-center gap-3">
         <strong className="mr-auto">{title}</strong>
         <button className="ui-button" onClick={() => setZoom(!zoom)}>{zoom ? 'Přizpůsobit' : 'Skutečná velikost'}</button>
         <button className="ui-button" onClick={() => dialog.current?.close()}>Zavřít</button>
       </div>
-      <div tabIndex={0} role="region" aria-label="Posun náhledu" className="max-h-[70dvh] overflow-auto">
-        <img className={zoom ? 'mx-auto max-w-none' : 'mx-auto max-h-[70dvh]'} alt={title} src={png} />
+      <div tabIndex={0} role="region" aria-label="Posun náhledu" className="max-h-[70dvh] overflow-auto overscroll-contain">
+        <img className="mx-auto max-w-none" style={zoom ? undefined : fit} alt={title} src={png} />
       </div>
     </dialog>
   </>
@@ -100,8 +106,9 @@ export function Responsive({ diagnostics, state }: { diagnostics?: Diagnostics; 
       <p>AXO dočasně přesune vybranou kartu do samostatného okna, postupně změní jeho šířku a vrátí kartu zpět.
         Zavřením okna náhledu zavřete i původní kartu. Během snímání nepřepínejte okna. Pokud Chrome požádá o potvrzení, použijte na dané kartě ikonu AXO.</p>
       {state.busy ? <button className="ui-button" onClick={state.cancel}>Zastavit snímání</button>
-        : <button className="ui-button" onClick={state.start}>Pořídit tři náhledy</button>}
+        : <button className="ui-button" onClick={state.start}>Nasnímat celé stránky ve třech šířkách</button>}
     </div>}
+    <p>Každý náhled můžete samostatně posouvat kolečkem, tahem nebo šipkami. Zvětšení otevře detail.</p>
     <p role="status">{state.message}{state.at && ' · ' + new Date(state.at).toLocaleString('cs')}</p>
     <div className="grid gap-3 sm:grid-cols-3">
       {devices.map(({ label, Icon, requested }) => {
@@ -115,7 +122,10 @@ export function Responsive({ diagnostics, state }: { diagnostics?: Diagnostics; 
         </div>
       })}
     </div>
-    <p className="text-xs text-muted-foreground">Náhled zachycuje viditelnou část stránky v desktopovém Chromu po změně šířky.
+    <p className="text-xs text-muted-foreground">AXO skládá celou stránku po částech v desktopovém Chromu.
+      Vnořené posuvné oblasti zachytí jen v aktuálním stavu. Plovoucí prvky se mohou překrývat nebo opakovat.
+      Limit pro jednu šířku je 36 částí, 16 384 px na stranu a 32 milionů pixelů. Snímání trvá nejvýše dvě minuty.
+      U měnících se nebo příliš dlouhých stránek nemusí být náhled dostupný.
       Dotyk, mobilní prohlížeč ani nové načtení stránky se nesimulují.</p>
   </>
 }

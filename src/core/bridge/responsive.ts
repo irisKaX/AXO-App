@@ -1,4 +1,5 @@
 import type { BridgeMessage } from '../../../extension/protocol.js'
+import { screenshotImage } from './screenshot'
 import { post } from './bridge'
 
 /**
@@ -15,7 +16,8 @@ export type ResponsiveRender = {
   /** Horizontal overflow: `content` wider than `width` (both CSS px, root element). */
   layout: { width: number; content: number }
   capturedAt: number
-  /** PNG of the visible area at that width. */
+  pageHeight: number
+  /** Full document, composed from the measured regions at one width. */
   file: Blob
 }
 
@@ -31,8 +33,14 @@ export function renderWidths(port: chrome.runtime.Port, widths: readonly number[
     const renders: ResponsiveRender[] = []
     let queue = Promise.resolve()
     let settled = false
+    const incomplete = new Error('Úplný snímek stránky se nepodařilo sestavit.')
+    let image = screenshotImage()
+    let x = 0, y = 0, rowHeight = 0, width = 0, height = 0
+    let timer = window.setTimeout(() => stop(incomplete), 135000)
     function cleanup() {
       settled = true
+      clearTimeout(timer)
+      image.dispose()
       port.onMessage.removeListener(onMessage)
       port.onDisconnect.removeListener(disconnect)
       signal.removeEventListener('abort', cancel)
@@ -43,27 +51,57 @@ export function renderWidths(port: chrome.runtime.Port, widths: readonly number[
       reject(error)
     }
     function cancel() {
+      if (settled) return
+      onStatus('Zastavuji snímání a vracím kartu…')
+      clearTimeout(timer)
+      timer = window.setTimeout(() => fail(new Error('Obnovení karty se nepodařilo ověřit. Zkontrolujte ji.')), 10000)
+      try { post(port, { type: 'AXO_RESPONSIVE_CANCEL' }) } catch { disconnect() }
+    }
+    function stop(error: unknown) {
+      if (settled) return
       try { post(port, { type: 'AXO_RESPONSIVE_CANCEL' }) } catch { /* Port already closed. */ }
-      fail(new Error('Náhledy byly zrušeny.'))
+      fail(error)
     }
     function disconnect() {
       fail(new Error('Data Bridge se odpojil.'))
     }
     function onMessage(message: Event) {
       if (!message?.type?.startsWith('AXO_RESPONSIVE_') || message.id !== id || settled) return
-      if (message.type === 'AXO_RESPONSIVE_STATUS') onStatus(message.message)
+      if (message.type === 'AXO_RESPONSIVE_STATUS' && !signal.aborted) onStatus(message.message)
       else if (message.type === 'AXO_RESPONSIVE_ERROR') fail(new Error(message.error))
-      else if (message.type === 'AXO_RESPONSIVE_FRAME') {
-        const { png, type: _type, id: _id, ...rest } = message
+      else if (message.type === 'AXO_RESPONSIVE_TILE') {
         queue = queue.then(async () => {
-          const render = { ...rest, file: await (await fetch(png)).blob() }
-          if (settled) return
+          if (settled || signal.aborted) return
+          const r = message.region
+          if (!y && !x) { width = r.width; height = r.height }
+          if (!x) rowHeight = r.clipHeight
+          if (message.requested !== widths[renders.length] || r.width !== width || r.height !== height ||
+              r.x !== x || r.y !== y || r.clipHeight !== rowHeight || rowHeight < 1 || r.clipWidth < 1 ||
+              x + r.clipWidth > width || y + rowHeight > height) throw incomplete
+          await image.addFrame(message.png, r)
+          x += r.clipWidth
+          if (x === width) { x = 0; y += rowHeight }
+        }).catch(stop)
+      } else if (message.type === 'AXO_RESPONSIVE_FRAME') {
+        queue = queue.then(async () => {
+          if (settled || signal.aborted) return
+          const { type: _type, id: _id, ...rest } = message
+          if (message.requested !== widths[renders.length] || width !== rest.layout.content ||
+              height !== rest.pageHeight || x || y !== height) throw incomplete
+          const result = await image.complete()
+          if (settled || !result) return
+          image.dispose()
+          image = screenshotImage()
+          x = y = width = height = 0
+          const render = { ...rest, file: result.file }
           renders.push(render)
           onRender?.(render)
-        }).catch(fail)
+        }).catch(stop)
       } else if (message.type === 'AXO_RESPONSIVE_DONE') {
         void queue.then(() => {
           if (settled) return
+          if (signal.aborted) return fail(new Error('Náhledy byly zrušeny.'))
+          if (renders.length !== widths.length || width) return fail(incomplete)
           cleanup()
           resolve(renders)
         })

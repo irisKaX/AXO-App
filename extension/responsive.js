@@ -1,13 +1,14 @@
 import { accessState, accessLost } from './siteAccess.js'
 import { isHostedApp, parseAppMessage } from './protocol.js'
-import { captureState, waitForGesture } from './screenshots.js'
+import { captureState, screenshotTiles, waitForGesture } from './screenshots.js'
+import { screenshotPage } from './screenshotPage.js'
 
 /**
  * Responsive Service (#74): real renders of the selected tab at several viewport widths, without new permissions.
  *
  * Chrome captures a tab only with `activeTab` (or `<all_urls>`, which AXO does not request). A new window would be
  * rendered at the right width but cannot be captured, so after the user's AXO gesture on the selected tab, that same
- * tab is moved into a temporary popup window, the window is resized to each width, its visible area is captured,
+ * tab is moved into a temporary popup window, the window is resized to each width, the document is captured in tiles,
  * and the tab is moved back to its place. The tab keeps its session (an authorized CMS preview stays signed in,
  * nothing is copied), its state and scroll position; it is re-laid out, not reloaded. This is desktop Chrome at a
  * narrower width, not device emulation (user agent, pixel ratio and touch stay those of the computer). The actual
@@ -20,12 +21,6 @@ export const MAX_WIDTH = 1920
 
 /** @param {number} ms */
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
-
-/** Viewport and layout of the page, read in the page. */
-function measure() {
-  const root = document.documentElement
-  return { innerWidth, innerHeight, width: root.clientWidth, content: root.scrollWidth, url: location.href }
-}
 
 /**
  * @param {chrome.runtime.Port} port
@@ -60,11 +55,13 @@ export function attachResponsive(port, getSource, temporaryTabs) {
     captureState.busy = true
     const controller = new AbortController()
     active = controller
-    const deadline = setTimeout(cancel, 120000)
+    let timedOut = false
+    const deadline = setTimeout(() => { timedOut = true; cancel() }, 120000)
     render(source.tabId, source.documentId, widths, controller, workspace, (payload) => send({ ...payload, id })).then(
       () => send({ type: 'AXO_RESPONSIVE_DONE', id }),
       (failure) => send({ type: 'AXO_RESPONSIVE_ERROR', id,
-        error: failure instanceof Error && !controller.signal.aborted ? failure.message : 'Náhledy byly zrušeny.' }),
+        error: failure instanceof Error && failure.name !== 'AbortError' ? failure.message :
+          timedOut ? 'Časový limit dvou minut vypršel. Náhledy nejsou úplné.' : 'Náhledy byly zrušeny.' }),
     ).finally(() => {
       clearTimeout(deadline)
       active = undefined
@@ -125,12 +122,17 @@ async function render(tabId, documentId, widths, controller, workspace, send) {
         await accessLost(grant)) throw new Error('Vyžaduje se nezměněná aktivní karta bez připnutí, skupiny nebo rozděleného zobrazení.')
     check()
   }
-  async function page() {
-    const [result] = await chrome.scripting.executeScript({ target: { tabId, documentIds: [documentId] }, func: measure })
-    const value = result?.result
-    if (!value || value.url !== expectedUrl) throw new Error('Stránka se během náhledů změnila.')
-    return value
+  /** @param {Parameters<typeof screenshotPage>[1]} command */
+  async function page(command = { kind: 'inspect' }) {
+    const [result] = await chrome.scripting.executeScript({
+      target: { tabId, documentIds: [documentId] }, func: screenshotPage, args: [expectedUrl, command],
+    })
+    if (!result?.result || result.documentId !== documentId) throw new Error('Stránka se během náhledů změnila.')
+    return result.result
   }
+  /** @type {{x:number,y:number} | undefined} */
+  let original
+  const previous = (await chrome.tabs.query({ windowId: home.windowId, active: true }))[0]?.id
 
   chrome.tabs.onUpdated.addListener(onUpdated)
   chrome.tabs.onRemoved.addListener(onRemoved)
@@ -155,8 +157,10 @@ async function render(tabId, documentId, widths, controller, workspace, send) {
     send({ type: 'AXO_RESPONSIVE_STATUS', message: 'Vykreslování náhledů…' })
     const height = Math.min(900, Math.max(600, (await chrome.windows.get(home.windowId)).height ?? 900))
     await verify(home.windowId)
-    await page()
     if ((await chrome.tabs.query({ windowId: home.windowId })).length < 2) throw new Error('Karta je v okně sama.')
+    check()
+    const before = await page()
+    original = { x: before.x, y: before.y }
     check()
     chrome.tabs.onActivated.removeListener(onActivated)
     const created = await chrome.windows.create({ tabId, type: 'popup', width: widths[0], height, focused: true })
@@ -176,29 +180,60 @@ async function render(tabId, documentId, widths, controller, workspace, send) {
         await delay(250)
         view = await page()
       }
-      // Let responsive images and layout settle after the resize.
+      // Start each width at the top. Remeasure after layout and lazy images settle.
+      await verify(popup)
+      await page({ kind: 'scroll', x: 0, y: 0, fallback: original })
       await delay(600)
-      check()
+      await verify(popup)
       view = await page()
-      await captureState.pace()
+      const { pageWidth, pageHeight, innerWidth, innerHeight, scale } = view
+      if (view.width > innerWidth || view.height > innerHeight || view.quirks) {
+        throw new Error('Rozměry dokumentu nelze spolehlivě ověřit v tomto režimu stránky.')
+      }
+      const pixels = Math.round(pageWidth * scale) * Math.round(pageHeight * scale)
+      const tiles = screenshotTiles(view, pageWidth, pageHeight)
+      if (view.zoom !== 1 || pixels > 32_000_000 || Math.max(pageWidth, pageHeight) * scale > 16384) {
+        throw new Error('Stránka je příliš velká nebo přiblížená. Úplný náhled nelze sestavit.')
+      }
+      const capturedAt = Date.now()
+      for (const [index, tile] of tiles.entries()) {
+        const { x, y, clipWidth, clipHeight } = tile
+        send({ type:'AXO_RESPONSIVE_STATUS', message: innerWidth + ' px · část ' + (index + 1) + ' / ' + tiles.length })
+        await verify(popup)
+        await page({ kind:'scroll', x, y, hideFixed: index > 0, fallback: original })
+        await delay(160)
+        await captureState.pace()
+        await verify(popup)
+        const current = await page()
+        if (current.innerWidth !== innerWidth || current.innerHeight !== innerHeight || current.scale !== scale ||
+            current.zoom !== 1 || current.width !== view.width || current.height !== view.height ||
+            current.pageWidth !== pageWidth || current.pageHeight !== pageHeight ||
+            x < current.x || y < current.y || x + clipWidth > current.x + current.width + 0.5 ||
+            y + clipHeight > current.y + current.height + 0.5) {
+          throw new Error('Rozložení nebo posun se změnil. Po načtení celé stránky zkuste snímání znovu.')
+        }
+        check()
+        const png = await chrome.tabs.captureVisibleTab(popup, { format:'png' })
+        await verify(popup)
+        const after = await page()
+        if (JSON.stringify(current) !== JSON.stringify(after)) throw new Error('Rozložení se během snímání změnilo.')
+        check()
+        send({ type:'AXO_RESPONSIVE_TILE', requested, png, region: { ...tile, width:pageWidth, height:pageHeight,
+          viewportWidth:innerWidth, viewportHeight:innerHeight, sourceX:x-current.x, sourceY:y-current.y } })
+      }
+      await page({ kind:'restore', x:0, y:0, fallback:original, restoreDocument:true })
       check()
-      await verify(popup)
-      const png = await chrome.tabs.captureVisibleTab(popup, { format: 'png' })
-      await verify(popup)
-      const after = await page()
-      if (view.innerWidth !== after.innerWidth || view.innerHeight !== after.innerHeight ||
-          view.width !== after.width || view.content !== after.content) throw new Error('Rozložení se během snímání změnilo.')
-      check()
-      send({ type: 'AXO_RESPONSIVE_FRAME', requested, viewportWidth: view.innerWidth, viewportHeight: view.innerHeight,
-        layout: { width: view.width, content: view.content }, capturedAt: Date.now(), png })
+      send({ type:'AXO_RESPONSIVE_FRAME', requested, viewportWidth:innerWidth, viewportHeight:innerHeight,
+        layout: { width:view.width, content:pageWidth }, pageHeight, capturedAt })
     }
   } finally {
     chrome.tabs.onActivated.removeListener(onActivated)
     chrome.tabs.onUpdated.removeListener(onUpdated)
     chrome.tabs.onRemoved.removeListener(onRemoved)
     chrome.windows.onRemoved.removeListener(onWindowRemoved)
-    let restored = true
-    if (moved && (await chrome.tabs.get(tabId).catch(() => undefined))?.windowId === popup) {
+    const currentWindow = (await chrome.tabs.get(tabId).catch(() => undefined))?.windowId
+    let restored = !moved || currentWindow === popup || currentWindow === home.windowId
+    if (moved && currentWindow === popup) {
       // Back to its place; if that window is gone meanwhile, into a normal window of its own.
       const back = await chrome.tabs.move(tabId, { windowId: home.windowId, index: home.index }).then(() => true, () => false)
       if (!back) {
@@ -207,11 +242,29 @@ async function render(tabId, documentId, widths, controller, workspace, send) {
       }
       else if (home.active) await chrome.tabs.update(tabId, { active: true }).catch(() => {})
     }
+    let positionRestored = true
+    if (moved && original) {
+      // Resizing back can clamp the scroll. Restore after moving, against the same
+      // document only. On failure leave the tab open and tell the user.
+      const { x, y } = original
+      await delay(220)
+      try {
+        await page({ kind:'restore', x, y, restoreDocument:true })
+        await delay(100)
+        const actual = await page()
+        positionRestored = Math.abs(x-actual.x) < 1 && Math.abs(y-actual.y) < 1
+      } catch { positionRestored = false }
+    }
+    if (previous !== undefined && previous !== tabId &&
+        (await chrome.tabs.get(previous).catch(() => undefined))?.windowId === home.windowId) {
+      await chrome.tabs.update(previous, { active:true }).catch(() => {})
+    }
     // Chrome closes an empty popup automatically. Never close a window that could still own a user tab.
     if (workspace?.id !== undefined) {
       await chrome.tabs.update(workspace.id, { active: true }).catch(() => {})
       if (workspace.windowId !== undefined) await chrome.windows.update(workspace.windowId, { focused: true }).catch(() => {})
     }
-    if (!restored) throw new Error('Kartu se nepodařilo vrátit na původní místo. Zůstala v samostatném okně.')
+    if (!positionRestored && restored) throw new Error('Původní pozici posunu se nepodařilo ověřit. Zkontrolujte kartu.')
+    if (!restored) throw new Error('Kartu se nepodařilo vrátit na původní místo. Zkontrolujte okna prohlížeče.')
   }
 }
