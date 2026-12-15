@@ -1359,7 +1359,10 @@ async function checkSiteAccess() {
 
 async function checkScreenshots() {
   await call('Extensions.loadUnpacked', { path: resolve('extension') })
-  const subject = await newPage(fixture + '/screenshot-fixture')
+  // A grant remembered by Chrome skips the later denial dialog, even after revoke.
+  // Keep this test on a dedicated loopback host, isolated from the access suite.
+  const responsiveOrigin = fixture.replace('127.0.0.1','viewport.localhost')
+  const subject = await newPage(responsiveOrigin + '/screenshot-fixture')
   await until(() => evaluate(subject, 'document.title === "Screenshot fixture"'), 'screenshot fixture')
   const preview = await newPage(appUrl, true)
   await until(() => evaluate(preview, `document.body?.textContent.includes('Connected · v${manifest.version}')`), 'extension ready before toolbar action')
@@ -1542,7 +1545,7 @@ async function checkScreenshots() {
   assert(await evaluate(app, `document.querySelector('${activePanel} select').selectedOptions[0].textContent.startsWith('screenshot-')`))
   // #74 Responsive Service: with that grant, real renders of the same tab at two widths; the tab returns unchanged.
   const caller = await newAccessCaller(appUrl)
-  await allowSite(caller,fixture,'session')
+  await allowSite(caller,responsiveOrigin,'session')
   await evaluate(subject, 'scrollTo(0, 40); window.axoMark = "kept"')
   const home = await settle(app, `chrome.tabs.get(${subjectTab}).then(({ windowId, index }) => ({ windowId, index }))`)
   const responsive = await settle(app, `(async () => {
@@ -1571,7 +1574,7 @@ async function checkScreenshots() {
   assert.deepEqual(await evaluate(subject, '[window.axoMark, scrollY]'), ['kept', 40], 'tab state kept, not reloaded')
   await evaluate(subject, 'scrollTo(0, 0)')
 
-  await settle(app,`chrome.permissions.remove({ origins:[${JSON.stringify(originPattern(fixture))}] })`)
+  await settle(app,`chrome.permissions.remove({ origins:[${JSON.stringify(originPattern(responsiveOrigin))}] })`)
   await call('Target.closeTarget', { targetId:(await call('Target.getTargetInfo', {}, caller)).targetInfo.targetId })
   console.log('Verified actual Viewport, Full Page, CSS and pointer Element, and Area PNG captures, clipboard, converter, cancellation, and manual URL cleanup.')
 }
