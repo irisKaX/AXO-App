@@ -2488,6 +2488,37 @@ async function checkPreflightRules(app) {
   assert.equal((await htmlReport('<link rel="canonical" href="mailto:test@example.test"><h1></h1><h3>Skok</h3>')).snapshot.Canonical[0], 'Chyba')
   assert.equal((await htmlReport('<title>T</title>')).snapshot.Canonical[0], 'Varování')
   assert.equal((await check('Live Web','indexed',true,{diagnostics:{ ...evidence.diagnostics,layout:{width:1280,content:1280} }}))['Vodorovný přesah'], 'Neověřeno')
+  const terms = 'Akční cena měsíčně · samostatně'
+  const card = { title:'Tarif A', subtitle:'', id:'tariff-a', visible:true, features:[], lines:[], priceNotes:[],
+    prices:[{ current:'249 Kč', old:'499 Kč', label:terms }] }
+  const offer = { '@type':'Offer', '@id':'#offer', name:terms, price:'249', priceCurrency:'CZK' }
+  const pricing = (change = {}, cards = [card], complete = true, extra = []) => check('CMS Preview','unknown',complete,{
+    offerCards:cards, diagnostics:{...evidence.diagnostics,invalidJson:0},
+    structured:[JSON.stringify({ '@graph':[{ '@type':'Product', name:'Tarif A', offers:{ '@id':'#offer' } },{...offer,...change},...extra] })],
+  })
+  assert.equal((await pricing())['Cena · Tarif A'], 'V pořádku')
+  assert.equal((await pricing({price:'299'}))['Cena · Tarif A'], 'Chyba')
+  for (const result of [
+    await pricing({ price:'499', name:'Běžná cena měsíčně · samostatně' }),
+    await pricing({ priceCurrency:'EUR' }), await pricing({ name:'Akční cena ročně · samostatně' }),
+    await pricing({ price:'299' },[{ ...card, visible:false }]), await pricing({},[card,card]),
+    await pricing({},[card],false), await pricing({},[card],true,[{ ...offer,price:'299' }]),
+    await pricing({ name:'Akční cena měsíčně · v balíčku' }), await pricing({ price:'299', eligibleRegion:'CZ' }),
+  ]) {
+    assert.equal(result['Cena · Tarif A'], undefined, 'uncertain pairing is neither match nor mismatch')
+    assert.equal(result['Nespárované ceny'], 'Neověřeno')
+  }
+  assert.equal((await pricing({},[card],true,[{...offer,price:'299'}]))['Opakované definice @id'],'Varování')
+  const more = await check('CMS Preview','unknown',true,{
+    controls:[{kind:'role-button', action:'unknown', name:'Otevřít', visible:true}],
+    images:[{alt:'Foto',url:'https://preview.test/img',failed:true}],
+    headings:[{level:1,text:'Menu',global:true},{level:2,text:'Obsah'}],
+    linkDetails:[{anchor:'Cíl',missingFragment:true,display:'https://preview.test/#unknown'}],
+  })
+  assert.equal(more['Funkce tlačítek'],'Neověřeno')
+  assert.equal(more['Nenalezená kotva'],'Varování')
+  assert.equal(more['Nenačtené obrázky'],'Varování')
+  assert.equal(more.H1,'Chyba','global H1 cannot satisfy the main content check')
   console.log('Verified Preflight profiles, purpose, configured rules, served HTML and incomplete evidence.')
 }
 

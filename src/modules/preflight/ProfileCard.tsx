@@ -31,7 +31,7 @@ export function ProfileGrid({ findings, children, tabId, source, at }: {
 }) {
   const [filter, setFilter] = useState('Vše')
   const cards = (Object.keys(sections) as Section[]).map(section => {
-    const rows = findings.filter(f => area(f) === section)
+    const rows = findings.filter(f => (f.section ?? 'Metadata') === section)
     const problems = rows.filter(problem)
     const selected = rows.filter(f => filter === 'Vše' || filter === f.status)
     return { section, problems, selected, status: ['Chyba','Varování','Neověřeno','V pořádku','Nepoužije se'].find(s => rows.some(f => f.status === s)) ?? 'Neověřeno' }
@@ -82,16 +82,10 @@ export function ProfileGrid({ findings, children, tabId, source, at }: {
   </>
 }
 
-function area(f: Finding): Section {
-  if (f.section) return f.section
-  if (f.category === 'Mobilní zobrazení') return 'responsive'
-  return 'Metadata'
-}
-
 function Findings({ rows }: { rows: Finding[] }) {
   return <ul className="divide-y divide-border">
     {rows.map((f,i) => <li className="space-y-1 py-2" key={i}>
-      <strong className="flex items-center gap-2"><Dot status={f.status} />{f.title} · {f.status}</strong>
+      <strong className="flex items-center gap-2"><Dot status={f.status} /><span>{f.title} · {f.status}</span></strong>
       <p>{f.evidence}</p>
       <p className="text-muted-foreground">{f.reason} {f.advice}</p>
     </li>)}

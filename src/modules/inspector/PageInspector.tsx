@@ -20,6 +20,7 @@ type Props = { revision?: string | null; detail: string | null; source: string |
 
 export function PageInspector(props: Props) {
   const { page, url } = props
+  const [refresh, setRefresh] = useState(false)
   const failure = page.capture && 'error' in page.capture ? page.capture : undefined
   const requiredOrigins = missingOrigins(page.access, failure?.access ? [url, failure.access] : [url])
   const allowed = url && page.connection.label === 'Connected' && covers(page.access, url)
@@ -27,7 +28,7 @@ export function PageInspector(props: Props) {
     <header className="flex items-center gap-4">
       <h1 className="text-xl font-semibold">Page Inspector</h1>
       <button className="ui-button" disabled={!allowed || page.reading}
-        onClick={props.analyze}>{page.reading ? 'Probíhá analýza…' : 'Analyzovat'}</button>
+        onClick={() => { setRefresh(true); props.analyze() }}>{page.reading ? 'Probíhá analýza…' : 'Analyzovat'}</button>
       <a className="underline" href={'#/preflight' + (props.tabId === undefined ? '' : '?tab=' + props.tabId)}>Preflight</a>
     </header>
     {!url && <p>Vyberte webovou kartu nebo zadejte adresu v horní URL liště.</p>}
@@ -35,7 +36,8 @@ export function PageInspector(props: Props) {
       {'version' in page.connection && ' · v' + page.connection.version}</p>
     {url && <AccessNotice access={page.access} origins={requiredOrigins}>Pro analýzu povolte přístup k webu</AccessNotice>}
     {failure && <p role="alert">{failure.error}</p>}
-    {allowed && <InspectorEvidence key={JSON.stringify([props.tabId,url,props.hasQuery,props.detail,props.source,props.revision])} {...props} />}
+    {allowed && <InspectorEvidence key={JSON.stringify([props.tabId,url,props.hasQuery,props.detail,props.source,props.revision,refresh])} {...props}
+      revision={refresh ? null : props.revision} source={refresh ? null : props.source} />}
   </section>
 }
 
@@ -44,9 +46,6 @@ function InspectorEvidence({ url, hasQuery, page, onImageHost, detail, source: i
   const [section, select] = useState<Section>(sections.find(s => s === (detail === 'SEO' ? 'Metadata' : detail)) ?? 'Overview')
   const [source, setSource] = useState(initialSource ?? 'latest')
   const [pinned, pin] = useState(Boolean(revision))
-  useEffect(() => {
-    if (page.reading) { pin(false); setSource('latest') }
-  }, [page.reading])
   const [stored, setStored] = useState<PageEvidence>()
   const [error, setError] = useState(false)
   const result = page.capture && 'data' in page.capture ? page.capture : undefined

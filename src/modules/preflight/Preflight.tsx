@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { liveQuery } from 'dexie'
 import { AccessNotice } from '../../components/AccessNotice'
 import type { PageCaptureProps } from '../../components/PageCapture'
@@ -9,12 +9,14 @@ import { pageAddress } from '../../core/data/identity'
 import { checkPage, indexedText, type Profile, type Purpose, type O2Rules } from './rules'
 
 import { nativeApp, type BridgePort, type PageMetadata } from '../../core/bridge/bridge'
-import { SocialPreview } from '../inspector/InspectorSocial'
+import { useSocial } from './Preview'
 import { Metadata } from './Metadata'
 import { Images } from './Images'
 import { Offers } from './Offers'
+import { schema } from './schema'
 import { Structured } from './Structured'
-import { Responsive } from './Responsive'
+import { priceRows } from './prices'
+import { Responsive, renderFindings } from './Responsive'
 import { Outline } from './Outline'
 import { Actions } from './Actions'
 import { ProfileGrid } from './ProfileCard'
@@ -72,10 +74,15 @@ function Report({ port, page, url, hasQuery, tabId, analyze, controls, profile, 
   const data = live?.data ?? saved?.data
   const complete = live ? live.data.truncated === false : saved?.data?.reliability === 'complete'
   const at = live?.capturedAt ?? saved?.data?.collectedAt
-  const findings = data && allowed ? checkPage(data, complete, profile, purpose, rules, indexedText(saved?.data, stored?.indexed)) : []
+  const report = useMemo(() => schema(data?.structured ?? []), [data?.structured])
+  const prices = useMemo(() => priceRows(data?.offerCards,report,complete), [data?.offerCards,report,complete])
+  const responsive = { frames: [], busy: false }
   const requiredOrigins = missingOrigins(page.access, failure?.access ? [url, failure.access] : [url])
   const newer = live && records.some(r => r.method === 'rendered-dom' && r.attempt.at > live.capturedAt)
   const stale = newer || saved?.current === false
+  const social = useSocial(allowed ? data : undefined,page,!!live && !stale)
+  const findings = data && allowed ? checkPage(data, complete, profile, purpose, rules, indexedText(saved?.data, stored?.indexed), report, prices)
+    .filter(f => f.title !== 'HTTP dostupnost odkazů').concat(renderFindings(responsive),social.findings) : []
   const locate = (locator?: string) => !stale && nativeApp && tabId !== undefined && live && locator
     ? { tabId, url: live.data.url, locator } : undefined
   return <section aria-label="Preflight" className="min-w-0 space-y-4 text-sm [overflow-wrap:anywhere]">
@@ -103,17 +110,16 @@ function Report({ port, page, url, hasQuery, tabId, analyze, controls, profile, 
             {stale && <strong> · Zastaralá evidence, po snímku proběhl další pokus o sběr.</strong>}</p>
           <ProfileGrid key={JSON.stringify([source,at,live?.imageCapture])} {...{ findings, source, tabId, at }}>
             {{
-              offers: <Offers cards={live?.data.offerCards} />,
+              offers: <Offers cards={data.offerCards} rows={prices} />,
               Metadata: <Metadata data={data} complete={complete} />,
-              Social: <SocialPreview data={data} page={page} profile />,
-              'Structured Data': <Structured blocks={data.structured} />,
+              Social: social.content,
+              'Structured Data': <Structured blocks={data.structured} report={report} />,
               Headings: <Outline headings={data.headings} live={locate(live?.data.headingLocator)}
                 complete={data.diagnostics?.incomplete ? !data.diagnostics.incomplete.includes('headings') : complete} />,
               Images: saved?.data?.method === 'served-html' ? <p>Uložené HTML obsahuje jen výběr ALT textů. Jednotlivé obrázky získáte analýzou DOM.</p> :
-                <Images images={live?.data.images ?? storedImages(stored,saved)} port={port}
-                capture={live?.imageCapture} access={page.access} />,
+                <Images images={live?.data.images ?? storedImages(stored,saved)} live={!!live && !stale} access={page.access} />,
               Links: <Actions data={data} live={locate(live?.data.linkLocator)} />,
-              responsive: <Responsive diagnostics={data.diagnostics} />,
+              responsive: <Responsive diagnostics={data.diagnostics} state={responsive} />,
             }}
           </ProfileGrid>
         </>}

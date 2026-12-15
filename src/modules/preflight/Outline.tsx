@@ -6,7 +6,10 @@ import { headingTarget, type LiveSource } from '../xray/locate'
 
 export function Outline({ headings, complete, live }: { headings: PageMetadata['headings']; complete: boolean; live?: LiveSource }) {
   const [all, expand] = useState(false)
-  const { rows } = headingStructure(headings, headings, complete)
+  const main = headings.filter(h => !h.global)
+  const { rows } = headingStructure(main, headings, complete)
+  const global = headings.filter(h => h.global)
+  rows.push(...headingStructure(global,headings,complete).rows)
   const lead = headings.find(h => h.level === 1 && !h.global)
   return <>
     <p className="text-base font-medium">H1 · {lead ? lead.text || (lead.textUnavailable ? 'Nedostupný' : 'Prázdný') : complete ? 'V obsahu chybí' : 'Neověřeno'}</p>
@@ -16,12 +19,14 @@ export function Outline({ headings, complete, live }: { headings: PageMetadata['
       </div>)}
     </dl>
     <p>Obsah · {headings.filter(h => !h.global).length} · Globální · {headings.filter(h => h.global).length}{!complete && ' · částečná evidence'}</p>
+    {headings.some(h => h.hidden || h.srOnly) && <p>Skryté · {headings.filter(h => h.hidden && !h.srOnly).length}
+      {' · '}Jen pro čtečky · {headings.filter(h => h.srOnly).length}</p>}
     <ol aria-label="Hierarchie nadpisů" className="divide-y divide-border">
       {rows.slice(0, all ? rows.length : 6).map(({ heading, issues },i) => {
         const target = live && headingTarget(headings, heading, live.locator)
         return <li className="space-y-1 py-2" key={i} style={{ paddingInlineStart: (heading.level - 1) * 10 }}>
           <p><b>H{heading.level}</b> {heading.text || (heading.textUnavailable ? 'Text nedostupný' : 'Prázdný nadpis')}
-            {heading.global && ' · globální'}</p>
+            {heading.global && ' · globální'}{heading.srOnly ? ' · jen pro čtečky' : heading.hidden && ' · skrytý'}</p>
           {!!issues.length && <p className="text-xs font-medium">{issues.join(' · ')}</p>}
           {live && target && <div className="flex flex-wrap gap-x-3 text-xs">
             <ShowOnPage live={live} target={target} label={'H' + heading.level + ' ' + heading.text} />

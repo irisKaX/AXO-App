@@ -1,6 +1,5 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import type { PageCaptureProps } from '../../components/PageCapture'
-import { pageAddress } from '../../core/data/identity'
 import { covers } from '../../core/bridge/siteAccess'
 import type { Collection } from '../../core/collector/collector'
 
@@ -23,35 +22,26 @@ export function InspectorSocial({ data, page }: { data: Pick<Collection, 'openGr
   </div>
 }
 
-export function SocialPreview({ data, page, profile }: { profile?: boolean; data: Pick<Collection, 'openGraph' | 'url'>; page: PageCaptureProps }) {
+export function SocialPreview({ data, page, preview }: { preview?: ReactNode; data: Pick<Collection, 'openGraph' | 'url'>; page: PageCaptureProps }) {
   const field = (name: string) => data.openGraph.find(p => p.name.toLowerCase() === 'og:' + name)?.content
-  const image = profile ? pageAddress(field('image') ?? '')?.href : field('image')
+  const image = field('image')
   const [failed, setFailed] = useState<string>()
-  const [size, setSize] = useState<string>()
   if (!data.openGraph.length) return <p>Náhled sdílení není dostupný.</p>
   const web = image && /^https?:\/\//i.test(image)
   // Only from origins the user already granted; no new access (#57).
   const shown = web && covers(page.access, image) && failed !== image
   const host = (address: string) => { try { return new URL(address).host } catch { return address } }
-  const declared = field('image:width') && field('image:height') ? field('image:width') + ' × ' + field('image:height') + ' px' : undefined
   return <figure className="min-w-0 space-y-1" aria-label="Náhled sdílení">
-    <div className="overflow-hidden rounded border border-border">
-      {shown ? <img loading="lazy" referrerPolicy="no-referrer" src={image} alt="" crossOrigin={profile ? 'anonymous' : undefined}
-          className={profile ? 'block h-44 w-full bg-muted object-contain' : 'block w-full'}
-          onLoad={profile ? e => setSize(e.currentTarget.naturalWidth + ' × ' + e.currentTarget.naturalHeight + ' px') : undefined} onError={() => setFailed(image)} />
-        : <p className="border-b border-border p-3 text-sm">{!image ? 'og:image není uveden.' : !web ? 'og:image není platná webová adresa.'
-          : failed === image ? 'Obrázek og:image se nepodařilo načíst.' : 'Obrázek z ' + host(image) + ' nelze zobrazit bez přístupu k webu.'}</p>}
+    <div className="overflow-hidden rounded border">
+      {preview ?? (shown ? <img loading="lazy" referrerPolicy="no-referrer" src={image} alt="" className="block w-full" onError={() => setFailed(image)} />
+        : <p className="border-b p-3 text-sm">{!image ? 'og:image není uveden.' : !web ? 'og:image není platná webová adresa.'
+          : failed === image ? 'Obrázek og:image se nepodařilo načíst.' : 'Obrázek z ' + host(image) + ' nelze zobrazit bez přístupu k webu.'}</p>)}
       <div className="space-y-1 p-3">
         <small>{host(field('url') || data.url)}</small>
         <p className="font-semibold">{field('title') || 'og:title chybí'}</p>
         <p>{field('description') || 'og:description chybí'}</p>
       </div>
     </div>
-    <figcaption className="text-sm">Orientační náhled sdílení. Podoba se na jednotlivých sociálních sítích liší.</figcaption>
-    {profile && <>
-      <p>og:url · {pageAddress(field('url') ?? '')?.href || 'Nedoloženo'}</p>
-      <p>og:image · {image || 'Nedoloženo'}</p>
-      <p>Načteno v AXO · {shown && size ? size : 'Neověřeno'}{declared && ' · uvedeno v OG ' + declared}</p>
-    </>}
+    <figcaption className="text-sm">Orientační náhled; podoba se na jednotlivých sociálních sítích liší.</figcaption>
   </figure>
 }
