@@ -37,7 +37,7 @@ export function App() {
   }
 
   return (
-    <AppShell colorBridge={colorBridge} colorAction={colorAction} section={route.section} url={url} tabs={tabs}
+    <AppShell colorBridge={colorBridge} colorAction={colorAction} route={route} url={url} tabs={tabs}
       onSelectPage={onSelectPage} indexStatus={indexStatus}>
       {route.section === '/dashboard' && <Dashboard selectedTab={selectedTab} connection={page.connection} searchIndex={searchIndex} onSearch={searchFromDashboard} />}
       {route.section === '/preflight' && <Preflight key={configurationKey} {...{url,hasQuery,tabId,page,analyze}} />}

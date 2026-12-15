@@ -1,3 +1,4 @@
+import { pdfTargets, pdfName, allowed } from '../src/tools/pdf/documents'
 import { servedFields } from '../src/core/collector/html'
 import { filterRows, initial, linkRows } from '../src/modules/inspector/linkAnalysis'
 // Checks of the domain adapters with synthetic identifiers, bundled by check-bridge.mjs and run in Chrome.
@@ -180,6 +181,33 @@ function xrayOccurrences() {
 
 export async function linkChecks(): Promise<Case[]> {
   const cases: Case[] = []
+  const pdfDoc = new DOMParser().parseFromString(`<base href="https://docs.test/files/">
+    <object data="real.pdf" href="wrong.pdf"></object><iframe src="real.pdf#page=1" href="other.pdf"></iframe>
+    <iframe srcdoc="" src="ignored.pdf"></iframe><embed src="embedded.PDF" href="wrong.pdf">
+    <a type="application/pdf" href="file?id=1"></a><area href="file?id=2" download="guide.pdf">
+    <a href="javascript:bad.pdf"></a><a href="https://user@docs.test/book.pdf"></a>`, 'text/html')
+  cases.push(['PDF sources and distinct requests', pdfTargets(pdfDoc),
+    ['real.pdf', 'embedded.PDF', 'file?id=1', 'file?id=2'].map(path => 'https://docs.test/files/' + path)])
+  // #42: one visible price list and three more document sections, including collapsed rows.
+  const sections = [6, 15, 24, 7].map((length, section) => Array.from({ length }, (_, i) =>
+    section ? '/osobni/-a' + (1000 * section + i) + '?field=data' : '/docs/' + i + '.pdf?field=data'))
+  const video = sections[1][12]
+  const row = (href: string) => `<tr><td class="d3-file-tables__title">Dokument
+    <svg><use ${href === sections[3][0] ? 'href' : 'xlink:href'}="#o3-file-${href === video ? 'mpeg' : 'pdf'}"></use></svg></td>
+    <td class="d3-file-tables__size">100 kB</td>
+    <td class="d3-file-tables__download"><a href="${href}">Stáhnout</a></td></tr>`
+  const table = (paths: string[]) => `<table class="d3-file-tables__table">${paths.map(row).join('')}</table>`
+  const files = new DOMParser().parseFromString(`<base href="https://www.o2.cz/osobni/">
+    ${sections.map((paths, i) => `<section ${i ? 'hidden' : ''}>${table(paths)}</section>`).join('')}
+    ${table([sections[1][0] + '#page=2', '/login', '/data.zip', 'https://other.test/osobni/-a123?field=data',
+      'https://user@www.o2.cz/osobni/-a124?field=data', 'javascript:void(0)'])}
+    <a href="/osobni/-a125?field=data">Stáhnout</a>`, 'text/html')
+  cases.push(['all four PDF sections without unrelated actions', pdfTargets(files, 'https://www.o2.cz/osobni/'),
+    sections.flat().filter(path => path !== video).map(path => 'https://www.o2.cz' + path)])
+  cases.push(['a foreign document cannot opt in via base href', pdfTargets(files, 'https://other.test/').length, 6])
+  cases.push(['PDF filename', pdfName('https://docs.test/a%2Fb.pdf?secret'), 'a_b.pdf'])
+  const access = { managed: true, grants: [{ pattern: 'https://*/*', persistent: true }], request: async () => false, revoke() {} }
+  cases.push(['wildcard cannot authorize external PDFs', allowed(access, 'https://docs.test/', 'https://other.test/x.pdf'), false])
   const base = 'https://www.o2.cz/osobni'
   const url = base + '/oneplay'
   const doc = new DOMParser().parseFromString(`

@@ -192,7 +192,7 @@ export function ColorPicker({ bridge, actionHost }: { bridge: ColorBridge, actio
       </button>
 
       {actionHost && createPortal(
-        <button type="button" className="nav-item border border-neutral-300" onClick={pick}
+        <button type="button" className="ui-button" onClick={pick}
           aria-expanded={open} aria-controls={panelId}>{macColorPickerDisabled ? 'Historie barev' : 'Vybrat barvu'}</button>, actionHost,
       )}
 
@@ -212,14 +212,14 @@ export function ColorPicker({ bridge, actionHost }: { bridge: ColorBridge, actio
         {!picking && !bridge.armed && values && (
           <>
             <div className="flex items-center gap-2">
-              <span className="size-9 shrink-0 rounded border border-neutral-300"
+              <span className="size-9 shrink-0 rounded border border-input"
                 style={{ backgroundColor: color }} aria-label={`Náhled ${color}`} role="img" />
-              <button type="button" className="nav-item min-w-0 flex-1 border border-neutral-300 font-mono"
+              <button type="button" className="ui-button min-w-0 flex-1 font-mono"
                 title="Zkopírovat hodnotu" onClick={() => void copy(values[format])}>{values[format]}</button>
             </div>
             <div className="flex gap-1" role="group" aria-label="Formát barvy">
               {formats.map((item) => (
-                <button key={item} type="button" className="nav-item flex-1 aria-pressed:bg-neutral-200"
+                <button key={item} type="button" className="nav-item flex-1 aria-pressed:bg-accent"
                   aria-pressed={format === item} onClick={() => { setFormat(item); setStatus('') }}>{item}</button>
               ))}
             </div>
@@ -229,7 +229,7 @@ export function ColorPicker({ bridge, actionHost }: { bridge: ColorBridge, actio
           <ul className="flex flex-wrap gap-2" aria-label="Historie barev">
             {history.map(({ hex, id }) => (
               <li key={id}>
-                <button type="button" className="block size-7 rounded border border-neutral-300"
+                <button type="button" className="block size-7 rounded border border-input"
                   style={{ backgroundColor: hex }} aria-label={`Zkopírovat ${hex}`} title={hex}
                   onClick={() => { setColor(hex); void copy(colorValues(hex)[format]) }} />
               </li>

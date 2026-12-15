@@ -3,8 +3,8 @@ import { paintEdits, selection, type ImageEdit, type Point } from './imageEdits'
 import type { WorkspaceImage } from '../../core/data/imageWorkspace'
 import { decodeImage, downloadImage, safeFilename, webpName } from '../../core/services/webp'
 
-const action = 'rounded border border-neutral-300 px-3 py-2 text-sm hover:bg-neutral-100 disabled:opacity-40'
-const field = 'rounded border border-neutral-300 bg-white px-2 py-1 text-sm'
+const action = 'ui-button'
+const field = 'ui-field'
 const tools = {
   crop: 'Ořez', rotate: 'Otočení', flip: 'Převrácení', border: 'Okraje',
   blur: 'Rozmazání', highlight: 'Zvýraznění', text: 'Text', arrow: 'Šipka',
@@ -174,7 +174,7 @@ export function Editor({ images, image, onOpen, onSelect, onRemove, onConvert }:
           event.currentTarget.value = ''
         }} />
         <button type="button" className={action} onClick={() => inputRef.current?.click()}>Otevřít obrázek</button>
-        <span className="text-sm text-neutral-600">nebo sem přetáhněte soubor</span>
+        <span className="text-sm text-muted-foreground">nebo sem přetáhněte soubor</span>
         {image && (
           <>
             <label className="flex min-w-0 flex-wrap items-center gap-2 text-sm">Pracovní obrázek
@@ -189,7 +189,7 @@ export function Editor({ images, image, onOpen, onSelect, onRemove, onConvert }:
           </>
         )}
       </div>
-      {!image && <div className="widget grid min-h-56 place-items-center border-dashed text-sm text-neutral-600">
+      {!image && <div className="widget grid min-h-56 place-items-center border-dashed text-sm text-muted-foreground">
         Přetáhněte sem obrázek, který chcete upravit.
       </div>}
       {image && (
@@ -197,7 +197,7 @@ export function Editor({ images, image, onOpen, onSelect, onRemove, onConvert }:
           <div className="widget space-y-3">
             <div className="flex flex-wrap gap-2" role="group" aria-label="Nástroje pro úpravy">
               {(Object.entries(tools) as [Tool, string][]).map(([key, title]) => (
-                <button key={key} type="button" className={`${action} aria-pressed:bg-neutral-900 aria-pressed:text-white`}
+                <button key={key} type="button" className={action}
                   aria-pressed={tool === key} onClick={() => { setTool(key); setDrag(undefined) }}>{title}</button>
               ))}
             </div>
@@ -240,7 +240,7 @@ export function Editor({ images, image, onOpen, onSelect, onRemove, onConvert }:
                   {stroke} px
                 </label>
               )}
-              {pointerTool && <p className="text-sm text-neutral-600">{tool === 'text' ? 'Klikněte na místo pro text.' : 'Tažením v obrázku vyznačte oblast nebo směr.'}</p>}
+              {pointerTool && <p className="text-sm text-muted-foreground">{tool === 'text' ? 'Klikněte na místo pro text.' : 'Tažením v obrázku vyznačte oblast nebo směr.'}</p>}
             </div>
             <div className="flex flex-wrap gap-2">
               <button type="button" className={action} disabled={exporting || history.cursor === 0} onClick={() => go(history.cursor - 1)}>Zpět</button>
@@ -253,7 +253,7 @@ export function Editor({ images, image, onOpen, onSelect, onRemove, onConvert }:
           {error && <p role="alert" className="text-sm">{error}</p>}
           {!error && !size && <p role="status" className="text-sm">Otevírání obrázku…</p>}
           {size && <p className="text-sm">{image.original.name ?? 'Obrázek'} · {size.width} × {size.height} px</p>}
-          <div className="widget grid min-h-48 place-items-center overflow-hidden bg-neutral-100">
+          <div className="widget grid min-h-48 place-items-center overflow-hidden bg-muted">
             <div hidden={!size} className="relative max-w-full">
               <canvas ref={canvasRef} aria-label="Náhled upravovaného obrázku"
                 className={`block h-auto max-h-[58dvh] max-w-full touch-none ${pointerTool ? 'cursor-crosshair' : ''}`}
@@ -271,7 +271,7 @@ export function Editor({ images, image, onOpen, onSelect, onRemove, onConvert }:
                 onPointerUp={finish} onPointerCancel={() => setDrag(undefined)}
                 onLostPointerCapture={() => setDrag(undefined)} />
               {region && size && (
-                <div className="pointer-events-none absolute border border-dashed border-white outline outline-neutral-900"
+                <div className="pointer-events-none absolute border border-dashed border-white outline outline-primary"
                   style={{
                     left: `${region.x / size.width * 100}%`, top: `${region.y / size.height * 100}%`,
                     width: `${region.width / size.width * 100}%`, height: `${region.height / size.height * 100}%`,

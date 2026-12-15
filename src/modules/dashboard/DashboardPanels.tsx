@@ -4,7 +4,8 @@ import type { BridgeStatus } from '../../core/bridge/bridge'
 import type { SearchIndex } from '../../tools/search/siteSearch'
 import { Widget } from './Widget'
 
-export const quickTools = {
+// Tool widgets that can be placed on the Dashboard grid; ids stay stable for saved layouts.
+export const toolWidgets = {
   converter: { title: 'Konvertor', path: '/tools/images/converter' },
   screenshot: { title: 'Screenshot', path: '/tools/images/screenshot' },
   editor: { title: 'Úpravy obrázků', path: '/tools/images/editor' },
@@ -45,21 +46,11 @@ export function GlobalSearch({ onSearch }: { onSearch: (query: string) => void }
           event.preventDefault()
           if (query.trim()) onSearch(query.trim())
         }}>
-        <input type="search" className="min-w-0 flex-1 rounded-md border border-neutral-300 px-2.5 py-1.5 text-sm"
+        <input type="search" className="min-w-0 flex-1 rounded-md border border-input px-2.5 py-1.5 text-sm"
           aria-label="Hledaný výraz" placeholder="Hledat slovo nebo frázi" value={query} onChange={(event) => setQuery(event.target.value)} />
-        <button type="submit" className="nav-item bg-neutral-900 text-white enabled:hover:bg-neutral-700 enabled:hover:text-white disabled:opacity-50"
+        <button type="submit" className="ui-button ui-button-primary"
           disabled={!query.trim()}>Hledat</button>
       </form>
-    </Widget>
-  )
-}
-
-export function QuickTools() {
-  return (
-    <Widget title="Quick Tools" className="dashboard-quick-tools">
-      <nav className="flex flex-wrap gap-1" aria-label="Quick Tools">
-        {Object.values(quickTools).map(({ title, path }) => <a key={path} href={linkTo(path)} className="nav-item border border-neutral-200">{title}</a>)}
-      </nav>
     </Widget>
   )
 }

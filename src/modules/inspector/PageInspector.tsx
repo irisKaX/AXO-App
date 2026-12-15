@@ -26,7 +26,7 @@ export function PageInspector(props: Props) {
   return <section aria-label="Page Inspector" data-detail={props.detail} className="space-y-4">
     <header className="flex items-center gap-4">
       <h1 className="text-xl font-semibold">Page Inspector</h1>
-      <button className="nav-item border disabled:opacity-50" disabled={!allowed || page.reading}
+      <button className="ui-button" disabled={!allowed || page.reading}
         onClick={props.analyze}>{page.reading ? 'Probíhá analýza…' : 'Analyzovat'}</button>
       <a className="underline" href={'#/preflight' + (props.tabId === undefined ? '' : '?tab=' + props.tabId)}>Preflight</a>
     </header>
@@ -85,7 +85,7 @@ function InspectorEvidence({ url, hasQuery, page, onImageHost, detail, source: i
       : page.reading ? <p role="status">Probíhá analýza stránky…</p>
       : <><h2 className="text-lg font-semibold">Stránka zatím nebyla analyzována</h2>
         <p role="status">Pro tuto stránku není uložená evidence. Analýza přečte aktuální stav stránky a zpřístupní Overview a další kategorie.</p></>}
-    {(error || stored) && !page.reading && <button className="nav-item border" onClick={analyze}>Analyzovat stránku</button>}
+    {(error || stored) && !page.reading && <button className="ui-button" onClick={analyze}>Analyzovat stránku</button>}
   </div>
   return <div className="grid items-start gap-4 sm:grid-cols-[10rem_minmax(0,1fr)]">
     <nav aria-label="Sekce Page Inspectoru" className="flex flex-wrap gap-1 sm:flex-col">

@@ -122,10 +122,11 @@ export function safeFilename(name: string) {
   return name.trim().replace(/[<>:"/\\|?*\p{Cc}]/gu, '_').replace(/[. ]+$/, '') || 'obrazek'
 }
 
-export async function downloadZip(files: { blob: Blob; name: string }[], archiveName: string) {
+export async function downloadZip(files: { blob: Blob; name: string }[], archiveName: string, signal?: AbortSignal) {
   const entries: Record<string, Uint8Array> = Object.create(null)
   const names = new Set<string>()
   for (const { blob, name: requestedName } of files) {
+    signal?.throwIfAborted()
     const base = safeFilename(requestedName)
     const dot = base.lastIndexOf('.')
     const stem = dot > 0 ? base.slice(0, dot) : base
@@ -138,6 +139,7 @@ export async function downloadZip(files: { blob: Blob; name: string }[], archive
     entries[name] = new Uint8Array(await blob.arrayBuffer())
   }
   // Image formats are already compressed, so store their bytes directly.
+  signal?.throwIfAborted()
   const archive = zipSync(entries, { level: 0 })
   downloadImage(new Blob([archive], { type: 'application/zip' }), archiveName)
 }

@@ -9,6 +9,7 @@ export const sections = [
 export const tools = [
   { path: '/tools/images', label: 'Obrázky' },
   { path: '/tools/qr', label: 'QR' },
+  { path: '/tools/pdf', label: 'PDF' },
   { path: '/tools/search', label: 'Hledání' },
   { path: '/tools/color-picker', label: 'Color Picker' },
 ] as const

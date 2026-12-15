@@ -21,9 +21,9 @@ function LengthMeter({ label, value, guide }: { label: string; value: string; gu
   return <div className="space-y-1" data-meter={label}>
     <div role="meter" aria-label={label + ' · délka'} aria-valuemin={0} aria-valuemax={scale} aria-valuenow={length}
       aria-valuetext={`${length} znaků${cut ? ', možná více' : ''}, ${bands[band]} ${guide.min}–${guide.max}`}
-      className="relative h-2 max-w-md overflow-hidden rounded bg-neutral-200">
-      <div className="absolute inset-y-0 bg-neutral-400" style={{ left: at(guide.min), width: at(guide.max - guide.min) }} />
-      <div className="absolute inset-y-0 left-0 bg-neutral-900" style={{ width: at(length), opacity: band === 'within' ? 1 : 0.6 }} />
+      className="relative h-2 max-w-md overflow-hidden rounded bg-accent">
+      <div className="absolute inset-y-0 bg-input" style={{ left: at(guide.min), width: at(guide.max - guide.min) }} />
+      <div className="absolute inset-y-0 left-0 bg-primary" style={{ width: at(length), opacity: band === 'within' ? 1 : 0.6 }} />
     </div>
     <p className="text-sm">{length} znaků{cut ? ', možná více (hodnota mohla být při sběru zkrácena)' : ''} · {bands[band]} · orientačně {guide.min}–{guide.max} (min. {guide.min}, optimum do {guide.max})</p>
   </div>

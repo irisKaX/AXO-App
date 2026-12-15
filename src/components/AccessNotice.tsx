@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { ACCESS_BATCH } from '../../extension/protocol.js'
 import type { SiteAccess } from '../core/bridge/siteAccess'
 
-const action = 'rounded border border-neutral-300 px-3 py-1.5 text-sm hover:bg-neutral-100 disabled:opacity-40 disabled:hover:bg-transparent'
+const action = 'ui-button'
 
 /** Missing web access with a request for it; renders nothing when access is complete. */
 export function AccessNotice({ access, origins, children }: { access: SiteAccess; origins: string[]; children: string }) {
