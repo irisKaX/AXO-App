@@ -16,6 +16,7 @@
   "dependencies": {
     "dexie": "^4.4.7",
     "fflate": "^0.8.3",
+    "lucide-react": "^1.91.0",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
     "uqr": "^0.1.3"

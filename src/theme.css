@@ -1,0 +1,59 @@
+/*
+ * AXO design tokens: the original minimalist black-and-white basic design.
+ * One neutral scale, black for primary actions and selection, white surfaces on a light grey canvas,
+ * system font. Colour appears only where it carries a state (error, success, warning).
+ * Components read the tokens through Tailwind utilities (bg-primary, text-muted-foreground, border-border …)
+ * or var(--…); no component defines its own colours.
+ */
+
+:root {
+  --radius: 8px;
+
+  --canvas: #f7f7f7;
+  --background: #ffffff;
+  --foreground: #171717;
+  --card: #ffffff;
+  --popover: #ffffff;
+  --primary: #171717;
+  --primary-foreground: #ffffff;
+  --muted: #f5f5f5;
+  --muted-foreground: #525252;
+  --subtle-foreground: #737373;
+  --accent: #e5e5e5;
+  --border: #dedede;
+  --input: #d4d4d4;
+  --ring: #171717;
+
+  --destructive: #b91c1c;
+  --success: #15803d;
+  --warning: #f97316;
+
+  /* Bottom dock size and the space reserved for it at the end of every screen. */
+  --dock-size: 44px;
+  --dock-reserve: calc(var(--dock-size) + 28px);
+}
+
+@theme inline {
+  --font-sans: system-ui, sans-serif;
+  --color-canvas: var(--canvas);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-popover: var(--popover);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-subtle-foreground: var(--subtle-foreground);
+  --color-accent: var(--accent);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-destructive: var(--destructive);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+}

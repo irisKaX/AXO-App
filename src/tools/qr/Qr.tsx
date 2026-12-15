@@ -6,8 +6,8 @@ import {
   qrContrast, qrPayload, qrPreview, qrStyles, qrTypes, readQrLogo, renderQr, type QrStyle, type QrType,
 } from './qrGenerator'
 
-const field = 'w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm'
-const button = 'nav-item border border-neutral-300 disabled:cursor-not-allowed disabled:opacity-45'
+const field = 'ui-field w-full'
+const button = 'ui-button'
 const defaults = { foreground: '#171717', background: '#FFFFFF', transparent: false, margin: 4, trim: false,
   logoSize: 17, width: 1024, height: 1024, filename: 'axo-qr' }
 
@@ -203,7 +203,7 @@ export function Qr({ hidden, url, onEdit }: {
                 <button key={option} type="button" ref={(element) => { typeTabs.current[index] = element }}
                   id={`qr-type-tab-${index}`} role="tab" aria-selected={type === option}
                   aria-controls={`qr-type-panel-${index}`} tabIndex={type === option ? 0 : -1}
-                  className="grid min-w-0 cursor-pointer place-items-center content-center gap-1 rounded-lg border border-neutral-200 py-2 text-xs font-medium whitespace-nowrap text-neutral-600 hover:bg-neutral-100 aria-selected:border-neutral-700 aria-selected:bg-neutral-200 aria-selected:text-neutral-950"
+                  className="grid min-w-0 cursor-pointer place-items-center content-center gap-1 rounded-lg border border-border py-2 text-xs font-medium whitespace-nowrap text-muted-foreground hover:bg-muted aria-selected:border-primary aria-selected:bg-accent aria-selected:text-foreground"
                   onClick={() => chooseType(option)} onKeyDown={(event) => navigateTypes(event, index)}>
                   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
                     strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -247,7 +247,7 @@ export function Qr({ hidden, url, onEdit }: {
             <div className="flex snap-x gap-2 overflow-x-auto px-1 pt-1 pb-3">
               {qrStyles.map((preset, index) => (
                 <button key={preset} type="button" aria-pressed={preset === style} onClick={() => chooseStyle(preset)}
-                  className="w-24 shrink-0 snap-start rounded-lg border border-neutral-300 p-2 text-xs hover:bg-neutral-100 aria-pressed:border-neutral-950 aria-pressed:bg-neutral-100">
+                  className="w-24 shrink-0 snap-start rounded-lg border border-input p-2 text-xs hover:bg-muted aria-pressed:border-primary aria-pressed:bg-muted">
                   <img className="mb-1 aspect-square w-full rounded-sm" src={samples[index]} alt="" />
                   {preset}
                 </button>
@@ -262,7 +262,7 @@ export function Qr({ hidden, url, onEdit }: {
             <input type="checkbox" checked={transparent} onChange={(event) => update('transparent', event.target.checked)} />
             Průhledné pozadí
           </label>
-          <div className="space-y-2 border-t border-neutral-200 pt-4">
+          <div className="space-y-2 border-t border-border pt-4">
             <label className="flex items-center justify-between gap-3 text-sm">
               Okraj (moduly)
               <input className={`${field} max-w-24`} type="number" min={0} max={24} step={1} disabled={trim}
@@ -273,7 +273,7 @@ export function Qr({ hidden, url, onEdit }: {
               Oříznout na ochranný okraj
             </label>
           </div>
-          <div className="space-y-2 border-t border-neutral-200 pt-4">
+          <div className="space-y-2 border-t border-border pt-4">
             <label className="block space-y-1 text-sm">
               <span>Vlastní logo</span>
               <input ref={fileInput} className={field} type="file" accept="image/*" onChange={(event) => void uploadLogo(event)} />
@@ -283,7 +283,7 @@ export function Qr({ hidden, url, onEdit }: {
             {logo && (
               <label className="block space-y-1 text-sm">
                 <span>Velikost loga ({logoSize} %)</span>
-                <input className="block w-full accent-neutral-900" type="range" min={5} max={32} value={logoSize}
+                <input className="block w-full accent-primary" type="range" min={5} max={32} value={logoSize}
                   onChange={(event) => update('logoSize', event.target.valueAsNumber)} />
               </label>
             )}
@@ -295,12 +295,12 @@ export function Qr({ hidden, url, onEdit }: {
 
         <div className="widget min-w-0 space-y-4">
           <h2 className="font-semibold">Náhled</h2>
-          <div className={`grid h-[min(60vw,23rem)] min-h-44 place-items-center overflow-hidden rounded-lg border border-neutral-200 p-4 ${svg && transparent ? 'qr-transparent' : 'bg-neutral-50'}`}>
+          <div className={`grid h-[min(60vw,23rem)] min-h-44 place-items-center overflow-hidden rounded-lg border border-border p-4 ${svg && transparent ? 'qr-transparent' : 'bg-muted'}`}>
             {svg ? <img className="h-full min-h-0 w-full object-contain" src={qrPreview(svg)} alt="Vygenerovaný QR kód" />
-              : <p className="text-center text-sm text-neutral-600">{encoded.error || (!encoded.matrix
+              : <p className="text-center text-sm text-muted-foreground">{encoded.error || (!encoded.matrix
                 ? 'Zadejte obsah QR kódu.' : 'Zkontrolujte barvy, okraje nebo rozměry.')}</p>}
           </div>
-          {warnings.length > 0 && <ul aria-live="polite" className="list-disc space-y-1 pl-5 text-sm text-neutral-700">
+          {warnings.length > 0 && <ul aria-live="polite" className="list-disc space-y-1 pl-5 text-sm text-muted-foreground">
             {warnings.map((warning) => <li key={String(warning)}>{warning}</li>)}
           </ul>}
           <fieldset className="min-w-0">
@@ -326,7 +326,7 @@ export function Qr({ hidden, url, onEdit }: {
                 onClick={() => void save(format)}>Stáhnout {format.toUpperCase()}</button>
             ))}
           </div>
-          <div className="flex flex-wrap gap-2 border-t border-neutral-200 pt-3">
+          <div className="flex flex-wrap gap-2 border-t border-border pt-3">
             <button type="button" className={button} disabled={!svg} onClick={() => void openEditor()}>Otevřít v editoru</button>
           </div>
           {status && <p role="status" className="text-sm">{status}</p>}

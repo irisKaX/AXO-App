@@ -59,11 +59,11 @@ export function UrlNavigation({ url, indexStatus, tabs, onSelectPage }: {
                 <span className="max-w-full break-all">{tab.title || tab.url}</span>
                 {tabs.some(other => other.id !== tab.id && other.url === tab.url) &&
                   <span className="text-xs">Karta {tab.id}{tab.windowId !== undefined && ` · okno ${tab.windowId}`}</span>}
-                {tab.title && <span className="max-w-full break-all text-xs text-neutral-500">{tab.url}</span>}
+                {tab.title && <span className="max-w-full break-all text-xs text-muted-foreground">{tab.url}</span>}
               </button>
             </li>
           ))}
-          {!tabs.length && <li className="text-sm text-neutral-500">No browser tabs available.</li>}
+          {!tabs.length && <li className="text-sm text-muted-foreground">No browser tabs available.</li>}
         </ul>
         <form onSubmit={selectUrl}>
           <label htmlFor="manual-url">Enter URL</label>

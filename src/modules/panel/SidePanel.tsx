@@ -136,7 +136,7 @@ function Evidence({ subject, port, valid }: { subject: Subject; port: chrome.run
     ? r.channel === 'variant' && r.method === 'rendered-dom' && captured !== undefined && r.data?.collectedAt === captured
     : r.channel === 'page')
   return <>
-    <button className="rounded border px-3 py-2" onClick={refresh} disabled={busy}>{busy ? 'Obnovování…' : 'Obnovit z karty'}</button>
+    <button className="ui-button" onClick={refresh} disabled={busy}>{busy ? 'Obnovování…' : 'Obnovit z karty'}</button>
     {error && <p role="alert">{error}</p>}
     {!evidence && !error && <p role="status">Načítání evidence…</p>}
     {records?.length === 0 && <p role="status">Pro tuto stránku zatím není dostupná evidence.</p>}
@@ -173,7 +173,7 @@ function Evidence({ subject, port, valid }: { subject: Subject; port: chrome.run
       </article>
     })}
     <XRayPanel subject={subject} />
-    <p className="text-neutral-600">Analytics a History · plánované funkce</p>
+    <p className="text-muted-foreground">Analytics a History · plánované funkce</p>
   </>
 }
 

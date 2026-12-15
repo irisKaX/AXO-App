@@ -1,3 +1,4 @@
+import { pdfTargets } from '../../tools/pdf/documents'
 import { panelTabId } from '../../../extension/tabPanel.js'
 import { collectMetadata } from '../../../extension/collect'
 import { headingName, privateText } from '../../core/collector/diagnostics'
@@ -9,7 +10,7 @@ type Captured = { ref: WeakRef<Element>; href?: string; base?: string }
 
 declare global {
   interface Window {
-    axoContent: { read: typeof read; prepare: typeof prepare; locate: typeof locate; evidence: typeof evidence }
+    axoContent: { pdfTargets: typeof pdfTargets; read: typeof read; prepare: typeof prepare; locate: typeof locate; evidence: typeof evidence }
     axoLocated?: () => void
     axoCaptures?: Map<string, (Captured | undefined)[]>
   }
@@ -432,4 +433,4 @@ function outline(element: Element) {
   ;(window as Window & { navigation?: EventTarget }).navigation?.addEventListener('currententrychange', clear, { signal: events.signal })
 }
 
-window.axoContent = { read, prepare, locate, evidence }
+window.axoContent = { pdfTargets, read, prepare, locate, evidence }

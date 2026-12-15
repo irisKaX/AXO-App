@@ -27,7 +27,7 @@ export function PageCapture({ connection, access, selected, pendingPage, reading
         </p>
         {pendingPage && (missing.length
           ? <AccessNotice access={access} origins={missing}>Pro analýzu povolte přístup k webu</AccessNotice>
-          : <button className="nav-item border" disabled={connection.label !== 'Connected'} onClick={pendingPage.analyze}>Analyzovat</button>)}
+          : <button className="ui-button" disabled={connection.label !== 'Connected'} onClick={pendingPage.analyze}>Analyzovat</button>)}
         {!selected && !pendingPage && <p>Use Choose URL to select an open tab or enter an address.</p>}
         {reading && <p role="status">Reading page metadata…</p>}
         {capture && 'error' in capture && <p role="alert">{capture.error}</p>}

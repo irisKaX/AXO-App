@@ -30,7 +30,7 @@ export function CategoryTabs<T extends string>({ title, tabs, active, onSelect, 
       <div role="tablist" aria-label={title} className="flex gap-1 overflow-x-auto pb-2">
         {tabs.map((tab, index) => (
           <button key={tab} ref={(button) => { buttons.current[index] = button }}
-            className="nav-item shrink-0 whitespace-nowrap aria-selected:bg-neutral-200 aria-selected:text-neutral-950"
+            className="nav-item shrink-0 whitespace-nowrap aria-selected:bg-accent aria-selected:text-foreground"
             type="button" id={`${id}-tab-${index}`} role="tab" aria-selected={active === tab}
             aria-controls={`${id}-panel-${index}`} tabIndex={active === tab || (active === null && index === 0) ? 0 : -1}
             onClick={() => onSelect(tab)} onKeyDown={(event) => navigate(event, index)}>

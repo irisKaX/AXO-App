@@ -3,9 +3,9 @@ import { ImagePreview } from './ImagePreview'
 import type { WorkspaceImage } from '../../core/data/imageWorkspace'
 import { convertWebp, downloadImage, downloadWebpZip, inspectImage, webpName } from '../../core/services/webp'
 
-const action = 'rounded border border-neutral-300 px-3 py-2 text-sm hover:bg-neutral-100 disabled:opacity-40'
-const primary = 'rounded bg-neutral-900 px-3 py-2 text-sm text-white hover:bg-neutral-700 disabled:opacity-40'
-const field = 'rounded border border-neutral-300 bg-white px-2 py-1'
+const action = 'ui-button'
+const primary = 'ui-button ui-button-primary'
+const field = 'ui-field'
 const initialResize = { width: 1920, height: 1080, keepRatio: true, noUpscale: true }
 
 function describe(metadata: WorkspaceImage['currentMetadata']) {
@@ -31,7 +31,7 @@ function ImageRow({ image, busy, canConvert, onConvert, onRemove, onRename, onEd
     ? (1 - currentMetadata.bytes / input.metadata.bytes) * 100 : undefined
 
   return (
-    <article className="space-y-3 rounded border border-neutral-200 p-3">
+    <article className="space-y-3 rounded border border-border p-3">
       <h3 className="break-all font-semibold">{original.name}</h3>
       <div className={output && compare ? 'grid grid-cols-2 gap-3' : ''}>
         {input.file && (!output || compare) && (
@@ -220,7 +220,7 @@ export function Converter({ images, setImages, onEdit }: {
         {zipError && <p role="alert" className="text-sm">ZIP se nepodařilo vytvořit.</p>}
       </div>
       <div className="widget min-w-0 space-y-3">
-        <div className={`space-y-3 rounded border border-dashed border-neutral-400 p-4 text-center ${images.length ? '' : 'py-12'}`}
+        <div className={`space-y-3 rounded border border-dashed border-input p-4 text-center ${images.length ? '' : 'py-12'}`}
           onDragOver={(event) => { event.preventDefault(); event.dataTransfer.dropEffect = busy ? 'none' : 'copy' }}
           onDrop={(event) => { event.preventDefault(); add(event.dataTransfer.files) }}>
           <p>Přetáhněte sem obrázky</p>

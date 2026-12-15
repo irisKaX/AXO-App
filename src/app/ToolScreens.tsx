@@ -1,3 +1,4 @@
+import { Pdf } from '../tools/pdf/Pdf'
 import type { BridgePort } from '../core/bridge/bridge'
 import { useRef, type RefCallback } from 'react'
 import type { PageCaptureProps } from '../components/PageCapture'
@@ -23,6 +24,7 @@ export function ToolScreens({ imageHost, route, page, url, port, colorAction, da
     <>
       <ImageWorkspace imageHost={imageHost} {...page} ref={imageWorkspace} url={url} port={port} hidden={route.tool !== '/tools/images'}
         active={route.imageTab} onSelect={selectImageTab} />
+      {route.tool === '/tools/pdf' && <Pdf page={page} />}
       <Qr url={url} hidden={route.tool !== '/tools/qr'} onEdit={(image) => imageWorkspace.current?.openEditor(image)} />
       <Search hidden={route.tool !== '/tools/search'} port={port} connection={page.connection} access={page.access}
         dashboardSearch={dashboardSearch} onIndexChange={onIndexChange} />
