@@ -1543,36 +1543,70 @@ async function checkScreenshots() {
   await click('Upravit snímek')
   await until(() => evaluate(app, `document.querySelector('${activePanel} canvas')?.width === ${viewportWidth}`), 'screenshot opened in editor')
   assert(await evaluate(app, `document.querySelector('${activePanel} select').selectedOptions[0].textContent.startsWith('screenshot-')`))
-  // #74 Responsive Service: with that grant, real renders of the same tab at two widths; the tab returns unchanged.
+  // #74 Full documents at three widths. The bottom of the fixture is below the fold.
   const caller = await newAccessCaller(appUrl)
   await allowSite(caller,responsiveOrigin,'session')
-  await evaluate(subject, 'scrollTo(0, 40); window.axoMark = "kept"')
-  const home = await settle(app, `chrome.tabs.get(${subjectTab}).then(({ windowId, index }) => ({ windowId, index }))`)
-  const responsive = await settle(app, `(async () => {
-    const port = chrome.runtime.connect({ name: 'AXO_DATA_V2' })
-    const messages = []
-    port.onMessage.addListener((message) => messages.push(message))
+  await evaluate(subject, `scrollTo(0, 40); window.axoMark = "kept";
+    document.body.insertAdjacentHTML('beforeend','<aside style="position:fixed;right:5px;top:3px">Toolbar</aside>')`)
+  const position = () => settle(app, `chrome.tabs.get(${subjectTab}).then(({windowId,index}) => ({windowId,index}))`)
+  const home = await position()
+  const restored = async () => {
+    assert.deepEqual(await position(), home, 'tab returned to its place')
+    assert.deepEqual(await evaluate(subject, '[window.axoMark,scrollX,scrollY,document.querySelector("aside").style.visibility]'),
+      ['kept',0,40,''], 'original document, scroll and fixed elements restored')
+  }
+  await evaluate(app, await bundle('scripts/preflight-scroll-check.tsx','scrollCheck'))
+  const pixels = await settle(app, `(async () => {
+    const port = window.renderPort = chrome.runtime.connect({ name:'AXO_DATA_V2' })
     await new Promise((resolve,reject) => {
       port.onMessage.addListener(m => {
         if (m.type === 'AXO_RESULT') m.result.data ? resolve() : reject(new Error(m.result.error))
       })
       port.postMessage({ type:'AXO_METADATA', id:2, source:{kind:'tab',tabId:${subjectTab}} })
     })
-    port.postMessage({ type: 'AXO_RESPONSIVE', id: 1, widths: [768, 390] })
-    const end = await new Promise((done) => { const timer = setInterval(() => {
-      const found = messages.find((message) => message.id === 1 && /_(DONE|ERROR)$/.test(message.type))
-      if (found) { clearInterval(timer); done(found) }
-    }, 100) })
-    port.disconnect()
-    return { end: end.type, error: end.error, frames: messages.filter(({ type }) => type === 'AXO_RESPONSIVE_FRAME')
-      .map(({ requested, viewportWidth, layout, png }) => ({ requested, viewportWidth, fits: layout.content <= layout.width, png: png.startsWith('data:image/png') })) }
+    const { pixels, unmount } = await scrollCheck.inspect(port)
+    window.unmountScroll = unmount
+    return pixels
   })()`)
-  assert.equal(responsive.error, undefined)
-  assert.deepEqual(responsive, { end: 'AXO_RESPONSIVE_DONE', frames: [
-    { requested: 768, viewportWidth: 768, fits: true, png: true }, { requested: 390, viewportWidth: 390, fits: true, png: true }] })
-  assert.deepEqual(await settle(app, `chrome.tabs.get(${subjectTab}).then(({ windowId, index }) => ({ windowId, index }))`), home, 'tab returned to its place')
-  assert.deepEqual(await evaluate(subject, '[window.axoMark, scrollY]'), ['kept', 40], 'tab state kept, not reloaded')
-  await evaluate(subject, 'scrollTo(0, 0)')
+  assert.deepEqual(pixels.map(f => f.requested),[1440,768,390])
+  for (const frame of pixels) {
+    if (frame.requested < 1440) assert.equal(frame.width, frame.requested)
+    assert.equal(frame.fits,true)
+    assert.equal(frame.height,1600)
+    assert.equal(frame.pngHeight,1600)
+    assert.deepEqual(frame.bottom,[136,34,68,255])
+  }
+  await restored()
+  const regions = '#scroll-test [aria-label^="Posouvat stránku"]'
+  await until(() => evaluate(app,`document.querySelectorAll('${regions} img').length===3 &&
+    [...document.querySelectorAll('${regions} img')].every(i => i.naturalHeight === 1600)`),'complete pages in mockups')
+  assert.deepEqual(await evaluate(app,`[...document.querySelectorAll('${regions}')].map(r => {
+    r.scrollTop = r.scrollHeight
+    return r.scrollTop > 0 && r.scrollTop + r.clientHeight >= r.scrollHeight - 1
+  })`),[true,true,true], 'each mockup scrolls to the bottom')
+  await evaluate(app,'window.unmountScroll()')
+  const interrupted = (id, cancel) => settle(app,`new Promise(resolve => {
+    const port = window.renderPort
+    let tiles = 0
+    const listener = m => {
+      if (m.id !== ${id}) return
+      if (m.type === 'AXO_RESPONSIVE_TILE' && ++tiles === 2 && ${cancel}) port.postMessage({type:'AXO_RESPONSIVE_CANCEL'})
+      if (/^AXO_RESPONSIVE_(DONE|ERROR)$/.test(m.type)) {
+        port.onMessage.removeListener(listener)
+        resolve([m.type,tiles])
+      }
+    }
+    port.onMessage.addListener(listener)
+    port.postMessage({type:'AXO_RESPONSIVE',id:${id},widths:[390,768]})
+  })`)
+  assert.deepEqual(await interrupted(97,true),['AXO_RESPONSIVE_ERROR',2], 'cancel after scrolling')
+  await restored()
+  await evaluate(subject,'document.body.style.height="70000px"')
+  assert.deepEqual(await interrupted(98,false),['AXO_RESPONSIVE_ERROR',0], 'do not pass off a partial page as complete')
+  await restored()
+  await evaluate(subject, 'document.body.style.height=""; scrollTo(0, 0)')
+  await evaluate(app, 'window.renderPort.disconnect()')
+  console.log('Verified complete scrollable Preflight renders, bottom pixels, cancellation, size limit and tab restoration.')
 
   await settle(app,`chrome.permissions.remove({ origins:[${JSON.stringify(originPattern(responsiveOrigin))}] })`)
   await call('Target.closeTarget', { targetId:(await call('Target.getTargetInfo', {}, caller)).targetInfo.targetId })

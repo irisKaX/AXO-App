@@ -133,8 +133,9 @@ export const CAPABILITIES = Object.freeze(['metadata', 'tabs', 'images', 'screen
  *   | { type: 'AXO_SCREENSHOT_FRAME', id: number, png: string, region?: ScreenshotRegion }
  *   | { type: 'AXO_SCREENSHOT_DONE', id: number } | { type: 'AXO_SCREENSHOT_ERROR', id: number, error: string }
  *   | { type: 'AXO_RESPONSIVE_STATUS', id: number, message: string }
+ *   | { type: 'AXO_RESPONSIVE_TILE', id: number, requested: number, png: string, region: ScreenshotRegion }
  *   | { type: 'AXO_RESPONSIVE_FRAME', id: number, requested: number, viewportWidth: number, viewportHeight: number,
- *       layout: { width: number, content: number }, capturedAt: number, png: string }
+ *       layout: { width: number, content: number }, capturedAt: number, pageHeight: number }
  *   | { type: 'AXO_RESPONSIVE_DONE', id: number } | { type: 'AXO_RESPONSIVE_ERROR', id: number, error: string }
  *   | { type: 'AXO_COLOR_HISTORY', colors: ColorRecord[] }
  *   | { type: 'AXO_COLOR_STATE', state: 'armed' | 'idle', message?: string }

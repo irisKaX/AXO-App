@@ -11,8 +11,7 @@ export function takeScreenshot(port: chrome.runtime.Port, mode: ScreenshotMode, 
   const id = ++nextId
   return new Promise<{ file: Blob; width: number; height: number }>((resolve, reject) => {
     signal.throwIfAborted()
-    let canvas: HTMLCanvasElement | undefined
-    let viewport: { file: Blob; width: number; height: number } | undefined
+    const image = screenshotImage()
     let queue = Promise.resolve()
     let settled = false
 
@@ -23,7 +22,7 @@ export function takeScreenshot(port: chrome.runtime.Port, mode: ScreenshotMode, 
       port.onMessage.removeListener(onMessage)
       port.onDisconnect.removeListener(disconnect)
       signal.removeEventListener('abort', cancel)
-      if (canvas) canvas.width = canvas.height = 0
+      image.dispose()
     }
 
     function fail(error: unknown) {
@@ -41,58 +40,11 @@ export function takeScreenshot(port: chrome.runtime.Port, mode: ScreenshotMode, 
       fail(new Error('Data Bridge se odpojil.'))
     }
 
-    async function addFrame(png: string, region?: Region) {
-      if (settled) return
-      const file = await (await fetch(png)).blob()
-      const bitmap = await createImageBitmap(file)
-      try {
-        if (settled) return
-        if (!region) {
-          viewport = { file, width: bitmap.width, height: bitmap.height }
-          return
-        }
-        const scaleX = bitmap.width / region.viewportWidth
-        const scaleY = bitmap.height / region.viewportHeight
-        const pixelX = (value: number) => Math.round(value * scaleX)
-        const pixelY = (value: number) => Math.round(value * scaleY)
-        if (!canvas) {
-          const width = pixelX(region.width)
-          const height = pixelY(region.height)
-          if (width > 16384 || height > 16384 || width * height > 32_000_000) {
-            throw new Error('Výsledný snímek je příliš velký.')
-          }
-          canvas = document.createElement('canvas')
-          canvas.width = width
-          canvas.height = height
-        }
-        const context = canvas.getContext('2d')
-        if (!context) throw new Error('Snímek se nepodařilo sestavit.')
-        const x = pixelX(region.x)
-        const y = pixelY(region.y)
-        context.drawImage(bitmap,
-          pixelX(region.sourceX), pixelY(region.sourceY), pixelX(region.clipWidth), pixelY(region.clipHeight),
-          x, y, pixelX(region.x + region.clipWidth) - x, pixelY(region.y + region.clipHeight) - y,
-        )
-      } finally {
-        bitmap.close()
-      }
-    }
-
     async function complete() {
-      if (settled) return
-      if (viewport) {
-        cleanup()
-        resolve(viewport)
-        return
-      }
-      if (!canvas) throw new Error('Rozšíření nevrátilo žádný snímek.')
-      const result = canvas
-      const { width, height } = result
-      const file = await new Promise<Blob | null>((done) => result.toBlob(done, 'image/png'))
-      if (!file) throw new Error('Snímek se nepodařilo uložit.')
-      if (settled) return
+      const result = await image.complete()
+      if (settled || !result) return
       cleanup()
-      resolve({ file, width, height })
+      resolve(result)
     }
 
     function onMessage(message: ScreenshotEvent) {
@@ -100,7 +52,7 @@ export function takeScreenshot(port: chrome.runtime.Port, mode: ScreenshotMode, 
       if (message.type === 'AXO_SCREENSHOT_STATUS') onStatus(message.message)
       if (message.type === 'AXO_SCREENSHOT_ERROR') fail(new Error(message.error))
       if (message.type === 'AXO_SCREENSHOT_FRAME') {
-        queue = queue.then(() => addFrame(message.png, message.region)).catch((error) => {
+        queue = queue.then(() => image.addFrame(message.png, message.region)).catch((error) => {
           try { post(port, { type: 'AXO_SCREENSHOT_CANCEL' }) } catch { /* Port already closed. */ }
           fail(error)
         })
@@ -122,4 +74,67 @@ export function takeScreenshot(port: chrome.runtime.Port, mode: ScreenshotMode, 
       disconnect()
     }
   })
+}
+
+// One bounded PNG per screenshot or responsive width. Decoding and painting
+// run in arrival order, and cancellation releases the backing canvas.
+export function screenshotImage() {
+  let closed = false
+  let canvas: HTMLCanvasElement | undefined
+  let viewport: { file: Blob; width: number; height: number } | undefined
+  async function addFrame(png: string, region?: Region) {
+    if (closed) return
+    const file = await (await fetch(png)).blob()
+    const bitmap = await createImageBitmap(file)
+    try {
+      if (closed) return
+      if (!region) {
+        viewport = { file, width: bitmap.width, height: bitmap.height }
+        return
+      }
+      const scaleX = bitmap.width / region.viewportWidth
+      const scaleY = bitmap.height / region.viewportHeight
+      const pixelX = (value: number) => Math.round(value * scaleX)
+      const pixelY = (value: number) => Math.round(value * scaleY)
+      if (canvas && (pixelX(region.width) !== canvas.width || pixelY(region.height) !== canvas.height)) {
+        throw new Error('Měřítko snímku se během snímání změnilo.')
+      }
+      if (!canvas) {
+        const width = pixelX(region.width)
+        const height = pixelY(region.height)
+        if (width > 16384 || height > 16384 || width * height > 32_000_000) {
+          throw new Error('Výsledný snímek je příliš velký.')
+        }
+        canvas = document.createElement('canvas')
+        canvas.width = width
+        canvas.height = height
+      }
+      const context = canvas.getContext('2d')
+      if (!context) throw new Error('Snímek se nepodařilo sestavit.')
+      const x = pixelX(region.x)
+      const y = pixelY(region.y)
+      context.drawImage(bitmap,
+        pixelX(region.sourceX), pixelY(region.sourceY), pixelX(region.clipWidth), pixelY(region.clipHeight),
+        x, y, pixelX(region.x + region.clipWidth) - x, pixelY(region.y + region.clipHeight) - y,
+      )
+    } finally {
+      bitmap.close()
+    }
+  }
+  async function complete() {
+    if (closed) return
+    if (viewport) return viewport
+    if (!canvas) throw new Error('Rozšíření nevrátilo žádný snímek.')
+    const result = canvas
+    const { width, height } = result
+    const file = await new Promise<Blob | null>((done) => result.toBlob(done, 'image/png'))
+    if (!file) throw new Error('Snímek se nepodařilo uložit.')
+    if (closed) return
+    return { file, width, height }
+  }
+  function dispose() {
+    closed = true
+    if (canvas) canvas.width = canvas.height = 0
+  }
+  return { addFrame, complete, dispose }
 }
