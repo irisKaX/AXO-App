@@ -29,20 +29,20 @@ export const NATIVE_APP = 'app/index.html'
 /**
  * What this Data Bridge can do. AXO checks capabilities instead of comparing version numbers.
  * Older bridges do not send them; AXO then derives them from the version (src/core/bridge/capabilities.ts).
- * @typedef {'metadata' | 'tabs' | 'images' | 'screenshots' | 'color-picker' | 'site-fetch' | 'page-query' | 'native-app' | 'site-access'} Capability
+ * @typedef {'metadata' | 'tabs' | 'images' | 'screenshots' | 'color-picker' | 'site-fetch' | 'page-query' | 'native-app' | 'site-access' | 'responsive'} Capability
  */
 /** @type {readonly Capability[]} */
-export const CAPABILITIES = Object.freeze(['metadata', 'tabs', 'images', 'screenshots', 'color-picker', 'site-fetch', 'page-query', 'native-app', 'site-access'])
+export const CAPABILITIES = Object.freeze(['metadata', 'tabs', 'images', 'screenshots', 'color-picker', 'site-fetch', 'page-query', 'native-app', 'site-access', 'responsive'])
 
 /** @typedef {{ protocol: number, version: string, capabilities?: Capability[] }} Hello */
 
 // --- Data ------------------------------------------------------------------------------------------------
 
-/** @typedef {{ name: string, content: string }} Pair */
+/** @typedef {{ name: string, content: string, exact?: true }} Pair */
 /**
  * @typedef {{
  *   id: string, visible: boolean, title: string, subtitle: string,
- *   prices: { current: string, old: string, label: string }[], priceNotes: string[],
+ *   prices: { current: string, old: string, label: string, visible?: boolean }[], priceNotes: string[],
  *   features: { value: string, label: string, source: 'page' | 'html' | 'unavailable' }[], lines: string[],
  * }} OfferCard
  */
@@ -50,22 +50,30 @@ export const CAPABILITIES = Object.freeze(['metadata', 'tabs', 'images', 'screen
  * @typedef {{
  *   url: string, alt: string | null, visible?: boolean, kind?: 'image' | 'background',
  *   width?: number, height?: number, renderedWidth?: number, renderedHeight?: number, loading?: 'lazy' | 'eager',
- *   global?: boolean,
+ *   global?: boolean, failed?: boolean, responsive?: boolean,
  * }} PageImage
+ * `failed` (#74): loading finished without an image. `responsive` (#74): the element offers srcset or picture sources.
  */
-/** @typedef {{ url: string, anchor: string, cmsId?: string, missingName?: boolean, missingFragment?: boolean, emptyTarget?: boolean, rel: string, target: string, global?: boolean, location?: 'main'|'header'|'mega'|'footer'|'unknown', exact?: boolean, display?: string, position?: number }} LinkDetail */
+/**
+ * #74 CTA evidence: a button or button-like element, read only, never clicked. `action` is what the markup documents;
+ * `unknown` means unverified, not broken. `nameSource` `withheld`: inside a form or editable area, the text is not read.
+ * @typedef {{ kind: 'button' | 'submit' | 'role-button', name: string, nameSource: 'text' | 'label' | 'title' | 'value' | 'none' | 'withheld',
+ *   action: 'submit' | 'popup' | 'toggle' | 'unknown', form?: 'same-origin' | 'other-origin', cmsId?: string, disabled?: boolean,
+ *   visible: boolean, global?: boolean }} PageControl
+ */
+/** @typedef {{ url: string, anchor: string, cmsId?: string, missingName?: boolean, missingFragment?: boolean, emptyTarget?: boolean, rel: string, target: string, global?: boolean, cta?: boolean, location?: 'main'|'header'|'mega'|'footer'|'unknown', exact?: boolean, display?: string, position?: number }} LinkDetail */
 /**
  * Page data read by collect.js.
  * @typedef {{
  *   url: string,
  *   hasQuery?: boolean,
  *   title: string, metaTitle: string, description: string, canonical: string,
- *   robots: Pair[], headings: { level: number, text: string, textUnavailable?: boolean, global?: boolean }[], links: string[],
+ *   robots: Pair[], headings: { level: number, text: string, textUnavailable?: boolean, global?: boolean, hidden?: boolean, srOnly?: boolean }[], links: string[],
  *   linkDetails?: LinkDetail[], otherLinks?: LinkDetail[],
  *   diagnostics?: import('../src/core/collector/diagnostics').Diagnostics,
  *   imageVisibility?: true, images: PageImage[], openGraph: Pair[], structured: string[],
  *   components?: import('../src/core/domains/adapter').ComponentIdentity[],
- *   offerCards?: OfferCard[], structuredMarkup: { type: string, property: string, value: string }[],
+ *   metaEvidence?: string[], offerCards?: OfferCard[], controls?: PageControl[], structuredMarkup: { type: string, property: string, value: string }[],
  *   truncated: boolean,
  *   headingLocator?: string, linkLocator?: string,
  * }} PageMetadata
@@ -74,6 +82,7 @@ export const CAPABILITIES = Object.freeze(['metadata', 'tabs', 'images', 'screen
  * `headingLocator` (0.6.5, #56) names the live heading elements this read collected, kept only in the read document; never stored.
  * `linkLocator` (0.6.5, #53) does the same for the elements of `linkDetails`. `display` (0.6.5, #36) is the safe presented
  * target of a link (linkContext.ts `presentTarget`), never a request address; older evidence has only `url`.
+ * #74 (0.6.7): `controls`, `linkDetails[].cta`, `headings[].hidden`/`srOnly` (concealment in controls.ts); absent in older evidence.
  * `global` (Data Bridge 0.6.1 and newer, src/core/collector/relevance.ts) marks a row outside the page's own content.
  */
 /**
@@ -89,7 +98,8 @@ export const CAPABILITIES = Object.freeze(['metadata', 'tabs', 'images', 'screen
  *   sourceX: number, sourceY: number, x: number, y: number, clipWidth: number, clipHeight: number }} ScreenshotRegion
  */
 /** @typedef {{ id: string, hex: string, at: number, copied?: boolean }} ColorRecord */
-/** @typedef {{ finalUrl: string, status: number, contentType: string, body: string }} FetchedPage */
+/** `robotsHeader` (#74): the X-Robots-Tag response header, '' when absent; missing from older bridges.
+ * @typedef {{ finalUrl: string, status: number, contentType: string, body: string, robotsHeader?: string }} FetchedPage */
 /** @typedef {{ format: string, bytes: number, base64?: string }} ImageResponse */
 /**
  * Web access granted to Data Bridge. `pattern` is a Chrome match pattern such as `https://example.com/*`;
@@ -107,6 +117,7 @@ export const CAPABILITIES = Object.freeze(['metadata', 'tabs', 'images', 'screen
  *   | { type: 'AXO_SITE_FETCH', id: number, url: string } | { type: 'AXO_SITE_CANCEL' }
  *   | { type: 'AXO_SCREENSHOT', id: number, mode: ScreenshotMode, selector: string }
  *   | { type: 'AXO_SCREENSHOT_CANCEL' } | { type: 'AXO_SCREENSHOT_PING' }
+ *   | { type: 'AXO_RESPONSIVE', id: number, widths: number[] } | { type: 'AXO_RESPONSIVE_CANCEL' }
  *   | { type: 'AXO_COLOR_SYNC' } | { type: 'AXO_COLOR_ARM' } | { type: 'AXO_COLOR_CANCEL' }
  *   | { type: 'AXO_ACCESS_REQUEST', id: number, origins: string[] } | { type: 'AXO_ACCESS_REVOKE', pattern: string }} AppMessage
  */
@@ -121,6 +132,10 @@ export const CAPABILITIES = Object.freeze(['metadata', 'tabs', 'images', 'screen
  *   | { type: 'AXO_SCREENSHOT_STATUS', id: number, message: string }
  *   | { type: 'AXO_SCREENSHOT_FRAME', id: number, png: string, region?: ScreenshotRegion }
  *   | { type: 'AXO_SCREENSHOT_DONE', id: number } | { type: 'AXO_SCREENSHOT_ERROR', id: number, error: string }
+ *   | { type: 'AXO_RESPONSIVE_STATUS', id: number, message: string }
+ *   | { type: 'AXO_RESPONSIVE_FRAME', id: number, requested: number, viewportWidth: number, viewportHeight: number,
+ *       layout: { width: number, content: number }, capturedAt: number, png: string }
+ *   | { type: 'AXO_RESPONSIVE_DONE', id: number } | { type: 'AXO_RESPONSIVE_ERROR', id: number, error: string }
  *   | { type: 'AXO_COLOR_HISTORY', colors: ColorRecord[] }
  *   | { type: 'AXO_COLOR_STATE', state: 'armed' | 'idle', message?: string }
  *   | { type: 'AXO_ACCESS', grants: AccessGrant[] } | { type: 'AXO_ACCESS_RESULT', id: number, granted: boolean }} BridgeMessage
@@ -184,7 +199,7 @@ const positiveId = (value) => Number.isSafeInteger(value) && /** @type {number} 
 /** @param {unknown} value @returns {value is Record<string, unknown>} */
 const record = (value) => Boolean(value) && typeof value === 'object' && !Array.isArray(value)
 
-const bare = new Set(['AXO_CANCEL', 'AXO_SYNC', 'AXO_SITE_CANCEL', 'AXO_SCREENSHOT_PING', 'AXO_COLOR_SYNC', 'AXO_COLOR_ARM', 'AXO_COLOR_CANCEL'])
+const bare = new Set(['AXO_RESPONSIVE_CANCEL', 'AXO_CANCEL', 'AXO_SYNC', 'AXO_SITE_CANCEL', 'AXO_SCREENSHOT_PING', 'AXO_COLOR_SYNC', 'AXO_COLOR_ARM', 'AXO_COLOR_CANCEL'])
 
 /**
  * Accepts a message from AXO only in its exact shape; anything else is undefined and ignored.
@@ -240,6 +255,14 @@ export function parseAppMessage(message) {
     const { pattern } = message
     if (size !== 2 || typeof pattern !== 'string' || pattern.length > 300 || !/^(\*|https?):\/\//.test(pattern)) return undefined
     return { type, pattern }
+  }
+  if (type === 'AXO_RESPONSIVE') {
+    // #74: one to three distinct CSS pixel widths (responsive.js renders each in the selected tab).
+    const { id, widths } = message
+    if (size !== 3 || !positiveId(id) || !Array.isArray(widths) || widths.length < 1 || widths.length > 3 ||
+        new Set(widths).size !== widths.length ||
+        !widths.every((width) => Number.isSafeInteger(width) && width >= 320 && width <= 1920)) return undefined
+    return { type, id: /** @type {number} */ (id), widths: /** @type {number[]} */ (widths) }
   }
   if (type === 'AXO_SCREENSHOT') {
     const { id, mode, selector } = message
