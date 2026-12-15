@@ -6,11 +6,11 @@ import {
 
 const statusText: Record<Status, string> = { match: 'Shoda', mismatch: 'Nesoulad', warning: 'K ověření', unknown: 'Neověřeno' }
 const statusColor: Record<Status, string> = {
-  match: 'bg-green-700', mismatch: 'bg-red-700', warning: 'bg-orange-500', unknown: 'bg-neutral-400',
+  match: 'bg-success', mismatch: 'bg-destructive', warning: 'bg-warning', unknown: 'bg-input',
 }
 const problem = (status: Status) => status === 'mismatch' || status === 'warning'
-const box = 'rounded-lg border border-neutral-200 bg-white'
-const action = 'rounded border border-neutral-300 px-2 py-1 text-xs hover:bg-neutral-100'
+const box = 'rounded-lg border border-border bg-card'
+const action = 'ui-button ui-button-sm'
 const summaryClass = 'flex cursor-pointer items-center gap-2 font-medium'
 
 function Dot({ status }: { status: Status }) {
@@ -30,7 +30,7 @@ function CopyJson({ source }: { source: string }) {
             window.setTimeout(() => setCopied(false), 1500)
           })
         }}>{copied ? 'Zkopírováno' : 'Kopírovat JSON-LD'}</button>
-        <pre className="max-h-80 overflow-auto rounded bg-neutral-50 p-3 text-xs">{source}</pre>
+        <pre className="max-h-80 overflow-auto rounded bg-muted p-3 text-xs">{source}</pre>
       </div>
     </details>
   )
@@ -38,21 +38,21 @@ function CopyJson({ source }: { source: string }) {
 
 function CheckRow({ check }: { check: Check }) {
   return (
-    <tr className="border-t border-neutral-100 align-top">
+    <tr className="border-t border-border align-top">
       <td className="py-1.5 pr-3"><span className="flex items-center gap-2"><Dot status={check.status} />{check.label}</span></td>
       <td className="py-1.5 pr-3 [overflow-wrap:anywhere]">{check.web ?? '–'}</td>
       <td className="py-1.5 pr-3 [overflow-wrap:anywhere]">{check.data ?? '–'}</td>
-      <td className="py-1.5 text-neutral-600">{check.note ?? statusText[check.status]}</td>
+      <td className="py-1.5 text-muted-foreground">{check.note ?? statusText[check.status]}</td>
     </tr>
   )
 }
 
 function CheckTable({ checks }: { checks: Check[] }) {
-  if (!checks.length) return <p className="text-sm text-neutral-600">Žádné kontroly.</p>
+  if (!checks.length) return <p className="text-sm text-muted-foreground">Žádné kontroly.</p>
   return (
     <div className="overflow-x-auto">
       <table className="w-full min-w-[36rem] text-left text-sm">
-        <thead className="text-xs text-neutral-500">
+        <thead className="text-xs text-muted-foreground">
           <tr><th className="py-1 pr-3 font-medium">Atribut</th><th className="py-1 pr-3 font-medium">Web</th>
             <th className="py-1 pr-3 font-medium">Strukturovaná data</th><th className="py-1 font-medium">Výsledek</th></tr>
         </thead>
@@ -75,7 +75,7 @@ function Problems({ checks }: { checks: Check[] }) {
             <b className="font-medium">{check.label}:</b>{' '}
             {check.web !== undefined && <>web <b className="font-medium">{check.web}</b> · </>}
             {check.data !== undefined && <>data <b className="font-medium">{check.data}</b></>}
-            {check.note && <span className="text-neutral-600"> – {check.note}</span>}
+            {check.note && <span className="text-muted-foreground"> – {check.note}</span>}
           </span>
         </li>
       ))}
@@ -84,28 +84,28 @@ function Problems({ checks }: { checks: Check[] }) {
 }
 
 function WebCard({ card }: { card?: OfferCard }) {
-  if (!card) return <p className="text-sm text-neutral-600">Odpovídající karta na webu nebyla nalezena.</p>
+  if (!card) return <p className="text-sm text-muted-foreground">Odpovídající karta na webu nebyla nalezena.</p>
   return (
     <div className="space-y-2 text-sm">
       <p className="font-medium">{card.title || 'Bez názvu'}</p>
-      {card.subtitle && <p className="text-neutral-600">{card.subtitle}</p>}
+      {card.subtitle && <p className="text-muted-foreground">{card.subtitle}</p>}
       {card.prices.length > 0 && (
         <ul className="flex flex-wrap gap-2">
           {card.prices.map((price, index) => (
-            <li key={index} className="rounded border border-neutral-200 px-2 py-1">
-              {price.old && <s className="mr-1.5 text-neutral-500">{price.old}</s>}
+            <li key={index} className="rounded border border-border px-2 py-1">
+              {price.old && <s className="mr-1.5 text-muted-foreground">{price.old}</s>}
               <b className="font-semibold">{price.current}</b>
-              {price.label && <span className="ml-1.5 text-xs text-neutral-600">{price.label}</span>}
+              {price.label && <span className="ml-1.5 text-xs text-muted-foreground">{price.label}</span>}
             </li>
           ))}
         </ul>
       )}
-      {card.priceNotes.map((note, index) => <p key={index} className="text-xs text-neutral-600">{note}</p>)}
+      {card.priceNotes.map((note, index) => <p key={index} className="text-xs text-muted-foreground">{note}</p>)}
       {card.features.length > 0 && (
-        <ul className="text-xs text-neutral-700">
+        <ul className="text-xs text-muted-foreground">
           {card.features.map((feature, index) => (
             <li key={index}><b className="font-semibold">{feature.value || '?'}</b> {feature.label}
-              {feature.source === 'html' && <span className="text-neutral-500"> (animovaný čítač, hodnota ze zdrojového HTML)</span>}</li>
+              {feature.source === 'html' && <span className="text-muted-foreground"> (animovaný čítač, hodnota ze zdrojového HTML)</span>}</li>
           ))}
         </ul>
       )}
@@ -121,13 +121,13 @@ function OfferTile({ offer, onlyProblems }: { offer: OfferView; onlyProblems: bo
         <Dot status={status} />
         <div className="min-w-0 flex-1">
           <p className="text-base font-semibold">{offer.price}{offer.currency && offer.currency !== 'CZK' ? ` ${offer.currency}` : ''}</p>
-          <p className="text-xs text-neutral-600 [overflow-wrap:anywhere]">{offer.name || 'Nabídka bez názvu'}</p>
+          <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{offer.name || 'Nabídka bez názvu'}</p>
         </div>
       </div>
       <ul className="flex flex-wrap gap-1 text-xs">
-        {offer.tags.map((tag) => <li key={tag} className="rounded bg-neutral-100 px-1.5 py-0.5">{tag}</li>)}
+        {offer.tags.map((tag) => <li key={tag} className="rounded bg-muted px-1.5 py-0.5">{tag}</li>)}
       </ul>
-      <dl className="grid grid-cols-[auto_1fr] gap-x-2 text-xs text-neutral-700">
+      <dl className="grid grid-cols-[auto_1fr] gap-x-2 text-xs text-muted-foreground">
         {offer.validThrough && <><dt>Platnost</dt><dd>{offer.validThrough}</dd></>}
         {offer.availability && <><dt>Dostupnost</dt><dd>{offer.availability}</dd></>}
       </dl>
@@ -148,7 +148,7 @@ function Properties({ properties, onlyProblems }: { properties: PropertyView[]; 
   return (
     <details open={onlyProblems} className="text-sm">
       <summary className="cursor-pointer font-medium">Vlastnosti (additionalProperty) ({shown.length})</summary>
-      <dl className="mt-2 divide-y divide-neutral-100">
+      <dl className="mt-2 divide-y divide-border">
         {shown.map((property, index) => (
           <div key={index} className="grid gap-1 py-1.5 sm:grid-cols-[minmax(8rem,14rem)_1fr]">
             <dt className="flex items-start gap-2 font-medium"><Dot status={worst(property.checks)} />{property.name || 'Bez názvu'}</dt>
@@ -156,7 +156,7 @@ function Properties({ properties, onlyProblems }: { properties: PropertyView[]; 
               <p>{property.value}</p>
               <Problems checks={property.checks} />
               {!onlyProblems && property.checks.filter(({ status }) => !problem(status)).map((check, item) => (
-                <p key={item} className="text-xs text-neutral-600">{check.label}: {check.status === 'match'
+                <p key={item} className="text-xs text-muted-foreground">{check.label}: {check.status === 'match'
                   ? `shoda s webem (${check.web})` : check.note}</p>
               ))}
             </dd>
@@ -177,20 +177,20 @@ function ProductCard({ product, onlyProblems }: { product: ProductView; onlyProb
     <article className={`${box} min-w-0 space-y-4 p-4`} aria-label={product.name}>
       <header className="space-y-1">
         <h2 className="flex items-center gap-2 text-base font-semibold"><Dot status={status} />{product.name || 'Produkt bez názvu'}</h2>
-        <p className="text-xs text-neutral-600">
+        <p className="text-xs text-muted-foreground">
           {product.type}{product.group && ` · ${product.group}`} · {count('match')} shod · {count('mismatch')} nesouladů · {count('warning')} k ověření
         </p>
       </header>
       <div className="grid gap-4 md:grid-cols-2">
         <div className="min-w-0 space-y-1">
-          <h3 className="text-xs font-medium uppercase tracking-wide text-neutral-500">Na webu</h3>
+          <h3 className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Na webu</h3>
           <WebCard card={product.card} />
         </div>
         <div className="min-w-0 space-y-2 text-sm">
-          <h3 className="text-xs font-medium uppercase tracking-wide text-neutral-500">Strukturovaná data</h3>
+          <h3 className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Strukturovaná data</h3>
           <p className="font-medium">{product.name}</p>
-          {product.description && <p className="text-neutral-600">{product.description}</p>}
-          <p className="text-xs text-neutral-600">{product.offers.length} nabídek · {product.properties.length} vlastností</p>
+          {product.description && <p className="text-muted-foreground">{product.description}</p>}
+          <p className="text-xs text-muted-foreground">{product.offers.length} nabídek · {product.properties.length} vlastností</p>
         </div>
       </div>
       <Problems checks={product.checks} />
@@ -224,7 +224,7 @@ function Fields({ entity, depth = 0 }: { entity: Record<string, unknown>; depth?
     <dl className="grid gap-x-3 gap-y-1 text-sm sm:grid-cols-[minmax(6rem,12rem)_1fr]">
       {entries.map(([key, value]) => (
         <div key={key} className="contents">
-          <dt className="font-medium text-neutral-700">{key}</dt>
+          <dt className="font-medium text-muted-foreground">{key}</dt>
           <dd className="min-w-0 [overflow-wrap:anywhere]">{render(value, depth)}</dd>
         </div>
       ))}
@@ -253,7 +253,7 @@ function OtherCard({ other }: { other: OtherEntity }) {
         {questions.map((question, index) => (
           <div key={index}>
             <dt className="font-medium">{cleanText(plain(question.name))}</dt>
-            <dd className="text-neutral-700">{cleanText(plain((question.acceptedAnswer as Record<string, unknown> | undefined)?.text))}</dd>
+            <dd className="text-muted-foreground">{cleanText(plain((question.acceptedAnswer as Record<string, unknown> | undefined)?.text))}</dd>
           </div>
         ))}
       </dl>
@@ -262,7 +262,7 @@ function OtherCard({ other }: { other: OtherEntity }) {
     const items = (Array.isArray(entity.itemListElement) ? entity.itemListElement : []) as Record<string, unknown>[]
     content = (
       <ol className="list-decimal space-y-1 pl-5 text-sm">
-        {items.map((item, index) => <li key={index}>{plain(item.name)} <span className="text-neutral-500 [overflow-wrap:anywhere]">{plain(item.item)}</span></li>)}
+        {items.map((item, index) => <li key={index}>{plain(item.name)} <span className="text-muted-foreground [overflow-wrap:anywhere]">{plain(item.item)}</span></li>)}
       </ol>
     )
   } else content = <Fields entity={entity} />
@@ -270,7 +270,7 @@ function OtherCard({ other }: { other: OtherEntity }) {
   return (
     <details className={`${box} p-3`}>
       <summary className={summaryClass}>
-        <span className="rounded bg-neutral-100 px-1.5 py-0.5 text-xs">{other.type}</span>
+        <span className="rounded bg-muted px-1.5 py-0.5 text-xs">{other.type}</span>
         <span className="min-w-0 truncate">{other.name || 'Bez názvu'}</span>
       </summary>
       <div className="mt-3 space-y-3">
@@ -296,22 +296,22 @@ export function StructuredData({ data, stored = false }: { data: Pick<PageMetada
     <div className="space-y-4">
       <div aria-label="Souhrn kontroly" className="flex flex-wrap items-center gap-x-5 gap-y-2">
         <dl className="flex flex-wrap gap-x-5 gap-y-1 text-sm">
-          <div><dt className="inline text-neutral-600">Produkty </dt><dd className="inline font-semibold">{report.products.length}</dd></div>
+          <div><dt className="inline text-muted-foreground">Produkty </dt><dd className="inline font-semibold">{report.products.length}</dd></div>
           {(['match', 'mismatch', 'warning', 'unknown'] as const).map((status) => (
             <div key={status} className="flex items-center gap-1.5">
-              <Dot status={status} /><dt className="text-neutral-600">{statusText[status]}</dt>
+              <Dot status={status} /><dt className="text-muted-foreground">{statusText[status]}</dt>
               <dd className="font-semibold" data-count={status}>{report.counts[status]}</dd>
             </div>
           ))}
         </dl>
-        <button type="button" className={`${action} ml-auto aria-pressed:bg-neutral-900 aria-pressed:text-white`}
+        <button type="button" className={`${action} ml-auto`}
           aria-pressed={onlyProblems} onClick={() => setOnlyProblems(!onlyProblems)}>
           Jen problémy ({problems})
         </button>
       </div>
 
       {!report.cardsAvailable && (
-        <p className="text-sm text-neutral-600">{stored
+        <p className="text-sm text-muted-foreground">{stored
           ? 'Uložená evidence neobsahuje obsah produktových karet. Porovnání s kartami je dostupné při aktuální analýze.'
           : 'Viditelný obsah karet není k dispozici. Porovnání s webem vyžaduje AXO Data Bridge 0.4.8 nebo novější.'}</p>
       )}
@@ -319,12 +319,12 @@ export function StructuredData({ data, stored = false }: { data: Pick<PageMetada
       {report.groups.map((group, index) => (onlyProblems ? null : (
         <details key={index} className={`${box} p-3`}>
           <summary className={summaryClass}>
-            <span className="rounded bg-neutral-100 px-1.5 py-0.5 text-xs">{group.type}</span>
+            <span className="rounded bg-muted px-1.5 py-0.5 text-xs">{group.type}</span>
             <span className="min-w-0 truncate">{group.name || 'Bez názvu'}</span>
-            <span className="text-xs font-normal text-neutral-600">{group.variants} variant</span>
+            <span className="text-xs font-normal text-muted-foreground">{group.variants} variant</span>
           </summary>
           <div className="mt-3 space-y-3 text-sm">
-            {group.description && <p className="text-neutral-700">{group.description}</p>}
+            {group.description && <p className="text-muted-foreground">{group.description}</p>}
             <Properties properties={group.properties} onlyProblems={false} />
             <CopyJson source={group.source} />
           </div>
@@ -333,13 +333,13 @@ export function StructuredData({ data, stored = false }: { data: Pick<PageMetada
 
       {products.length > 0
         ? <div className="grid gap-3">{products.map((product) => <ProductCard key={product.key} product={product} onlyProblems={onlyProblems} />)}</div>
-        : <p className="text-sm text-neutral-600">{onlyProblems ? 'Žádné problémy nebyly nalezeny.' : 'Ve strukturovaných datech není žádný produkt ani tarif.'}</p>}
+        : <p className="text-sm text-muted-foreground">{onlyProblems ? 'Žádné problémy nebyly nalezeny.' : 'Ve strukturovaných datech není žádný produkt ani tarif.'}</p>}
 
       {report.unmatchedCards.length > 0 && (
         <details className={`${box} p-3`} open={onlyProblems}>
           <summary className={summaryClass}><Dot status="warning" />Karty na webu bez strukturovaných dat ({report.unmatchedCards.length})</summary>
           <ul className="mt-3 grid gap-3 md:grid-cols-2">
-            {report.unmatchedCards.map((card, index) => <li key={index} className="rounded border border-neutral-200 p-3"><WebCard card={card} /></li>)}
+            {report.unmatchedCards.map((card, index) => <li key={index} className="rounded border border-border p-3"><WebCard card={card} /></li>)}
           </ul>
         </details>
       )}

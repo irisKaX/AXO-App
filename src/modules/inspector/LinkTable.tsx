@@ -19,7 +19,7 @@ export function LinkTable({ rows, data, actions }: {
   const external = rows.filter(row => row.kind === 'external').length
   const unique = new Set(rows.filter(row => row.url).map(row => row.display)).size
   function stat(title: string, number: number, active: boolean, patch: Partial<typeof initial>) {
-    return <button type="button" className="rounded border px-3 py-2 text-left hover:border-black aria-pressed:bg-black aria-pressed:text-white"
+    return <button type="button" className="ui-button justify-start py-2 text-left"
       aria-pressed={active} onClick={() => change(patch)}>
       <span className="block text-xl font-semibold tabular-nums">{number}</span>{title}
     </button>
@@ -33,7 +33,7 @@ export function LinkTable({ rows, data, actions }: {
       {stat('Externí', external, kind === 'external', { kind: kind === 'external' ? 'all' : 'external' })}
       {stat('Unikátní URL', unique, filters.unique, { unique: !filters.unique })}
     </div>
-    <p className="text-neutral-600">Souhrn celé stránky. Unikátní URL a počty výskytů vycházejí ze zobrazených HTTP(S) adres.
+    <p className="text-muted-foreground">Souhrn celé stránky. Unikátní URL a počty výskytů vycházejí ze zobrazených HTTP(S) adres.
       Maskované varianty mohou splývat. Maskování se týká adresy, text odkazu může obsahovat kontaktní údaje.</p>
     {!data.otherLinks && !!empty && <p className="border-l-2 pl-2">Prázdné href mimo tabulku · {empty}</p>}
     {!data.linkDetails && <p>Text a atributy odkazů nejsou v této evidenci dostupné.</p>}
@@ -65,7 +65,7 @@ export function LinkTable({ rows, data, actions }: {
     {!visible.length ? <p>{rows.length ? 'Filtrům neodpovídá žádný odkaz.' : 'V evidenci nejsou odkazy.'}</p> :
       <div className="overflow-x-auto">
         <table className="w-full min-w-[640px] table-fixed text-left [overflow-wrap:anywhere]" aria-label="Odkazy">
-          <thead className="bg-neutral-100"><tr>
+          <thead className="bg-muted"><tr>
             <th className="w-[42%] p-2">Text a cílová URL</th><th className="w-[19%] p-2">Umístění</th>
             <th className="p-2">Nálezy</th><th className="w-20 p-2 text-right">Výskyty</th>
           </tr></thead>
@@ -73,20 +73,20 @@ export function LinkTable({ rows, data, actions }: {
             const { index, detail, display, issues } = row
             const expanded = open === index
             return <Fragment key={index}>
-              <tr className="border-b border-neutral-200 align-top hover:bg-neutral-50">
+              <tr className="border-b border-border align-top hover:bg-muted">
                 <td className="p-2"><button className="block w-full text-left" aria-expanded={expanded}
                   onClick={() => expand(expanded ? undefined : index)}>
                   <span className="font-semibold underline underline-offset-2">{detail?.anchor || (detail ? 'Bez textu' : 'Text nedostupný')}</span>
-                  <span className="block text-neutral-600">{display}</span>
+                  <span className="block text-muted-foreground">{display}</span>
                   <span className="text-xs">{expanded ? '− Skrýt detail' : '+ Detail'}</span>
                 </button></td>
-                <td className="p-2">{places[row.location]}<br/><span className="text-neutral-600">{row.kind === 'internal' ? 'Interní' : row.kind === 'external' ? 'Externí' : 'Ostatní'}</span></td>
+                <td className="p-2">{places[row.location]}<br/><span className="text-muted-foreground">{row.kind === 'internal' ? 'Interní' : row.kind === 'external' ? 'Externí' : 'Ostatní'}</span></td>
                 <td className="p-2">{issues.length
                   ? issues.map(id => <p key={id} className="font-medium">{findings[id]}</p>)
                   : '—'}</td>
                 <td className="p-2 text-right tabular-nums">{row.count ?? '—'}</td>
               </tr>
-              {expanded && <tr><td colSpan={4} className="space-y-2 border-b bg-neutral-50 p-3">
+              {expanded && <tr><td colSpan={4} className="space-y-2 border-b bg-muted p-3">
                 <p className="font-semibold">Výskyt č. {row.position + 1} · {display}</p>
                 <p>target · {detail ? detail.target || 'neuveden' : 'nezjištěn'}　 rel · {detail ? detail.rel || 'neuveden' : 'nezjištěn'}
                   {detail?.cmsId && ' · CMS ID ' + detail.cmsId}</p>
@@ -96,7 +96,7 @@ export function LinkTable({ rows, data, actions }: {
             </Fragment>
           })}</tbody>
         </table>
-        {limit < visible.length && <button className="nav-item my-2 border" onClick={() => setLimit(limit + 100)}>
+        {limit < visible.length && <button className="ui-button my-2" onClick={() => setLimit(limit + 100)}>
           Zobrazit další odkazy · zbývá {visible.length - limit}
         </button>}
       </div>}

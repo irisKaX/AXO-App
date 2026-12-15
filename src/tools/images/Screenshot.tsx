@@ -5,8 +5,8 @@ import type { WorkspaceImage } from '../../core/data/imageWorkspace'
 import { takeScreenshot, type ScreenshotMode } from '../../core/bridge/screenshot'
 import { downloadImage, safeFilename, webpName } from '../../core/services/webp'
 
-const action = 'rounded border border-neutral-300 px-3 py-2 text-sm hover:bg-neutral-100 disabled:opacity-40'
-const field = 'rounded border border-neutral-300 bg-white px-2 py-1 text-sm'
+const action = 'ui-button'
+const field = 'ui-field'
 
 function pngName(name?: string) {
   return `${safeFilename(name?.replace(/\.png$/i, '') ?? '')}.png`
@@ -106,7 +106,7 @@ export function Screenshot({ port, selected, sourceUrl, images, setImages, onImp
             klikněte na ikonu AXO v liště prohlížeče nebo použijte zkratku rozšíření AXO (výchozí Alt + Shift + S, na Macu ⌥ Option + Shift + S).</p>
         )}
         <div className="flex flex-wrap gap-2">
-          <button type="button" className="rounded bg-neutral-900 px-3 py-2 text-sm text-white disabled:opacity-40"
+          <button type="button" className="ui-button ui-button-primary"
             disabled={busy || !selected || !port} onClick={() => void capture()}>Pořídit snímek</button>
           {busy && <button type="button" className={action} onClick={() => operation.current?.abort()}>Zrušit snímání</button>}
         </div>
@@ -122,12 +122,12 @@ export function Screenshot({ port, selected, sourceUrl, images, setImages, onImp
           <button type="button" className={action} disabled={!checked.size} aria-haspopup="dialog"
             onClick={() => confirmation.current?.showModal()}>Smazat vybrané ({checked.size})</button>
           <dialog ref={confirmation} aria-label="Smazat vybrané snímky?" aria-describedby={confirmationText}
-            className="m-auto w-[min(440px,90vw)] rounded-lg border border-neutral-200 bg-white p-5 backdrop:bg-black/25">
+            className="m-auto w-[min(440px,90vw)] rounded-lg border border-border bg-card p-5 backdrop:bg-black/25">
             <h2 className="mb-3 font-semibold">Smazat vybrané snímky?</h2>
             <p id={confirmationText} className="text-sm">Počet snímků ke smazání: {checked.size}. Tuto akci nelze vrátit.</p>
             <div className="mt-4 flex flex-wrap justify-end gap-2">
               <button type="button" className={action} onClick={() => confirmation.current?.close()}>Zrušit</button>
-              <button type="button" className="rounded bg-neutral-900 px-3 py-2 text-sm text-white"
+              <button type="button" className="ui-button ui-button-primary"
                 onClick={() => {
                   confirmation.current?.close()
                   remove(checked)
@@ -151,7 +151,7 @@ export function Screenshot({ port, selected, sourceUrl, images, setImages, onImp
             </label>
             {images.length > 1 && (
               <label className="flex items-center gap-2 text-sm">
-                <input type="checkbox" className="accent-neutral-900" checked={checked.has(image.id)} onChange={event => {
+                <input type="checkbox" className="accent-primary" checked={checked.has(image.id)} onChange={event => {
                   const next = new Set(checked)
                   if (event.target.checked) next.add(image.id)
                   else next.delete(image.id)

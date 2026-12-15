@@ -24,6 +24,6 @@ export function XRayLauncher({ tab }: { tab?: BrowserTab }) {
         url: current.url, windowId: current.windowId })) throw new Error()
     } catch { setMessage('Karta není dostupná. Vyberte živou kartu v horní URL liště.') }
   }
-  return <><button className="nav-item border" onClick={() => void launch()}>Spustit X-Ray</button>
+  return <><button className="ui-button" onClick={() => void launch()}>Spustit X-Ray</button>
     {message && <p role="status">{message}</p>}</>
 }

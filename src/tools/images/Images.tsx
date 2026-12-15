@@ -5,8 +5,8 @@ import type { ImageMetadata, WebWorkspaceImage, WorkspaceImage } from '../../cor
 import { requestWebImage } from '../../core/bridge/webImageTransfer'
 import { downloadImage, downloadZip, safeFilename, webpName } from '../../core/services/webp'
 
-const action = 'rounded border border-neutral-300 px-3 py-2 text-sm hover:bg-neutral-100 disabled:opacity-40'
-const field = 'min-w-0 rounded border border-neutral-300 bg-white px-2 py-1 text-sm'
+const action = 'ui-button'
+const field = 'ui-field min-w-0'
 
 function dimensions(width?: number, height?: number) {
   return width === undefined || height === undefined
@@ -51,7 +51,7 @@ function LoadingHint({ loading }: Pick<ImageMetadata, 'loading'>) {
       onKeyDown={event => { if (event.key === 'Escape') setVisible(false) }}>
       {loading === 'lazy' ? 'Lazy' : 'Eager'}
       <span id={id} role="tooltip" hidden={!visible}
-        className="absolute bottom-full left-0 z-10 w-40 rounded bg-neutral-900 p-2 text-xs break-normal text-white">
+        className="absolute bottom-full left-0 z-10 w-40 rounded bg-primary p-2 text-xs break-normal text-primary-foreground">
         {loading === 'lazy' ? 'Prohlížeč může načtení odložit, než se k obrázku přiblížíte.'
           : 'Načíst i mimo viditelnou část stránky.'}
       </span>
@@ -101,15 +101,15 @@ function WebImageRow({ image, filter, checked, onCheck, name, onRename, request,
   const { alt, width, height, renderedWidth, renderedHeight, loading, visible, kind } = occurrence
   const inline = image.sourceUrl?.startsWith('data:')
   return (
-    <article ref={row} className="grid gap-3 rounded border border-neutral-200 p-3 sm:grid-cols-[10rem_minmax(0,1fr)]">
+    <article ref={row} className="grid gap-3 rounded border border-border p-3 sm:grid-cols-[10rem_minmax(0,1fr)]">
       {image.sourceUrl && !previewFailed
         ? <ImageLightbox src={image.sourceUrl} label={alt || image.original.name || 'Obrázek z webu'}>
           <img src={image.sourceUrl} alt={alt ?? ''} loading="lazy" referrerPolicy="no-referrer"
             onError={() => setPreviewFailed(true)} onLoad={({ currentTarget }) =>
               setPreviewDimensions({ width: currentTarget.naturalWidth, height: currentTarget.naturalHeight })}
-            className="h-28 w-full rounded bg-neutral-100 object-contain" />
+            className="h-28 w-full rounded bg-muted object-contain" />
         </ImageLightbox>
-        : <p className="grid h-28 place-items-center rounded bg-neutral-100 p-2 text-sm">Náhled není dostupný</p>}
+        : <p className="grid h-28 place-items-center rounded bg-muted p-2 text-sm">Náhled není dostupný</p>}
       <div className="min-w-0 space-y-3">
         <label className="flex items-start gap-2 break-all font-semibold">
           <input type="checkbox" className="mt-1 shrink-0" checked={checked} disabled={busy}

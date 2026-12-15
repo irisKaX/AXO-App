@@ -67,7 +67,7 @@ function Report({ page, url, hasQuery, tabId, analyze, controls, profile, purpos
   const newer = live && records.some(r => r.method === 'rendered-dom' && r.attempt.at > live.capturedAt)
   return <section aria-label="Preflight" className="space-y-4">
     <header className="flex items-center gap-4"><h1 className="text-xl font-semibold">Preflight</h1>
-      <button className="nav-item border disabled:opacity-50" disabled={!allowed || page.reading}
+      <button className="ui-button" disabled={!allowed || page.reading}
         onClick={() => { setSource('snapshot'); analyze() }}>{page.reading ? 'Probíhá kontrola…' : data ? 'Zkontrolovat znovu' : 'Spustit kontrolu'}</button></header>
     {address ? <p>{address}{hasQuery && ' · varianta URL'}{tabId !== undefined && ' · karta ' + tabId}</p> : <p>Vyberte webovou kartu nebo adresu v horní URL liště.</p>}
     {page.connection.label !== 'Connected' || !page.access.managed ? <p role="status">Vyžaduje AXO Data Bridge s přístupem na vyžádání · {page.connection.label}</p>

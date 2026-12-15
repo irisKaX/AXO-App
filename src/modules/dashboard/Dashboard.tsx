@@ -32,7 +32,7 @@ type Assignment = ToolId | null
 const positions = ['Widget 02', 'Widget 03', 'Widget 04', 'Widget 05', 'Widget 06', 'Widget 07']
 const defaultLayout: Assignment[] = ['webBrain', 'xray', 'radar', 'impact', 'intelligence', 'preflight']
 const storageKey = 'axo.dashboard.layout.v2'
-const iconButton = 'grid size-6 shrink-0 place-items-center rounded-md text-neutral-700 hover:bg-neutral-100 hover:text-neutral-950'
+const iconButton = 'grid size-6 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground'
 
 function readLayout(): Assignment[] {
   const saved = readPreference(storageKey)
@@ -167,7 +167,7 @@ export function Dashboard({ selectedTab, connection, searchIndex, onSearch }: {
           <Icon path="M4 11a8 8 0 1 1 2 6M4 5v6h6" />
         </button>
       )}
-      {saveError && <p role="alert" className="dashboard-edit-control absolute end-14 bg-neutral-50 text-xs">
+      {saveError && <p role="alert" className="dashboard-edit-control absolute end-14 bg-muted text-xs">
         Rozložení se nepodařilo uložit.
       </p>}
       <div className="dashboard-top">
@@ -203,7 +203,7 @@ export function Dashboard({ selectedTab, connection, searchIndex, onSearch }: {
               {editing && (
                 <div className="absolute end-1 bottom-1 flex gap-1">
                   <button type="button" aria-pressed={moving === index}
-                    className={`${iconButton} touch-none cursor-grab select-none active:cursor-grabbing aria-pressed:bg-neutral-200`}
+                    className={`${iconButton} touch-none cursor-grab select-none active:cursor-grabbing aria-pressed:bg-accent`}
                     aria-label={`Přesunout ${position}`} title={`Přesunout ${position}`}
                     onClick={(event) => { if (!ignoreClick.current || event.detail === 0) selectMove(index) }}
                     onPointerDown={(event) => startDrag(event, index)}>
@@ -221,15 +221,15 @@ export function Dashboard({ selectedTab, connection, searchIndex, onSearch }: {
       </div>
       {editing && (
         <dialog ref={dialog} aria-labelledby="dashboard-catalog-title"
-          className="m-auto max-h-[85dvh] w-[min(24rem,calc(100%-2rem))] overflow-auto rounded-lg border border-neutral-200 bg-white p-4 text-sm backdrop:bg-black/25">
+          className="m-auto max-h-[85dvh] w-[min(24rem,calc(100%-2rem))] overflow-auto rounded-lg border border-border bg-card p-4 text-sm backdrop:bg-black/25">
           <h2 id="dashboard-catalog-title" className="mb-2 font-semibold">Změnit widget</h2>
           <div className="grid gap-1">
-            <button type="button" className="nav-item justify-items-start aria-pressed:bg-neutral-200"
+            <button type="button" className="nav-item justify-items-start aria-pressed:bg-accent"
               aria-pressed={catalogPosition !== null && layout[catalogPosition] === null} onClick={() => assign(null)}>
               Prázdná pozice
             </button>
             {Object.entries(catalog).map(([id, { title }]) => (
-              <button key={id} type="button" className="nav-item justify-items-start aria-pressed:bg-neutral-200"
+              <button key={id} type="button" className="nav-item justify-items-start aria-pressed:bg-accent"
                 aria-pressed={catalogPosition !== null && layout[catalogPosition] === id}
                 onClick={() => assign(id as ToolId)}>{title}</button>
             ))}

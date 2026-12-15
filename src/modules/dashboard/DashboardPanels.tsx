@@ -46,9 +46,9 @@ export function GlobalSearch({ onSearch }: { onSearch: (query: string) => void }
           event.preventDefault()
           if (query.trim()) onSearch(query.trim())
         }}>
-        <input type="search" className="min-w-0 flex-1 rounded-md border border-neutral-300 px-2.5 py-1.5 text-sm"
+        <input type="search" className="min-w-0 flex-1 rounded-md border border-input px-2.5 py-1.5 text-sm"
           aria-label="Hledaný výraz" placeholder="Hledat slovo nebo frázi" value={query} onChange={(event) => setQuery(event.target.value)} />
-        <button type="submit" className="nav-item bg-neutral-900 text-white enabled:hover:bg-neutral-700 enabled:hover:text-white disabled:opacity-50"
+        <button type="submit" className="ui-button ui-button-primary"
           disabled={!query.trim()}>Hledat</button>
       </form>
     </Widget>
