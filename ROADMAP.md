@@ -78,6 +78,9 @@ Iris schválila kompaktní přehled title, description, canonical, robots/index/
 ### Schválený UX koncept – strukturovaná data (15. 12. 2026)
 Iris schválila přehled typů a počtů entit, hierarchii/vztahy (zejména ProductGroup, Product, Offer), rozlišení syntaxe, relevantní validace a obsahové shody; FAQ a BreadcrumbList dle dostupnosti, konfliktní či duplicitní entity. Srozumitelné nálezy a bezpečný JSON-LD důkaz s přístupem k detailu Inspectoru; nesoulad sdílený s kartou cen nezapočítávat dvakrát do souhrnu. Validní syntaxe není zárukou správnosti ani rich results. Ukázky nejsou skutečná data, bez autorizace implementace.
 
+### Schválený UX koncept – nadpisy (15. 12. 2026)
+Iris schválila viditelný H1, počty H1–H6, kompaktní vizualizaci hierarchie s nálezy a přístup k úplnému seznamu v Inspectoru. Kontrola chybějícího/prázdného H1 a nadpisů, více H1 jako kontextové upozornění nikoli automatická SEO chyba, přeskočené úrovně, skryté a screen-reader-only nadpisy, oddělení hlavního obsahu od globálních prvků. Bezpečný HTML důkaz a lokalizace X-Ray při doložené živé vazbě. Vizuální barvy ukázky pouze ilustrativní; Basic UI, bez autorizace implementace.
+
 ### Společný Collector a datový kontrakt
 Krátce ověřit skutečné stávající typy a extraktory; využít Bridge, DOM/HTML, O2 adapter a Dexie, rozšířit jen chybějící údaje. Žádný paralelní scraper nebo databáze. Pro každou dostupnou hodnotu/výskyt zachovat zdroj, čas sběru, typ evidence, URL/kartu/dokument/revizi, identitu prvku/komponenty, kontext hlavní/globální, viditelnost nebo unknown a kvalitu evidence. Kontrakt je návrh požadavků, ne předepsané nové názvy typů.
 - Metadata: skutečný document/title a meta description, canonical, robots a relevantní dostupné hlavičky (X-Robots-Tag jen doložený), OG title/description/image. Rozliš absent, prázdné, explicitní a výchozí hodnoty, konflikty direktiv a dostupnost zdroje.
