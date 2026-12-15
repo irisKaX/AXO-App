@@ -1,6 +1,6 @@
 import { storableCanonical } from '../data/identity'
 
-export type Area = 'title' | 'description' | 'canonical' | 'robots' | 'headings' | 'structured' | 'links' | 'images' | 'social' | 'lang' | 'viewport'
+export type Area = 'title' | 'description' | 'canonical' | 'robots' | 'headings' | 'structured' | 'links' | 'images' | 'social' | 'lang' | 'viewport' | 'controls'
 
 // Counts retain evidence that normalization intentionally removes, without retaining raw targets or invalid JSON.
 export function documentDiagnostics(document: Document) {

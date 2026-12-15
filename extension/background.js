@@ -3,6 +3,7 @@ import { hasUrlVariant } from './protocol.js'
 import { attachColorPicker, grantColorPicker } from './colorPicker.js'
 import { installXrayLaunch } from './xrayLaunch.js'
 import { attachScreenshots, grantScreenshot } from './screenshots.js'
+import { attachResponsive } from './responsive.js'
 import { readImage } from './webImages.js'
 import { fetchSitePage, SiteError, siteOrigin } from './sitePages.js'
 import { CAPABILITIES, HOSTED_APP, isHostedApp, NATIVE_APP, parseAppMessage, PORT_NAME, PROTOCOL } from './protocol.js'
@@ -212,6 +213,7 @@ function serve(port) {
   /** @type {{kind: 'tab', tabId: number} | {kind: 'url', url: string} | undefined} */
   let selectedSource
   const cancelScreenshot = attachScreenshots(port, () => selectedSource, temporaryTabs)
+  attachResponsive(port, () => selectedSource, temporaryTabs)
   const unwatchAccess = watchAccess((grants) => send({ type: 'AXO_ACCESS', grants }))
   const unwatchRemoval = onAccessRemoved((patterns) => {
     if (!patterns.some((pattern) => patternCovers(pattern, siteOrigin + '/'))) return

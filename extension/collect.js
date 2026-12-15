@@ -5,6 +5,7 @@ import { privateText, altDiagnostics, canonicalOf, countLink, documentDiagnostic
 import { componentsOf } from '../src/core/domains/inspect'
 import { isGlobalElement, relevanceOf } from '../src/core/collector/relevance'
 import { adapterFor } from '../src/core/domains'
+import { concealment, controlOf, controlSelector, isCtaLink } from '../src/core/collector/controls'
 
 /** One DOM read for Bridge and X-Ray. Optional bindings never leave the isolated world.
  * @param {string} expectedUrl
@@ -241,6 +242,9 @@ export async function collectMetadata(expectedUrl, bindings, remember) {
         renderedWidth: width,
         renderedHeight: height,
         loading,
+        // #74: a finished load without pixels, and whether the element offers alternative sources.
+        ...(url && image.complete && !image.naturalWidth ? { failed: true } : {}),
+        ...(image.srcset || image.parentElement?.tagName === 'PICTURE' ? { responsive: true } : {}),
         ...scope(image, visible),
       })
     })
@@ -380,6 +384,7 @@ export async function collectMetadata(expectedUrl, bindings, remember) {
       ...linkDiagnostics(element, location.href, url),
       anchor: privateText(element) ? '' : text(element.textContent, 256),
       rel: text(element.getAttribute('rel'), 128), target: text(element.getAttribute('target'), 64),
+      ...(isCtaLink(element) ? { cta: true } : {}),
       ...scope(element),
     })
   }, Infinity)))
@@ -417,6 +422,7 @@ export async function collectMetadata(expectedUrl, bindings, remember) {
       ...(privateText(element) ? { textUnavailable: true } : {}),
       text: privateText(element)
         ? '' : text(headingName(element, /** @type {HTMLElement} */ (element).innerText)),
+      ...(() => { const hidden = concealment(element); return hidden ? { [hidden]: true } : {} })(),
       ...scope(element),
     }))),
     links: linkDetails.map(link => link.url), linkDetails, otherLinks,
@@ -429,6 +435,10 @@ export async function collectMetadata(expectedUrl, bindings, remember) {
     })),
     structured,
     offerCards,
+    controls: measure('controls', () => collect(controlSelector, (element) => {
+      const visible = element.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })
+      return bind(element, { ...controlOf(element, location.href), visible, ...scope(element, visible) })
+    })),
     structuredMarkup: collect('[itemscope], [itemprop], [typeof], [property]:not(meta)', (element) => ({
       type: text(element.getAttribute('itemtype') || element.getAttribute('typeof')),
       property: text(element.getAttribute('itemprop') || element.getAttribute('property')),

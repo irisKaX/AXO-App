@@ -1,4 +1,5 @@
 import type { OfferCard } from '../../core/bridge/bridge'
+import { defaultZone, offerValidity } from '../../core/collector/profile'
 
 /** match: values agree · mismatch: confirmed error · warning: needs review · unknown: not available or not comparable */
 export type Status = 'match' | 'mismatch' | 'warning' | 'unknown'
@@ -97,10 +98,6 @@ export function parsePrice(value: unknown): number | undefined {
 
 function formatPrice(value: number) {
   return `${value.toLocaleString('cs-CZ')} Kč`
-}
-
-function formatDate(date: Date) {
-  return date.toLocaleDateString('cs-CZ')
 }
 
 const stopwords = new Set(['s', 'se', 'a', 'v', 've', 'na', 'do', 'pro', 'k', 'tarif', 'tarify', 'tarifu', 'balíček', 'dat'])
@@ -234,13 +231,27 @@ function visiblePrices(card: OfferCard) {
 const availabilityValues = new Set(['InStock', 'OnlineOnly', 'InStoreOnly', 'LimitedAvailability', 'PreOrder', 'PreSale',
   'BackOrder', 'MadeToOrder', 'OutOfStock', 'SoldOut', 'Discontinued', 'Reserved'])
 
-function checkDate(label: string, value: unknown, today: Date): Check | undefined {
-  const raw = plain(value)
-  if (!raw) return undefined
-  const date = new Date(/^\d{4}-\d{2}-\d{2}$/.test(raw) ? `${raw}T23:59:59` : raw)
-  if (Number.isNaN(date.getTime())) return { label, status: 'mismatch', data: raw, note: 'Datum není ve formátu ISO 8601.' }
-  if (date < today) return { label, status: 'mismatch', data: formatDate(date), note: `Platnost skončila, dnes je ${formatDate(today)}.` }
-  return { label, status: 'match', data: formatDate(date), note: 'Nabídka je k dnešnímu dni platná.' }
+/**
+ * #74: validity from documented bounds, evaluated in Europe/Prague (a date without time covers the whole day).
+ * An ended offer is an error, a future one a notice (it may be expected in a CMS preview), unreadable bounds never pass.
+ */
+function checkValidity(label: string, fromValue: unknown, toValue: unknown, today: Date): Check | undefined {
+  const from = plain(fromValue), to = plain(toValue)
+  if (!from && !to) return undefined
+  const validity = offerValidity(from || undefined, to || undefined, today.getTime())
+  const shown = (at: number) => new Date(at).toLocaleDateString('cs-CZ', { timeZone: defaultZone })
+  const { starts, ends } = validity
+  const data = [from && `od ${starts ? shown(starts.at) : from}`,
+    to && `do ${ends ? shown(ends.dateOnly ? ends.at - 1 : ends.at) : to}`].filter(Boolean).join(' ')
+  if (validity.problems.some(p => p.startsWith('invalid'))) return { label, status: 'mismatch', data, note: 'Datum není ve formátu ISO 8601.' }
+  if (validity.problems.includes('order')) return { label, status: 'mismatch', data, note: 'Konec platnosti není po jejím začátku.' }
+  const now = `dnes je ${shown(today.getTime())} (${defaultZone})`
+  if (validity.state === 'ended') return { label, status: 'mismatch', data, note: `Platnost skončila, ${now}.` }
+  if (validity.state === 'future') return { label, status: 'warning', data,
+    note: `Nabídka začne platit ${shown(starts!.at)}. V CMS náhledu může být budoucí nabídka očekávaná.` }
+  if (validity.state === 'active') return { label, status: 'match', data, note: validity.daysLeft === undefined
+    ? 'Nabídka je k dnešnímu dni platná.' : validity.daysLeft === 0 ? 'Nabídka je platná, končí dnes.' : `Nabídka je platná, končí za ${validity.daysLeft} d.` }
+  return undefined
 }
 
 function analyzeOffers(offers: Entity[], card: OfferCard | undefined, pageUrl: string, today: Date) {
@@ -284,10 +295,10 @@ function analyzeOffers(offers: Entity[], card: OfferCard | undefined, pageUrl: s
         : { label: 'Doba zvýhodnění', status: visible === months ? 'match' : 'mismatch', web: `${visible} měsíců`, data: `${months} měsíců` })
     }
 
-    for (const [label, key] of [['Platnost nabídky (validThrough)', 'validThrough'], ['Platnost ceny (priceValidUntil)', 'priceValidUntil']] as const) {
-      const check = checkDate(label, offer[key], today)
-      if (check) checks.push(check)
-    }
+    const period = checkValidity('Platnost nabídky (validFrom/validThrough)', offer.validFrom ?? specification?.validFrom,
+      offer.validThrough ?? specification?.validThrough, today)
+    const priceUntil = checkValidity('Platnost ceny (priceValidUntil)', undefined, offer.priceValidUntil, today)
+    for (const check of [period, priceUntil]) if (check) checks.push(check)
 
     const availability = plain(offer.availability).replace(/^https?:\/\/schema\.org\//i, '')
     if (availability) {

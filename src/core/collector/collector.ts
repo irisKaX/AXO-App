@@ -43,7 +43,7 @@ import { isPageContent } from './relevance'
 
 export type { CollectionMethod, CollectionRecord }
 
-export type Field = 'metadata' | 'headings' | 'links' | 'openGraph' | 'structured' | 'images' | 'alts' | 'components'
+export type Field = 'metadata' | 'headings' | 'links' | 'openGraph' | 'structured' | 'images' | 'alts' | 'components' | 'controls' | 'offers'
 type Pair = { name: string; content: string }
 
 export type Collection = {
@@ -77,6 +77,12 @@ export type Collection = {
   alts?: string[]
   /** served-html: components under the domain adapter's rules, with real, derived or unknown identity. */
   components?: (ComponentIdentity & { type?: string })[]
+  /** rendered-dom (#74): buttons and button-like elements, read only; absent in older evidence. */
+  controls?: PageMetadata['controls']
+  /** rendered-dom (#74): visible tariff/offer cards as read (structuredDataAnalysis.ts pairs them with JSON-LD). */
+  offerCards?: PageMetadata['offerCards']
+  /** served-html (#74): X-Robots-Tag, '' when read and absent; undefined when the bridge or source does not provide it. */
+  robotsHeader?: string
   /** served-html: final address after redirects and the HTTP status. */
   finalUrl?: string
   httpStatus?: number
@@ -125,8 +131,11 @@ export async function collectRendered(data: PageMetadata, capturedAt: number) {
   const reliability = data.truncated === false ? 'complete' : 'partial'
   const collection: Collection = {
     url: page.href, method: 'rendered-dom', channel, collectedAt: capturedAt, reliability,
-    scope: ['metadata', 'headings', 'links', 'openGraph', 'structured', 'images', ...(data.components ? ['components' as const] : [])],
+    scope: ['metadata', 'headings', 'links', 'openGraph', 'structured', 'images', ...(data.components ? ['components' as const] : []),
+      ...(data.controls ? ['controls' as const] : []), ...(data.offerCards ? ['offers' as const] : [])],
     ...(data.components ? { components: data.components } : {}),
+    ...(data.controls ? { controls: data.controls } : {}),
+    ...(data.offerCards ? { offerCards: data.offerCards } : {}),
     title: data.title, metaTitle: data.metaTitle, description: data.description, canonical: storableCanonical(data.canonical) ?? '',
     robots: data.robots, headings: data.headings, links: data.links, linkDetails: data.linkDetails, otherLinks: data.otherLinks, openGraph: data.openGraph, structured: data.structured,
     images: data.images.length, contentImages: data.images.filter(isPageContent).length, diagnostics: data.diagnostics,
@@ -182,7 +191,8 @@ export async function collectServed(url: string, origin: StoredPage['origin'], o
       url: '', method: 'served-html', channel: 'page', collectedAt: at, reliability: truncated ? 'partial' : 'complete',
       scope: ['metadata', 'headings', 'links', 'openGraph', 'structured', 'alts', ...(components.length ? ['components' as const] : [])],
       // The final address may carry a query after a redirect (e.g. a token): evidence keeps the page address only.
-      ...fields, alts: parsed.alts ?? [], ...(components.length ? { components } : {}), finalUrl: pageAddress(finalUrl)?.href ?? '', httpStatus: status,
+      ...fields, alts: parsed.alts ?? [],
+      ...(typeof outcome.page.robotsHeader === 'string' ? { robotsHeader: outcome.page.robotsHeader } : {}), ...(components.length ? { components } : {}), finalUrl: pageAddress(finalUrl)?.href ?? '', httpStatus: status,
     }
   } else if ('page' in outcome) {
     error = `Nejde o HTML stránku (${outcome.page.contentType}).`
