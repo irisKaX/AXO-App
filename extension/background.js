@@ -135,7 +135,7 @@ async function readTab(tabId, signal, native = false, waitForNavigation = false)
       signal.throwIfAborted()
       const current = await chrome.tabs.get(tabId)
       if (injection?.result?.data?.url && current.url === tab.url && !current.pendingUrl) {
-        return { data: injection.result.data, pdfs: injection.result.pdfs, capturedAt: Date.now(), access: [access] }
+        return { documentId: injection.documentId, data: injection.result.data, pdfs: injection.result.pdfs, capturedAt: Date.now(), access: [access] }
       }
       throw new PageError('The page changed while it was being read.')
     }
@@ -213,9 +213,16 @@ function serve(port) {
   /** @type {{kind: 'tab', tabId: number} | {kind: 'url', url: string} | undefined} */
   let selectedSource
   const cancelScreenshot = attachScreenshots(port, () => selectedSource, temporaryTabs)
-  attachResponsive(port, () => selectedSource, temporaryTabs)
+  /** @type {{tabId: number, documentId: string} | undefined} */
+  let responsive
+  const cancelResponsive = attachResponsive(port, () => responsive, temporaryTabs)
+  function forgetDocument() {
+    responsive = undefined
+    cancelResponsive()
+  }
   const unwatchAccess = watchAccess((grants) => send({ type: 'AXO_ACCESS', grants }))
   const unwatchRemoval = onAccessRemoved((patterns) => {
+    forgetDocument()
     if (!patterns.some((pattern) => patternCovers(pattern, siteOrigin + '/'))) return
     siteFetches.abort()
     siteFetches = new AbortController()
@@ -259,6 +266,7 @@ function serve(port) {
   function onTabUpdated(tabId, change) {
     if (temporaryTabs.has(tabId)) return
     if (change.url !== undefined || change.status === 'loading') {
+      if (responsive?.tabId === tabId) forgetDocument()
       send({ type: 'AXO_TAB_CHANGED', tabId, reload: change.url === undefined })
     }
     if (change.url !== undefined || change.title !== undefined || change.status === 'complete') scheduleList()
@@ -366,6 +374,7 @@ function serve(port) {
     }
     if (message.type === 'AXO_CANCEL') {
       analysis?.abort()
+      forgetDocument()
       selectedSource = undefined
       cancelScreenshot()
       clearImages()
@@ -379,6 +388,7 @@ function serve(port) {
 
     analysis?.abort()
     if (JSON.stringify(selectedSource) !== JSON.stringify(source)) cancelScreenshot()
+    forgetDocument()
     selectedSource = source
     clearImages()
     if (message.type === 'AXO_SELECT_SOURCE') return
@@ -394,7 +404,7 @@ function serve(port) {
     signal.addEventListener('abort', () => clearTimeout(timer), { once: true })
 
     readSource(source, signal, port.sender?.tab?.windowId, isNativeAppSender(port.sender)).then(
-      async ({ access: start, ...result }) => {
+      async ({ access: start, documentId, ...result }) => {
         // Access removed during the read (also when granted again since): the page is not delivered.
         let access
         for (const state of start) access ??= await accessLost(state)
@@ -402,6 +412,9 @@ function serve(port) {
         if (access) {
           send({ type: 'AXO_RESULT', id, result: { error: noAccess(access).message, access } })
           return
+        }
+        if (source.kind === 'tab' && port.sender?.tab && isNativeAppSender(port.sender) && documentId && start[0].granted) {
+          responsive = { tabId: source.tabId, documentId }
         }
         images = {
           id: crypto.randomUUID(),

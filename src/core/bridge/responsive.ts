@@ -57,6 +57,7 @@ export function renderWidths(port: chrome.runtime.Port, widths: readonly number[
         const { png, type: _type, id: _id, ...rest } = message
         queue = queue.then(async () => {
           const render = { ...rest, file: await (await fetch(png)).blob() }
+          if (settled) return
           renders.push(render)
           onRender?.(render)
         }).catch(fail)
@@ -71,6 +72,6 @@ export function renderWidths(port: chrome.runtime.Port, widths: readonly number[
     port.onMessage.addListener(onMessage)
     port.onDisconnect.addListener(disconnect)
     signal.addEventListener('abort', cancel, { once: true })
-    post(port, { type: 'AXO_RESPONSIVE', id, widths: [...widths] })
+    try { post(port, { type: 'AXO_RESPONSIVE', id, widths: [...widths] }) } catch { disconnect() }
   })
 }

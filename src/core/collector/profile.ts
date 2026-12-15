@@ -108,11 +108,19 @@ export function parseBound(raw: string, edge: 'start' | 'end', zone = defaultZon
   }
   const time = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?$/.exec(value)
   if (!time) return undefined
+  const [y,m,d,h,min,sec] = [+time[1],+time[2],+time[3],+time[4],+time[5],+(time[6] ?? 0)]
+  const check = new Date(Date.UTC(y,m-1,d))
+  if (check.getUTCMonth() !== m-1 || check.getUTCDate() !== d || h > 23 || min > 59 || sec > 59) return undefined
   if (time[7]) {
     const at = Date.parse(value.replace(' ', 'T'))
     return Number.isNaN(at) ? undefined : { raw: value, at, dateOnly: false, zoned: false }
   }
-  return { raw: value, at: zonedInstant(+time[1], +time[2], +time[3], +time[4], +time[5], +(time[6] ?? 0), zone), dateOnly: false, zoned: true }
+  const at = zonedInstant(y,m,d,h,min,sec,zone)
+  const wall = Date.UTC(y,m-1,d,h,min,sec)
+  // Missing or repeated local hour during a clock change needs an explicit offset.
+  if ([-3600000,0,3600000].filter(delta => at + delta + zoneOffset(at + delta,zone) === wall).length !== 1) return
+  const fraction = Number('0.' + (value.split('.')[1] ?? '0'))
+  return { raw:value, at:at + Math.floor(fraction*1000), dateOnly:false, zoned:true }
 }
 
 export type Validity = {

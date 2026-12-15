@@ -18,17 +18,20 @@ export function isCtaLink(element: Element) {
 }
 
 function controlName(element: Element): Pick<PageControl, 'name' | 'nameSource'> {
-  if (privateText(element)) return { name: '', nameSource: 'withheld' }
+  if (privateText(element) || (element as HTMLButtonElement).form || element.hasAttribute('form')) return { name: '', nameSource: 'withheld' }
   const clean = (value: string | null | undefined) => (value ?? '').replace(/\s+/g, ' ').trim().slice(0, 256)
   const doc = element.ownerDocument
   const label = clean(element.getAttribute('aria-label')) || clean(element.getAttribute('aria-labelledby')?.trim().split(/\s+/)
-    .map(id => doc.getElementById(id)?.textContent ?? '').join(' '))
+    .map(id => {
+      const node = doc.getElementById(id)
+      return node && !privateText(node) && !node.closest('script,style,template') ? node.textContent : ''
+    }).join(' '))
   if (label) return { name: label, nameSource: 'label' }
   const own = element instanceof HTMLElement && element.isConnected && doc.defaultView ? element.innerText : element.textContent
   const text = clean(own)
   if (text) return { name: text, nameSource: 'text' }
   if (element.localName === 'input') {
-    const value = clean(element.getAttribute('value') ?? element.getAttribute('alt'))
+    const value = clean(element.getAttribute('type')?.toLowerCase() === 'button' ? element.getAttribute('value') : element.getAttribute('alt'))
     if (value) return { name: value, nameSource: 'value' }
   }
   const title = clean(element.getAttribute('title'))
@@ -50,7 +53,7 @@ export function controlOf(element: Element, page: string): Omit<PageControl, 'vi
   let formTarget: PageControl['form']
   if (submits && form) {
     try {
-      formTarget = new URL(form.getAttribute('action') || page, element.ownerDocument.baseURI).origin === new URL(page).origin ? 'same-origin' : 'other-origin'
+      formTarget = new URL((element.getAttribute('formaction') ?? form.getAttribute('action')) || page, element.ownerDocument.baseURI).origin === new URL(page).origin ? 'same-origin' : 'other-origin'
     } catch { /* An invalid action stays undocumented. */ }
   }
   const rules = adapterFor(new URL(page).hostname)?.componentRules

@@ -1,3 +1,4 @@
+import { accessState, accessLost } from './siteAccess.js'
 import { isHostedApp, parseAppMessage } from './protocol.js'
 import { captureState, waitForGesture } from './screenshots.js'
 
@@ -28,7 +29,7 @@ function measure() {
 
 /**
  * @param {chrome.runtime.Port} port
- * @param {() => ({ kind: 'tab', tabId: number } | { kind: 'url', url: string }) | undefined} getSource
+ * @param {() => ({ tabId: number, documentId: string }) | undefined} getSource
  * @param {Set<number>} temporaryTabs
  */
 export function attachResponsive(port, getSource, temporaryTabs) {
@@ -48,7 +49,7 @@ export function attachResponsive(port, getSource, temporaryTabs) {
     const { id, widths } = message
     const source = getSource()
     const workspace = port.sender?.tab
-    if (source?.kind !== 'tab' || temporaryTabs.has(source.tabId)) {
+    if (!source || !workspace || temporaryTabs.has(source.tabId)) {
       send({ type: 'AXO_RESPONSIVE_ERROR', id, error: 'Náhledy šířek vyžadují otevřenou vybranou kartu.' })
       return
     }
@@ -60,7 +61,7 @@ export function attachResponsive(port, getSource, temporaryTabs) {
     const controller = new AbortController()
     active = controller
     const deadline = setTimeout(cancel, 120000)
-    render(source.tabId, widths, controller.signal, workspace, (payload) => send({ ...payload, id })).then(
+    render(source.tabId, source.documentId, widths, controller, workspace, (payload) => send({ ...payload, id })).then(
       () => send({ type: 'AXO_RESPONSIVE_DONE', id }),
       (failure) => send({ type: 'AXO_RESPONSIVE_ERROR', id,
         error: failure instanceof Error && !controller.signal.aborted ? failure.message : 'Náhledy byly zrušeny.' }),
@@ -74,15 +75,19 @@ export function attachResponsive(port, getSource, temporaryTabs) {
 }
 
 /**
- * @param {number} tabId @param {number[]} widths @param {AbortSignal} signal
+ * @param {number} tabId @param {string} documentId @param {number[]} widths @param {AbortController} controller
  * @param {chrome.tabs.Tab | undefined} workspace @param {(message: object) => void} send
  */
-async function render(tabId, widths, signal, workspace, send) {
-  let tab = await chrome.tabs.get(tabId)
+async function render(tabId, documentId, widths, controller, workspace, send) {
+  const { signal } = controller
+  const tab = await chrome.tabs.get(tabId)
   if (tab.incognito || tab.status !== 'complete' || tab.pendingUrl || !/^https?:\/\//i.test(tab.url ?? '') || isHostedApp(tab.url ?? '')) {
     throw new Error('Vybraná karta není načtená webová stránka.')
   }
-  const expectedUrl = tab.url
+  const expectedUrl = /** @type {string} */ (tab.url)
+  const grant = await accessState(expectedUrl)
+  if (!grant.granted) throw new Error('Přístup k webu není dostupný.')
+  if ((await chrome.windows.get(tab.windowId)).type !== 'normal') throw new Error('Použijte běžné okno prohlížeče.')
   const home = { windowId: tab.windowId, index: tab.index, active: tab.active }
   // Moving the only tab out would close its window; the user's window must stay as it is.
   if ((await chrome.tabs.query({ windowId: home.windowId })).length < 2) {
@@ -91,6 +96,10 @@ async function render(tabId, widths, signal, workspace, send) {
   /** @type {number | undefined} */
   let popup
   let moved = false
+  /** @param {{tabId:number,windowId:number}} info */
+  const onActivated = info => {
+    if (info.windowId === (popup ?? home.windowId) && info.tabId !== tabId) controller.abort()
+  }
   const abort = () => { throw signal.reason ?? new Error('Náhledy byly zrušeny.') }
   /** @param {number} id @param {{ url?: string }} change */
   const onUpdated = (id, change) => { if (id === tabId && change.url && change.url !== expectedUrl) stop('Stránka se během náhledů změnila.') }
@@ -106,8 +115,18 @@ async function render(tabId, widths, signal, workspace, send) {
     if (signal.aborted) abort()
     if (stopped) throw new Error(stopped)
   }
+  /** @param {number} windowId */
+  async function verify(windowId) {
+    check()
+    const current = await chrome.tabs.get(tabId)
+    if (!current.active || current.windowId !== windowId || current.pendingUrl || current.url !== expectedUrl ||
+        current.status !== 'complete' || current.pinned || current.groupId !== -1 ||
+        ('splitViewId' in current && current.splitViewId !== -1 && current.splitViewId !== undefined) ||
+        await accessLost(grant)) throw new Error('Vyžaduje se nezměněná aktivní karta bez připnutí, skupiny nebo rozděleného zobrazení.')
+    check()
+  }
   async function page() {
-    const [result] = await chrome.scripting.executeScript({ target: { tabId }, func: measure })
+    const [result] = await chrome.scripting.executeScript({ target: { tabId, documentIds: [documentId] }, func: measure })
     const value = result?.result
     if (!value || value.url !== expectedUrl) throw new Error('Stránka se během náhledů změnila.')
     return value
@@ -120,7 +139,11 @@ async function render(tabId, widths, signal, workspace, send) {
     // The gesture is needed once per tab; a capture attempt in its own window tells whether it is there.
     await chrome.tabs.update(tabId, { active: true })
     await chrome.windows.update(home.windowId, { focused: true })
+    await verify(home.windowId)
+    await page()
     await captureState.pace()
+    await verify(home.windowId)
+    chrome.tabs.onActivated.addListener(onActivated)
     try {
       await chrome.tabs.captureVisibleTab(home.windowId, { format: 'png' })
     } catch (failure) {
@@ -131,10 +154,16 @@ async function render(tabId, widths, signal, workspace, send) {
     check()
     send({ type: 'AXO_RESPONSIVE_STATUS', message: 'Vykreslování náhledů…' })
     const height = Math.min(900, Math.max(600, (await chrome.windows.get(home.windowId)).height ?? 900))
+    await verify(home.windowId)
+    await page()
+    if ((await chrome.tabs.query({ windowId: home.windowId })).length < 2) throw new Error('Karta je v okně sama.')
+    check()
+    chrome.tabs.onActivated.removeListener(onActivated)
     const created = await chrome.windows.create({ tabId, type: 'popup', width: widths[0], height, focused: true })
     popup = created?.id
     if (popup === undefined) throw new Error('Okno náhledu se nepodařilo otevřít.')
     moved = true
+    chrome.tabs.onActivated.addListener(onActivated)
     for (const requested of widths) {
       check()
       await chrome.windows.update(/** @type {number} */ (popup), { width: requested, height })
@@ -153,25 +182,36 @@ async function render(tabId, widths, signal, workspace, send) {
       view = await page()
       await captureState.pace()
       check()
-      const png = await chrome.tabs.captureVisibleTab(/** @type {number} */ (popup), { format: 'png' })
+      await verify(popup)
+      const png = await chrome.tabs.captureVisibleTab(popup, { format: 'png' })
+      await verify(popup)
+      const after = await page()
+      if (view.innerWidth !== after.innerWidth || view.innerHeight !== after.innerHeight ||
+          view.width !== after.width || view.content !== after.content) throw new Error('Rozložení se během snímání změnilo.')
       check()
       send({ type: 'AXO_RESPONSIVE_FRAME', requested, viewportWidth: view.innerWidth, viewportHeight: view.innerHeight,
         layout: { width: view.width, content: view.content }, capturedAt: Date.now(), png })
     }
   } finally {
+    chrome.tabs.onActivated.removeListener(onActivated)
     chrome.tabs.onUpdated.removeListener(onUpdated)
     chrome.tabs.onRemoved.removeListener(onRemoved)
     chrome.windows.onRemoved.removeListener(onWindowRemoved)
-    if (moved && !stopped?.startsWith('Karta byla')) {
+    let restored = true
+    if (moved && (await chrome.tabs.get(tabId).catch(() => undefined))?.windowId === popup) {
       // Back to its place; if that window is gone meanwhile, into a normal window of its own.
       const back = await chrome.tabs.move(tabId, { windowId: home.windowId, index: home.index }).then(() => true, () => false)
-      if (!back) await chrome.windows.create({ tabId, type: 'normal', focused: true }).catch(() => {})
+      if (!back) {
+        restored = false
+        await chrome.windows.create({ tabId, type: 'normal', focused: true }).catch(() => {})
+      }
       else if (home.active) await chrome.tabs.update(tabId, { active: true }).catch(() => {})
     }
-    if (popup !== undefined) await chrome.windows.remove(popup).catch(() => {})
+    // Chrome closes an empty popup automatically. Never close a window that could still own a user tab.
     if (workspace?.id !== undefined) {
       await chrome.tabs.update(workspace.id, { active: true }).catch(() => {})
       if (workspace.windowId !== undefined) await chrome.windows.update(workspace.windowId, { focused: true }).catch(() => {})
     }
+    if (!restored) throw new Error('Kartu se nepodařilo vrátit na původní místo. Zůstala v samostatném okně.')
   }
 }
