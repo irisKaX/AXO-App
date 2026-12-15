@@ -72,7 +72,7 @@ function profileChecks(): Case[] {
     <button aria-haspopup="dialog">Menu</button><div role="button" aria-expanded="false">Více</div>
     <button class="d3-btn" data-tracking-button-id="a123">Koupit</button><input type="button" value="Spočítat">
     <button aria-label="Zavřít" disabled>×</button><a role="button" href="/x">Not a control</a>`, 'text/html')
-  const withheld = new DOMParser().parseFromString('<textarea id="private">SECRET</textarea><button aria-labelledby="private"></button>' +
+  const withheld = new DOMParser().parseFromString('<span id="embedded">Example<script type="application/json">{"token":"PRIVATE"}</script></span><button aria-labelledby="embedded"></button><textarea id="private">SECRET</textarea><button aria-labelledby="private"></button>' +
     '<form id="form"></form><input type="submit" form="form" value="SECRET" formaction="https://other.test/x">','text/html')
   const links = new DOMParser().parseFromString('<a class="d3-btn"></a><a class="nav-link"></a><a class="button-primary"></a><a class="actual"></a><a role="button"></a>', 'text/html')
   const product = (offer: object) => JSON.stringify({ '@type': 'Product', name: 'Tarif', offers: [{ '@type': 'Offer', price: '199', priceCurrency: 'CZK', ...offer }] })
@@ -90,6 +90,7 @@ function profileChecks(): Case[] {
     ['local time across DST', parseBound('2026-03-29T03:30:00', 'start')?.at, Date.UTC(2026, 2, 29, 1, 30)],
     ['explicit offset', parseBound('2026-12-31T12:00:00+01:00', 'end')?.at, Date.UTC(2026, 11, 31, 11)],
     ['withheld labels and remote form owners',Array.from(withheld.querySelectorAll(controlSelector), e => controlOf(e,page)), [
+      { kind:'button', name:'', nameSource:'none', action:'unknown' },
       { kind:'button', name:'', nameSource:'none', action:'unknown' },
       { kind:'submit', name:'', nameSource:'withheld', action:'submit', form:'other-origin' },
     ]],

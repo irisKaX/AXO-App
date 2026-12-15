@@ -139,7 +139,9 @@ const server = createServer((request, response) => {
   // #74: CTA controls, concealed headings, a failed image and the robots header.
   if (page === '/profile-fixture') {
     response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'X-Robots-Tag': 'noindex' })
-    response.end(`<!doctype html><title>Profile fixture</title><body><main><h1>Profil</h1><h2 hidden>Skrytý</h2>
+    response.end(`<!doctype html><title>Profile fixture</title><body><main><h1>Profil</h1>
+      <section itemscope itemtype="https://schema.org/Product"><span itemprop="name">Tarif</span><span itemprop="price">200 Kč</span></section>
+      <div hidden class="d3-tariff"><script type="application/json">{"token":"PRIVATE"}</script></div><h2 hidden>Skrytý</h2>
       <h2 style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0)">Jen pro čtečky</h2>
       <a class="btn-primary" href="/order">Objednat</a><a href="/info">Více informací</a>
       <button aria-haspopup="dialog">Detail tarifu</button><div role="button" aria-expanded="false">Rozbalit</div>
@@ -3219,6 +3221,8 @@ async function checkSiteAccessHeadless(app, extensionId) {
     ?.tabs.find(({ url }) => url.endsWith('/profile-fixture'))?.id`)) !== undefined, 'profile fixture listed')
   post({ type: 'AXO_METADATA', id: 46, source: { kind: 'tab', tabId: profileTab } })
   const profile = (await reply('AXO_RESULT', 46)).result.data
+  assert.deepEqual(profile.offerCards.map(c => [c.title,c.prices[0].current]),[['Tarif','200 Kč']])
+  assert(!JSON.stringify(profile.offerCards).includes('PRIVATE'))
   assert.deepEqual(profile.controls.map(({ kind, name, nameSource, action, form, visible }) => ({ kind, name, nameSource, action, form, visible })), [
     { kind: 'button', name: 'Detail tarifu', nameSource: 'text', action: 'popup', form: undefined, visible: true },
     { kind: 'role-button', name: 'Rozbalit', nameSource: 'text', action: 'toggle', form: undefined, visible: true },
