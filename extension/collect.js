@@ -6,7 +6,7 @@ import { privateText, altDiagnostics, canonicalOf, countLink, documentDiagnostic
 import { componentsOf } from '../src/core/domains/inspect'
 import { isGlobalElement, relevanceOf } from '../src/core/collector/relevance'
 import { adapterFor } from '../src/core/domains'
-import { concealment, controlOf, controlSelector, isCtaLink } from '../src/core/collector/controls'
+import { privateEvidence, concealment, controlOf, controlSelector, isCtaLink } from '../src/core/collector/controls'
 
 /** One DOM read for Bridge and X-Ray. Optional bindings never leave the isolated world.
  * @param {string} expectedUrl
@@ -337,14 +337,15 @@ export async function collectMetadata(expectedUrl, bindings, remember) {
 
   /** @param {Element | null | undefined} element */
   function visibleText(element) {
-    if (!element || privateText(element)) return ''
+    if (!element || privateEvidence(element)) return ''
     const value = element instanceof HTMLElement && element.isConnected ? element.innerText : element.textContent
     return text(value?.replace(/\s+/g, ' '), 400)
   }
 
+  /** @type {import('./protocol.js').OfferCard[]} */
   const offerCards = cardElements.flatMap((card, index) => {
     // Never collect free text from editable/form descendants into persistent evidence.
-    if (privateText(card)) { cuts++; return [] }
+    if (privateEvidence(card)) { cuts++; return [] }
     if (card.querySelectorAll('.d3-tariff__price-comparison__box, .d3-tariff__price-block').length > 12 ||
         card.querySelectorAll('.d3-tariff__price-comparison__legal').length > 6) cuts++
     const source = card.id
@@ -374,7 +375,7 @@ export async function collectMetadata(expectedUrl, bindings, remember) {
         const animated = Boolean(number?.classList.contains('d3-show--number'))
         const served = animated && sourceNumbers.length === numbers.length ? sourceNumbers[numbers.indexOf(/** @type {Element} */ (number))] : undefined
         return {
-          value: animated ? (served ? text(served.textContent?.replace(/\s+/g, ' '), 100) : '') : visibleText(number),
+          value: animated ? (served ? text(visibleText(served), 100) : '') : visibleText(number),
           label: visibleText(item.querySelector('.d3-tariff__feature__item__title')),
           source: /** @type {'page' | 'html' | 'unavailable'} */ (animated ? (served ? 'html' : 'unavailable') : 'page'),
         }
@@ -382,6 +383,23 @@ export async function collectMetadata(expectedUrl, bindings, remember) {
       lines,
     }
   })
+
+  // Generic fallback: only explicit Product microdata and visible text within that
+  // product. Do not infer price roles or terms from unrelated numbers on the page.
+  const products = document.querySelectorAll('[itemscope][itemtype~="https://schema.org/Product"], [itemscope][itemtype~="http://schema.org/Product"]')
+  for (const product of products) {
+    if (product.closest('.d3-tariff') || product.querySelector('.d3-tariff')) continue
+    if (offerCards.length >= 60) { cuts++; break }
+    const selector = '[itemscope][itemtype*="schema.org/Product"]'
+    const title = product.querySelector('[itemprop~="name"]')
+    if (!title || title.closest(selector) !== product || !isVisible(title) || privateEvidence(title)) continue
+    const prices = Array.from(product.querySelectorAll('[itemprop~="price"]'))
+      .filter(el => el.closest(selector) === product && isVisible(el) && !privateEvidence(el))
+      .map(el => ({ current: visibleText(el), visible:true, old:'', label:'' })).filter(p => p.current)
+    if (prices.length > 12) cuts++
+    if (prices.length) offerCards.push({ id:'', title:visibleText(title), subtitle:'', visible:true, prices:prices.slice(0,12),
+      priceNotes:[], features:[], lines:prices.slice(0,12).map(p => p.current) })
+  }
 
   const { linkDetails, otherLinks } = measure('links', () => splitLinks(collect('a[href], area[href]', (element) => {
     const href = element.getAttribute('href') ?? ''
