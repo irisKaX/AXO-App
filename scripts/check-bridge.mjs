@@ -207,7 +207,7 @@ function tariffFixture() {
     '@context': 'https://schema.org/', '@type': 'FAQPage',
     mainEntity: [{ '@type': 'Question', name: 'Fixture otázka?', acceptedAnswer: { '@type': 'Answer', text: '<p>Fixture&nbsp;odpověď.</p>' } }],
   }]
-  const price = (current, label, old = '') => `<div class="d3-tariff__price-comparison__box">${old ? `<s>${old}</s>` : ''}<strong>${current}</strong><div class="d3-text"><p>${label}</p></div></div>`
+  const price = (current, label, old = '') => `<div class="d3-tariff__price-comparison__box"><span>${old ? `<s>${old}</s>` : ''}<strong>${current}</strong></span><div class="d3-text"><p>${label}</p></div></div>`
   const card = (id, title, prices, features = '') => `<div class="d3-tariff" id="${id}"><div class="d3-tariff__row"><h3 class="d3-tariff__title">${title}</h3></div>
     <div class="d3-tariff__price-comparison">${prices}</div>${features}</div>`
   const channels = (count) => `<div class="d3-tariff__feature__item"><span class="d3-tariff__feature__item__number d3-show--number">${count}</span>
@@ -1627,19 +1627,22 @@ async function checkScreenshots() {
   execFileSync('xdotool', ['search','--onlyvisible','--name','Preflight cold fixture','windowfocus'])
   execFileSync('xdotool', ['key','alt+shift+s'])
   const previews = '#profile-responsive [aria-label^="Posouvat stránku"] img'
-  await until(() => evaluate(app,`document.querySelectorAll('${previews}').length === 3`),'first gesture completes all Preflight widths')
+  await until(() => evaluate(app,`document.querySelectorAll('${previews}').length === 3 &&
+    [...document.querySelectorAll('${previews}')].every(i => i.complete && i.naturalHeight === 1600 &&
+      i.parentElement.scrollHeight > i.parentElement.clientHeight)`),'first gesture completes all Preflight widths')
   assert.deepEqual(await evaluate(cold,`[!!${notice},scrollY]`),[false,55])
   await evaluate(app,`window.firstPreview = document.querySelector('${previews}')
     window.firstPreview.parentElement.scrollTop = 55`)
+  const reportState = () => evaluate(app,`[window.firstPreview === document.querySelector('${previews}'),
+    window.firstPreview.parentElement?.scrollTop, document.querySelector('[data-settings] input[type=checkbox]')?.checked]`)
+  assert.deepEqual(await reportState(),[true,55,true],'loaded Preflight report before tab switch')
   const otherTab = await settle(app,`chrome.tabs.getCurrent().then(tab =>
     chrome.tabs.create({windowId:tab.windowId,active:true,url:'about:blank'})).then(tab=>tab.id)`)
   await until(() => evaluate(app,'document.hidden'),'AXO is in the background')
   await settle(app,`chrome.tabs.getCurrent().then(tab => chrome.tabs.update(tab.id,{active:true}))`)
   await until(() => evaluate(app,'!document.hidden'),'AXO is visible again')
   await settle(app,`chrome.tabs.remove(${otherTab})`)
-  assert(await evaluate(app,`window.firstPreview === document.querySelector('${previews}') &&
-    window.firstPreview.parentElement.scrollTop > 0 && document.querySelector('[data-settings] input[type=checkbox]').checked`),
-    'same Preflight report, UI and preview scroller survive tab switch')
+  assert.deepEqual(await reportState(),[true,55,true],'same Preflight report, UI and preview scroller survive tab switch')
   console.log('Verified first Preflight capture with a fresh gesture, notice cleanup, original scroll and tab switch.')
   await settle(app,`chrome.permissions.remove({ origins:[${JSON.stringify(originPattern(responsiveOrigin))}] })`)
   await until(() => evaluate(app,`!document.querySelector('${previews}') && !document.querySelector('#profile-offers')`),'revoking access removes the report and previews')
@@ -2181,8 +2184,8 @@ async function run() {
   const count = (status) => evaluate(app, `document.querySelector('${panel} [data-count=${status}]')?.textContent ?? null`)
   const products = () => evaluate(app, `Array.from(document.querySelectorAll('${panel} article'), (card) => card.getAttribute('aria-label'))`)
   await until(async () => (await products()).length === 2, 'structured data product cards')
-  assert.equal(await evaluate(app,`document.querySelectorAll('${panel} [data-tariff]').length`),4,
-    'first four cards in shared Inspector comparison')
+  assert.equal(await evaluate(app,`document.querySelectorAll('${panel} [data-tariff]').length`),3,
+    'two linked products and one DOM-only card in shared Inspector comparison')
   assert.deepEqual(await products(), ['Oneplay Komfort', 'Oneplay tarif Extra Zábava s HBO Max'])
   assert.deepEqual([await count('match'), await count('mismatch'), await count('warning'), await count('unknown')], ['19', '4', '1', '0'])
   assert(await hasText('69 Televizních kanálů (animovaný čítač, hodnota ze zdrojového HTML)'))
@@ -2688,6 +2691,71 @@ async function checkPreflightRules(app) {
   await selectPrice('Běžná')
   assert((await tariffTexts())[0].includes('500 CZK'))
   await evaluate(app,'window.disposeOffers()')
+  await evaluate(app,'window.disposeOffers=offerUI.mount(true); void 0')
+  await until(async () => (await tariffTexts()).length === 4,'four linked DOM and JSON-LD products')
+  assert((await tariffTexts()).every(t => t.includes('Vazba') && t.includes('Ukončená')))
+  assert.equal(await evaluate(app,`document.querySelectorAll('#offers-test [data-variant]').length`),16)
+  for (const [plan,role,amount] of [['Samostatně','Akční',399],['O2 Spolu','Akční',349],
+    ['O2 Spolu','Běžná',549],['Samostatně','Běžná',599]]) {
+    await selectPrice(plan)
+    await selectPrice(role)
+    const shown = await evaluate(app,`[...document.querySelectorAll('#offers-test [data-variant]')].map(v=>
+      [v.dataset.variant,v.querySelector('.bg-muted')?.textContent,v.querySelector('.space-y-1 strong.text-base')?.textContent])`)
+    assert.equal(shown.length,4)
+    for (const [i,[key,web,data]] of shown.entries()) {
+      assert.equal(key,plan+'/'+role)
+      assert(web.includes((amount+i)+' Kč'))
+      assert.equal(data,(amount+i)+' CZK')
+    }
+  }
+  await evaluate(app,'window.disposeOffers()')
+  await evaluate(app,await bundle('src/modules/preflight/prices.ts','tariffModel'))
+  await evaluate(app,await bundle('src/modules/preflight/schema.ts','tariffGraph'))
+  const service = { '@type':'Service', name:'Internet 500', offers:offer }
+  const internet = { ...card,title:service.name }
+  const model = (entities, cards = [internet]) => evaluate(app,`tariffModel.priceRows(${JSON.stringify(cards)},
+    tariffGraph.schema([${JSON.stringify(JSON.stringify(entities))}]),true).map(r =>
+      [r.card?.title ?? '',r.variant.role,r.variant.plan,r.price,r.compared?.same ?? null])`)
+  for (const [entities,cards] of [
+    [[service, { ...service,offers:{ ...offer,'@id':'#other' } }],[internet]],
+    [[service],[internet,{ ...internet }]],
+    [[service],[{ ...internet,title:'Internet 1000' }]],
+    [[{ ...service,sku:'fiber500' }],[{ ...internet,sku:'fiber1000' }]],
+    [[service],[{ ...internet,visible:false }]],
+    [[{ ...service,offers:{ ...offer,name:'Cena' } }],[internet]],
+    [[{ ...service,offers:{ ...offer,priceCurrency:'EUR' } }],[internet]],
+    [[{ ...service,offers:{ ...offer,name:'Akční cena ročně · samostatně' } }],[internet]],
+  ]) assert((await model(entities,cards)).every(([title,,,,same]) => !title && same === null))
+  assert.deepEqual(await model([{ ...service,sku:'fiber500',offers:{ '@type':'Offer',priceSpecification:[
+    { name:'Akční cena bez O₂ Spolu',price:300,priceCurrency:'CZK' },
+    { name:'Cena',price:450,priceCurrency:'EUR' },
+  ] } }],[{ ...internet,sku:'fiber500',title:'Jiný název' }]),[
+    ['Jiný název','Akční','Samostatně','300',null],['Jiný název','','','450',null],
+  ])
+  const volume = { eligibleTransactionVolume:{ price:2700,priceCurrency:'CZK' } }
+  assert.equal((await pricing(volume))['Cena · Tarif A'],undefined)
+  const onlyBundle = 'Jen v balíčku O₂ Spolu'
+  assert.deepEqual(await model([{ ...service,offers:{ ...offer,description:onlyBundle } }],
+    [{ ...internet,priceNotes:[onlyBundle] }]),[['','Akční','','249',null]])
+  assert.deepEqual(await model([{ ...service,offers:{ ...offer,name:terms+' pro nové zákazníky' } }],
+    [{ ...internet,prices:[{ ...internet.prices[0],label:terms+' pro stávající zákazníky' }] }]),
+    [['','Akční','Samostatně','249',null]])
+  const simultaneous = { ...offer,priceSpecification:{ name:'Běžná cena samostatně',price:499,priceCurrency:'CZK',validThrough:'2020-01-01' } }
+  const combined = [{ ...service,offers:simultaneous }]
+  assert.deepEqual((await model(combined)).map(r=>r[3]),['249','499'])
+  assert.deepEqual(await evaluate(app,`(() => {
+    const rows = tariffModel.priceRows([],tariffGraph.schema([${JSON.stringify(JSON.stringify(combined))}]),true)
+    const result = preflightPeriods.periods([],rows,'https://www.o2.cz/','Live Web',Date.UTC(2026,1,1))
+    return rows.map(r => result.pricePeriods.get(r)?.validity.state ?? null)
+  })()`),[null,'ended'])
+  await evaluate(app,await bundle('src/tools/seo/structuredDataAnalysis.ts','inspectorTariffs'))
+  const inspect = data => evaluate(app,`inspectorTariffs.analyze([${JSON.stringify(JSON.stringify({ ...service,sku:'abc',offers:data }))}],
+    [${JSON.stringify({ ...internet,sku:'abc' })}],'https://www.o2.cz/').products[0].offers.map(o=>o.checks)`)
+  assert.equal((await inspect({ ...offer,...volume }))[0][0].status,'unknown')
+  const aggregate = await inspect({ '@type':'AggregateOffer',lowPrice:249,highPrice:499,priceCurrency:'CZK',offers:offer })
+  assert.equal(aggregate.length,2)
+  assert(!aggregate.flat().some(c=>c.status==='mismatch'))
+  console.log('Verified four price combinations for Oneplay, mobile and internet, ambiguous identities and unknown terms.')
   console.log('Verified four tariff columns, 14 offers, terms, missing combinations and hidden price isolation.')
   console.log('Verified Preflight profiles, purpose, configured rules, served HTML and incomplete evidence.')
 }
@@ -3344,7 +3412,7 @@ async function checkSiteAccessHeadless(app, extensionId) {
   assert(!JSON.stringify(profile.offerCards).includes('PRIVATE'))
   assert.equal(profile.diagnostics.offers.omitted,1)
   await evaluate(profileSubject,`document.body.insertAdjacentHTML('beforeend',
-    '<div id="tariff-a123" itemscope itemtype="https://schema.org/Product"><div class="d3-tariff__title" itemprop="name">Public</div><div class="d3-tariff__price-block"><strong itemprop="price">200 Kč</strong></div>' +
+    '<div id="tariff-a123" data-sku="PRIVATE" itemscope itemtype="https://schema.org/Product"><div class="d3-tariff__title" itemprop="name">Public</div><div class="d3-tariff__price-block"><strong itemprop="price">200 Kč</strong></div>' +
     '<form>PRIVATE<input type="hidden" value="PRIVATE"></form><script type="application/json">PRIVATE</script></div>')`)
   post({ type:'AXO_METADATA', id:49, source:{ kind:'tab',tabId:profileTab } })
   const mixed = (await reply('AXO_RESULT',49)).result.data
@@ -3352,6 +3420,15 @@ async function checkSiteAccessHeadless(app, extensionId) {
   assert(!JSON.stringify(mixed.offerCards).includes('PRIVATE'))
   assert.equal(mixed.offerCards[0].partial,true)
   assert.deepEqual(mixed.diagnostics.offers,{components:2,protected:2,omitted:1,microdata:1})
+  await evaluate(profileSubject,`document.body.insertAdjacentHTML('beforeend',
+    '<div class="d3-tariff" data-product-id="F500"><h3 class="d3-tariff__title">Internet</h3>' +
+    '<div class="d3-tariff__price-block"><div><strong>500</strong><span>Kč měsíčně</span></div></div>' +
+    '<div class="d3-tariff__feature__item"><span class="d3-tariff__feature__item__value">500</span>' +
+    '<span class="d3-tariff__feature__item__label">Mb/s</span></div></div>')`)
+  post({ type:'AXO_METADATA', id:794, source:{ kind:'tab',tabId:profileTab } })
+  const fiber = (await reply('AXO_RESULT',794)).result.data.offerCards.find(c => c.productID === 'F500')
+  assert.equal(fiber.prices[0].current,'500 Kč měsíčně')
+  assert.deepEqual(fiber.features,[{ value:'500',label:'Mb/s',source:'page' }])
   assert.deepEqual(profile.controls.map(({ kind, name, nameSource, action, form, visible }) => ({ kind, name, nameSource, action, form, visible })), [
     { kind: 'button', name: 'Detail tarifu', nameSource: 'text', action: 'popup', form: undefined, visible: true },
     { kind: 'role-button', name: 'Rozbalit', nameSource: 'text', action: 'toggle', form: undefined, visible: true },

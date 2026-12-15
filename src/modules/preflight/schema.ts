@@ -9,6 +9,7 @@ type Row = { label: string; block: number; depth: number; evidence: string; type
 // without exposing URL parameters or fragments. Invalid blocks have no displayable source.
 export function schema(blocks: string[]) {
   const counts = new Map<string, number>()
+  const roots: unknown[] = []
   const rows: Row[] = []
   const labels = new Map<string,string>()
   const definitions = new Map<string,Entity[]>()
@@ -16,6 +17,7 @@ export function schema(blocks: string[]) {
   blocks.forEach((source, block) => {
     let root: unknown
     try { root = JSON.parse(source) } catch { invalid++; return }
+    roots[block] = root
     const stack = [{ node: root, depth: 0, relation: '' }]
     while (stack.length) {
       const { node, depth, relation } = stack.pop()!
@@ -75,7 +77,7 @@ export function schema(blocks: string[]) {
     }
     return false
   })
-  return { counts, rows, invalid, untyped, missing, resolve,
+  return { roots, counts, rows, invalid, untyped, missing, resolve,
     repeated: repeated.map(([id]) => labels.get(id)), conflicts: conflicts.map(([id]) => labels.get(id)) }
 }
 export type Schema = ReturnType<typeof schema>

@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { OfferCard, PageMetadata } from '../../core/bridge/bridge'
 import { periodText, periods } from './periods'
-import { scalar, safe, schema, type Schema } from './schema'
+import { domPrices } from './variants'
+import { list, scalar, safe, schema, type Schema } from './schema'
 import { priceRows } from './prices'
 import type { Profile } from './rules'
 
@@ -32,37 +33,51 @@ export function InspectorOffers({ data, complete }: { data: Data; complete: bool
   return <Offers data={data} timing={timing} />
 }
 
-// Labels only select the presentation. They never establish a price match or a missing condition.
-function dimensions(label: string) {
-  const text = label.normalize('NFKC').toLowerCase()
-  const bundle = /o2\s*spolu/.test(text.replace(/bez (?:balíčku )?o2\s*spolu/g, ''))
-  const single = /samostatn[ěýáé]|bez (?:balíčku|o2\s*spolu)/.test(text)
-  const promo = /akční|zvýhodněn|prvních \d+|první měsíc|sleva/.test(text)
-  const regular = /běžná|standardní|následná|od \d+\. měsíce/.test(text)
-  return {
-    role: promo === regular ? '' : promo ? 'Akční' : 'Běžná',
-    plan: single === bundle ? '' : bundle ? 'O2 Spolu' : 'Samostatně',
+type Axes = { role:string; plan:string }
+function variants(group: Group) {
+  const buckets = new Map<string, Axes & { prices:ReturnType<typeof domPrices>; rows:Row[] }>()
+  function bucket({ role,plan }: Axes) {
+    const key = plan + '/' + role
+    if (!buckets.has(key)) buckets.set(key,{ plan, role, prices:[], rows:[] })
+    return buckets.get(key)!
   }
+  for (const row of group.offers) bucket(row.variant).rows.push(row)
+  if (group.card) for (const p of domPrices(group.card)) bucket(p).prices.push(p)
+  const order = (v: Axes) => ['Samostatně','O2 Spolu',''].indexOf(v.plan) * 3 + ['Běžná','Akční',''].indexOf(v.role)
+  return [...buckets.values()].sort((a,b) => order(a) - order(b))
+}
+
+function Properties({ row }: { row?:Row }) {
+  const values = list(row?.owner?.additionalProperty).map(property =>
+    [property?.name, property?.value ?? property?.description, property?.unitText].map(scalar).map(safe).filter(Boolean).join(' ')).filter(Boolean)
+  if (!values.length) return null
+  return <details><summary className="cursor-pointer">Parametry JSON-LD · {values.length}</summary>
+    {values.map((text,i) => <p key={i}>{text}</p>)}
+  </details>
 }
 
 function declaration(row: Row) {
   const { entity, spec } = row
   return [entity.name, spec?.name, entity.description, spec?.description, entity.unitCode, spec?.unitCode,
-    entity.billingDuration, spec?.billingDuration].map(scalar).map(safe).filter(Boolean).join(' · ')
+    entity.billingDuration, spec?.billingDuration, entity.unitText, spec?.unitText, entity.eligibleRegion, entity.eligibleDuration,
+    entity.eligibleCustomerType, spec?.priceType, entity.priceType].map(scalar).map(safe).filter(Boolean).join(' · ')
 }
 
 function Declaration({ row, timing }: { row: Row; timing: Timing }) {
   const { entity, price, currency, compared, block, evidence } = row
   const period = timing.results.get(row), pricePeriod = timing.pricePeriods.get(row)
+  const minimum = entity.eligibleTransactionVolume as { price?:unknown; priceCurrency?:unknown } | undefined
   const amount = price || [entity.lowPrice, entity.highPrice].map(scalar).map(safe).filter(Boolean).join(' – ')
   return <div className="space-y-1 border-t border-border pt-2">
     <p>JSON-LD · <strong className="text-base">{amount || 'Cena nedoložena'} {currency || '· měna nedoložena'}</strong></p>
-    <p>{declaration(row) || 'Podmínky ceny nedoloženy'}</p>
+    <p className="text-xs">{declaration(row) || 'Podmínky ceny nedoloženy'}</p>
+    {minimum && <p>Podmínka objemu nákupu · {safe(scalar(minimum.price))} {safe(scalar(minimum.priceCurrency))}</p>}
     {pricePeriod && <p>Platnost ceny · {periodText(pricePeriod)}</p>}
-    <p>Platnost nabídky · {period ? periodText(period) : 'Neověřeno'}</p>
+    <p className="text-xs">Platnost nabídky · {period ? periodText(period) : 'Neověřeno'}</p>
     <p>{!compared ? 'Shoda cen · Neověřeno' : compared.same ? 'Shodná cena' : 'Rozpor v ceně'}</p>
     <details><summary className="cursor-pointer">Důkaz JSON-LD · blok {block + 1}</summary>
       <pre className="max-h-48 overflow-auto whitespace-pre-wrap rounded bg-muted p-2 text-xs">{evidence}</pre>
+      {row.spec && <p>Specifikace ceny · {declaration(row)} · {price} {currency}</p>}
     </details>
   </div>
 }
@@ -101,11 +116,9 @@ export function Offers({ data, timing }: { data: Data; timing: Timing }) {
   const [plan, setPlan] = useState('')
   const [all, expand] = useState(false)
   const groups = products(data.offerCards ?? [], timing.verified)
-  const labels = groups.flatMap(g => [...g.offers.map(declaration), ...(g.card?.prices.map(p => p.label) ?? [])]).map(dimensions)
-  const matches = (label: string) => {
-    const value = dimensions(label)
-    return (!role || role === value.role) && (!plan || plan === value.plan)
-  }
+  const buckets = groups.map(variants)
+  const labels = buckets.flat()
+  const matches = (v: Axes) => (!role || role === v.role) && (!plan || plan === v.plan)
   const filters = (axis: 'role' | 'plan', choices: string[], selected: string, select: (v: string) => void) => {
     const available = choices.filter(value => labels.some(v => v[axis] === value))
     if (!available.length) return null
@@ -124,13 +137,12 @@ export function Offers({ data, timing }: { data: Data; timing: Timing }) {
       {filters('role', ['Běžná', 'Akční'], role, setRole)}
       {filters('plan', ['Samostatně', 'O2 Spolu'], plan, setPlan)}
     </div>
-    {(plan || role) && <p className="text-xs">Výběr zahrnuje jen výslovně označené varianty. Ostatní uvidíte ve volbě Vše.</p>}
+    {(plan || role) && <p className="text-xs">Výběr zahrnuje jen doložené varianty. Ostatní uvidíte ve volbě Vše.</p>}
     <div className="overflow-x-auto overscroll-x-contain pb-2" role="region" aria-label="Porovnání tarifů" tabIndex={0}>
       <div className="grid items-start gap-3" style={{ gridTemplateColumns: 'repeat(' + Math.min(4, groups.length) + ', minmax(15rem, 1fr))' }}>
         {groups.slice(0, all ? groups.length : 4).map(({ card, title, offers },index) => {
           const period = card && timing.results.get(card)
-          const prices = card?.prices.filter(p => matches(p.label)) ?? []
-          const shown = offers.filter(r => matches(declaration(r)))
+          const shown = buckets[index].filter(matches)
           const ended = offers.filter(r => timing.results.get(r)?.validity.state === 'ended' || timing.pricePeriods.get(r)?.validity.state === 'ended')
           const conflicts = offers.filter(r => r.compared?.same === false)
           return <div key={index} data-tariff="" className="min-w-0 space-y-2 rounded-lg border border-border p-3">
@@ -139,13 +151,9 @@ export function Offers({ data, timing }: { data: Data; timing: Timing }) {
             {conflicts.length > 0 && <p className="font-medium text-destructive">Rozpor v ceně · {conflicts.length}</p>}
             {card ? <>
               <p>DOM · {card.visible ? 'viditelná karta' : 'skrytá karta'}</p>
+              {offers[0]?.proof && <p className="text-xs">Vazba · {offers[0].proof} · {card.title}</p>}
               {card.subtitle && <p>{card.subtitle}</p>}
-              {card.features.slice(0,3).map((f,i) => <p key={i}>{f.value || '?'} {f.label}{f.source === 'html' && ' · zdrojové HTML'}</p>)}
-              {prices.map((p,i) => <div className="rounded bg-muted p-2" key={i}>
-                <p className="text-xs">{p.label || 'Podmínky ceny nedoloženy'}{p.visible === false && ' · skrytá cena'}</p>
-                <strong className="text-lg">{p.current || 'Cena nedoložena'}</strong>
-                {p.old && <p>Přeškrtnutá cena · <s>{p.old}</s></p>}
-              </div>)}
+              {card.features.map((f,i) => <p key={i}>{f.value || '?'} {f.label}{f.source === 'html' && ' · zdrojové HTML'}</p>)}
               {card.priceNotes.map((note,i) => <p key={i}>{note}</p>)}
               <p>Platnost karty · {period ? periodText(period) : 'Neověřeno'}</p>
               <details><summary className="cursor-pointer">Důkaz z karty</summary>
@@ -153,8 +161,17 @@ export function Offers({ data, timing }: { data: Data; timing: Timing }) {
               </details>
             </> : <p className="text-xs text-muted-foreground">Vazba na kartu v DOM · Neověřeno</p>}
             {!offers.length && <p>Odpovídající nabídka JSON-LD nedoložena.</p>}
-            {!prices.length && !shown.length && <p>Vybraná varianta není doložena.</p>}
-            {shown.map((offer,i) => <Declaration key={i} row={offer} timing={timing} />)}
+            <Properties row={offers[0]} />
+            {!shown.length && <p>Vybraná varianta není doložena.</p>}
+            {shown.map(({ plan,role,prices,rows }) => <section key={plan + '/' + role} data-variant={plan + '/' + role}
+              className="space-y-2 border-t border-border pt-2">
+              <h4 className="font-semibold">{plan || 'Balíček neověřen'} · {role || 'Role neověřena'}</h4>
+              {prices.map((p,i) => <div className="rounded bg-muted p-2" key={i}>
+                <p>DOM · {p.struck ? <>přeškrtnutá <s>{p.text}</s></> : <strong className="text-base">{p.text || 'Cena nedoložena'}</strong>}</p>
+                <p className="text-xs">{p.label || 'Podmínky ceny nedoloženy'}{!p.visible && ' · skrytá cena'}</p>
+              </div>)}
+              {rows.map((row,i) => <Declaration key={i} row={row} timing={timing} />)}
+            </section>)}
           </div>
         })}
       </div>
