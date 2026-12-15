@@ -1608,8 +1608,44 @@ async function checkScreenshots() {
   await evaluate(app, 'window.renderPort.disconnect()')
   console.log('Verified complete scrollable Preflight renders, bottom pixels, cancellation, size limit and tab restoration.')
 
+  // A new document in a different tab has site access but no activeTab gesture.
+  // Exercise the first request from the actual UI, including a real switch away and back.
+  const cold = await newPage(responsiveOrigin + '/screenshot-fixture?cold=1')
+  await until(() => evaluate(cold, 'document.title === "Screenshot fixture"'),'first capture fixture')
+  await evaluate(cold, 'document.title="Preflight cold fixture"; scrollTo(0,55)')
+  const coldId = await settle(app, `chrome.tabs.query({title:'Preflight cold fixture'}).then(([t])=>t.id)`)
+  await call('Page.bringToFront',{},app)
+  await evaluate(app,`location.hash = '#/preflight?tab=${coldId}'`)
+  const start = 'section[aria-label=Preflight] header button'
+  await until(() => evaluate(app,`document.querySelector('${start}')?.disabled === false`),'first capture site access')
+  await evaluate(app,`document.querySelector('${start}').click()`)
+  await until(() => evaluate(app,`document.querySelector('#profile-responsive button')?.textContent.includes('Nasnímat')`),'fresh Preflight capture')
+  await evaluate(app,`document.querySelector('[data-settings] input[type=checkbox]').click()
+    document.querySelector('#profile-responsive button').click()`)
+  const notice = 'document.querySelector("[data-axo-screenshot-prompt]")'
+  await until(() => evaluate(cold,`${notice}?.textContent.includes('Potvrďte náhledy')`),'gesture instructions on the active source tab')
+  execFileSync('xdotool', ['search','--onlyvisible','--name','Preflight cold fixture','windowfocus'])
+  execFileSync('xdotool', ['key','alt+shift+s'])
+  const previews = '#profile-responsive [aria-label^="Posouvat stránku"] img'
+  await until(() => evaluate(app,`document.querySelectorAll('${previews}').length === 3`),'first gesture completes all Preflight widths')
+  assert.deepEqual(await evaluate(cold,`[!!${notice},scrollY]`),[false,55])
+  await evaluate(app,`window.firstPreview = document.querySelector('${previews}')
+    window.firstPreview.parentElement.scrollTop = 55`)
+  const otherTab = await settle(app,`chrome.tabs.getCurrent().then(tab =>
+    chrome.tabs.create({windowId:tab.windowId,active:true,url:'about:blank'})).then(tab=>tab.id)`)
+  await until(() => evaluate(app,'document.hidden'),'AXO is in the background')
+  await settle(app,`chrome.tabs.getCurrent().then(tab => chrome.tabs.update(tab.id,{active:true}))`)
+  await until(() => evaluate(app,'!document.hidden'),'AXO is visible again')
+  await settle(app,`chrome.tabs.remove(${otherTab})`)
+  assert(await evaluate(app,`window.firstPreview === document.querySelector('${previews}') &&
+    window.firstPreview.parentElement.scrollTop > 0 && document.querySelector('[data-settings] input[type=checkbox]').checked`),
+    'same Preflight report, UI and preview scroller survive tab switch')
+  console.log('Verified first Preflight capture with a fresh gesture, notice cleanup, original scroll and tab switch.')
   await settle(app,`chrome.permissions.remove({ origins:[${JSON.stringify(originPattern(responsiveOrigin))}] })`)
+  await until(() => evaluate(app,`!document.querySelector('${previews}') && !document.querySelector('#profile-offers')`),'revoking access removes the report and previews')
+  await call('Target.closeTarget', { targetId:(await call('Target.getTargetInfo', {}, cold)).targetInfo.targetId })
   await call('Target.closeTarget', { targetId:(await call('Target.getTargetInfo', {}, caller)).targetInfo.targetId })
+  await evaluate(app, `location.hash = '#/dashboard'`)
   console.log('Verified actual Viewport, Full Page, CSS and pointer Element, and Area PNG captures, clipboard, converter, cancellation, and manual URL cleanup.')
 }
 
@@ -2145,6 +2181,8 @@ async function run() {
   const count = (status) => evaluate(app, `document.querySelector('${panel} [data-count=${status}]')?.textContent ?? null`)
   const products = () => evaluate(app, `Array.from(document.querySelectorAll('${panel} article'), (card) => card.getAttribute('aria-label'))`)
   await until(async () => (await products()).length === 2, 'structured data product cards')
+  assert.equal(await evaluate(app,`document.querySelectorAll('${panel} [data-tariff]').length`),4,
+    'first four cards in shared Inspector comparison')
   assert.deepEqual(await products(), ['Oneplay Komfort', 'Oneplay tarif Extra Zábava s HBO Max'])
   assert.deepEqual([await count('match'), await count('mismatch'), await count('warning'), await count('unknown')], ['19', '4', '1', '0'])
   assert(await hasText('69 Televizních kanálů (animovaný čítač, hodnota ze zdrojového HTML)'))
@@ -2631,6 +2669,26 @@ async function checkPreflightRules(app) {
   assert.equal(more['Nenalezená kotva'],'Varování')
   assert.equal(more['Nenačtené obrázky'],'Varování')
   assert.equal(more.H1,'Chyba','global H1 cannot satisfy the main content check')
+  await evaluate(app,await bundle('scripts/preflight-offer-check.tsx','offerUI'))
+  assert.equal(await evaluate(app,'offerUI.concealed()'),'unknown')
+  await evaluate(app,'window.disposeOffers=offerUI.mount(); void 0')
+  const tariff = '#offers-test [data-tariff]'
+  const tariffTexts = () => evaluate(app,`[...document.querySelectorAll('${tariff}')].map(t=>t.textContent)`)
+  const selectPrice = name => evaluate(app,`[...document.querySelectorAll('#offers-test button')].find(b=>b.textContent===${JSON.stringify(name)}).click()`)
+  await until(async () => (await tariffTexts()).length === 4, 'one tariff per product')
+  assert.equal((await tariffTexts()).join('').match(/Důkaz JSON-LD/g)?.length,14)
+  assert(await evaluate(app,`document.querySelector('${tariff}').parentElement.style.gridTemplateColumns.startsWith('repeat(4,')`))
+  await selectPrice('Akční')
+  await selectPrice('O2 Spolu')
+  const selected = await tariffTexts()
+  assert(selected[0].includes('503 CZK') && !selected[0].includes('501 CZK') && selected[0].includes('Ukončená'))
+  assert(selected[2].includes('Vybraná varianta není doložena'))
+  await selectPrice('Samostatně')
+  assert((await tariffTexts())[0].includes('501 CZK'))
+  await selectPrice('Běžná')
+  assert((await tariffTexts())[0].includes('500 CZK'))
+  await evaluate(app,'window.disposeOffers()')
+  console.log('Verified four tariff columns, 14 offers, terms, missing combinations and hidden price isolation.')
   console.log('Verified Preflight profiles, purpose, configured rules, served HTML and incomplete evidence.')
 }
 
@@ -3284,6 +3342,16 @@ async function checkSiteAccessHeadless(app, extensionId) {
   const profile = (await reply('AXO_RESULT', 46)).result.data
   assert.deepEqual(profile.offerCards.map(c => [c.title,c.prices[0].current]),[['Tarif','200 Kč']])
   assert(!JSON.stringify(profile.offerCards).includes('PRIVATE'))
+  assert.equal(profile.diagnostics.offers.omitted,1)
+  await evaluate(profileSubject,`document.body.insertAdjacentHTML('beforeend',
+    '<div id="tariff-a123" itemscope itemtype="https://schema.org/Product"><div class="d3-tariff__title" itemprop="name">Public</div><div class="d3-tariff__price-block"><strong itemprop="price">200 Kč</strong></div>' +
+    '<form>PRIVATE<input type="hidden" value="PRIVATE"></form><script type="application/json">PRIVATE</script></div>')`)
+  post({ type:'AXO_METADATA', id:49, source:{ kind:'tab',tabId:profileTab } })
+  const mixed = (await reply('AXO_RESULT',49)).result.data
+  assert.deepEqual(mixed.offerCards.map(c => [c.title,c.prices[0].current]),[['Public','200 Kč'],['Tarif','200 Kč']])
+  assert(!JSON.stringify(mixed.offerCards).includes('PRIVATE'))
+  assert.equal(mixed.offerCards[0].partial,true)
+  assert.deepEqual(mixed.diagnostics.offers,{components:2,protected:2,omitted:1,microdata:1})
   assert.deepEqual(profile.controls.map(({ kind, name, nameSource, action, form, visible }) => ({ kind, name, nameSource, action, form, visible })), [
     { kind: 'button', name: 'Detail tarifu', nameSource: 'text', action: 'popup', form: undefined, visible: true },
     { kind: 'role-button', name: 'Rozbalit', nameSource: 'text', action: 'toggle', form: undefined, visible: true },

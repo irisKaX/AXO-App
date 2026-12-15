@@ -36,7 +36,13 @@ export async function screenshotPage(expectedUrl, command) {
     })
     help.textContent = 'Snímek AXO: ' + command.message
     root.append(help)
-    const remove = () => { help.remove(); if (state.axoPick === remove) delete state.axoPick }
+    const remove = () => {
+      clearTimeout(expiry)
+      help.remove()
+      if (state.axoPick === remove) delete state.axoPick
+    }
+    // A grant can disappear while Chrome awaits the user's toolbar gesture.
+    const expiry = window.setTimeout(remove, 120000)
     state.axoPick = remove
     return null
   }

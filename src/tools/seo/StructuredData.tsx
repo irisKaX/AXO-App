@@ -1,4 +1,5 @@
 import { useMemo, useState, type ReactNode } from 'react'
+import { InspectorOffers } from '../../modules/preflight/Offers'
 import type { OfferCard, PageMetadata } from '../../core/bridge/bridge'
 import {
   analyze, cleanText, plain, worst, type Check, type OfferView, type OtherEntity, type ProductView, type PropertyView, type Status,
@@ -281,7 +282,7 @@ function OtherCard({ other }: { other: OtherEntity }) {
   )
 }
 
-export function StructuredData({ data, stored = false }: { data: Pick<PageMetadata, 'structured' | 'offerCards' | 'url'>; stored?: boolean }) {
+export function StructuredData({ data, stored = false, complete = false }: { data: Pick<PageMetadata, 'structured' | 'offerCards' | 'url' | 'diagnostics'>; stored?: boolean; complete?: boolean }) {
   const report = useMemo(() => analyze(data.structured, data.offerCards, data.url), [data])
   const [onlyProblems, setOnlyProblems] = useState(false)
   const problems = report.counts.mismatch + report.counts.warning
@@ -290,7 +291,8 @@ export function StructuredData({ data, stored = false }: { data: Pick<PageMetada
       ...product.properties.flatMap(({ checks }) => checks)])))
     : report.products
 
-  if (!data.structured.length) return <p>Stránka neobsahuje žádná strukturovaná data JSON-LD.</p>
+  const overview = <InspectorOffers data={data} complete={complete} />
+  if (!data.structured.length) return <>{overview}<p>Stránka neobsahuje žádná strukturovaná data JSON-LD.</p></>
 
   return (
     <div className="space-y-4">
@@ -310,6 +312,7 @@ export function StructuredData({ data, stored = false }: { data: Pick<PageMetada
         </button>
       </div>
 
+      {!onlyProblems && overview}
       {!report.cardsAvailable && (
         <p className="text-sm text-muted-foreground">{stored
           ? 'Uložená evidence neobsahuje obsah produktových karet. Porovnání s kartami je dostupné při aktuální analýze.'

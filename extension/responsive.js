@@ -55,13 +55,19 @@ export function attachResponsive(port, getSource, temporaryTabs) {
     captureState.busy = true
     const controller = new AbortController()
     active = controller
+    let phase = 'Kontrola karty a přístupu'
+    /** @param {string} step */
+    function status(step) {
+      phase = step
+      send({ type:'AXO_RESPONSIVE_STATUS', id, message:step })
+    }
     let timedOut = false
     const deadline = setTimeout(() => { timedOut = true; cancel() }, 120000)
-    render(source.tabId, source.documentId, widths, controller, workspace, (payload) => send({ ...payload, id })).then(
+    render(source.tabId, source.documentId, widths, controller, workspace, (payload) => send({ ...payload, id }), status).then(
       () => send({ type: 'AXO_RESPONSIVE_DONE', id }),
       (failure) => send({ type: 'AXO_RESPONSIVE_ERROR', id,
-        error: failure instanceof Error && failure.name !== 'AbortError' ? failure.message :
-          timedOut ? 'Časový limit dvou minut vypršel. Náhledy nejsou úplné.' : 'Náhledy byly zrušeny.' }),
+        error: phase + ' · ' + (failure instanceof Error && failure.name !== 'AbortError' ? failure.message :
+          timedOut ? 'Vypršel limit dvou minut.' : 'Náhledy byly zrušeny.') }),
     ).finally(() => {
       clearTimeout(deadline)
       active = undefined
@@ -73,9 +79,10 @@ export function attachResponsive(port, getSource, temporaryTabs) {
 
 /**
  * @param {number} tabId @param {string} documentId @param {number[]} widths @param {AbortController} controller
+ * @param {(step:string) => void} status
  * @param {chrome.tabs.Tab | undefined} workspace @param {(message: object) => void} send
  */
-async function render(tabId, documentId, widths, controller, workspace, send) {
+async function render(tabId, documentId, widths, controller, workspace, send, status) {
   const { signal } = controller
   const tab = await chrome.tabs.get(tabId)
   if (tab.incognito || tab.status !== 'complete' || tab.pendingUrl || !/^https?:\/\//i.test(tab.url ?? '') || isHostedApp(tab.url ?? '')) {
@@ -95,7 +102,9 @@ async function render(tabId, documentId, widths, controller, workspace, send) {
   let moved = false
   /** @param {{tabId:number,windowId:number}} info */
   const onActivated = info => {
-    if (info.windowId === (popup ?? home.windowId) && info.tabId !== tabId) controller.abort()
+    if (info.windowId === (popup ?? home.windowId) && info.tabId !== tabId) {
+      controller.abort(new Error('Byla aktivována jiná karta. Při snímání ponechte cílovou kartu aktivní.'))
+    }
   }
   const abort = () => { throw signal.reason ?? new Error('Náhledy byly zrušeny.') }
   /** @param {number} id @param {{ url?: string }} change */
@@ -119,16 +128,23 @@ async function render(tabId, documentId, widths, controller, workspace, send) {
     if (!current.active || current.windowId !== windowId || current.pendingUrl || current.url !== expectedUrl ||
         current.status !== 'complete' || current.pinned || current.groupId !== -1 ||
         ('splitViewId' in current && current.splitViewId !== -1 && current.splitViewId !== undefined) ||
-        await accessLost(grant)) throw new Error('Vyžaduje se nezměněná aktivní karta bez připnutí, skupiny nebo rozděleného zobrazení.')
+        current.incognito) throw new Error('Vyžaduje se nezměněná aktivní karta bez připnutí, skupiny nebo rozděleného zobrazení.')
+    if (await accessLost(grant)) throw new Error('Během snímání byl odebrán přístup k webu.')
     check()
   }
   /** @param {Parameters<typeof screenshotPage>[1]} command */
-  async function page(command = { kind: 'inspect' }) {
+  async function inject(command) {
     const [result] = await chrome.scripting.executeScript({
       target: { tabId, documentIds: [documentId] }, func: screenshotPage, args: [expectedUrl, command],
     })
-    if (!result?.result || result.documentId !== documentId) throw new Error('Stránka se během náhledů změnila.')
+    if (result?.documentId !== documentId) throw new Error('Stránka se během náhledů změnila.')
     return result.result
+  }
+  /** @param {Parameters<typeof screenshotPage>[1]} command */
+  async function page(command = { kind: 'inspect' }) {
+    const value = await inject(command)
+    if (!value) throw new Error('Stránka se během náhledů změnila.')
+    return value
   }
   /** @type {{x:number,y:number} | undefined} */
   let original
@@ -143,6 +159,7 @@ async function render(tabId, documentId, widths, controller, workspace, send) {
     await chrome.windows.update(home.windowId, { focused: true })
     await verify(home.windowId)
     await page()
+    status('Ověření oprávnění ke snímání')
     await captureState.pace()
     await verify(home.windowId)
     chrome.tabs.onActivated.addListener(onActivated)
@@ -150,11 +167,21 @@ async function render(tabId, documentId, widths, controller, workspace, send) {
       await chrome.tabs.captureVisibleTab(home.windowId, { format: 'png' })
     } catch (failure) {
       if (!(failure instanceof Error) || !failure.message.includes('activeTab')) throw failure
-      send({ type: 'AXO_RESPONSIVE_STATUS', message: gesture })
-      await waitForGesture(tabId, signal)
+      // AXO itself is now in the background. Show the instruction on the
+      // authorized document, and remove it before measuring or capturing.
+      status(gesture)
+      const notice = inject({ kind:'prompt', message:gesture }).catch(() => undefined)
+      try {
+        await waitForGesture(tabId, signal)
+      } finally {
+        await notice
+        await inject({ kind:'cancel' })
+      }
+      await verify(home.windowId)
+      await page()
     }
     check()
-    send({ type: 'AXO_RESPONSIVE_STATUS', message: 'Vykreslování náhledů…' })
+    status('Přesun karty do okna náhledu')
     const height = Math.min(900, Math.max(600, (await chrome.windows.get(home.windowId)).height ?? 900))
     await verify(home.windowId)
     if ((await chrome.tabs.query({ windowId: home.windowId })).length < 2) throw new Error('Karta je v okně sama.')
@@ -170,6 +197,7 @@ async function render(tabId, documentId, widths, controller, workspace, send) {
     chrome.tabs.onActivated.addListener(onActivated)
     for (const requested of widths) {
       check()
+      status('Příprava šířky ' + requested + ' px')
       await chrome.windows.update(/** @type {number} */ (popup), { width: requested, height })
       await delay(250)
       // Window frames differ by system: correct the outer width once so the viewport gets the requested width.
@@ -198,7 +226,7 @@ async function render(tabId, documentId, widths, controller, workspace, send) {
       const capturedAt = Date.now()
       for (const [index, tile] of tiles.entries()) {
         const { x, y, clipWidth, clipHeight } = tile
-        send({ type:'AXO_RESPONSIVE_STATUS', message: innerWidth + ' px · část ' + (index + 1) + ' / ' + tiles.length })
+        status(innerWidth + ' px · část ' + (index + 1) + ' / ' + tiles.length)
         await verify(popup)
         await page({ kind:'scroll', x, y, hideFixed: index > 0, fallback: original })
         await delay(160)
