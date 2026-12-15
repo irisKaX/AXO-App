@@ -1,166 +1,57 @@
 /*
- * AXO design tokens – shadcn/ui preset b6o7yBN3Ro (ui.shadcn.com/create).
- * Decoded with shadcn 4.24.1: style maia, base color neutral, theme blue, font Geist,
- * heading font Montserrat, icons lucide, radius default, menu default/subtle, charts fuchsia.
- * Token names follow the preset; values are AXO's own Lens palette. Edit tokens here; components read them via Tailwind
- * utilities (bg-primary, text-muted-foreground, rounded-lg, font-heading …) or var(--…).
+ * AXO design tokens: the original minimalist black-and-white basic design.
+ * One neutral scale, black for primary actions and selection, white surfaces on a light grey canvas,
+ * system font. Colour appears only where it carries a state (error, success, warning).
+ * Components read the tokens through Tailwind utilities (bg-primary, text-muted-foreground, border-border …)
+ * or var(--…); no component defines its own colours.
  */
 
-/* Only the Latin and Latin Extended subsets (Czech) are bundled, no external font requests. */
-@font-face {
-  font-family: 'Geist Variable';
-  font-style: normal;
-  font-display: swap;
-  font-weight: 100 900;
-  src: url('../node_modules/@fontsource-variable/geist/files/geist-latin-ext-wght-normal.woff2') format('woff2-variations');
-  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
-}
-
-@font-face {
-  font-family: 'Geist Variable';
-  font-style: normal;
-  font-display: swap;
-  font-weight: 100 900;
-  src: url('../node_modules/@fontsource-variable/geist/files/geist-latin-wght-normal.woff2') format('woff2-variations');
-  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
-}
-
-@font-face {
-  font-family: 'Montserrat Variable';
-  font-style: normal;
-  font-display: swap;
-  font-weight: 100 900;
-  src: url('../node_modules/@fontsource-variable/montserrat/files/montserrat-latin-ext-wght-normal.woff2') format('woff2-variations');
-  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
-}
-
-@font-face {
-  font-family: 'Montserrat Variable';
-  font-style: normal;
-  font-display: swap;
-  font-weight: 100 900;
-  src: url('../node_modules/@fontsource-variable/montserrat/files/montserrat-latin-wght-normal.woff2') format('woff2-variations');
-  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
-}
-
 :root {
-  /*
-   * AXO "Lens" palette (Iris, 14 Dec 2026 redesign). Cool optical paper, deep ink, one violet signal
-   * for actions and one teal scan colour reserved for live reading of a page. Status colours carry
-   * meaning only (pass / warning / fail), never decoration.
-   */
-  --radius: 0.75rem;
-  --paper: #f2f3f8;
-  --ink: #161a33;
-  --ink-soft: #2a2f52;
-  /* Evolution of the earlier AXO brand violet (15 Dec 2026): the scale keeps tints and text shades in one hue. */
-  --signal: #7a00e6;
-  --signal-soft: #f2e5ff;
-  --brand-25: #fdfbff;
-  --brand-50: #faf5ff;
-  --brand-100: #f2e5ff;
-  --brand-200: #e7ccff;
-  --brand-300: #cfa3ff;
-  --brand-500: #a041ff;
-  --brand-600: #8c00ff;
-  --brand-700: #7400d6;
-  --brand-800: #5f00b0;
-  --scan: #00b8ad;
-  --scan-soft: #d9f6f3;
-  --ok: #12a150;
-  --ok-soft: #e3f6ea;
-  --warn: #c98a06;
-  --warn-soft: #fdf3d9;
-  --bad: #e03e44;
-  --bad-soft: #fde8e8;
+  --radius: 8px;
 
+  --canvas: #f7f7f7;
   --background: #ffffff;
-  --foreground: var(--ink);
+  --foreground: #171717;
   --card: #ffffff;
-  --card-foreground: var(--ink);
   --popover: #ffffff;
-  --popover-foreground: var(--ink);
-  --primary: var(--signal);
+  --primary: #171717;
   --primary-foreground: #ffffff;
-  --secondary: #e9ebf3;
-  --secondary-foreground: var(--ink);
-  --muted: #eef0f6;
-  --muted-foreground: #646a8a;
-  --accent: #eceef6;
-  --accent-foreground: var(--ink);
-  --destructive: var(--bad);
-  --border: #e1e4ee;
-  --input: #d6daea;
-  --ring: var(--signal);
-  --chart-1: oklch(0.833 0.145 321.434);
-  --chart-2: oklch(0.667 0.295 322.15);
-  --chart-3: oklch(0.591 0.293 322.896);
-  --chart-4: oklch(0.518 0.253 323.949);
-  --chart-5: oklch(0.452 0.211 324.591);
-  --sidebar: var(--paper);
-  --sidebar-foreground: var(--ink);
-  --sidebar-primary: var(--signal);
-  --sidebar-primary-foreground: #ffffff;
-  --sidebar-accent: var(--accent);
-  --sidebar-accent-foreground: var(--ink);
-  --sidebar-border: var(--border);
-  --sidebar-ring: var(--signal);
+  --muted: #f5f5f5;
+  --muted-foreground: #525252;
+  --subtle-foreground: #737373;
+  --accent: #e5e5e5;
+  --border: #dedede;
+  --input: #d4d4d4;
+  --ring: #171717;
 
-  /* Depth: ink-tinted, two layers, used by floating elements only. */
-  --lift-1: 0 1px 0 rgb(22 26 51 / 4%), 0 1px 3px rgb(22 26 51 / 6%);
-  --lift-2: 0 1px 0 rgb(22 26 51 / 4%), 0 12px 32px -14px rgb(22 26 51 / 28%);
-  --lift-3: 0 2px 0 rgb(22 26 51 / 4%), 0 24px 48px -20px rgb(22 26 51 / 40%);
-  /* Motion: one spring for things the person moves, one ease for state changes. */
-  --spring: cubic-bezier(0.34, 1.56, 0.64, 1);
-  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --destructive: #b91c1c;
+  --success: #15803d;
+  --warning: #f97316;
 
-  /* AXO additions: page canvas behind floating shell elements, and the bottom dock reserve. */
-  --canvas: var(--paper);
+  /* Bottom dock size and the space reserved for it at the end of every screen. */
   --dock-size: 44px;
   --dock-reserve: calc(var(--dock-size) + 28px);
 }
 
 @theme inline {
-  --font-sans: 'Geist Variable', system-ui, sans-serif;
-  --font-heading: 'Montserrat Variable', 'Geist Variable', system-ui, sans-serif;
+  --font-sans: system-ui, sans-serif;
+  --color-canvas: var(--canvas);
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
-  --color-card-foreground: var(--card-foreground);
   --color-popover: var(--popover);
-  --color-popover-foreground: var(--popover-foreground);
   --color-primary: var(--primary);
   --color-primary-foreground: var(--primary-foreground);
-  --color-secondary: var(--secondary);
-  --color-secondary-foreground: var(--secondary-foreground);
   --color-muted: var(--muted);
   --color-muted-foreground: var(--muted-foreground);
+  --color-subtle-foreground: var(--subtle-foreground);
   --color-accent: var(--accent);
-  --color-accent-foreground: var(--accent-foreground);
-  --color-destructive: var(--destructive);
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
-  --color-chart-1: var(--chart-1);
-  --color-chart-2: var(--chart-2);
-  --color-chart-3: var(--chart-3);
-  --color-chart-4: var(--chart-4);
-  --color-chart-5: var(--chart-5);
-  --color-sidebar: var(--sidebar);
-  --color-sidebar-foreground: var(--sidebar-foreground);
-  --color-sidebar-primary: var(--sidebar-primary);
-  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
-  --color-sidebar-accent: var(--sidebar-accent);
-  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
-  --color-sidebar-border: var(--sidebar-border);
-  --color-sidebar-ring: var(--sidebar-ring);
-  --color-canvas: var(--canvas);
-  --color-ink: var(--ink);
-  --color-signal: var(--signal);
-  --color-scan: var(--scan);
-  --color-ok: var(--ok);
-  --color-warn: var(--warn);
-  --color-bad: var(--bad);
+  --color-destructive: var(--destructive);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);

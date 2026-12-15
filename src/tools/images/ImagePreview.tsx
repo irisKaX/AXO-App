@@ -10,7 +10,7 @@ export function ImagePreview({ file, label, expandable }: { file: Blob; label: s
   }, [file])
 
   if (!url) return null
-  const preview = <img className="h-36 w-full rounded bg-neutral-100 object-contain" src={url} alt={label} loading="lazy" />
+  const preview = <img className="h-36 w-full rounded bg-muted object-contain" src={url} alt={label} loading="lazy" />
   return expandable ? <ImageLightbox src={url} label={label}>{preview}</ImageLightbox> : preview
 }
 

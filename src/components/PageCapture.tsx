@@ -22,14 +22,14 @@ export function PageCapture({ connection, access, selected, pendingPage, reading
   return (
     <>
       <div className="widget space-y-3">
-        <p role="status" className="bridge-state" data-state={connection.label}>AXO Data Bridge · {connection.label}
+        <p role="status">AXO Data Bridge · {connection.label}
           {'version' in connection && ` · v${connection.version}`}
         </p>
         {pendingPage && (missing.length
           ? <AccessNotice access={access} origins={missing}>Pro analýzu povolte přístup k webu</AccessNotice>
-          : <button className="axo-action" disabled={connection.label !== 'Connected'} onClick={pendingPage.analyze}>Analyzovat</button>)}
+          : <button className="ui-button" disabled={connection.label !== 'Connected'} onClick={pendingPage.analyze}>Analyzovat</button>)}
         {!selected && !pendingPage && <p>Use Choose URL to select an open tab or enter an address.</p>}
-        {reading && <p role="status" className="scan-inline">Reading page metadata…</p>}
+        {reading && <p role="status">Reading page metadata…</p>}
         {capture && 'error' in capture && <p role="alert">{capture.error}</p>}
         {capture && 'error' in capture && capture.access && (
           <AccessNotice access={access} origins={[capture.access]}>Ke čtení stránky potřebuje AXO přístup k webu</AccessNotice>

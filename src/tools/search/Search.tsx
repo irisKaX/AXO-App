@@ -11,8 +11,8 @@ import {
   savePages, scopeLabels, search, type Hit, type Scope, type SearchIndex, type SearchOptions, type SearchReport, type SearchState, type StoredPage,
 } from './siteSearch'
 
-const action = 'rounded border border-neutral-300 px-3 py-1.5 text-sm hover:bg-neutral-100 disabled:opacity-40 disabled:hover:bg-transparent'
-const field = 'min-w-0 rounded border border-neutral-300 bg-white px-2 py-1.5 text-sm'
+const action = 'ui-button'
+const field = 'ui-field min-w-0'
 const box = 'widget min-w-0 space-y-3'
 const pageSize = 50
 const defaultOptions: SearchOptions = {
@@ -34,8 +34,8 @@ function Snippets({ hits }: { hits: Hit[] }) {
     <ul className="space-y-1.5 text-sm">
       {hits.map((hit, index) => (
         <li key={index}>
-          <span className="mr-2 rounded bg-neutral-100 px-1.5 py-0.5 text-xs text-neutral-700">{hit.location}</span>
-          <span className="[overflow-wrap:anywhere]">{hit.before}<mark className="rounded-sm bg-neutral-900 px-0.5 text-white">{hit.match}</mark>{hit.after}</span>
+          <span className="mr-2 rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">{hit.location}</span>
+          <span className="[overflow-wrap:anywhere]">{hit.before}<mark className="rounded-sm bg-primary px-0.5 text-primary-foreground">{hit.match}</mark>{hit.after}</span>
         </li>
       ))}
     </ul>
@@ -276,15 +276,15 @@ export function Search({ hidden, port, connection, access, dashboardSearch, onIn
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <p role="status">AXO Data Bridge · {connection.label}{'version' in connection && ` · v${connection.version}`}
             {connection.label === 'Connected' && !bridgeSupports(connection) && ' · sběr vyžaduje verzi 0.5.0 nebo novější'}</p>
-          <p className="text-sm text-neutral-600">Poslední aktualizace dat: {formatTime(state.updatedAt)}
+          <p className="text-sm text-muted-foreground">Poslední aktualizace dat: {formatTime(state.updatedAt)}
             {fetchedTimes.length > 0 && ` · nejstarší stránka ${formatTime(Math.min(...fetchedTimes))}`}</p>
         </div>
         <dl className="flex flex-wrap gap-x-5 gap-y-1 text-sm" aria-label="Stav uložených dat">
-          <div><dt className="inline text-neutral-600">URL celkem </dt><dd className="inline font-semibold" data-pages="total">{pages.length}</dd></div>
-          <div><dt className="inline text-neutral-600">Načteno </dt><dd className="inline font-semibold" data-pages="ok">{counts.ok}</dd></div>
-          <div><dt className="inline text-neutral-600">Nedostupné </dt><dd className="inline font-semibold" data-pages="error">{counts.error}</dd></div>
-          <div><dt className="inline text-neutral-600">Zakázané nebo mimo web </dt><dd className="inline font-semibold" data-pages="blocked">{counts.blocked}</dd></div>
-          <div><dt className="inline text-neutral-600">Neprohledané </dt><dd className="inline font-semibold" data-pages="pending">{counts.pending}</dd></div>
+          <div><dt className="inline text-muted-foreground">URL celkem </dt><dd className="inline font-semibold" data-pages="total">{pages.length}</dd></div>
+          <div><dt className="inline text-muted-foreground">Načteno </dt><dd className="inline font-semibold" data-pages="ok">{counts.ok}</dd></div>
+          <div><dt className="inline text-muted-foreground">Nedostupné </dt><dd className="inline font-semibold" data-pages="error">{counts.error}</dd></div>
+          <div><dt className="inline text-muted-foreground">Zakázané nebo mimo web </dt><dd className="inline font-semibold" data-pages="blocked">{counts.blocked}</dd></div>
+          <div><dt className="inline text-muted-foreground">Neprohledané </dt><dd className="inline font-semibold" data-pages="pending">{counts.pending}</dd></div>
         </dl>
         <AccessNotice access={access} origins={blocked}>Sběr stránek potřebuje přístup k webu</AccessNotice>
         <div className="flex flex-wrap gap-2">
@@ -300,8 +300,8 @@ export function Search({ hidden, port, connection, access, dashboardSearch, onIn
           <div role="status" className="space-y-1 text-sm">
             <p>{progress.label}{progress.total ? ` · ${progress.done} / ${progress.total} · ${progress.ok} načteno · ${progress.failed} nedostupných` : ` · ${progress.done}`}</p>
             {progress.total > 0 && (
-              <div className="h-1.5 overflow-hidden rounded bg-neutral-200">
-                <div className="h-full bg-neutral-900" style={{ width: `${(progress.done / progress.total) * 100}%` }} />
+              <div className="h-1.5 overflow-hidden rounded bg-accent">
+                <div className="h-full bg-primary" style={{ width: `${(progress.done / progress.total) * 100}%` }} />
               </div>
             )}
           </div>
@@ -315,7 +315,7 @@ export function Search({ hidden, port, connection, access, dashboardSearch, onIn
             <button type="submit" className={action} disabled={!custom.trim()}>Přidat URL</button>
           </form>
         </details>
-        <p className="text-xs text-neutral-600">
+        <p className="text-xs text-muted-foreground">
           Obsah se čte ze zdrojového HTML anonymně, bez otevírání karet: nejvýše 2 souběžné požadavky, s odstupem a podle robots.txt.
           Přihlášené, objednávkové a neveřejné části se neprocházejí. HTML může obsahovat i obsah skrytý stylem (menu, záložky, okna)
           a neobsahuje obsah doplněný až skriptem.
@@ -328,7 +328,7 @@ export function Search({ hidden, port, connection, access, dashboardSearch, onIn
             placeholder="Hledaná fráze nebo slovo" onChange={(event) => setOption('query', event.target.value)} />
           <input className={`${field} w-56`} value={options.urlPart} aria-label="Část URL" placeholder="Část URL, např. /podpora/"
             onChange={(event) => setOption('urlPart', event.target.value)} />
-          <button type="submit" className={`${action} bg-neutral-900 text-white hover:bg-neutral-700`} disabled={!loaded || !options.query.trim() || !options.scopes.length}>Hledat</button>
+          <button type="submit" className="ui-button ui-button-primary" disabled={!loaded || !options.query.trim() || !options.scopes.length}>Hledat</button>
         </div>
         <div className="flex flex-wrap gap-x-5 gap-y-2 text-sm">
           <label className="flex items-center gap-1.5"><input type="checkbox" checked={options.wholeWord} onChange={(event) => setOption('wholeWord', event.target.checked)} />Celá slova</label>
@@ -336,7 +336,7 @@ export function Search({ hidden, port, connection, access, dashboardSearch, onIn
           <label className="flex items-center gap-1.5"><input type="checkbox" checked={options.diacritics} onChange={(event) => setOption('diacritics', event.target.checked)} />Rozlišovat diakritiku</label>
         </div>
         <fieldset className="flex flex-wrap gap-x-5 gap-y-2 text-sm">
-          <legend className="mb-1 text-xs text-neutral-600">Rozsah hledání</legend>
+          <legend className="mb-1 text-xs text-muted-foreground">Rozsah hledání</legend>
           {(Object.keys(scopeLabels) as Scope[]).map((scope) => (
             <label key={scope} className="flex items-center gap-1.5">
               <input type="checkbox" checked={options.scopes.includes(scope)} onChange={() => toggleScope(scope)} />{scopeLabels[scope]}
@@ -360,14 +360,14 @@ export function Search({ hidden, port, connection, access, dashboardSearch, onIn
               Prohledávají se jen uložené stránky, ne celý web.
             </p>
           )}
-          {!result.results.length && <p className="text-sm text-neutral-600">„{report.options.query}“ nebylo nalezeno.</p>}
-          <ol className="divide-y divide-neutral-200">
+          {!result.results.length && <p className="text-sm text-muted-foreground">„{report.options.query}“ nebylo nalezeno.</p>}
+          <ol className="divide-y divide-border">
             {result.results.slice(0, shown).map(({ page, count, hits }) => (
               <li key={page.url} className="space-y-2 py-3" data-result-url={page.url}>
                 <div className="flex flex-wrap items-start gap-x-3 gap-y-1">
                   <div className="min-w-0 flex-1">
                     <p className="font-medium">{page.title || 'Bez title'}</p>
-                    <a className="text-sm text-neutral-600 underline [overflow-wrap:anywhere] hover:text-neutral-950" href={page.url}
+                    <a className="text-sm text-muted-foreground underline [overflow-wrap:anywhere] hover:text-foreground" href={page.url}
                       target="_blank" rel="noopener noreferrer">{page.url}</a>
                   </div>
                   <span className="text-sm"><b>{count}</b> {count === 1 ? 'výskyt' : count < 5 ? 'výskyty' : 'výskytů'}</span>
@@ -376,12 +376,12 @@ export function Search({ hidden, port, connection, access, dashboardSearch, onIn
                 <Snippets hits={hits.slice(0, 5)} />
                 {hits.length > 5 && (
                   <details className="text-sm">
-                    <summary className="cursor-pointer text-xs text-neutral-600">Další úryvky ({hits.length - 5})</summary>
+                    <summary className="cursor-pointer text-xs text-muted-foreground">Další úryvky ({hits.length - 5})</summary>
                     <div className="mt-1.5"><Snippets hits={hits.slice(5)} /></div>
                   </details>
                 )}
-                {count > hits.length && <p className="text-xs text-neutral-600">Úryvky zobrazují prvních {hits.length} z {count} výskytů.</p>}
-                <p className="text-xs text-neutral-500">Zdroj: HTML · načteno {formatTime(page.fetchedAt)}</p>
+                {count > hits.length && <p className="text-xs text-muted-foreground">Úryvky zobrazují prvních {hits.length} z {count} výskytů.</p>}
+                <p className="text-xs text-muted-foreground">Zdroj: HTML · načteno {formatTime(page.fetchedAt)}</p>
               </li>
             ))}
           </ol>
@@ -397,7 +397,7 @@ export function Search({ hidden, port, connection, access, dashboardSearch, onIn
           <summary className="cursor-pointer text-sm">Nedostupné a vynechané stránky ({counts.error + counts.blocked})</summary>
           <ul className="max-h-80 space-y-1 overflow-auto text-xs">
             {pages.filter(({ status }) => status === 'error' || status === 'blocked').map((page) => (
-              <li key={page.url} className="[overflow-wrap:anywhere]"><span className="text-neutral-600">{page.error}</span> · {page.url}</li>
+              <li key={page.url} className="[overflow-wrap:anywhere]"><span className="text-muted-foreground">{page.error}</span> · {page.url}</li>
             ))}
           </ul>
         </details>

@@ -1,5 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ChangeEvent, type KeyboardEvent } from 'react'
-import { AlertTriangle, AtSign, Check, CheckCircle2, ClipboardCopy, Download, ImagePlus, Link2, MessageSquare, Pencil, Phone, RotateCcw, ScanLine, Type, X, type LucideIcon } from 'lucide-react'
+import { useMemo, useRef, useState, type ChangeEvent, type KeyboardEvent } from 'react'
 import type { WorkspaceImage } from '../../core/data/imageWorkspace'
 import { downloadImage, safeFilename } from '../../core/services/webp'
 import {
@@ -7,8 +6,8 @@ import {
   qrContrast, qrPayload, qrPreview, qrStyles, qrTypes, readQrLogo, renderQr, type QrStyle, type QrType,
 } from './qrGenerator'
 
-const field = 'qr-input'
-const button = 'qr-button'
+const field = 'ui-field w-full'
+const button = 'ui-button'
 const defaults = { foreground: '#171717', background: '#FFFFFF', transparent: false, margin: 4, trim: false,
   logoSize: 17, width: 1024, height: 1024, filename: 'axo-qr' }
 
@@ -20,15 +19,12 @@ const samples = qrStyles.map((style) => {
   }))
 })
 
-const typeIcons: Record<QrType, LucideIcon> = { URL: Link2, Text: Type, Telefon: Phone, SMS: MessageSquare, 'E-mail': AtSign }
-
-/** What the person is answering for each type; the field labels stay the same for assistive tech and tests. */
-const typePrompts: Record<QrType, [string, string]> = {
-  URL: ['Kam má QR kód vést?', 'Po naskenování se otevře tato adresa. Chybějící https:// AXO doplní.'],
-  Text: ['Jaký text má QR kód nést?', 'Telefon text po naskenování jen zobrazí, nic neotevře.'],
-  Telefon: ['Komu se má zavolat?', 'Telefon po naskenování nabídne vytočení čísla.'],
-  SMS: ['Komu poslat SMS?', 'Telefon připraví zprávu, odeslání zůstává na člověku.'],
-  'E-mail': ['Komu napsat e-mail?', 'Otevře se nový e-mail s vyplněným adresátem, předmětem a textem.'],
+const typeIcons: Record<QrType, string> = {
+  URL: 'M10 13a4 4 0 0 0 6 0l4-4a4 4 0 0 0-6-6l-2 2m2 6a4 4 0 0 0-6 0l-4 4a4 4 0 0 0 6 6l2-2',
+  Text: 'M5 6h14M5 12h14M5 18h8',
+  Telefon: 'M7 3H4a1 1 0 0 0-1 1c0 9.4 7.6 17 17 17a1 1 0 0 0 1-1v-3l-5-2-2 2a14 14 0 0 1-7-7l2-2-2-5Z',
+  SMS: 'M4 4h16a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H9l-5 4v-4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1Zm3 5h10M7 13h7',
+  'E-mail': 'M3 5h18v14H3zM3 6l9 7 9-7',
 }
 
 function ColorField({ label, value, onChange, disabled }: {
@@ -38,10 +34,10 @@ function ColorField({ label, value, onChange, disabled }: {
   disabled?: boolean
 }) {
   return (
-    <div className="qr-field">
-      <label htmlFor={label}>{label}</label>
-      <div className="qr-color">
-        <input type="color" aria-label={`Výběr barvy – ${label}`} className="qr-swatch"
+    <div className="space-y-1">
+      <label className="block text-sm" htmlFor={label}>{label}</label>
+      <div className="flex items-center gap-2">
+        <input type="color" aria-label={`Výběr barvy – ${label}`} className="size-9 shrink-0 cursor-pointer"
           value={isHex(value) ? value : '#000000'} disabled={disabled} onChange={(event) => onChange(event.target.value)} />
         <input id={label} className={field} value={value} maxLength={7} spellCheck={false} disabled={disabled}
           aria-invalid={!disabled && !isHex(value)} onChange={(event) => onChange(event.target.value)} />
@@ -65,12 +61,6 @@ export function Qr({ hidden, url, onEdit }: {
   const [ownLogo, setOwnLogo] = useState<string>()
   const [logoError, setLogoError] = useState('')
   const [status, setStatus] = useState('')
-  const [saved, setSaved] = useState<'png' | 'svg' | 'webp' | 'copy'>()
-  useEffect(() => {
-    if (!saved) return
-    const timer = setTimeout(() => setSaved(undefined), 1800)
-    return () => clearTimeout(timer)
-  }, [saved])
   const logoRequest = useRef(0)
   const fileInput = useRef<HTMLInputElement>(null)
   const typeTabs = useRef<Array<HTMLButtonElement | null>>([])
@@ -142,9 +132,9 @@ export function Qr({ hidden, url, onEdit }: {
   const encoded = useMemo(() => {
     try {
       const payload = qrPayload(type, value, subject, type === 'SMS' ? sms : message)
-      return payload ? { payload, matrix: encodeQr(payload, Boolean(logo)) } : {}
+      return payload ? { matrix: encodeQr(payload, Boolean(logo)) } : {}
     } catch (error) {
-      return { payload: undefined, error: error instanceof Error && error.message.startsWith('Zadejte')
+      return { error: error instanceof Error && error.message.startsWith('Zadejte')
         ? error.message : 'Obsah je příliš dlouhý pro jeden QR kód.' }
     }
   }, [type, value, subject, sms, message, logo])
@@ -168,18 +158,11 @@ export function Qr({ hidden, url, onEdit }: {
       'Pro tento kód zvolte větší výstupní rozměry.',
   ].filter(Boolean)
 
-  const contrast = colorsValid ? qrContrast(foreground, transparent ? '#FFFFFF' : background) : undefined
-  const bytes = encoded.payload ? new TextEncoder().encode(encoded.payload).length : 0
-  const TypeGlyph = typeIcons[type]
-  const [prompt, help] = typePrompts[type]
-  const saveIcon = (format: typeof saved) => saved === format ? <Check className="qr-done" aria-hidden="true" /> : null
-
   async function save(format: 'png' | 'svg' | 'webp') {
     if (!svg) return
     try {
       downloadImage(await exportQr(svg, format), `${safeFilename(filename.replace(/\.(png|svg|webp)$/i, ''))}.${format}`)
       setStatus(`Soubor ${format.toUpperCase()} je připravený ke stažení.`)
-      setSaved(format)
     } catch {
       setStatus(`Export ${format.toUpperCase()} se nezdařil.`)
     }
@@ -190,7 +173,6 @@ export function Qr({ hidden, url, onEdit }: {
     try {
       await navigator.clipboard.write([new ClipboardItem({ 'image/png': exportQr(svg, 'png') })])
       setStatus('QR kód byl zkopírován.')
-      setSaved('copy')
     } catch {
       setStatus('Kopírování se nezdařilo. QR kód můžete stáhnout jako PNG.')
     }
@@ -211,51 +193,47 @@ export function Qr({ hidden, url, onEdit }: {
   }
 
   return (
-    <section hidden={hidden} aria-label="QR generátor" className="qr-studio min-w-0 self-start">
-      <div className="qr-column">
-        <div className="widget qr-card qr-compose">
-          <div className="qr-types">
-            <p id="qr-type-label" className="qr-label">Typ QR kódu</p>
-            <div role="tablist" aria-labelledby="qr-type-label" className="qr-type-tabs">
-              {qrTypes.map((option, index) => {
-                const Glyph = typeIcons[option]
-                return <button key={option} type="button" ref={(element) => { typeTabs.current[index] = element }}
+    <section hidden={hidden} aria-label="QR generátor" className="min-w-0 self-start">
+      <div className="grid items-start gap-4 lg:grid-cols-2">
+        <div className="widget min-w-0 space-y-5">
+          <div className="space-y-1">
+            <p id="qr-type-label" className="text-sm">Typ QR kódu</p>
+            <div role="tablist" aria-labelledby="qr-type-label" className="grid grid-cols-5 gap-1">
+              {qrTypes.map((option, index) => (
+                <button key={option} type="button" ref={(element) => { typeTabs.current[index] = element }}
                   id={`qr-type-tab-${index}`} role="tab" aria-selected={type === option}
                   aria-controls={`qr-type-panel-${index}`} tabIndex={type === option ? 0 : -1}
-                  className="qr-type" onClick={() => chooseType(option)} onKeyDown={(event) => navigateTypes(event, index)}>
-                  <Glyph aria-hidden="true" strokeWidth={1.75} />
+                  className="grid min-w-0 cursor-pointer place-items-center content-center gap-1 rounded-lg border border-border py-2 text-xs font-medium whitespace-nowrap text-muted-foreground hover:bg-muted aria-selected:border-primary aria-selected:bg-accent aria-selected:text-foreground"
+                  onClick={() => chooseType(option)} onKeyDown={(event) => navigateTypes(event, index)}>
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                    strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d={typeIcons[option]} />
+                  </svg>
                   {option}
                 </button>
-              })}
+              ))}
             </div>
           </div>
           {qrTypes.map((option, index) => (
             <div key={option} id={`qr-type-panel-${index}`} role="tabpanel"
-              aria-labelledby={`qr-type-tab-${index}`} hidden={type !== option} className="qr-panel">
+              aria-labelledby={`qr-type-tab-${index}`} hidden={type !== option} className="space-y-3">
               {type === option && <>
-                <div className="qr-prompt">
-                  <h2>{prompt}</h2>
-                  <p>{help}</p>
-                </div>
-                <label className="qr-field">
+                <label className="block space-y-1 text-sm">
                   <span>{type === 'SMS' || type === 'Telefon' ? 'Telefonní číslo' : type === 'E-mail' ? 'E-mailová adresa' : type}</span>
                   {type === 'Text'
-                    ? <textarea rows={4} className={field} value={value} placeholder="Například instrukce, kód nebo krátký vzkaz" onChange={(event) => updateValue(event.target.value)} />
-                    : <span className="qr-input-icon"><TypeGlyph aria-hidden="true" strokeWidth={1.75} />
-                      <input className={field} type={type === 'E-mail' ? 'email' : type === 'URL' ? 'text' : 'tel'}
-                        placeholder={type === 'URL' ? 'www.example.cz/stranka' : type === 'E-mail' ? 'jmeno@example.cz' : '+420 123 456 789'}
-                        inputMode={type === 'URL' ? 'url' : undefined} value={value} onChange={(event) => updateValue(event.target.value)} /></span>}
+                    ? <textarea rows={4} className={field} value={value} onChange={(event) => updateValue(event.target.value)} />
+                    : <input className={field} type={type === 'E-mail' ? 'email' : type === 'URL' ? 'text' : 'tel'}
+                      inputMode={type === 'URL' ? 'url' : undefined} value={value} onChange={(event) => updateValue(event.target.value)} />}
                 </label>
-                {type === 'URL' && <button className={`${button} qr-use-url`} type="button" disabled={!url} onClick={() => updateValue(url)}
-                  title={url || 'V horní liště zatím není adresa'}><ScanLine aria-hidden="true" />Použít URL z lišty</button>}
+                {type === 'URL' && <button className={button} type="button" disabled={!url} onClick={() => updateValue(url)}>Použít URL z lišty</button>}
                 {type === 'E-mail' && (
-                  <label className="qr-field">
+                  <label className="block space-y-1 text-sm">
                     <span>Předmět (volitelné)</span>
                     <input className={field} value={subject} onChange={(event) => { setSubject(event.target.value); setStatus('') }} />
                   </label>
                 )}
                 {(type === 'SMS' || type === 'E-mail') && (
-                  <label className="qr-field">
+                  <label className="block space-y-1 text-sm">
                     <span>Zpráva (volitelné)</span>
                     <textarea className={field} rows={3} value={type === 'SMS' ? sms : message}
                       onChange={(event) => { (type === 'SMS' ? setSms : setMessage)(event.target.value); setStatus('') }} />
@@ -264,123 +242,95 @@ export function Qr({ hidden, url, onEdit }: {
               </>}
             </div>
           ))}
-          <div className="qr-payload" data-state={encoded.error ? 'error' : encoded.matrix ? 'ok' : 'empty'}>
-            <p className="qr-label">Obsah QR kódu</p>
-            <code>{encoded.payload ?? (encoded.error ? '—' : 'Zatím prázdný')}</code>
-            {encoded.matrix && <p className="qr-payload-meta">{Array.from(encoded.payload ?? '').length} znaků · {bytes} B · {encoded.matrix.size} × {encoded.matrix.size} modulů · korekce {logo ? 'H' : 'M'}</p>}
-            <p className="qr-validity" aria-live="polite">
-              {encoded.error ? <><AlertTriangle aria-hidden="true" />{encoded.error}</>
-                : encoded.matrix ? <><CheckCircle2 aria-hidden="true" />Obsah je platný. QR kód je připravený k exportu.</>
-                : null}
-            </p>
-          </div>
-        </div>
-
-        <div className="widget qr-card qr-look">
-          <h2 className="qr-card-title">Barvy a okraj</h2>
-          <div className="qr-colors">
+          <fieldset className="min-w-0">
+            <legend className="mb-1 text-sm">Vzhled</legend>
+            <div className="flex snap-x gap-2 overflow-x-auto px-1 pt-1 pb-3">
+              {qrStyles.map((preset, index) => (
+                <button key={preset} type="button" aria-pressed={preset === style} onClick={() => chooseStyle(preset)}
+                  className="w-24 shrink-0 snap-start rounded-lg border border-input p-2 text-xs hover:bg-muted aria-pressed:border-primary aria-pressed:bg-muted">
+                  <img className="mb-1 aspect-square w-full rounded-sm" src={samples[index]} alt="" />
+                  {preset}
+                </button>
+              ))}
+            </div>
+          </fieldset>
+          <div className="grid gap-3 sm:grid-cols-2">
             <ColorField label="Barva kódu" value={foreground} onChange={(value) => update('foreground', value)} />
             <ColorField label="Barva pozadí" value={background} disabled={transparent} onChange={(value) => update('background', value)} />
           </div>
-          <div className="qr-switches">
-            <label className="qr-check">
-              <input type="checkbox" checked={transparent} onChange={(event) => update('transparent', event.target.checked)} />
-              Průhledné pozadí
+          <label className="flex items-center gap-2 text-sm">
+            <input type="checkbox" checked={transparent} onChange={(event) => update('transparent', event.target.checked)} />
+            Průhledné pozadí
+          </label>
+          <div className="space-y-2 border-t border-border pt-4">
+            <label className="flex items-center justify-between gap-3 text-sm">
+              Okraj (moduly)
+              <input className={`${field} max-w-24`} type="number" min={0} max={24} step={1} disabled={trim}
+                value={Number.isNaN(margin) ? '' : margin} onChange={(event) => update('margin', event.target.valueAsNumber)} />
             </label>
-            <label className="qr-check">
+            <label className="flex items-center gap-2 text-sm">
               <input type="checkbox" checked={trim} onChange={(event) => update('trim', event.target.checked)} />
               Oříznout na ochranný okraj
             </label>
-            <label className="qr-field qr-inline">
-              Okraj (moduly)
-              <input className={`${field} qr-number`} type="number" min={0} max={24} step={1} disabled={trim}
-                value={Number.isNaN(margin) ? '' : margin} onChange={(event) => update('margin', event.target.valueAsNumber)} />
-            </label>
           </div>
-          <h2 className="qr-card-title">Logo uprostřed</h2>
-          <div className="qr-logo">
-            <label className="qr-field qr-file">
+          <div className="space-y-2 border-t border-border pt-4">
+            <label className="block space-y-1 text-sm">
               <span>Vlastní logo</span>
-              <span className="qr-drop"><ImagePlus aria-hidden="true" strokeWidth={1.75} />
-                <span>{ownLogo ? 'Vlastní logo je nahrané' : style === 'O2 Brand' ? 'Používá se logo O2. Vyberte jiné' : 'Vyberte obrázek do 10 MB'}</span>
-                <input ref={fileInput} type="file" accept="image/*" onChange={(event) => void uploadLogo(event)} /></span>
+              <input ref={fileInput} className={field} type="file" accept="image/*" onChange={(event) => void uploadLogo(event)} />
             </label>
-            {ownLogo && <button className={button} type="button" onClick={removeLogo}><X aria-hidden="true" />Odebrat vlastní logo</button>}
-            {logoError && <p role="alert" className="qr-error">{logoError}</p>}
+            {ownLogo && <button className={button} type="button" onClick={removeLogo}>Odebrat vlastní logo</button>}
+            {logoError && <p role="alert" className="text-sm">{logoError}</p>}
             {logo && (
-              <label className="qr-field">
+              <label className="block space-y-1 text-sm">
                 <span>Velikost loga ({logoSize} %)</span>
-                <input className="qr-range" type="range" min={5} max={32} value={logoSize}
+                <input className="block w-full accent-primary" type="range" min={5} max={32} value={logoSize}
                   onChange={(event) => update('logoSize', event.target.valueAsNumber)} />
               </label>
             )}
-            {logo && <p className="qr-note">S logem AXO kóduje s vyšší korekcí chyb (H), aby kód zůstal čitelný.</p>}
+            <button type="button" className={button} onClick={() => { setStyle('Klasický'); setSettings(defaults); removeLogo(); setStatus('') }}>
+              Obnovit výchozí nastavení
+            </button>
           </div>
-          <button type="button" className={`${button} qr-reset`} onClick={() => { setStyle('Klasický'); setSettings(defaults); removeLogo(); setStatus('') }}>
-            <RotateCcw aria-hidden="true" />Obnovit výchozí nastavení
-          </button>
         </div>
-      </div>
 
-      <div className="widget qr-card qr-stage">
-        <div className="qr-stage-head">
-          <h2>Živý náhled</h2>
-          <span className="qr-chip">Statický QR kód</span>
-        </div>
-        <div className="qr-stage-body">
-          <div className={`qr-canvas ${svg && transparent ? 'qr-transparent' : ''}`} data-ready={svg ? '' : undefined}>
-            {svg ? <img key={style} className="qr-image" src={qrPreview(svg)} alt="Vygenerovaný QR kód" />
-              : <div className="qr-ghost"><span aria-hidden="true" className="qr-ghost-code"><i /><i /><i /></span>
-                <p>{encoded.error || (!encoded.matrix ? 'Zadejte obsah QR kódu.' : 'Zkontrolujte barvy, okraje nebo rozměry.')}</p></div>}
+        <div className="widget min-w-0 space-y-4">
+          <h2 className="font-semibold">Náhled</h2>
+          <div className={`grid h-[min(60vw,23rem)] min-h-44 place-items-center overflow-hidden rounded-lg border border-border p-4 ${svg && transparent ? 'qr-transparent' : 'bg-muted'}`}>
+            {svg ? <img className="h-full min-h-0 w-full object-contain" src={qrPreview(svg)} alt="Vygenerovaný QR kód" />
+              : <p className="text-center text-sm text-muted-foreground">{encoded.error || (!encoded.matrix
+                ? 'Zadejte obsah QR kódu.' : 'Zkontrolujte barvy, okraje nebo rozměry.')}</p>}
           </div>
-          <fieldset className="qr-styles">
-            <legend className="qr-label">Styl</legend>
-            {qrStyles.map((preset, index) => (
-              <button key={preset} type="button" aria-pressed={preset === style} onClick={() => chooseStyle(preset)} className="qr-style">
-                <img src={samples[index]} alt="" />
-                {preset}
-              </button>
-            ))}
+          {warnings.length > 0 && <ul aria-live="polite" className="list-disc space-y-1 pl-5 text-sm text-muted-foreground">
+            {warnings.map((warning) => <li key={String(warning)}>{warning}</li>)}
+          </ul>}
+          <fieldset className="min-w-0">
+            <legend className="mb-1 text-sm">Výstupní rozměry (px)</legend>
+            <div className="grid grid-cols-2 gap-3">
+              {(['width', 'height'] as const).map((side) => (
+                <label key={side} className="block space-y-1 text-sm">
+                  <span>{side === 'width' ? 'Šířka' : 'Výška'}</span>
+                  <input className={field} type="number" min={128} max={4096} step={1}
+                    value={Number.isNaN(settings[side]) ? '' : settings[side]} onChange={(event) => update(side, event.target.valueAsNumber)} />
+                </label>
+              ))}
+            </div>
           </fieldset>
-        </div>
-        <p className="qr-facts">
-          <span>{dimensionsValid ? `${width} × ${height} px` : 'Neplatné rozměry'}</span>
-          {contrast !== undefined && <span className="qr-contrast" data-status={contrast >= 4.5 ? 'ok' : 'warn'}
-            title="Poměr jasu kódu a pozadí. Pro spolehlivé čtení alespoň 4,5 : 1.">Kontrast {contrast.toLocaleString('cs-CZ', { maximumFractionDigits: 1 })} : 1</span>}
-        </p>
-        {warnings.length > 0 && <ul aria-live="polite" className="qr-warnings">
-          {warnings.map((warning) => <li key={String(warning)}><AlertTriangle aria-hidden="true" />{warning}</li>)}
-        </ul>}
-        <fieldset className="qr-export">
-          <legend className="qr-label">Výstupní rozměry (px)</legend>
-          <div className="qr-export-grid">
-            {(['width', 'height'] as const).map((side) => (
-              <label key={side} className="qr-field">
-                <span>{side === 'width' ? 'Šířka' : 'Výška'}</span>
-                <input className={field} type="number" min={128} max={4096} step={1}
-                  value={Number.isNaN(settings[side]) ? '' : settings[side]} onChange={(event) => update(side, event.target.valueAsNumber)} />
-              </label>
-            ))}
-            <label className="qr-field qr-filename">
-              <span>Název souboru</span>
-              <input className={field} value={filename} onChange={(event) => update('filename', event.target.value)} />
-            </label>
-          </div>
-        </fieldset>
-        <div className="qr-actions">
-          <button type="button" className="axo-action qr-primary" disabled={!svg} onClick={() => void save('png')}>
-            {saveIcon('png') ?? <Download className="action-icon" aria-hidden="true" />}Stáhnout PNG</button>
-          <div className="qr-secondary">
-            {(['svg', 'webp'] as const).map((format) => (
+          <label className="block space-y-1 text-sm">
+            <span>Název souboru</span>
+            <input className={field} value={filename} onChange={(event) => update('filename', event.target.value)} />
+          </label>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" className={button} disabled={!svg} onClick={() => void copy()}>Kopírovat obrázek</button>
+            {(['png', 'svg', 'webp'] as const).map((format) => (
               <button key={format} type="button" className={button} disabled={!svg}
-                onClick={() => void save(format)}>{saveIcon(format) ?? <Download aria-hidden="true" />}Stáhnout {format.toUpperCase()}</button>
+                onClick={() => void save(format)}>Stáhnout {format.toUpperCase()}</button>
             ))}
-            <button type="button" className={button} disabled={!svg} onClick={() => void copy()}>{saveIcon('copy') ?? <ClipboardCopy aria-hidden="true" />}Kopírovat obrázek</button>
-            <button type="button" className={button} disabled={!svg} onClick={() => void openEditor()}><Pencil aria-hidden="true" />Otevřít v editoru</button>
           </div>
+          <div className="flex flex-wrap gap-2 border-t border-border pt-3">
+            <button type="button" className={button} disabled={!svg} onClick={() => void openEditor()}>Otevřít v editoru</button>
+          </div>
+          {status && <p role="status" className="text-sm">{status}</p>}
         </div>
-        {status && <p role="status" className="qr-status" data-error={/nezdařil|nepodařilo/.test(status) ? "" : undefined}>{status}</p>}
-        <p className="qr-note">Před použitím kód vyzkoušejte naskenovat telefonem.</p>
       </div>
     </section>
   )

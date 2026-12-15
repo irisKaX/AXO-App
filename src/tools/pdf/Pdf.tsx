@@ -78,8 +78,8 @@ export function PdfList({ source, targets, access }: { source: string; targets: 
         disabled={busy || !eligible.length} onChange={() => select(new Set(all ? [] : eligible))} />
         Vybrat všechny dostupné</label>
       <span>Vybráno {chosen.length} z {targets.length}</span>
-      {busy ? <button className="nav-item border" onClick={() => active.current?.abort()}>Zastavit</button> :
-        <button className="nav-item border disabled:opacity-40" disabled={!chosen.length} onClick={download}>
+      {busy ? <button className="ui-button" onClick={() => active.current?.abort()}>Zastavit</button> :
+        <button className="ui-button" disabled={!chosen.length} onClick={download}>
           {chosen.length > 1 ? 'Stáhnout ZIP' : 'Stáhnout PDF'}</button>}
     </div>
     <p className="text-sm">Bez přihlášení a přesměrování. Limit 32 MiB na dokument a 96 MiB na výběr.</p>

@@ -1,6 +1,4 @@
 import { useRef, useState, type PointerEvent } from 'react'
-import { Activity, Brain, Camera, FileImage, Gauge, Heading, Image, Link2, ListChecks, PencilLine, Pipette, QrCode,
-  Radar, ScanEye, Search, Share2, Sparkles, Tags, Braces, type LucideIcon } from 'lucide-react'
 import { linkTo, type AppPath } from '../../app/routes'
 import { XRayLauncher } from '../xray/XRayLauncher'
 import { nativeApp, type BrowserTab, type BridgeStatus } from '../../core/bridge/bridge'
@@ -10,7 +8,7 @@ import { GlobalSearch, Office, searchIndexSummary, toolWidgets } from './Dashboa
 import { Widget } from './Widget'
 import { WidgetToolButton } from './WidgetToolButton'
 
-type DashboardWidget = { title: string; path?: AppPath; action?: string; detail?: string; about?: string }
+type DashboardWidget = { title: string; path?: AppPath; action?: string; detail?: string }
 
 const catalog = {
   webBrain: { title: 'Web Brain', path: '/tools/search', action: 'Otevřít lokální index' },
@@ -18,8 +16,7 @@ const catalog = {
   radar: { title: 'Content Radar', detail: 'Kontrola problémů v obsahu' },
   impact: { title: 'Impact', detail: 'Dopady změn na webu' },
   intelligence: { title: 'SEO Intelligence', detail: 'Analýza výkonu ve vyhledávání' },
-  preflight: { title: 'Preflight', path: '/preflight', action: 'Otevřít předpublikační kontrolu',
-    about: 'Zkontroluje vybranou stránku před publikací: metadata, indexaci, nadpisy a vlastní pravidla.' },
+  preflight: { title: 'Preflight', path: '/preflight', action: 'Otevřít předpublikační kontrolu' },
   metadata: { title: 'Metadata', path: '/tools/seo/metadata' },
   og: { title: 'Open Graph', path: '/tools/seo/og' },
   headings: { title: 'Nadpisy', path: '/tools/seo/headings' },
@@ -30,34 +27,12 @@ const catalog = {
 } satisfies Record<string, DashboardWidget>
 
 type ToolId = keyof typeof catalog
-
-// Each module keeps one icon and one colour wherever it appears on the Dashboard.
-const looks: Record<ToolId, { icon: LucideIcon; tone: string }> = {
-  webBrain: { icon: Brain, tone: '#5b3df5' },
-  xray: { icon: ScanEye, tone: '#00a39a' },
-  radar: { icon: Radar, tone: '#646a8a' },
-  impact: { icon: Activity, tone: '#646a8a' },
-  intelligence: { icon: Gauge, tone: '#646a8a' },
-  preflight: { icon: ListChecks, tone: '#e0602b' },
-  metadata: { icon: Tags, tone: '#5b3df5' },
-  og: { icon: Share2, tone: '#2f6fe4' },
-  headings: { icon: Heading, tone: '#5b3df5' },
-  links: { icon: Link2, tone: '#2f6fe4' },
-  jsonLd: { icon: Braces, tone: '#8a3ffc' },
-  webImages: { icon: Image, tone: '#00a39a' },
-  converter: { icon: FileImage, tone: '#00a39a' },
-  screenshot: { icon: Camera, tone: '#2f6fe4' },
-  editor: { icon: PencilLine, tone: '#e0602b' },
-  qr: { icon: QrCode, tone: '#161a33' },
-  search: { icon: Search, tone: '#5b3df5' },
-  color: { icon: Pipette, tone: '#d6336c' },
-}
 type Assignment = ToolId | null
 
 const positions = ['Widget 02', 'Widget 03', 'Widget 04', 'Widget 05', 'Widget 06', 'Widget 07']
 const defaultLayout: Assignment[] = ['webBrain', 'xray', 'radar', 'impact', 'intelligence', 'preflight']
 const storageKey = 'axo.dashboard.layout.v2'
-const iconButton = 'grid size-7 shrink-0 place-items-center rounded-full bg-card text-muted-foreground shadow-sm ring-1 ring-border transition hover:bg-ink hover:text-white'
+const iconButton = 'grid size-6 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground'
 
 function readLayout(): Assignment[] {
   const saved = readPreference(storageKey)
@@ -179,24 +154,24 @@ export function Dashboard({ selectedTab, connection, searchIndex, onSearch }: {
   }
 
   return (
-    <section className="dashboard" aria-label="Dashboard" data-editing={editing ? '' : undefined}
+    <section className="dashboard" aria-label="Dashboard"
       onPointerMove={moveDrag} onPointerUp={finishDrag} onPointerCancel={finishDrag} onLostPointerCapture={finishDrag}>
       <button type="button" className={`${iconButton} dashboard-edit-control absolute end-0`}
         aria-label={modeLabel} title={modeLabel} onClick={toggleEditing}>
         <Icon path={editing ? 'm5 12 4 4L19 6' : 'M4 20l5-1L20 8l-4-4L5 15zM13 7l4 4'} />
       </button>
       {editing && (
-        <button type="button" className={`${iconButton} dashboard-edit-control absolute end-9`}
+        <button type="button" className={`${iconButton} dashboard-edit-control absolute end-7`}
           aria-label="Obnovit výchozí rozložení" title="Obnovit výchozí rozložení"
           onClick={() => { setLayout(defaultLayout); setMoving(null); setDrag(undefined) }}>
           <Icon path="M4 11a8 8 0 1 1 2 6M4 5v6h6" />
         </button>
       )}
-      {saveError && <p role="alert" className="dashboard-edit-control absolute end-18 rounded-full bg-bad/10 px-3 py-1 text-xs text-bad">
+      {saveError && <p role="alert" className="dashboard-edit-control absolute end-14 bg-muted text-xs">
         Rozložení se nepodařilo uložit.
       </p>}
       <div className="dashboard-top">
-        <Office connection={connection} page={selectedTab} />
+        <Office connection={connection} />
         <GlobalSearch onSearch={onSearch} />
       </div>
       <div className="widget-grid">
@@ -207,28 +182,18 @@ export function Dashboard({ selectedTab, connection, searchIndex, onSearch }: {
             ? <WidgetToolButton href={linkTo(tool.path)}
                 label={tool.action ?? `Otevřít ${tool.title}`} />
             : undefined
-          const dormant = Boolean(tool?.detail) && (id !== 'xray' || !nativeApp)
           return (
             <Widget key={position} title={tool?.title ?? 'Prázdná pozice'} action={action}
-              icon={id ? looks[id].icon : Sparkles} tone={id ? looks[id].tone : undefined}
-              data-state={!id ? 'empty' : dormant ? 'dormant' : 'ready'}
               data-position={position}
               data-move-source={moving === index || drag?.from === index ? '' : undefined}
               data-drop-target={drag?.over === index && drag.from !== index ? '' : undefined}>
               {id === 'webBrain' && (
                 <div className="dashboard-detail space-y-1">
                   <p aria-live="polite">{searchIndexSummary(searchIndex)}</p>
-                  {searchIndex.status === 'available' && searchIndex.total > 0 && (
-                    <span className="index-meter" aria-hidden="true">
-                      <span style={{ inlineSize: `${Math.round(searchIndex.indexed / searchIndex.total * 100)}%` }} />
-                    </span>
-                  )}
                   <p>Rozšířený index je v přípravě.</p>
                 </div>
               )}
-              {id === 'xray' && nativeApp && <p className="dashboard-detail widget-about">Zvýrazní a popíše prvky přímo na vybrané stránce.</p>}
               {id === 'xray' && nativeApp && <XRayLauncher key={selectedTab?.id} tab={selectedTab} />}
-              {tool?.about && <p className="dashboard-detail widget-about">{tool.about}</p>}
               {tool?.detail && (id !== 'xray' || !nativeApp) && (
                 <div className="dashboard-detail space-y-1">
                   <p>{tool.detail}</p>
@@ -236,9 +201,9 @@ export function Dashboard({ selectedTab, connection, searchIndex, onSearch }: {
                 </div>
               )}
               {editing && (
-                <div className="absolute end-2 bottom-2 z-2 flex gap-1">
+                <div className="absolute end-1 bottom-1 flex gap-1">
                   <button type="button" aria-pressed={moving === index}
-                    className={`${iconButton} touch-none cursor-grab select-none active:cursor-grabbing aria-pressed:bg-signal aria-pressed:text-white`}
+                    className={`${iconButton} touch-none cursor-grab select-none active:cursor-grabbing aria-pressed:bg-accent`}
                     aria-label={`Přesunout ${position}`} title={`Přesunout ${position}`}
                     onClick={(event) => { if (!ignoreClick.current || event.detail === 0) selectMove(index) }}
                     onPointerDown={(event) => startDrag(event, index)}>
@@ -256,18 +221,17 @@ export function Dashboard({ selectedTab, connection, searchIndex, onSearch }: {
       </div>
       {editing && (
         <dialog ref={dialog} aria-labelledby="dashboard-catalog-title"
-          className="m-auto max-h-[85dvh] w-[min(24rem,calc(100%-2rem))] overflow-auto rounded-2xl border border-border bg-card p-5 text-sm shadow-xl">
-          <h2 id="dashboard-catalog-title" className="mb-3 text-lg font-extrabold tracking-tight">Změnit widget</h2>
+          className="m-auto max-h-[85dvh] w-[min(24rem,calc(100%-2rem))] overflow-auto rounded-lg border border-border bg-card p-4 text-sm backdrop:bg-black/25">
+          <h2 id="dashboard-catalog-title" className="mb-2 font-semibold">Změnit widget</h2>
           <div className="grid gap-1">
-            <button type="button" className="nav-item catalog-option"
+            <button type="button" className="nav-item justify-items-start aria-pressed:bg-accent"
               aria-pressed={catalogPosition !== null && layout[catalogPosition] === null} onClick={() => assign(null)}>
               Prázdná pozice
             </button>
             {Object.entries(catalog).map(([id, { title }]) => (
-              <button key={id} type="button" className="nav-item catalog-option"
+              <button key={id} type="button" className="nav-item justify-items-start aria-pressed:bg-accent"
                 aria-pressed={catalogPosition !== null && layout[catalogPosition] === id}
-                onClick={() => assign(id as ToolId)}>{(() => { const Glyph = looks[id as ToolId].icon
-                  return <Glyph size={16} strokeWidth={1.75} aria-hidden="true" style={{ color: looks[id as ToolId].tone }} /> })()}{title}</button>
+                onClick={() => assign(id as ToolId)}>{title}</button>
             ))}
           </div>
           <button type="button" className="nav-item mt-3" onClick={() => dialog.current?.close()}>Zrušit</button>

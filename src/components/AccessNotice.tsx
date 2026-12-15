@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { ACCESS_BATCH } from '../../extension/protocol.js'
 import type { SiteAccess } from '../core/bridge/siteAccess'
 
-const action = 'axo-action'
+const action = 'ui-button'
 
 /** Missing web access with a request for it; renders nothing when access is complete. */
 export function AccessNotice({ access, origins, children }: { access: SiteAccess; origins: string[]; children: string }) {
@@ -18,7 +18,7 @@ export function AccessNotice({ access, origins, children }: { access: SiteAccess
   }
 
   return (
-    <div className="access-notice space-y-2" data-access={key}>
+    <div className="space-y-2" data-access={key}>
       <p role="status">{children} {origins.map((origin) => new URL(origin).host).join(', ')}.</p>
       <div className="flex flex-wrap items-center gap-2">
         <button type="button" className={action} disabled={current === 'asking'} onClick={() => void ask()}>
