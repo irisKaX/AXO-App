@@ -1,5 +1,11 @@
 # AXO Changelog
 
+## 0.3 – 15. 12. 2026 (nativní rozšíření 0.6.6, Basic UI a PDF)
+- #68 – Černobílé rozhraní se systémovým písmem a sdílenými ovládacími prvky. Spodní lišta Quick Tools nabízí WebP, screenshot, úpravy obrázků, QR, kapátko a PDF. Hledání zůstává dostupné na Dashboardu.
+- #42 – PDF nástroj na analyzované stránce rozpoznává přímé a vložené dokumenty a odstraňuje duplicitní cíle. Na O2 pozná i PDF bez přípony podle označení v řádku tabulky. Po výběru lze stáhnout jeden dokument nebo ZIP a zobrazit chyby jednotlivých souborů.
+- Stahování probíhá bez přihlášení a přesměrování. Limit je 32 MiB na soubor a 96 MiB na výběr. Oprávnění rozšíření zůstala stejná.
+- [v0.6.6](https://github.com/irisKaX/AXO-App/releases/tag/v0.6.6) · [SHA-256 instalačního ZIPu](scripts/release-pins/v0.6.6.sha256) · [Licence ikon Lucide a Feather](docs/lucide-react-LICENSE.txt)
+
 ## 0.3 – 14. 12. 2026 (nativní rozšíření 0.6.5, druhý balík Polish & Fixes 2)
 - #46 – Analýzy stránky včetně obrázků jsou v Inspectoru. Samostatné nástroje jsou dostupné v Quick Tools.
 - #51 – Konvertor WebP nabízí bezztrátovou kompresi a nahrazení průhlednosti zvolenou barvou.

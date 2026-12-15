@@ -92,3 +92,5 @@ Nová rozhodnutí zapisovat s datem a odkazem na relevantní issue nebo PR. Hist
 ## 15. 12. 2026 – Návrat k minimalistickému černobílému designu
 
 Iris zrušila redesign Lens i následné vizuální experimenty (PR #72). AXO se vrací k původnímu minimalistickému černobílému vzhledu: systémové písmo, černá pro hlavní akce a výběr, bílé plochy na světle šedém podkladu, barva jen u stavů. Prezentační vrstva stojí na jedné sadě tokenů (`src/theme.css`) a sdílených třídách v jedné vrstvě komponent (`ui-button`, `ui-button-primary`, `ui-field`); komponenty nepoužívají vlastní barvy. Funkce, data, navigace, spodní dock a opravený nástroj PDF zůstávají. Žádný nový designový koncept.
+
+Iris [prakticky převzala Basic UI i nástroje včetně PDF](https://github.com/irisKaX/AXO-App/issues/68#issuecomment-7732918442) a [schválila vydání v0.6.6](https://github.com/irisKaX/AXO-App/pull/72#issuecomment-7732929308) pro [přesný SHA-256](scripts/release-pins/v0.6.6.sha256) po splnění kontrol. Souhlas zahrnuje integraci #72, pin, merge do main a publikaci. Další vývoj vyžaduje samostatné zadání.
