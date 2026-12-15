@@ -1,14 +1,29 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { liveQuery } from 'dexie'
 import { AccessNotice } from '../../components/AccessNotice'
 import type { PageCaptureProps } from '../../components/PageCapture'
 import { covers, missingOrigins } from '../../core/bridge/siteAccess'
-import { readPage, type PageEvidence } from '../../core/collector/collector'
+import { captureOccurrences, readPage, type PageEvidence } from '../../core/collector/collector'
 import { database, type StoredPage } from '../../core/data/database'
 import { pageAddress } from '../../core/data/identity'
-import { checkPage, indexedText, statuses, type Profile, type Purpose, type O2Rules } from './rules'
+import { checkPage, indexedText, type Profile, type Purpose, type O2Rules } from './rules'
 
-type Props = { page: PageCaptureProps; url: string; hasQuery?: boolean; tabId?: number; analyze: () => void }
+import { supports } from '../../core/bridge/capabilities'
+import { nativeApp, type BridgePort, type PageMetadata } from '../../core/bridge/bridge'
+import { useSocial } from './Preview'
+import { Metadata } from './Metadata'
+import { Images } from './Images'
+import { Offers } from './Offers'
+import { schema } from './schema'
+import { Structured } from './Structured'
+import { periods } from './periods'
+import { priceRows } from './prices'
+import { Responsive, renderFindings, useResponsive } from './Responsive'
+import { Outline } from './Outline'
+import { Actions } from './Actions'
+import { ProfileGrid } from './ProfileCard'
+
+type Props = { port?: BridgePort; page: PageCaptureProps; url: string; hasQuery?: boolean; tabId?: number; analyze: () => void }
 
 export function Preflight(props: Props) {
   const [profile, setProfile] = useState<Profile>('CMS Preview')
@@ -16,16 +31,16 @@ export function Preflight(props: Props) {
   const [enabled, enable] = useState(false)
   const [o2, configure] = useState({ avoid: '', required: '', urlPrefix: '' })
   const controls = (
-    <div className="widget flex flex-wrap items-center gap-4">
-      <label>Profil <select value={profile} onChange={e => setProfile(e.target.value as Profile)}><option>CMS Preview</option><option>Live Web</option></select></label>
-      {profile === 'Live Web' && <label>Účel stránky <select value={purpose} onChange={e => setPurpose(e.target.value as Purpose)}>
+    <div data-settings="" className="flex min-w-0 flex-wrap items-center gap-3">
+      <label>Profil <select className="ui-field max-w-full" value={profile} onChange={e => setProfile(e.target.value as Profile)}><option>CMS Preview</option><option>Live Web</option></select></label>
+      {profile === 'Live Web' && <label>Účel stránky <select className="ui-field max-w-full" value={purpose} onChange={e => setPurpose(e.target.value as Purpose)}>
         <option value="unknown">Neurčený</option><option value="indexed">Má být indexována</option><option value="private">Nemá být indexována</option></select></label>}
       <label><input type="checkbox" checked={enabled} onChange={e => enable(e.target.checked)} /> O2 Rules</label>
       {enabled && <fieldset className="grid w-full gap-2"><legend>Vlastní pravidla pro tuto kontrolu</legend>
         <p>Texty se hledají v title, description a nadpisech. U uloženého HTML se zahrne také indexovaný text ze stejného sběru. Každý výraz zadejte na samostatný řádek.</p>
-        <label>Nevhodné výrazy <textarea className="border" value={o2.avoid} onChange={e => configure({...o2, avoid:e.target.value})} /></label>
-        <label>Povinné texty <textarea className="border" value={o2.required} onChange={e => configure({...o2, required:e.target.value})} /></label>
-        <label>Očekávaný prefix URL <input className="border" value={o2.urlPrefix} onChange={e => configure({...o2, urlPrefix:e.target.value})} /></label>
+        <label>Nevhodné výrazy <textarea className="ui-field block w-full" value={o2.avoid} onChange={e => configure({...o2, avoid:e.target.value})} /></label>
+        <label>Povinné texty <textarea className="ui-field block w-full" value={o2.required} onChange={e => configure({...o2, required:e.target.value})} /></label>
+        <label>Očekávaný prefix URL <input className="ui-field block w-full" value={o2.urlPrefix} onChange={e => configure({...o2, urlPrefix:e.target.value})} /></label>
       </fieldset>}
     </div>
   )
@@ -33,10 +48,9 @@ export function Preflight(props: Props) {
     profile={profile} purpose={purpose} rules={enabled ? o2 : undefined} controls={controls} />
 }
 
-function Report({ page, url, hasQuery, tabId, analyze, controls, profile, purpose, rules }: Props & {
+function Report({ port, page, url, hasQuery, tabId, analyze, controls, profile, purpose, rules }: Props & {
   controls: ReactNode; profile: Profile; purpose: Purpose; rules?: O2Rules
 }) {
-  const [filter, setFilter] = useState('Vše')
   const [source, setSource] = useState('snapshot')
   const [stored, setStored] = useState<PageEvidence & { indexed?: StoredPage }>()
   const [storageError, setStorageError] = useState(false)
@@ -62,38 +76,75 @@ function Report({ page, url, hasQuery, tabId, analyze, controls, profile, purpos
   const data = live?.data ?? saved?.data
   const complete = live ? live.data.truncated === false : saved?.data?.reliability === 'complete'
   const at = live?.capturedAt ?? saved?.data?.collectedAt
-  const findings = data && allowed ? checkPage(data, complete, profile, purpose, rules, indexedText(saved?.data, stored?.indexed)) : []
+  const report = useMemo(() => schema(data?.structured ?? []), [data?.structured])
+  const prices = useMemo(() => priceRows(data?.offerCards,report,complete && !data?.diagnostics?.invalidJson), [data,report,complete])
+  const [tick, refreshClock] = useState(0)
+  const timing = useMemo(() => periods(data?.offerCards,prices,data?.url ?? '',profile,Date.now()),[prices,data,profile,tick])
+  useEffect(() => {
+    if (!Number.isFinite(timing.next)) return
+    const refresh = () => refreshClock(n => n+1)
+    const timer = window.setTimeout(refresh,Math.min(86400000,Math.max(1,timing.next - Date.now())))
+    document.addEventListener('visibilitychange',refresh)
+    return () => { window.clearTimeout(timer); document.removeEventListener('visibilitychange',refresh) }
+  },[timing])
   const requiredOrigins = missingOrigins(page.access, failure?.access ? [url, failure.access] : [url])
   const newer = live && records.some(r => r.method === 'rendered-dom' && r.attempt.at > live.capturedAt)
-  return <section aria-label="Preflight" className="space-y-4">
-    <header className="flex items-center gap-4"><h1 className="text-xl font-semibold">Preflight</h1>
-      <button className="ui-button" disabled={!allowed || page.reading}
+  const stale = newer || saved?.current === false
+  const responsive = useResponsive(port, allowed && !stale && nativeApp && tabId !== undefined && supports(page.connection,'responsive')
+    ? live?.imageCapture : undefined)
+  const social = useSocial(allowed ? data : undefined,page,!!live && !stale)
+  const findings = data && allowed ? checkPage(data, complete, profile, purpose, rules, indexedText(saved?.data, stored?.indexed), report, timing.verified)
+    .filter(f => f.title !== 'HTTP dostupnost odkazů').concat(timing.findings,renderFindings(responsive),social.findings) : []
+  const locate = (locator?: string) => !stale && nativeApp && tabId !== undefined && live && locator
+    ? { tabId, url: live.data.url, locator } : undefined
+  return <section aria-label="Preflight" className="min-w-0 space-y-4 text-sm [overflow-wrap:anywhere]">
+    <header className="flex flex-wrap items-center justify-between gap-3"><h1 className="text-xl font-semibold">Preflight</h1>
+      <button className="ui-button ui-button-primary" disabled={!allowed || page.reading || responsive.busy}
         onClick={() => { setSource('snapshot'); analyze() }}>{page.reading ? 'Probíhá kontrola…' : data ? 'Zkontrolovat znovu' : 'Spustit kontrolu'}</button></header>
     {address ? <p>{address}{hasQuery && ' · varianta URL'}{tabId !== undefined && ' · karta ' + tabId}</p> : <p>Vyberte webovou kartu nebo adresu v horní URL liště.</p>}
     {page.connection.label !== 'Connected' || !page.access.managed ? <p role="status">Vyžaduje AXO Data Bridge s přístupem na vyžádání · {page.connection.label}</p>
       : <AccessNotice access={page.access} origins={requiredOrigins}>Pro kontrolu povolte přístup k webu</AccessNotice>}
     {failure && <p role="alert">{failure.error}</p>}
-    {controls}
-    {allowed && <>
-      <label>Zdroj <select value={source} onChange={e => setSource(e.target.value)}>
+    <div className="widget flex flex-wrap items-center gap-3">
+      {controls}
+      {allowed && <label className="min-w-0">Zdroj <select className="ui-field max-w-full" value={source} disabled={responsive.busy} onChange={e => setSource(e.target.value)}>
         <option value="snapshot">Snímek z vybrané stránky · DOM</option>
-        {records.map(r => <option key={r.method} value={r.method}>Uložená evidence · {r.method === 'served-html' ? 'HTML' : 'DOM'}</option>)}</select></label>
+        {source !== 'snapshot' && !saved && <option value={source}>Evidence nedostupná</option>}
+        {records.map(r => <option key={r.method} value={r.method}>Uložená evidence · {r.method === 'served-html' ? 'HTML' : 'DOM'}</option>)}</select></label>}
+    </div>
+    {allowed && <>
       {storageError && <p role="alert">Uloženou evidenci nelze načíst.</p>}
-      {(!data || at === undefined) ? <p role="status">Pro tento zdroj chybí snímek. Spusťte kontrolu nebo vyberte uloženou evidenci.</p>
-        : <><p className="break-all">{data.url} · {new Date(at).toLocaleString()} · {complete ? 'úplný sběr' : 'částečný sběr'}
-        {(newer || saved?.current === false) && ' · po snímku proběhl další pokus o sběr'}</p>
-        <div className="flex flex-wrap gap-4" aria-label="Souhrn kontrol">{statuses.map(s => <span key={s}>{s} · {findings.filter(f => f.status === s).length}</span>)}</div>
-        <label>Výsledek <select value={filter} onChange={e => setFilter(e.target.value)}>{['Vše', ...statuses].map(s => <option key={s}>{s}</option>)}</select></label>
-        {filter !== 'Vše' && !findings.some(f => f.status === filter) && <p>Žádná kontrola s tímto výsledkem.</p>}
-        {[...new Set(findings.map(f => f.category))].map(group => {
-          const rows = findings.filter(f => f.category === group && (filter === 'Vše' || filter === f.status))
-          return rows.length > 0 && <details className="widget" key={group}><summary className="cursor-pointer font-semibold">{group} · {rows.length}</summary>
-            <ul className="space-y-3">{rows.map((f,i) => <li className="break-words" key={i}><strong>{f.title} · {f.status}</strong>
-              <p>{f.evidence}</p><p>{f.reason}</p><p>{f.advice}</p>
-              {f.section && <a className="underline" href={'#/inspector?' + new URLSearchParams({
-                ...(tabId === undefined ? {} : {tab:String(tabId)}), detail:f.section, ...(saved ? {source:saved.method} : {}),
-              })}>Page Inspector · {f.section}</a>}</li>)}</ul></details>
-        })}</>}
+      {page.reading ? <p role="status">Načítání snímku…</p> : (!data || at === undefined)
+        ? <p role="status">Pro tento zdroj chybí snímek. Spusťte kontrolu nebo vyberte uloženou evidenci.</p>
+        : <>
+          <p role="status">{data.url !== address && data.url + ' · '}{live ? 'Snímek DOM' : source === 'served-html' ? 'Uložené HTML' : 'Uložený DOM'}
+            {' · '}{new Date(at).toLocaleString('cs')} · {complete ? 'úplný sběr' : 'částečný sběr'}
+            {stale && <strong> · Zastaralá evidence, po snímku proběhl další pokus o sběr.</strong>}</p>
+          <ProfileGrid key={JSON.stringify([source,at,live?.imageCapture])} {...{ findings, source, tabId, at }}>
+            {{
+              offers: <Offers cards={data.offerCards} rows={timing.verified} periods={timing.results} pricePeriods={timing.pricePeriods} />,
+              Metadata: <Metadata data={data} complete={complete} evidence={live?.data.metaEvidence} />,
+              Social: social.content,
+              'Structured Data': <Structured blocks={data.structured} report={report} />,
+              Headings: <Outline headings={data.headings} live={locate(live?.data.headingLocator)}
+                complete={data.diagnostics?.incomplete ? !data.diagnostics.incomplete.includes('headings') : complete} />,
+              Images: saved?.data?.method === 'served-html' ? <p>Uložené HTML obsahuje jen výběr ALT textů. Jednotlivé obrázky získáte analýzou DOM.</p> :
+                <Images images={live?.data.images ?? storedImages(stored,saved)} live={!!live && !stale} access={page.access} />,
+              Links: <Actions data={data} live={locate(live?.data.linkLocator)} />,
+              responsive: <Responsive diagnostics={data.diagnostics} state={responsive} />,
+            }}
+          </ProfileGrid>
+        </>}
     </>}
   </section>
+}
+
+function storedImages(stored?: PageEvidence, saved?: PageEvidence['collections'][number]): PageMetadata['images'] {
+  if (!stored || !saved?.data) return []
+  if (saved.data.method === 'served-html') return []
+  const rows = captureOccurrences(stored, saved, saved.data)
+  if (!rows.occurrencesAvailable) return []
+  // An asset's most recent rendition may be from another capture.
+  const urls = new Map(stored.assets.filter(a => a.lastSeenAt === saved.data?.collectedAt).map(a => [a.id, a.url]))
+  return rows.occurrences.map(o => ({ ...o, url: urls.get(o.assetId) ?? '' }))
 }

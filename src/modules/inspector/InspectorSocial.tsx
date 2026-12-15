@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import type { PageCaptureProps } from '../../components/PageCapture'
 import { covers } from '../../core/bridge/siteAccess'
 import type { Collection } from '../../core/collector/collector'
@@ -22,7 +22,7 @@ export function InspectorSocial({ data, page }: { data: Pick<Collection, 'openGr
   </div>
 }
 
-function SocialPreview({ data, page }: { data: Pick<Collection, 'openGraph' | 'url'>; page: PageCaptureProps }) {
+export function SocialPreview({ data, page, preview }: { preview?: ReactNode; data: Pick<Collection, 'openGraph' | 'url'>; page: PageCaptureProps }) {
   const field = (name: string) => data.openGraph.find(p => p.name.toLowerCase() === 'og:' + name)?.content
   const image = field('image')
   const [failed, setFailed] = useState<string>()
@@ -33,9 +33,9 @@ function SocialPreview({ data, page }: { data: Pick<Collection, 'openGraph' | 'u
   const host = (address: string) => { try { return new URL(address).host } catch { return address } }
   return <figure className="min-w-0 space-y-1" aria-label="Náhled sdílení">
     <div className="overflow-hidden rounded border">
-      {shown ? <img loading="lazy" referrerPolicy="no-referrer" src={image} alt="" className="block w-full" onError={() => setFailed(image)} />
+      {preview ?? (shown ? <img loading="lazy" referrerPolicy="no-referrer" src={image} alt="" className="block w-full" onError={() => setFailed(image)} />
         : <p className="border-b p-3 text-sm">{!image ? 'og:image není uveden.' : !web ? 'og:image není platná webová adresa.'
-          : failed === image ? 'Obrázek og:image se nepodařilo načíst.' : 'Obrázek z ' + host(image) + ' nelze zobrazit bez přístupu k webu.'}</p>}
+          : failed === image ? 'Obrázek og:image se nepodařilo načíst.' : 'Obrázek z ' + host(image) + ' nelze zobrazit bez přístupu k webu.'}</p>)}
       <div className="space-y-1 p-3">
         <small>{host(field('url') || data.url)}</small>
         <p className="font-semibold">{field('title') || 'og:title chybí'}</p>

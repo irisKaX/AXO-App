@@ -1,16 +1,23 @@
 import { pageAddress } from '../../core/data/identity'
+import { robotsState } from '../../core/collector/profile'
+import { periods } from './periods'
+import { priceRows } from './prices'
+import { schema } from './schema'
+import { isO2, o2Title } from '../inspector/metadataRules'
 import type { Area } from '../../core/collector/diagnostics'
 import type { StoredPage } from '../../core/data/database'
+import type { PageMetadata } from '../../core/bridge/bridge'
 import type { Collection } from '../../core/collector/collector'
 
-export const statuses = ['Chyba', 'Varování', 'V pořádku', 'Neověřeno'] as const
+export const statuses = ['Chyba', 'Varování', 'V pořádku', 'Neověřeno', 'Nepoužije se'] as const
 type Status = typeof statuses[number]
 export type InspectorSection = 'Metadata' | 'Headings' | 'Structured Data' | 'Links' | 'Images' | 'Social'
-export type Finding = { category: string; title: string; status: Status; evidence: string; reason: string; advice: string; section?: InspectorSection }
+export type Finding = { category: string; title: string; status: Status; evidence: string; reason: string; advice: string; section?: InspectorSection | 'offers' | 'responsive' }
 export type Profile = 'CMS Preview' | 'Live Web'
 export type Purpose = 'unknown' | 'indexed' | 'private'
 export type O2Rules = { avoid: string; required: string; urlPrefix: string }
-type Evidence = Pick<Collection, 'url' | 'title' | 'description' | 'canonical' | 'robots' | 'headings' | 'structured' | 'openGraph' | 'diagnostics'>
+type Evidence = Pick<Collection, 'url' | 'title' | 'metaTitle' | 'linkDetails' | 'otherLinks' | 'description' | 'canonical' | 'robots' | 'headings' | 'structured' | 'openGraph' | 'diagnostics' | 'controls' | 'robotsHeader' | 'offerCards'> &
+  { images?: PageMetadata['images'] | number }
 
 // The HTML index and collection are written together. Never use a page's indexed prose for a DOM or variant report.
 export function indexedText(record?: Collection, page?: StoredPage) {
@@ -20,10 +27,11 @@ export function indexedText(record?: Collection, page?: StoredPage) {
   return [...page.sections.flatMap(s => [s.heading, s.text]), page.layout].join('\n')
 }
 
-export function checkPage(data: Evidence, complete: boolean, profile: Profile, purpose: Purpose, o2?: O2Rules, body?: string): Finding[] {
+export function checkPage(data: Evidence, complete: boolean, profile: Profile, purpose: Purpose, o2?: O2Rules, body?: string, report = schema(data.structured),
+  prices = periods(data.offerCards,priceRows(data.offerCards,report,complete && !data.diagnostics?.invalidJson),data.url,profile,Date.now()).verified): Finding[] {
   const findings: Finding[] = []
   let category = 'SEO'
-  let section: InspectorSection | undefined = 'Metadata'
+  let section: Finding['section'] = 'Metadata'
   const ok = 'V pořádku', unknown = 'Neověřeno', warn = 'Varování', error = 'Chyba'
   // Earlier snapshots have only collection-wide completeness.
   const covered = (area: Area) => data.diagnostics?.incomplete ? !data.diagnostics.incomplete.includes(area) : complete
@@ -40,6 +48,11 @@ export function checkPage(data: Evidence, complete: boolean, profile: Profile, p
   }
   field('title', 'Title', data.title, error, 'Titulek identifikuje stránku.', 'Zkontrolujte název stránky v CMS.')
   field('description', 'Description', data.description, warn, 'Popis může sloužit jako úryvek ve vyhledávání.', 'Uveďte výstižný popis obsahu.')
+  if (isO2(data.url)) {
+    const title = o2Title(data.metaTitle ?? '')
+    add('Meta Title O2', !covered('title') || title === 'unverified' || title === 'missing' ? unknown : title === 'ok' ? ok : warn,
+      data.metaTitle || 'Nedoloženo', 'Titulek webu O2 má mít jednotné označení.', 'Použijte O2 | na začátku a neopakujte O2 na konci.')
+  }
   const canonical = pageAddress(data.canonical)
   const crossOrigin = canonical && canonical.origin !== new URL(data.url).origin
   if (data.diagnostics?.canonicalInvalid || (data.canonical && !canonical)) add('Canonical', error, 'Neplatná webová adresa.', 'Canonical má označit webovou stránku.', 'Opravte adresu v šabloně.')
@@ -47,62 +60,100 @@ export function checkPage(data: Evidence, complete: boolean, profile: Profile, p
     'Starší snímek nerozlišuje chybějící a neplatnou deklaraci.', 'Deklaraci nelze určit.', 'Zopakujte kontrolu.')
   else if (crossOrigin && profile === 'Live Web') add('Canonical', warn, data.canonical, 'Canonical odkazuje na jiný web.', 'Potvrďte záměr konsolidace.')
   else field('canonical', 'Canonical', data.canonical, warn, 'Canonical určuje preferovanou adresu. V preview může mířit na produkci.', 'Ověřte preferovanou veřejnou URL.')
-  const directives = data.robots.filter(r => /^(robots|googlebot)$/i.test(r.name))
-  const blocked = directives.some(r => /(?:^|[\s,])(noindex|none)(?:$|[\s,])/i.test(r.content))
+  const directives = robotsState(data.robots,data.robotsHeader,covered('robots'))
+  const blocked = directives.index === 'noindex'
   let robots: Status = covered('robots') || blocked ? ok : unknown
   if (profile === 'Live Web') {
     if (purpose === 'unknown') robots = unknown
     else if (blocked && purpose === 'indexed') robots = error
     else if (!blocked && covered('robots') && purpose === 'private') robots = warn
   }
-  add('Robots', robots, directives.map(r => r.name + ' · ' + r.content).join(', ') || 'Žádná direktiva robots/googlebot ve snímku.',
-    'Kontrola porovnává meta direktivy s profilem a účelem stránky. HTTP hlavičky nejsou součástí důkazu.',
+  if (directives.conflicts.length && robots !== error) robots = warn
+  add('Robots', robots, [directives.index,directives.follow].join(' · '),
+    directives.conflicts.length ? 'Konfliktní direktivy pro ' + directives.conflicts.join(', ') + '. Přednost má omezení.' :
+      'Kontrola porovnává doložené direktivy s profilem a účelem stránky.',
     'Potvrďte účel stránky a odpovídající direktivy v CMS.')
 
   category = 'Nadpisy'; section = 'Headings'
-  const h1 = data.headings.filter(h => h.level === 1).length
-  add('H1', h1 > 1 ? warn : !covered('headings') ? unknown : h1 ? ok : error, 'Počet H1 · ' + h1,
+  const main = data.headings.filter(h => !h.global)
+  const titles = main.filter(h => h.level === 1)
+  const h1 = titles.length
+  add('H1', h1 > 1 ? warn : !covered('headings') || titles[0]?.textUnavailable ? unknown :
+    !h1 ? error : !titles[0].text.trim() ? warn : ok, 'Počet H1 v obsahu · ' + h1,
     'Hlavní nadpis pojmenovává obsah stránky.', 'Ověřte hlavní nadpis a účel případných dalších H1.')
-  count('headings', 'Hierarchie H1–H6', data.headings.filter((h,i) => i > 0 && h.level > data.headings[i-1].level + 1).length,
+  count('headings', 'Hierarchie H1–H6', main.filter((h,i) => i > 0 && h.level > main[i-1].level + 1).length,
     warn, 'Vzestup o více úrovní může narušit orientaci.', 'Projděte pořadí nadpisů v Inspectoru.')
-  const blank = data.headings.filter(h => !h.text.trim())
+  const hidden = main.filter(h => h.hidden && !h.srOnly)
+  if (hidden.length) add('Skryté nadpisy', unknown, hidden.length + ' · ' + hidden.slice(0,3).map(h => h.text).join(' · '),
+    'Skrytý nadpis může být součástí zavřeného panelu.', 'Ověřte jeho viditelnost ve správném stavu stránky.')
+  const blank = main.filter(h => !h.text.trim() && (h.level !== 1 || h1 > 1))
   const confirmed = blank.filter(h => !h.textUnavailable).length
   const unknownBlanks = blank.length > 0 && (!data.diagnostics?.incomplete || confirmed === 0)
   count('headings', 'Prázdné nadpisy', unknownBlanks ? undefined : confirmed,
     warn, 'Nadpis potřebuje čitelný název. Chráněný text Collector nečte.', 'Zkontrolujte text nadpisů.')
 
   category = 'Strukturovaná data'; section = 'Structured Data'
-  let invalid = data.diagnostics?.invalidJson ?? 0
-  let untyped = 0
-  const types = new Set<string>()
-  for (const block of data.structured) {
-    let json: unknown
-    try { json = JSON.parse(block) } catch { invalid++; continue }
-    const nodes: unknown[] = [json]
-    while (nodes.length) {
-      const node = nodes.pop()
-      if (Array.isArray(node)) { for (const item of node) nodes.push(item); continue }
-      if (!node || typeof node !== 'object') { untyped++; continue }
-      const obj = node as Record<string, unknown>
-      const names = [obj['@type']].flat().filter((t): t is string => typeof t === 'string' && !!t.trim())
-      for (const name of names) types.add(name)
-      if ('@graph' in obj) nodes.push(obj['@graph'])
-      else if (!names.length) untyped++
-    }
-  }
+  const invalid = (data.diagnostics?.invalidJson ?? 0) + report.invalid
+  const types = report.counts
+  const untyped = report.untyped
   if (data.diagnostics && covered('structured') && !invalid && !data.structured.length) {
     add('Syntaxe JSON-LD', unknown, 'Ve snímku není žádný blok JSON-LD.', 'Žádný blok k ověření syntaxe.', 'Ověřte, zda stránka potřebuje strukturovaná data.')
   } else count('structured', 'Syntaxe JSON-LD', invalid || (data.diagnostics && data.structured.length) ? invalid : undefined, error,
     'Neplatný JSON nelze zpracovat.', 'Opravte syntaxi označeného JSON-LD v šabloně.')
   add('Typy JSON-LD', untyped ? warn : types.size && covered('structured') ? ok : unknown,
-    [...types].join(', ') || 'Žádný doložený typ.', 'Kontrola čte @type včetně uzlů @graph. Požadované schéma závisí na obsahu.',
+    [...types.keys()].join(', ') || 'Žádný doložený typ.', 'Kontrola čte @type včetně uzlů @graph. Požadované schéma závisí na obsahu.',
     'Ověřte typ a povinné vlastnosti pro daný obsah.')
+
+  if (report.repeated.length) add('Opakované definice @id', warn, report.repeated.slice(0,8).join(', '),
+    report.conflicts.length ? 'Liší se název, cena nebo měna u ' + report.conflicts.slice(0,8).join(', ') + '.' : 'Stejnou entitu popisuje více uzlů.',
+    'Ověřte, zda se popisy doplňují a označují stejnou variantu.')
+  if (report.missing.length) add('Vlastnosti entit', warn,
+    report.missing.slice(0,4).map(r => 'Blok ' + (r.block+1) + ' · ' + r.label).join(' / '),
+    'Chybí doložený název produktu, cena s měnou, položky navigace nebo obsah FAQ.',
+    'Zkontrolujte vlastnosti vyznačených entit, včetně odkazů na další uzly.')
+
+  category = 'Ceny a platnost nabídek'; section = 'offers'
+  for (const { compared, product, price, currency, block } of prices) {
+    if (!compared) continue
+    add('Cena · ' + product, compared.same ? ok : error,
+      compared.terms + ' · karta ' + compared.web + ' · JSON-LD (blok ' + (block + 1) + ') ' + price + ' ' + currency,
+      'Cena má odpovídat údajům pro stejný produkt a podmínky.', 'Ověřte cenu podle ceníku a sjednoťte zdroje.')
+  }
+  if (!prices.length && !data.offerCards?.length) add('Ceny', complete && data.offerCards ? 'Nepoužije se' : unknown,
+    'Nabídky nejsou doložené.', 'Bez údajů nelze ověřit ceny.', 'Ověřte, zda stránka uvádí nabídku.')
+  else if (prices.some(r => !r.compared) || data.offerCards?.some(c => !c.prices.length || c.prices.some(p => !prices.some(r => r.card === c && r.compared?.terms === p.label)))) {
+    add('Nespárované ceny', unknown, 'Ne všechny ceny jsou jednoznačně porovnatelné.',
+      'Chybí jistá vazba na produkt, variantu nebo podmínky.', 'Porovnejte obě deklarace a doložte podmínky.')
+  }
 
   const d = data.diagnostics
   category = 'Odkazy'; section = 'Links'
   count('links', 'Prázdné cíle', d?.emptyLinks, warn, 'Prázdné href míří na stejnou stránku.', 'Ověřte zamýšlený cíl odkazu.')
   count('links', 'Neplatné cíle', d?.invalidLinks, error, 'Adresu nelze vyhodnotit vůči základní URL.', 'Opravte hodnotu href.')
   add('HTTP dostupnost odkazů', unknown, 'Collector neověřoval odpovědi cílů.', 'Zápis URL nedokládá dostupnost.', 'Vyzkoušejte cílový odkaz samostatně.')
+
+  const links = [...(data.linkDetails ?? []), ...(data.otherLinks ?? [])]
+  const placeholders = links.filter(l => l.url && l.emptyTarget)
+  if (placeholders.length) add('Zástupné kotvy', unknown, 'Počet · ' + placeholders.length,
+    'Samotná kotva # nedokládá navigaci ani skriptovanou akci.', 'Ověřte účel prvku.')
+  const targets = links.filter(l => l.missingFragment)
+  if (targets.length) add('Nenalezená kotva', warn, targets.length + ' · ' + targets.slice(0,3).map(l => l.display || l.anchor).join(' · '),
+    'Cíl kotvy není v zachyceném dokumentu.', 'Ověřte ID a případné dynamické načtení obsahu.')
+  const names = links.filter(l => l.missingName)
+  if (names.length) add('Odkazy bez doloženého názvu', warn, 'Počet · ' + names.length,
+    'Účel odkazu nemusí být přístupný čtečkám.', 'Ověřte text nebo přístupný název.')
+  const controls = data.controls
+  if (controls === undefined) add('Ovládací prvky', unknown, 'Snímek neobsahuje údaje o tlačítkách.',
+    'Bez nich nelze určit jejich funkci.', 'Spusťte kontrolu DOM.')
+  else if (!controls.length) add('Ovládací prvky', covered('links') ? 'Nepoužije se' : unknown, 'Žádná doložená tlačítka.',
+    'Odkazy se hodnotí samostatně.', 'Ověřte případný dynamický obsah.')
+  else {
+    const unnamed = controls.filter(c => c.nameSource !== 'withheld' && !c.name && !c.disabled && c.visible)
+    if (unnamed.length) add('Tlačítka bez doloženého názvu', warn, 'Počet · ' + unnamed.length,
+      'Účel tlačítka nemusí být zřejmý.', 'Ověřte přístupný název ovládacího prvku.')
+    add('Funkce tlačítek', unknown, 'Tlačítka · ' + controls.length,
+      'Role ani typ nedokládají úspěch akce.', 'Zkontrolujte zamýšlené chování v bezpečném testovacím prostředí.')
+  }
 
   category = 'Obrázky'; section = 'Images'
   count('images', 'Chybějící atribut ALT', d?.images?.missingAlt, warn, 'Čtečka nemá alternativu z atributu alt.', 'Doplňte popis nebo u dekorace prázdný alt.')
@@ -111,11 +162,25 @@ export function checkPage(data: Evidence, complete: boolean, profile: Profile, p
   count('images', 'Nedoložený zdroj', d?.images?.noSource, unknown, 'Lazy obrázek ještě nemusí mít vybraný zdroj.', 'Načtěte obrázky a zopakujte kontrolu.')
   count('images', 'Nedoložené rozměry', d?.images?.noSize, unknown, 'Zdrojové rozměry jsou dostupné až po načtení.', 'Ověřte načtení a přirozené rozměry.')
 
+  if (Array.isArray(data.images)) {
+    const failed = data.images.filter(i => i.failed)
+    if (failed.length) add('Nenačtené obrázky', warn, 'Počet · ' + failed.length, 'Načítání skončilo bez obrazu.',
+      'Ověřte zdroj přímo na stránce.')
+  }
+
   category = 'Social'; section = 'Social'
-  for (const key of ['og:title','og:description','og:image']) {
+  for (const key of ['og:title','og:description','og:image','og:url']) {
     const value = data.openGraph.find(p => p.name.toLowerCase() === key)?.content ?? ''
-    if (key === 'og:image' && value && !/^https?:\/\//i.test(value)) {
-      add(key, warn, 'Hodnota není absolutní webová URL.', 'Sdílecí robot potřebuje adresu obrázku.', 'Zadejte úplnou HTTPS adresu obrázku.')
+    if ((key === 'og:image' || key === 'og:url') && value && !pageAddress(value)) {
+      add(key, warn, 'Hodnota není absolutní webová URL.', 'Sdílecí robot potřebuje úplnou adresu.', 'Zadejte úplnou HTTPS adresu.')
+      continue
+    }
+    if (key !== 'og:image' && new Set(data.openGraph.filter(p => p.name.toLowerCase() === key).map(p => p.content)).size > 1) {
+      add(key, warn, 'Více různých hodnot.', 'Platformy mohou vybrat odlišný obsah.', 'Sjednoťte duplicitní deklarace.')
+      continue
+    }
+    if (key === 'og:url' && canonical && value && pageAddress(value)?.href !== pageAddress(data.canonical)?.href) {
+      add(key, warn, pageAddress(value)?.href + ' · ' + data.canonical, 'Adresa sdílení se liší od canonical.', 'Ověřte veřejnou adresu.')
       continue
     }
     field('social', key, value, warn,
@@ -125,9 +190,10 @@ export function checkPage(data: Evidence, complete: boolean, profile: Profile, p
   category = 'Přístupnost'; section = undefined
   if (d) field('lang', 'Jazyk dokumentu', d.lang, error, 'Čtečky používají jazyk dokumentu pro výslovnost.', 'Nastavte lang odpovídající obsahu.')
   else add('Jazyk dokumentu', unknown, 'Jazyk není součástí evidence.', 'Starší sběr jazyk neukládal.', 'Spusťte novou kontrolu.')
+  section = 'Links'
   add('Klávesnice a fokus', unknown, 'Interakce nebyly testovány.', 'Pořadí fokusu vyžaduje průchod stránkou.', 'Projděte interaktivní prvky klávesnicí.')
 
-  category = 'Mobilní zobrazení'
+  category = 'Mobilní zobrazení'; section = 'responsive'
   add('Viewport', !d || !covered('viewport') ? unknown : /width\s*=\s*device-width/i.test(d.viewport) ? ok : warn,
     d?.viewport || 'Deklarace nedoložena.', 'Šířka viewportu ovlivňuje mobilní rozložení.', 'Zkontrolujte width=device-width.')
   const layout = d?.layout
@@ -136,7 +202,7 @@ export function checkPage(data: Evidence, complete: boolean, profile: Profile, p
     'Mobilní kontrola hodnotí zachycený viewport do 767 CSS px.', 'Ověřte také rozložení na mobilním zařízení.')
 
   if (o2) {
-    category = 'O2 Rules'
+    category = 'O2 Rules'; section = 'Metadata'
     const corpus = [data.title, data.description, ...data.headings.map(h => h.text), body ?? ''].join('\n').toLocaleLowerCase('cs')
     const scope = body === undefined ? 'title, description a nadpisy' : 'title, description, nadpisy a indexovaný text HTML'
     const fullScope = body !== undefined && covered('title') && covered('description') && covered('headings') &&

@@ -2542,6 +2542,61 @@ async function checkPreflightRules(app) {
   assert.equal((await htmlReport('<link rel="canonical" href="mailto:test@example.test"><h1></h1><h3>Skok</h3>')).snapshot.Canonical[0], 'Chyba')
   assert.equal((await htmlReport('<title>T</title>')).snapshot.Canonical[0], 'Varování')
   assert.equal((await check('Live Web','indexed',true,{diagnostics:{ ...evidence.diagnostics,layout:{width:1280,content:1280} }}))['Vodorovný přesah'], 'Neověřeno')
+  const terms = 'Akční cena měsíčně · samostatně'
+  const card = { title:'Tarif A', subtitle:'', id:'tariff-a', visible:true, features:[], lines:[], priceNotes:[],
+    prices:[{ current:'249 Kč', old:'499 Kč', label:terms,visible:true }] }
+  const offer = { '@type':'Offer', '@id':'#offer', name:terms, price:'249', priceCurrency:'CZK' }
+  const pricing = (change = {}, cards = [card], complete = true, extra = []) => check('CMS Preview','unknown',complete,{
+    offerCards:cards, diagnostics:{...evidence.diagnostics,invalidJson:0},
+    structured:[JSON.stringify({ '@graph':[{ '@type':'Product', name:'Tarif A', offers:{ '@id':'#offer' } },{...offer,...change},...extra] })],
+  })
+  assert.equal((await pricing())['Cena · Tarif A'], 'V pořádku')
+  assert.equal((await pricing({price:'299'}))['Cena · Tarif A'], 'Chyba')
+  for (const result of [
+    await pricing({ price:'499', name:'Běžná cena měsíčně · samostatně' }),
+    await pricing({ priceCurrency:'EUR' }), await pricing({ name:'Akční cena ročně · samostatně' }),
+    await pricing({ price:'299' },[{ ...card, prices:[{...card.prices[0],visible:false}] }]),
+    await pricing({ price:'299', validThrough:'2027-01-02' }),
+    await pricing({ price:'299' },[{ ...card, visible:false }]), await pricing({},[card,card]),
+    await pricing({},[card],false), await pricing({},[card],true,[{ ...offer,price:'299' }]),
+    await pricing({ name:'Akční cena měsíčně · v balíčku' }), await pricing({ price:'299', eligibleRegion:'CZ' }),
+  ]) {
+    assert.equal(result['Cena · Tarif A'], undefined, 'uncertain pairing is neither match nor mismatch')
+    assert.equal(result['Nespárované ceny'], 'Neověřeno')
+  }
+  assert.equal((await pricing({},[card],true,[{...offer,price:'299'}]))['Opakované definice @id'],'Varování')
+  await evaluate(app,await bundle('src/modules/preflight/periods.ts','preflightPeriods'))
+  const period = (url, at, late = false) => evaluate(app,`(() => {
+    const card = {...${JSON.stringify(card)},priceNotes:['do 31. 12. 2026']}
+    const row = { card, entity:{validThrough:${late ? "'2027-01-01'" : "'2026-12-31'"}}, compared:{same:true},block:0,product:card.title }
+    const report = preflightPeriods.periods([card],[row],${JSON.stringify(url)},'CMS Preview',${at})
+    return [report.results.get(row).validity.state,report.next,report.findings.filter(f => f.title.startsWith('Rozpor')).length,!!report.verified[0].compared]
+  })()`)
+  for (const offerEnd of ['2099-12-31','']) {
+    assert.deepEqual(await evaluate(app,`(() => {
+      const row = { entity:{validThrough:${JSON.stringify(offerEnd)},priceValidUntil:'2020-01-01'},block:0 }
+      const result = preflightPeriods.periods([],[row],'https://www.o2.cz/','Live Web',Date.UTC(2026,11,31))
+      return [result.results.get(row)?.validity.state ?? null,result.pricePeriods.get(row).validity.state,
+        result.findings.some(f => f.title.startsWith('Platnost ceny') && f.status === 'Varování')]
+    })()`), [offerEnd ? 'active' : null,'ended',true], 'offer and price have independent validity')
+  }
+  const midnight = Date.UTC(2026,11,31,23)
+  assert.deepEqual(await period('https://www.o2.cz/',midnight-1),['active',midnight,0,true])
+  assert.deepEqual(await period('https://www.o2.cz/',midnight),['ended',null,0,true])
+  assert.deepEqual(await period('https://www.o2.cz/',midnight-1,true),['active',midnight,1,false])
+  assert.deepEqual(await period('https://other.test/',midnight-1),['unknown',null,0,false])
+  assert.equal((await check('Live Web','indexed',true,{robots:[],robotsHeader:'noindex'})).Robots,'Chyba')
+  assert.equal((await check('CMS Preview','unknown',true,{robots:[{name:'robots',content:'index'}],robotsHeader:'noindex'})).Robots,'Varování')
+  const more = await check('CMS Preview','unknown',true,{
+    controls:[{kind:'role-button', action:'unknown', name:'Otevřít', visible:true}],
+    images:[{alt:'Foto',url:'https://preview.test/img',failed:true}],
+    headings:[{level:1,text:'Menu',global:true},{level:2,text:'Obsah'}],
+    linkDetails:[{anchor:'Cíl',missingFragment:true,display:'https://preview.test/#unknown'}],
+  })
+  assert.equal(more['Funkce tlačítek'],'Neověřeno')
+  assert.equal(more['Nenalezená kotva'],'Varování')
+  assert.equal(more['Nenačtené obrázky'],'Varování')
+  assert.equal(more.H1,'Chyba','global H1 cannot satisfy the main content check')
   console.log('Verified Preflight profiles, purpose, configured rules, served HTML and incomplete evidence.')
 }
 
@@ -3815,9 +3870,16 @@ async function checkXray(app, panelView) {
   const recheck = () => evaluate(inspector, `document.querySelector('${module} header button').click()`)
   await until(async () => (await text()).includes('X-Ray fixture'), 'Preflight reuses the selected tab snapshot')
   assert(!await evaluate(inspector, `!!document.querySelector('${module} a[href*=xray]')`), 'no invented live binding')
-  const settings = () => evaluate(inspector, `(()=>{const form=document.querySelector('${module} .widget');
+  assert.equal(await evaluate(inspector, `document.querySelectorAll('${module} article > div > h2').length`), 8)
+  await evaluate(inspector, `[...document.querySelectorAll('${module} nav button')].find(b => b.textContent.startsWith('Obrázky')).click()`)
+  assert.equal(await evaluate(inspector, 'document.activeElement.id'), 'profile-Images', 'summary moves keyboard focus to the card')
+  const carousel = module + ' [aria-roledescription=karusel]'
+  await until(() => evaluate(inspector, `document.querySelector('${carousel}')?.textContent.includes('1 /')`), 'image carousel')
+  await evaluate(inspector, `document.querySelectorAll('${carousel} button')[1].click()`)
+  await until(() => evaluate(inspector, `document.querySelector('${carousel}').textContent.includes('2 /')`), 'second occurrence')
+  const settings = () => evaluate(inspector, `(()=>{const form=document.querySelector('${module} [data-settings]');
     return [...form.querySelectorAll('select, input, textarea')].map(e=>e.type==='checkbox'?e.checked:e.value)})()`)
-  const selectSetting = (index,value) => evaluate(inspector, `(()=>{const s=document.querySelectorAll('${module} .widget select')[${index}];
+  const selectSetting = (index,value) => evaluate(inspector, `(()=>{const s=document.querySelectorAll('${module} [data-settings] select')[${index}];
     s.value=${JSON.stringify(value)};s.dispatchEvent(new Event('change',{bubbles:true}))})()`)
   await selectSetting(0,'Live Web')
   await selectSetting(1,'indexed')
@@ -3850,6 +3912,11 @@ async function checkXray(app, panelView) {
   await until(() => evaluate(inspector,`document.querySelector('[aria-label="Page Inspector"] article h2')?.textContent==='Headings' && document.body.textContent.includes('Updated Preflight heading')`), 'finding opens matching Inspector detail')
   await evaluate(inspector, `document.querySelector('[aria-label="Page Inspector"] a[href*=preflight]').click()`)
   await until(async () => (await text()).includes('Fresh Preflight title'), 'Preflight reopened')
+  await evaluate(inspector, `location.hash = document.querySelector('${module} a[href*="detail=Headings"]').hash.replace(/at=\\d+/, 'at=1')`)
+  await until(() => evaluate(inspector, `document.body.innerText.includes('Původní snímek Preflightu') &&
+    !document.body.innerText.includes('Updated Preflight heading')`), 'a stale deep link never silently substitutes another capture')
+  await evaluate(inspector, `document.querySelector('[aria-label="Page Inspector"] a[href*=preflight]').click()`)
+  await until(async () => (await text()).includes('Fresh Preflight title'), 'back from stale Inspector link')
   await selectSetting(0,'Live Web')
   await evaluate(target, "history.pushState(null,'','?q=third')")
   await until(async () => (await text()).includes('chybí snímek') && !(await text()).includes('Fresh Preflight title'), 'same-path query navigation invalidates the report')
