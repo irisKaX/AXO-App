@@ -1,3 +1,6 @@
+import { priceRows, productTypes, basicLabels, type PriceRow } from '../../modules/preflight/prices'
+import { domPrices, productKey } from '../../modules/preflight/variants'
+import { schema } from '../../modules/preflight/schema'
 import type { OfferCard } from '../../core/bridge/bridge'
 import { defaultZone, offerValidity } from '../../core/collector/profile'
 
@@ -46,7 +49,6 @@ export type Report = {
   counts: Record<Status, number>
 }
 
-const productTypes = new Set(['Product', 'ProductGroup', 'ProductModel', 'IndividualProduct', 'Service', 'SomeProducts'])
 const rank: Record<Status, number> = { unknown: 0, match: 1, warning: 2, mismatch: 3 }
 
 export function worst(checks: Check[]): Status {
@@ -86,30 +88,8 @@ function normalize(value: string) {
   return cleanText(value).toLowerCase().replace(/₂/g, '2').replace(/[  ]/g, ' ')
 }
 
-/** Parses 399, "1 399", "1 399,00 Kč" or "1,399.00". */
-export function parsePrice(value: unknown): number | undefined {
-  let raw = normalize(plain(value)).replace(/kč|czk|,-|\s/g, '')
-  if (!/^\d[\d.,]*$/.test(raw)) return undefined
-  const decimals = raw.match(/[.,](\d{1,2})$/)
-  if (decimals) raw = raw.slice(0, -decimals[0].length)
-  const number = Number(raw.replace(/[.,]/g, '') + (decimals ? `.${decimals[1]}` : ''))
-  return Number.isFinite(number) ? number : undefined
-}
-
-function formatPrice(value: number) {
-  return `${value.toLocaleString('cs-CZ')} Kč`
-}
-
-const stopwords = new Set(['s', 'se', 'a', 'v', 've', 'na', 'do', 'pro', 'k', 'tarif', 'tarify', 'tarifu', 'balíček', 'dat'])
-function tokens(value: string) {
-  return new Set(normalize(value).replace(/\+/g, ' ').split(/[^\p{L}\p{N}]+/u).filter((token) => token && !stopwords.has(token)))
-}
-
-function containment(card: Set<string>, product: Set<string>) {
-  if (!card.size || !product.size) return 0
-  let shared = 0
-  for (const token of card) if (product.has(token)) shared++
-  return shared / card.size + shared / product.size / 10
+function formatPrice(value: number, currency = 'CZK') {
+  return value.toLocaleString('cs-CZ') + (currency === 'CZK' ? ' Kč' : '')
 }
 
 function pageAddress(value: string) {
@@ -186,50 +166,6 @@ function compareFacts(text: string, web: Map<string, Set<number>> | undefined, p
 
 // --- Offers -----------------------------------------------------------------------------------------------
 
-type Context = 'standalone' | 'spolu'
-const contextLabel: Record<Context, string> = { standalone: 'samostatně', spolu: 'O2 Spolu' }
-
-function offerContext(value: string): Context {
-  return /o2\s*spolu/.test(normalize(value)) ? 'spolu' : 'standalone'
-}
-
-/** A promotional or first-period price; the regular or later-period price is shown struck through on the card. */
-function isPromo(name: string) {
-  const text = normalize(name)
-  if (/od\s+\d+\.\s*měs/.test(text)) return false
-  return /akční|zvýhodněn|sleva|prvních\s+\d+|první\s+měsíc|zdarma|dárek/.test(text)
-}
-
-function offerTags(name: string, context: Context) {
-  const text = normalize(name)
-  const tags = [isPromo(name) ? (/akční/.test(text) ? 'Akční cena' : 'Zvýhodněná cena') : 'Běžná cena']
-  if (context === 'spolu') tags.push('O2 Spolu')
-  const period = text.match(/(na\s+)?prvních\s+\d+\s+měs\p{L}*|od\s+\d+\.\s*měs\p{L}*|na\s+první\s+měsíc|na\s+\d+\s+měs\p{L}*|na\s+měsíc/u)?.[0]
-  if (period) tags.push(period)
-  return tags
-}
-
-function flattenOffers(value: unknown, resolve: (value: unknown) => unknown): Entity[] {
-  return list(value).map(resolve).filter(isEntity).flatMap((offer) =>
-    types(offer).includes('AggregateOffer') && offer.offers ? flattenOffers(offer.offers, resolve) : [offer])
-}
-
-type VisiblePrice = { value: number; text: string; role: 'current' | 'old'; context: Context; label: string }
-
-function visiblePrices(card: OfferCard) {
-  if (!card.visible || card.partial) return []
-  return card.prices.flatMap(({ current, old, label, visible }) => {
-    if (visible === false) return []
-    const context = offerContext(label)
-    const result: VisiblePrice[] = []
-    const now = parsePrice(current)
-    const before = parsePrice(old)
-    if (now !== undefined) result.push({ value: now, text: current, role: 'current', context, label })
-    if (before !== undefined) result.push({ value: before, text: old, role: 'old', context, label })
-    return result
-  })
-}
-
 const availabilityValues = new Set(['InStock', 'OnlineOnly', 'InStoreOnly', 'LimitedAvailability', 'PreOrder', 'PreSale',
   'BackOrder', 'MadeToOrder', 'OutOfStock', 'SoldOut', 'Discontinued', 'Reserved'])
 
@@ -256,40 +192,36 @@ function checkValidity(label: string, fromValue: unknown, toValue: unknown, toda
   return undefined
 }
 
-function analyzeOffers(offers: Entity[], card: OfferCard | undefined, pageUrl: string, today: Date) {
+function analyzeOffers(rows: PriceRow[], card: OfferCard | undefined, pageUrl: string, today: Date) {
   const unavailable = !!card && (card.partial || !card.visible || card.prices.some(p => p.visible === false))
-  // Incomplete or concealed DOM evidence cannot establish a price discrepancy or match.
   if (unavailable) card = undefined
-  const prices = card ? visiblePrices(card) : []
-  const cardContexts = new Set(card?.prices.map(({ label }) => offerContext(label)))
-  const allPrices = offers.map((offer) => parsePrice(offer.price ?? (isEntity(offer.priceSpecification) ? offer.priceSpecification.price : undefined)))
+  const prices = card ? domPrices(card).filter(p => p.visible && p.money) : []
   const notes = card ? [...card.priceNotes, ...card.prices.map(({ label }) => label)].map(normalize) : []
 
-  const views = offers.map((offer, index): OfferView => {
-    const specification = list(offer.priceSpecification).find(isEntity)
-    const name = cleanText(plain(offer.name) || plain(offer.description))
-    const context = offerContext(`${name} ${plain(specification?.name)}`)
-    const price = allPrices[index]
-    const currency = plain(offer.priceCurrency ?? specification?.priceCurrency)
+  const views = rows.map((row): OfferView => {
+    const { entity:offer, spec:specification, value:price, currency, variant } = row
+    const name = cleanText(plain(specification?.name ?? offer.name) || plain(offer.description))
     const checks: Check[] = []
 
-    if (price === undefined) {
+    if (price === undefined && !row.aggregate) {
       checks.push({ label: 'Cena', status: 'mismatch', data: plain(offer.price) || 'chybí', note: 'Offer musí obsahovat číselnou cenu.' })
     }
-    if (!currency) checks.push({ label: 'Měna', status: 'mismatch', data: 'chybí', note: 'Chybí povinný údaj priceCurrency.' })
-    else if (card && prices.length) {
-      checks.push(currency.toUpperCase() === 'CZK'
-        ? { label: 'Měna', status: 'match', web: 'Kč', data: currency }
-        : { label: 'Měna', status: 'mismatch', web: 'Kč', data: currency })
+    if (!currency && !row.aggregate) checks.push({ label: 'Měna', status: 'mismatch', data: 'chybí', note: 'Chybí povinný údaj priceCurrency.' })
+    const candidates = prices.filter(p => variant.plan && p.plan === variant.plan &&
+      (p.role === variant.role || (!p.role && !p.struck && p.money?.value === price)))
+    const entry = candidates.length === 1 ? candidates[0] : undefined
+    if (currency && entry?.money) {
+      checks.push({ label:'Měna', status:currency === entry.money.currency ? 'match' : 'mismatch',
+        web:entry.money.currency, data:currency })
     }
 
     const referenced = normalize(name).match(/sleva z (?:běžné )?ceny(?: o2 spolu)? ([\d\s]+)\s*kč/)?.[1]
     if (referenced) {
       const amount = Number(referenced.replace(/\s/g, ''))
-      checks.push(allPrices.includes(amount)
-        ? { label: 'Cena uvedená v názvu nabídky', status: 'match', data: formatPrice(amount), note: 'Odpovídá jiné nabídce produktu.' }
-        : { label: 'Cena uvedená v názvu nabídky', status: 'warning', data: formatPrice(amount),
-          note: `Název odkazuje na cenu, kterou žádná nabídka produktu nemá (${allPrices.filter((value) => value !== undefined).map((value) => formatPrice(value!)).join(', ')}).` })
+      const related = rows.some(r => r !== row && r.variant.plan === variant.plan && variant.plan &&
+        r.variant.role === 'Běžná' && r.currency === 'CZK' && r.value === amount && r.variant.period === variant.period)
+      checks.push({ label:'Cena uvedená v názvu nabídky', status:related ? 'match' : 'warning', data:formatPrice(amount),
+        note:related ? 'Odpovídá běžné ceně stejné varianty.' : 'Běžná cena stejné varianty není doložena.' })
     }
 
     const months = normalize(name).match(/prvních\s+(\d+)\s+měs/)?.[1]
@@ -300,9 +232,9 @@ function analyzeOffers(offers: Entity[], card: OfferCard | undefined, pageUrl: s
         : { label: 'Doba zvýhodnění', status: visible === months ? 'match' : 'mismatch', web: `${visible} měsíců`, data: `${months} měsíců` })
     }
 
-    const period = checkValidity('Platnost nabídky (validFrom/validThrough)', offer.validFrom ?? specification?.validFrom,
-      offer.validThrough ?? specification?.validThrough, today)
-    const priceUntil = checkValidity('Platnost ceny (priceValidUntil)', undefined, offer.priceValidUntil, today)
+    const period = checkValidity('Platnost nabídky (validFrom/validThrough)', offer.validFrom, offer.validThrough, today)
+    const priceUntil = checkValidity('Platnost ceny (priceValidUntil)', specification?.validFrom,
+      specification?.priceValidUntil ?? specification?.validThrough ?? offer.priceValidUntil, today)
     for (const check of [period, priceUntil]) if (check) checks.push(check)
 
     const availability = plain(offer.availability).replace(/^https?:\/\/schema\.org\//i, '')
@@ -323,62 +255,33 @@ function analyzeOffers(offers: Entity[], card: OfferCard | undefined, pageUrl: s
         : { label: 'URL nabídky', status: 'warning', web: pageUrl, data: url, note: 'Nabídka odkazuje na jinou stránku.' })
     }
 
-    const unit = normalize([specification?.unitCode, specification?.unitText, specification?.billingDuration,
-      isEntity(specification?.referenceQuantity) ? specification.referenceQuantity.unitCode : ''].map(plain).join(' '))
-    if (unit.trim()) {
-      const period = /mon|měs|month|p1m/.test(unit) ? 'month' : /ann|year|rok|p1y/.test(unit) ? 'year' : ''
-      const visible = notes.some((note) => /měsíčně|\/\s*měs|za měsíc/.test(note)) ? 'month' : ''
-      checks.push(!period || !visible
-        ? { label: 'Periodicita platby', status: 'unknown', data: unit.trim(), note: 'Periodicitu nelze na kartě spolehlivě určit.' }
-        : { label: 'Periodicita platby', status: period === visible ? 'match' : 'mismatch', web: 'měsíčně', data: unit.trim() })
-    }
-
+    const label = 'Cena (' + (variant.plan === 'Samostatně' ? 'samostatně' : variant.plan || 'neurčený balíček') + ')'
+    const range = [offer.lowPrice,offer.highPrice].map(plain).filter(Boolean).join(' – ')
+    const data = price === undefined ? row.price || range : formatPrice(price,currency)
+    // Report the observed numbers separately from a verified comparison of contract terms.
+    const unique = rows.filter(r => r.variant.role === variant.role && r.variant.plan === variant.plan).length === 1
+    const comparable = unique && variant.role && !variant.ambiguous && entry?.money && price !== undefined &&
+      entry.money.currency === currency && entry.period === variant.period && entry.period !== '?' &&
+      (row.compared || (card && basicLabels(card,row,entry)))
+    checks.unshift(comparable && entry?.money
+      ? { label, status:entry.money.value === price ? 'match' : 'mismatch',
+          web:entry.text + (entry.struck ? ' · přeškrtnutá' : ' · aktuální'), data,
+          note:'Pouze číselná hodnota. Platnost a podmínky jsou posouzeny v přehledu tarifů.' }
+      : { label, status:'unknown', data, note:unavailable ? 'Karta obsahuje chráněná nebo skrytá data.' :
+          'Není doložena jediná odpovídající cena se stejnou měnou, variantou a periodicitou.' })
+    const tags = [variant.role ? variant.role + ' cena' : 'Role neověřena', variant.plan || 'Balíček neověřen',
+      variant.period === '?' ? 'Nejasná periodicita' : variant.period].filter(Boolean)
     return {
-      name, price: price === undefined ? plain(offer.price) : formatPrice(price), currency, tags: offerTags(name, context),
+      name, price:data, currency, tags,
       validThrough: plain(offer.validThrough ?? offer.priceValidUntil), availability, url, entity: offer, checks,
     }
   })
 
-  // Prices are compared within the same context only: standalone prices never against O2 Spolu prices.
-  const missing: Check[] = []
-  for (const context of ['standalone', 'spolu'] as const) {
-    const indexes = views.map((_, index) => index).filter((index) => views[index].tags.includes('O2 Spolu') === (context === 'spolu'))
-    const visible = prices.filter((price) => price.context === context)
-    const label = `Cena (${contextLabel[context]})`
-    const shown = (price: VisiblePrice) => `${price.text} · ${price.role === 'old' ? 'přeškrtnutá' : 'aktuální'}`
-    if (!card) {
-      for (const index of indexes) views[index].checks.unshift({ label, status: 'unknown', data: views[index].price, note: unavailable ? 'Karta obsahuje chráněná nebo skrytá data.' : 'Odpovídající karta na webu nebyla nalezena.' })
-      continue
-    }
-    const free = visible.filter(({ value }) => !indexes.some((index) => allPrices[index] === value))
-    for (const index of indexes) {
-      const found = visible.find(({ value }) => value === allPrices[index])
-      if (found) {
-        views[index].checks.unshift({ label, status: 'match', web: shown(found), data: views[index].price })
-        continue
-      }
-      if (!visible.length) {
-        const offered = cardContexts.has(context)
-        views[index].checks.unshift({ label, status: offered || !card.prices.length ? 'unknown' : 'warning', data: views[index].price,
-          note: offered ? 'Karta v tomto kontextu neuvádí konkrétní cenu.'
-            : card.prices.length ? 'Karta tuto cenovou variantu nezobrazuje.' : 'Karta neobsahuje rozpoznatelnou cenu.' })
-        continue
-      }
-      const role = isPromo(views[index].name) ? 'current' : visible.some(({ role }) => role === 'old') ? 'old' : 'current'
-      const target = free.find((price) => price.role === role)
-      if (target && allPrices[index] !== undefined) {
-        free.splice(free.indexOf(target), 1)
-        views[index].checks.unshift({ label, status: 'mismatch', web: shown(target), data: views[index].price })
-      } else {
-        views[index].checks.unshift({ label, status: 'warning', web: visible.map(shown).join(', '), data: views[index].price,
-          note: 'Tato cena se na kartě nezobrazuje a nelze ji jednoznačně přiřadit.' })
-      }
-    }
-    for (const price of free) {
-      missing.push({ label: `Viditelná cena (${contextLabel[context]})`, status: 'warning', web: shown(price), data: 'chybí',
-        note: 'Cena zobrazená na kartě nemá odpovídající nabídku ve strukturovaných datech.' })
-    }
-  }
+  const missing: Check[] = prices.filter(p => p.role && p.plan && !rows.some(r =>
+    r.variant.plan === p.plan && r.variant.role === p.role)).map(p => ({
+    label:'Viditelná cena (' + p.plan + ')', status:'warning', web:p.text, data:'chybí',
+    note:'Odpovídající cenovou variantu se nepodařilo doložit.',
+  }))
   return { views, missing }
 }
 
@@ -387,18 +290,14 @@ function analyzeOffers(offers: Entity[], card: OfferCard | undefined, pageUrl: s
 type Candidate = { entity: Entity; group?: Entity; source: string }
 
 export function analyze(blocks: string[], cards: OfferCard[] | undefined, pageUrl: string, today = new Date()): Report {
-  const parsed = blocks.map((block) => { try { return JSON.parse(block) as unknown } catch { return undefined } })
-  const byId = new Map<string, Entity>()
-  const remember = (value: unknown): void => {
-    if (Array.isArray(value)) value.forEach(remember)
-    else if (isEntity(value)) {
-      if (typeof value['@id'] === 'string' && Object.keys(value).length > 1) byId.set(value['@id'], value)
-      Object.values(value).forEach(remember)
-    }
+  const graph = schema(blocks)
+  const parsed = blocks.map((_,index) => graph.roots[index])
+  const resolve = (value: unknown) => graph.resolve(value) ?? value
+  const tariffs = new Map<Entity,PriceRow[]>()
+  for (const row of priceRows(cards,graph,true)) if (row.owner) {
+    if (!tariffs.has(row.owner)) tariffs.set(row.owner,[])
+    tariffs.get(row.owner)!.push(row)
   }
-  parsed.forEach(remember)
-  const resolve = (value: unknown) => isEntity(value) && typeof value['@id'] === 'string' && Object.keys(value).length === 1
-    ? byId.get(value['@id']) ?? value : value
 
   const candidates: Candidate[] = []
   const groups: GroupView[] = []
@@ -434,31 +333,12 @@ export function analyze(blocks: string[], cards: OfferCard[] | undefined, pageUr
   }
   parsed.forEach((value, index) => walk(value, JSON.stringify(value, null, 2) ?? blocks[index], true))
 
-  // Pair cards with products by name tokens, preferring visible cards and shared prices.
   const available = cards ?? []
-  const pairs: { card: number; product: number; score: number }[] = []
-  candidates.forEach(({ entity }, product) => {
-    const name = tokens(plain(entity.name))
-    const prices = new Set(flattenOffers(entity.offers, resolve).map((offer) => parsePrice(offer.price)))
-    available.forEach((card, index) => {
-      const score = Math.max(containment(tokens(card.title), name), containment(tokens(card.subtitle), name),
-        containment(tokens(`${card.title} ${card.subtitle}`), name))
-      if (score < 0.75) return
-      const shared = visiblePrices(card).filter(({ value }) => prices.has(value)).length
-      pairs.push({ card: index, product, score: score + shared / 100 + (card.visible ? 0.005 : 0) })
-    })
-  })
-  pairs.sort((left, right) => right.score - left.score)
-  const cardFor = new Map<number, number>()
-  const usedCards = new Set<number>()
-  for (const { card, product } of pairs) {
-    if (cardFor.has(product) || usedCards.has(card)) continue
-    cardFor.set(product, card)
-    usedCards.add(card)
-  }
-
+  const usedCards = new Set<OfferCard>()
   const products = candidates.map(({ entity, group, source }, index): ProductView => {
-    const card = cardFor.has(index) ? available[cardFor.get(index)!] : undefined
+    const rows = tariffs.get(entity) ?? []
+    const card = rows[0]?.card
+    if (card) usedCards.add(card)
     const web = card ? cardFacts(card) : undefined
     const name = cleanText(plain(entity.name))
     const description = cleanText(plain(entity.description))
@@ -470,11 +350,7 @@ export function analyze(blocks: string[], cards: OfferCard[] | undefined, pageUr
       checks.push({ label: 'Karta na webu', status: cards ? 'warning' : 'unknown', data: name,
         note: cards ? 'Pro produkt nebyla na stránce nalezena odpovídající karta.' : 'Viditelný obsah karet není k dispozici.' })
     } else {
-      const productTokens = tokens(name)
-      const exact = [card.title, card.subtitle].some((value) => {
-        const own = tokens(value)
-        return own.size > 0 && Array.from(own).every((token) => productTokens.has(token))
-      })
+      const exact = productKey(name) === productKey(card.title)
       checks.push({ label: 'Název produktu', status: exact ? 'match' : 'warning', web: cardName, data: name,
         note: exact ? undefined : 'Názvy se shodují jen částečně.' })
       if (!card.visible) checks.push({ label: 'Viditelnost karty', status: 'warning', web: 'Karta je skrytá', note: 'Spárovaná karta není na stránce viditelná.' })
@@ -490,7 +366,7 @@ export function analyze(blocks: string[], cards: OfferCard[] | undefined, pageUr
         : { label: 'URL produktu', status: 'warning', web: pageUrl, data: url, note: 'Produkt odkazuje na jinou stránku.' })
     }
 
-    const { views: offers, missing } = analyzeOffers(flattenOffers(entity.offers, resolve), card, pageUrl, today)
+    const { views: offers, missing } = analyzeOffers(rows, card, pageUrl, today)
     if (!offers.length) checks.push({ label: 'Nabídky (offers)', status: 'warning', data: 'chybí', note: 'Produkt nemá žádnou nabídku s cenou.' })
     checks.push(...missing)
 
@@ -505,7 +381,7 @@ export function analyze(blocks: string[], cards: OfferCard[] | undefined, pageUr
     ...product.properties.flatMap(({ checks }) => checks)])
   const counts: Record<Status, number> = { match: 0, mismatch: 0, warning: 0, unknown: 0 }
   for (const { status } of all) counts[status]++
-  const unmatchedCards = available.filter((card, index) => !usedCards.has(index) && card.visible && card.prices.length > 0)
+  const unmatchedCards = available.filter(card => !usedCards.has(card) && card.visible && card.prices.length > 0)
   counts.warning += unmatchedCards.length
 
   return {

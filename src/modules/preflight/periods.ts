@@ -53,7 +53,7 @@ export function periods(cards: OfferCard[] = [], offers: Offer[], url: string, p
     const { entity, spec, card, product, block } = row
     const from = scalar(entity.validFrom), to = scalar(entity.validThrough)
     const priceStart = scalar(spec?.validFrom)
-    const priceEnd = scalar(entity.priceValidUntil ?? spec?.priceValidUntil ?? spec?.validThrough)
+    const priceEnd = scalar(spec?.priceValidUntil ?? spec?.validThrough ?? entity.priceValidUntil)
     const title = (product || 'Nabídka') + ' · JSON-LD ' + (block + 1)
     record(row,'Platnost nabídky · ' + title,from,to)
     const price = record(undefined,'Platnost ceny · ' + title,priceStart,priceEnd)

@@ -337,13 +337,28 @@ export async function collectMetadata(expectedUrl, bindings, remember) {
     }
     if (location.href !== expectedUrl) return null
   }
-  const sourceCards = sourceDocument ? Array.from(sourceDocument.querySelectorAll('.d3-tariff')) : []
+  const sourceCards = sourceDocument ? Array.from(sourceDocument.querySelectorAll('.d3-tariff, [id^="tariff-a"]')) : []
 
   /** @param {Element | null | undefined} element */
   function visibleText(element) {
     if (!element || privateEvidence(element)) return ''
     const value = element instanceof HTMLElement && element.isConnected ? element.innerText : element.textContent
     return text(value?.replace(/\s+/g, ' '), 400)
+  }
+
+  /** @param {Element} card */
+  function productIdentity(card) {
+    if (privateEvidence(card)) return {}
+    /** @param {string} key @param {string} attribute */
+    function identifier(key, attribute) {
+      const values = Array.from(card.querySelectorAll('[itemprop~="' + key + '"]'))
+        .filter(el => isVisible(el) && !el.closest('[itemprop~="offers"]') &&
+          el.closest('.d3-tariff, [itemscope][itemtype*="schema.org/Product"]') === card).map(visibleText)
+      const unique = [...new Set([card.getAttribute(attribute), ...values].filter(Boolean))]
+      const value = unique[0]
+      return unique.length === 1 && value && /^[a-z0-9][a-z0-9._-]{0,79}$/i.test(value) ? { [key]:value } : {}
+    }
+    return { ...identifier('sku','data-sku'), ...identifier('productID','data-product-id') }
   }
 
   /** @type {import('./protocol.js').OfferCard[]} */
@@ -359,9 +374,11 @@ export async function collectMetadata(expectedUrl, bindings, remember) {
     }
     if (card.querySelectorAll('.d3-tariff__price-comparison__box, .d3-tariff__price-block').length > 12 ||
         card.querySelectorAll('.d3-tariff__price-comparison__legal').length > 6) cuts++
-    const source = card.id
+    const candidate = card.id
       ? sourceCards.find((candidate) => candidate.id === card.id)
       : sourceCards.length === cardElements.length ? sourceCards[index] : undefined
+    const source = candidate && visibleText(title) && visibleText(candidate.querySelector('.d3-tariff__title')) === visibleText(title)
+      ? candidate : undefined
     const tooltips = new Set(Array.from(card.querySelectorAll('.d3-tooltip__tip'), (tip) => visibleText(tip)))
     const lines = restricted ? [] : /** @type {HTMLElement} */ (card).innerText.split('\n').map((line) => text(line.replace(/\s+/g, ' '), 400))
       .filter((line) => line && !tooltips.has(line))
@@ -370,25 +387,42 @@ export async function collectMetadata(expectedUrl, bindings, remember) {
     const sourceNumbers = source ? Array.from(source.querySelectorAll('.d3-show--number')) : []
     return {
       id: restricted && !/^tariff-a\d+$/.test(card.id) ? '' : text(card.id, 200),
+      ...productIdentity(card),
       visible: isVisible(card),
       ...(restricted && { partial: true }),
       title: visibleText(title),
       subtitle: visibleText(title?.nextElementSibling?.matches('.d3-text') ? title.nextElementSibling.firstElementChild?.matches('p, ul, ol')
         ? title.nextElementSibling.firstElementChild : title.nextElementSibling : undefined),
-      prices: Array.from(card.querySelectorAll('.d3-tariff__price-comparison__box, .d3-tariff__price-block'), (box) => {
-        const current = visibleText(box.querySelector(':scope > strong'))
-        const previous = box.querySelector(':scope > s, :scope > del')
-        const old = previous && isVisible(previous) ? visibleText(previous) : ''
-        return { current, old, visible: isVisible(box.querySelector(':scope > strong') ?? box), label: visibleText(box.querySelector(':scope > .d3-text')) }
-      }).slice(0, 12),
+      prices: Array.from(card.querySelectorAll('.d3-tariff__price-comparison__box, .d3-tariff__price-block'))
+        .filter(box => !box.querySelector('.d3-tariff__price-comparison__box, .d3-tariff__price-block'))
+        .map(box => {
+          const label = box.querySelector('.d3-tariff__price-comparison__label, .d3-tariff__price-block__label') ??
+            Array.from(box.querySelectorAll('.d3-text')).find(el => isVisible(el) && !el.querySelector('s, del, [itemprop~="price"]') &&
+              !/\d\s*(Kč|CZK|€|EUR)/i.test(visibleText(el)))
+          const values = Array.from(box.querySelectorAll('strong, [itemprop~="price"], .d3-tariff__price-block__price'))
+            .filter(el => !el.closest('s, del, .d3-tooltip__tip, .d3-tariff__price-comparison__legal') && !label?.contains(el))
+          const outer = values.filter(el => !values.some(parent => parent !== el && parent.contains(el)))
+          const visible = outer.filter(isVisible)
+          const current = visible.length === 1 ? visible[0] : outer.length === 1 ? outer[0] : undefined
+          const previous = Array.from(box.querySelectorAll('s, del')).filter(isVisible)
+          const amount = visibleText(current)
+          const sibling = current?.nextElementSibling
+          const unit = sibling && isVisible(sibling) ? visibleText(sibling) : ''
+          const split = /^\d[\d .,]*$/.test(amount) && /^(?:Kč|CZK|€|EUR)(?:\s*(?:měsíčně|ročně|\/\s*(?:měs\.?|měsíc|rok)))?$/i.test(unit)
+          return { current: split ? amount + ' ' + unit : amount, old: previous.length === 1 ? visibleText(previous[0]) : '',
+            visible: isVisible(current ?? box), label: label && isVisible(label) ? visibleText(label) : '' }
+        }).slice(0, 12),
       priceNotes: Array.from(card.querySelectorAll('.d3-tariff__price-comparison__legal'), visibleText).filter(Boolean).slice(0, 6),
       features: Array.from(card.querySelectorAll('.d3-tariff__feature__item'), (item) => {
-        const number = item.querySelector('.d3-tariff__feature__item__number')
+        const number = item.querySelector('.d3-tariff__feature__item__number, .d3-tariff__feature__item__value')
         const animated = Boolean(number?.classList.contains('d3-show--number'))
-        const served = animated && sourceNumbers.length === numbers.length ? sourceNumbers[numbers.indexOf(/** @type {Element} */ (number))] : undefined
+        const counter = animated && sourceNumbers.length === numbers.length ? sourceNumbers[numbers.indexOf(/** @type {Element} */ (number))] : undefined
+        const label = visibleText(item.querySelector('.d3-tariff__feature__item__title, .d3-tariff__feature__item__label') ?? (!number ? item : null))
+        const served = counter && label && label === visibleText(counter.closest('.d3-tariff__feature__item')
+          ?.querySelector('.d3-tariff__feature__item__title, .d3-tariff__feature__item__label')) ? counter : undefined
         return {
           value: animated ? (served ? text(visibleText(served), 100) : '') : visibleText(number),
-          label: visibleText(item.querySelector('.d3-tariff__feature__item__title')),
+          label,
           source: /** @type {'page' | 'html' | 'unavailable'} */ (animated ? (served ? 'html' : 'unavailable') : 'page'),
         }
       }).slice(0, 24),
@@ -410,7 +444,7 @@ export async function collectMetadata(expectedUrl, bindings, remember) {
       .filter(el => el.closest(selector) === product && isVisible(el) && !privateEvidence(el))
       .map(el => ({ current: visibleText(el), visible:true, old:'', label:'' })).filter(p => p.current)
     if (prices.length > 12) cuts++
-    if (prices.length) offerCards.push({ id:'', title:visibleText(title), subtitle:'', visible:true, prices:prices.slice(0,12),
+    if (prices.length) offerCards.push({ ...productIdentity(product), id:'', title:visibleText(title), subtitle:'', visible:true, prices:prices.slice(0,12),
       priceNotes:[], features:[], lines:prices.slice(0,12).map(p => p.current) })
   }
 
