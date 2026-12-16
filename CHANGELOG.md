@@ -1,5 +1,12 @@
 # AXO Changelog
 
+## 0.3 – 16. 12. 2026 (nativní rozšíření 0.6.11, Screenshot Tool)
+- [#96](https://github.com/irisKaX/AXO-App/issues/96) – Náhled vybrané karty obnovíte na vyžádání. Můžete zachytit celou stránku, viditelnou oblast, HTML prvek nebo vlastní výřez. Na živé stránce uvidíte postup a snímání můžete zrušit klávesou Esc.
+- Můžete zvolit PNG nebo WebP, třísekundovou prodlevu a skrytí fixních lišt. Pokud Chrome požádá o potvrzení, použijte ikonu AXO nebo zkratku rozšíření.
+- Výsledek můžete přiblížit, posouvat, přejmenovat, oříznout a obnovit z originálu. Snímek lze zkopírovat, stáhnout nebo otevřít v Editoru či konvertoru.
+- Galerie podporuje hromadné stažení do ZIPu a potvrzené mazání. Snímky uchovává do obnovení nebo zavření AXO.
+- [v0.6.11](https://github.com/irisKaX/AXO-App/releases/tag/v0.6.11) · [SHA-256 instalačního ZIPu](scripts/release-pins/v0.6.11.sha256) · [Licence ikon](docs/lucide-react-LICENSE.txt). Oprávnění rozšíření se nezměnila.
+
 ## 0.3 – 16. 12. 2026 (nativní rozšíření 0.6.9, WebP Konvertor)
 - [#89](https://github.com/irisKaX/AXO-App/issues/89) – Obrázky můžete převádět jednotlivě i v dávce. Při zrušení zůstanou hotové výsledky k dispozici. Neúspěšný převod lze zopakovat samostatně.
 - U každého obrázku můžete upravit název výstupu, zkontrolovat změnu velikosti a porovnat originál s výsledným WebP. Dělicí čára, přiblížení i posun fungují přímo v náhledu. Soubory lze stáhnout jednotlivě nebo jako ZIP.
