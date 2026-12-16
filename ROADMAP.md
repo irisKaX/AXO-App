@@ -2,7 +2,7 @@
 
 Stav 16. 12. 2026. Skutečné dokončení pouze podle doložených výsledků.
 
-**Aktuální priorita:** po vydání [v0.6.7](https://github.com/irisKaX/AXO-App/releases/tag/v0.6.7) je samostatně [schválen #86 Preflight UX (A+B)](https://github.com/irisKaX/AXO-App/issues/86#issuecomment-7765184419) v režii Claude, před Workspace. Implementace a ověření zatím nedoloženy, živý stav v PROJECT_STATE.md. #47/#77 pozastaveny, #80 mimo rozsah; AXO 0.4 nezahajovat.
+**Aktuální priorita:** po vydání [v0.6.7](https://github.com/irisKaX/AXO-App/releases/tag/v0.6.7) je samostatně [schválen #86 Preflight UX (A+B)](https://github.com/irisKaX/AXO-App/issues/86#issuecomment-7765184419) v režii Claude, před Workspace. Implementace v [PR #88](https://github.com/irisKaX/AXO-App/pull/88), první praktické převzetí FAIL, [opravený kandidát](https://github.com/irisKaX/AXO-App/issues/86#issuecomment-7767178393) na `a9b3283` s [CI PASS](https://github.com/irisKaX/AXO-App/actions/runs/49772297634) čeká na opakované praktické převzetí; živý stav v PROJECT_STATE.md. #47/#77 pozastaveny, #80 mimo rozsah; AXO 0.4 nezahajovat.
 
 | Verze | Milník | Rozsah |
 |---|---|---|
