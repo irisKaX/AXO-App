@@ -344,7 +344,7 @@ export async function collectMetadata(expectedUrl, bindings, remember) {
   const settled = new Map()
   if (!bindings && !sourceDocument) {
     const counters = cardElements.flatMap((card) => Array.from(card.querySelectorAll('.d3-show--number')))
-    const read = () => counters.map((counter) => (counter.textContent ?? '').replace(/\s+/g, ' ').trim())
+    const read = () => counters.map(counter => isVisible(counter) ? visibleText(counter) : '')
     if (counters.length) {
       const first = read()
       await new Promise((done) => setTimeout(done, 300))
@@ -432,7 +432,7 @@ export async function collectMetadata(expectedUrl, bindings, remember) {
       features: Array.from(card.querySelectorAll('.d3-tariff__feature__item'), (item) => {
         const number = item.querySelector('.d3-tariff__feature__item__number, .d3-tariff__feature__item__value')
         const animated = Boolean(number?.classList.contains('d3-show--number'))
-        const counter = animated && sourceNumbers.length === numbers.length ? sourceNumbers[numbers.indexOf(/** @type {Element} */ (number))] : undefined
+        const counter = animated && number && !privateEvidence(number) && sourceNumbers.length === numbers.length ? sourceNumbers[numbers.indexOf(/** @type {Element} */ (number))] : undefined
         const label = visibleText(item.querySelector('.d3-tariff__feature__item__title, .d3-tariff__feature__item__label') ?? (!number ? item : null))
         const served = counter && label && label === visibleText(counter.closest('.d3-tariff__feature__item')
           ?.querySelector('.d3-tariff__feature__item__title, .d3-tariff__feature__item__label')) ? counter : undefined

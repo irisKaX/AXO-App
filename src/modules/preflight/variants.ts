@@ -58,11 +58,11 @@ function money(text: string) {
 }
 
 export function domPrices(card: OfferCard) {
-  return card.prices.flatMap(({ current, old, label, visible }) => {
+  return card.prices.flatMap(({ current, old, label, visible }, index) => {
     const variant = classify(normalized(label))
     const now = money(current), before = money(old)
     const discount = now && before && now.currency === before.currency && now.value < before.value
-    const base = { label, visible: card.visible && visible !== false, plan: variant.plan }
+    const base = { index, ambiguous:variant.planConflict || variant.roleConflict, label, visible: card.visible && visible !== false, plan: variant.plan }
     const role = variant.role || (discount && !variant.roleConflict ? 'Akční' : '')
     return [
       { ...base, role, text: current, money: now, struck:false, period:frequency(normalized(label + ' ' + current)) },

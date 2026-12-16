@@ -2760,6 +2760,22 @@ async function checkPreflightRules(app) {
   assert.deepEqual(await model([{ ...service,offers:{ ...offer,name:terms+' pro nové zákazníky' } }],
     [{ ...internet,prices:[{ ...internet.prices[0],label:terms+' pro stávající zákazníky' }] }]),
     [['Internet 500','Akční','Samostatně','249',null]])
+  // The same DOM number cannot verify two declarations, even after inferring a missing plan.
+  const unlabelled = { ...internet, prices:[{ current:'249 Kč',old:'',label:'Samostatně' }] }
+  for (const pair of [['Běžná cena samostatně','Akční cena samostatně'],['Běžná cena','Běžná cena samostatně']]) {
+    const offers = pair.map((name,i) => ({ ...offer,'@id':'#pair'+i,name,price:i ? 99 : 249 }))
+    assert.deepEqual((await model([{ ...service,offers }],[unlabelled])).map(r=>r[4]),[null,null])
+  }
+  for (const [label,name] of [['prvních 6 měsíců','prvních 3 měsíců'],['se závazkem na 12 měsíců','se závazkem na 24 měsíců']]) {
+    assert.equal((await model([{ ...service,offers:{ ...offer,name:terms+' '+name } }],
+      [{ ...internet,prices:[{ ...internet.prices[0],label:terms+' '+label }] }]))[0][4],null)
+  }
+  const recurring = { ...internet,prices:['měsíčně','ročně'].map(unit => ({current:'249 Kč',old:'',label:'Samostatně '+unit})) }
+  assert.deepEqual(await evaluate(app,`(() => {
+    const card = ${JSON.stringify(recurring)}
+    const rows = tariffModel.priceRows([card],tariffGraph.schema([${JSON.stringify(JSON.stringify(service))}]),true)
+    return tariffModel.cardPrices(card,rows).map(p=>p.role)
+  })()`),['Akční',''],'amount in another billing period is not evidence')
   const simultaneous = { ...offer,priceSpecification:{ name:'Běžná cena samostatně',price:499,priceCurrency:'CZK',validThrough:'2020-01-01' } }
   const combined = [{ ...service,offers:simultaneous }]
   assert.deepEqual((await model(combined)).map(r=>r[3]),['249','499'])
@@ -2795,6 +2811,13 @@ async function checkRealTariffs() {
     await evaluate(page, code)
     assert.deepEqual(await settle(page, `axoRealTariffs.run(${JSON.stringify(o2Address(name))})`), matrix, `real O2 tariffs: ${name}`)
   }
+  const protectedPage = await newPage(fixture + '/o2-real/oneplay')
+  await until(() => evaluate(protectedPage,'document.readyState === "complete"'),'O2 protected counters')
+  await evaluate(protectedPage,`document.querySelector('#tariff-a368929').insertAdjacentHTML('beforeend',
+    '<form><div class="d3-tariff__feature__item"><span class="d3-tariff__feature__item__number d3-show--number">123456</span></div></form>')`)
+  await evaluate(protectedPage, code)
+  const protectedCard = (await settle(protectedPage,`axoRealTariffs.run(${JSON.stringify(o2Address('oneplay'))})`)).cards.find(c => c.title === 'Komfort')
+  assert.deepEqual(protectedCard.features,['69 Televizních kanálů (page)','?  (unavailable)'],'form counter withheld, public counter retained')
   // Changed copies of the real page: a different declared amount, a duplicate card name, an amount absent from the card.
   const changed = async (edit) => {
     const page = await newPage(`${fixture}/o2-real/oneplay`)
