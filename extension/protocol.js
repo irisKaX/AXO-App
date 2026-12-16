@@ -38,7 +38,8 @@ export const CAPABILITIES = Object.freeze(['metadata', 'tabs', 'images', 'screen
 
 // --- Data ------------------------------------------------------------------------------------------------
 
-/** @typedef {{ name: string, content: string, exact?: true }} Pair */
+/** @typedef {{ name: string, content: string, exact?: boolean }} Pair */
+/** Only a live, public og:image rendition is exact. A masked address is not a request target. */
 /**
  * @typedef {{
  *   id: string, visible: boolean, title: string, subtitle: string, partial?: boolean, sku?: string, productID?: string,
@@ -61,7 +62,7 @@ export const CAPABILITIES = Object.freeze(['metadata', 'tabs', 'images', 'screen
  *   action: 'submit' | 'popup' | 'toggle' | 'unknown', form?: 'same-origin' | 'other-origin', cmsId?: string, disabled?: boolean,
  *   visible: boolean, global?: boolean }} PageControl
  */
-/** @typedef {{ url: string, anchor: string, cmsId?: string, missingName?: boolean, missingFragment?: boolean, emptyTarget?: boolean, rel: string, target: string, global?: boolean, cta?: boolean, location?: 'main'|'header'|'mega'|'footer'|'unknown', exact?: boolean, display?: string, position?: number }} LinkDetail */
+/** @typedef {{ url: string, anchor: string, cmsId?: string, missingName?: boolean, missingFragment?: boolean, emptyTarget?: boolean, action?: 'popup'|'toggle', rel: string, target: string, global?: boolean, cta?: boolean, location?: 'main'|'header'|'mega'|'footer'|'unknown', exact?: boolean, display?: string, position?: number }} LinkDetail */
 /**
  * Page data read by collect.js.
  * @typedef {{
@@ -83,6 +84,7 @@ export const CAPABILITIES = Object.freeze(['metadata', 'tabs', 'images', 'screen
  * `linkLocator` (0.6.5, #53) does the same for the elements of `linkDetails`. `display` (0.6.5, #36) is the safe presented
  * target of a link (linkContext.ts `presentTarget`), never a request address; older evidence has only `url`.
  * #74 (0.6.7): `controls`, `linkDetails[].cta`, `headings[].hidden`/`srOnly` (concealment in controls.ts); absent in older evidence.
+ * #86 (0.6.8): `linkDetails[].action`/`otherLinks[].action` (`popup` | `toggle`) for an anchor without destination that declares a scripted action in ARIA; such an anchor has no `emptyTarget`.
  * `global` (Data Bridge 0.6.1 and newer, src/core/collector/relevance.ts) marks a row outside the page's own content.
  */
 /**
@@ -135,7 +137,8 @@ export const CAPABILITIES = Object.freeze(['metadata', 'tabs', 'images', 'screen
  *   | { type: 'AXO_RESPONSIVE_STATUS', id: number, message: string }
  *   | { type: 'AXO_RESPONSIVE_TILE', id: number, requested: number, png: string, region: ScreenshotRegion }
  *   | { type: 'AXO_RESPONSIVE_FRAME', id: number, requested: number, viewportWidth: number, viewportHeight: number,
- *       layout: { width: number, content: number }, capturedAt: number, pageHeight: number }
+ *       layout: { width: number, content: number }, capturedAt: number, pageHeight: number, zoom?: number }
+ *   | { type: 'AXO_RESPONSIVE_SKIP', id: number, requested: number, error: string }
  *   | { type: 'AXO_RESPONSIVE_DONE', id: number } | { type: 'AXO_RESPONSIVE_ERROR', id: number, error: string }
  *   | { type: 'AXO_COLOR_HISTORY', colors: ColorRecord[] }
  *   | { type: 'AXO_COLOR_STATE', state: 'armed' | 'idle', message?: string }

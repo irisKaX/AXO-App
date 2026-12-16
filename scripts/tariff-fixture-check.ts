@@ -44,3 +44,6 @@ export function mount() {
       createElement(InspectorOffers,{ data:snapshot,complete:!snapshot.truncated }))
   }
 }
+
+/** #86: whether the last collected snapshot counts as incomplete. */
+export const truncated = () => snapshot.truncated

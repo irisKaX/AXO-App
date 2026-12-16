@@ -1,28 +1,49 @@
-import { useState } from 'react'
-import { jump } from './ProfileCard'
+import { jump, ScrollList } from './ProfileCard'
 
 import type { Schema } from './schema'
 
+/**
+ * #86: structured data by type. Each item shows its readable values; the masked JSON-LD excerpt stays one click away.
+ * Price comparison lives only in the price section.
+ */
 export function Structured({ blocks, report }: { blocks: string[]; report: Schema }) {
-  const { counts, rows } = report
-  const [all, expand] = useState(false)
+  const { counts, rows, missing } = report
+  const types = [...counts.keys()]
+  const untyped = rows.filter(r => !r.types.length)
+  const groups = [...types.map(type => [type, rows.filter(r => r.types[0] === type)] as const), ['Bez @type', untyped] as const]
+    .filter(([,items]) => items.length)
   return <>
-    <p>Čitelné bloky JSON-LD · {blocks.length - report.invalid}</p>
-    <ul className="flex flex-wrap gap-1">{[...counts].map(([type,count]) =>
-      <li className="rounded bg-muted px-2 py-1 text-xs" key={type}>{type} · {count}</li>)}</ul>
-    <ol className="divide-y divide-border">
-      {rows.slice(0, all ? rows.length : 6).map(({ depth, block, label, evidence },i) =>
-        <li className="py-2" key={i} style={{ paddingInlineStart: Math.min(depth,5) * 10 }}>
-          <details>
-            <summary className="cursor-pointer">{label}</summary>
-            <p className="mt-2 text-xs">Výběr z JSON-LD · blok {block + 1} · zkráceno a maskováno</p>
-            <pre className="max-h-48 overflow-auto whitespace-pre-wrap rounded bg-muted p-2 text-xs">{evidence}</pre>
-          </details>
-        </li>)}
-    </ol>
-    {rows.length > 6 && <button className="ui-button ui-button-sm" aria-expanded={all}
-      onClick={() => expand(!all)}>{all ? 'Zkrátit seznam' : 'Zobrazit všechny položky · ' + rows.length}</button>}
+    <p>Čitelné bloky JSON-LD · {blocks.length - report.invalid}{report.invalid > 0 && ' · neplatné ' + report.invalid}</p>
+    {!rows.length ? <p>Snímek neobsahuje žádnou typovanou entitu JSON-LD.</p> : <ScrollList label="Entity JSON-LD podle typu">
+      <ul className="divide-y divide-border">
+        {groups.map(([type, items]) => {
+          const incomplete = items.filter(r => missing.includes(r)).length
+          return <li key={type} className="py-2">
+            <details>
+              <summary className="cursor-pointer"><b>{type}</b> · {items.length}
+                {' · '}{incomplete ? 'chybí vlastnosti u ' + incomplete : 'bez nálezu'}</summary>
+              <ul className="mt-2 space-y-2">
+                {items.map(({ block, label, evidence }, i) => {
+                  const fields = Object.entries(JSON.parse(evidence) as Record<string, unknown>).filter(([key]) => key !== '@type')
+                  return <li key={i} className="space-y-1 rounded bg-muted p-2">
+                    <p className="font-medium">{label || type}</p>
+                    {fields.length > 0 && <dl className="grid grid-cols-[minmax(6rem,auto)_minmax(0,1fr)] gap-x-3 text-xs">
+                      {fields.map(([key, value]) => <div key={key} className="contents"><dt>{key}</dt><dd>{String(value)}</dd></div>)}
+                    </dl>}
+                    <details>
+                      <summary className="cursor-pointer text-xs">Zdrojový JSON-LD · blok {block + 1}</summary>
+                      <p className="mt-1 text-xs">Výběr z JSON-LD · zkráceno a maskováno</p>
+                      <pre className="max-h-48 overflow-auto whitespace-pre-wrap rounded bg-card p-2 text-xs">{evidence}</pre>
+                    </details>
+                  </li>
+                })}
+              </ul>
+            </details>
+          </li>
+        })}
+      </ul>
+    </ScrollList>}
     <p className="text-xs text-muted-foreground">Platná syntaxe nezaručuje správnost obsahu ani rozšířený výsledek ve vyhledávání.</p>
-    {counts.has('Offer') && <button className="block underline" onClick={() => jump('offers')}>Přejít na porovnání cen</button>}
+    {counts.has('Offer') && <button className="block underline" onClick={() => jump('offers')}>Porovnání cen s kartami je v sekci Ceny</button>}
   </>
 }
