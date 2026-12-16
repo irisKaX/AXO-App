@@ -1568,13 +1568,17 @@ async function checkScreenshots() {
     assert.deepEqual(await position(), home, 'tab returned to its place')
     assert.deepEqual(await evaluate(subject, '[window.axoMark,scrollX,scrollY,document.querySelector("aside").style.visibility]'),
       ['kept',0,40,''], 'original document, scroll and fixed elements restored')
+    assert.deepEqual(await settle(app, `Promise.all([chrome.tabs.getZoom(${subjectTab}), chrome.tabs.getZoomSettings(${subjectTab}).then(z => z.scope)])`),
+      [1,'per-origin'], '#86 user zoom and its scope restored')
   }
   await evaluate(app, await bundle('scripts/preflight-scroll-check.tsx','scrollCheck'))
-  const ok = ['V pořádku',null,'Obsah / dostupná šířka · 1440 / 1440 CSS px']
+  const ok = ['V pořádku',null,'Obsah / šířka zobrazení · 1440 / 1440 CSS px']
   assert.deepEqual(await evaluate(app,'scrollCheck.partial()'),{
     failed:[ok,['Neověřeno',null,'Rozložení se změnilo.'],['Neověřeno','notRun','Nespuštěno po selhání předchozí šířky.']],
     stopped:[ok,['Neověřeno','notRun','Snímání nespuštěno.'],['Neověřeno','notRun','Snímání nespuštěno.']],
-    idle:Array(3).fill(['Neověřeno','notRun','Snímání nespuštěno.'])}, '#86 F4 partial renders')
+    idle:Array(3).fill(['Neověřeno','notRun','Snímání nespuštěno.']),
+    isolated:[ok,['Neověřeno',null,'Stránka je v této šířce příliš dlouhá.'],['V pořádku',null,'Obsah / šířka zobrazení · 390 / 390 CSS px']],
+    zoomed:'Měřeno na skutečném vykreslení v této šířce. Šířka dosažena přiblížením karty na 80 %, protože okno nemohlo mít 1440 px.'}, '#86 F4 partial renders')
   const pixels = await settle(app, `(async () => {
     const port = window.renderPort = chrome.runtime.connect({ name:'AXO_DATA_V2' })
     await new Promise((resolve,reject) => {
@@ -1588,17 +1592,21 @@ async function checkScreenshots() {
     return pixels
   })()`)
   assert.deepEqual(pixels.map(f => f.requested),[1440,768,390])
+  console.log('Responsive zoom per width (window limits of this system): ' + pixels.map(f => f.requested + ':' + f.zoom).join(', '))
   for (const frame of pixels) {
-    if (frame.requested < 1440) assert.equal(frame.width, frame.requested)
+    // #86: the 1280 px screen cannot hold a 1440 px window; the tab's own zoom brings the viewport to 1440 CSS px.
+    assert.equal(frame.width, frame.requested)
     assert.equal(frame.fits,true)
     assert.equal(frame.height,1600)
-    assert.equal(frame.pngHeight,1600)
+    // A zoomed render has fewer device pixels per CSS pixel; the whole page is still there.
+    assert(Math.abs(frame.pngHeight - 1600 * frame.zoom) <= 1, 'full page height at the render scale')
     assert.deepEqual(frame.bottom,[136,34,68,255])
   }
   await restored()
   const regions = '#scroll-test [aria-label^="Posouvat stránku"]'
   await until(() => evaluate(app,`document.querySelectorAll('${regions} img').length===3 &&
-    [...document.querySelectorAll('${regions} img')].every(i => i.naturalHeight === 1600)`),'complete pages in mockups')
+    [...document.querySelectorAll('${regions} img')].every(i => i.naturalHeight > 0)`),'complete pages in mockups')
+  assert.deepEqual(await evaluate(app,`[...document.querySelectorAll('${regions} img')].map(i => i.naturalHeight)`),pixels.map(f => f.pngHeight))
   assert.deepEqual(await evaluate(app,`[...document.querySelectorAll('${regions}')].map(r => {
     r.scrollTop = r.scrollHeight
     return r.scrollTop > 0 && r.scrollTop + r.clientHeight >= r.scrollHeight - 1
@@ -1607,12 +1615,14 @@ async function checkScreenshots() {
   const interrupted = (id, cancel) => settle(app,`new Promise(resolve => {
     const port = window.renderPort
     let tiles = 0
+    const skips = []
     const listener = m => {
       if (m.id !== ${id}) return
       if (m.type === 'AXO_RESPONSIVE_TILE' && ++tiles === 2 && ${cancel}) port.postMessage({type:'AXO_RESPONSIVE_CANCEL'})
+      if (m.type === 'AXO_RESPONSIVE_SKIP') skips.push(m.requested)
       if (/^AXO_RESPONSIVE_(DONE|ERROR)$/.test(m.type)) {
         port.onMessage.removeListener(listener)
-        resolve([m.type,tiles])
+        resolve([m.type,tiles,...(skips.length ? [skips] : [])])
       }
     }
     port.onMessage.addListener(listener)
@@ -1620,8 +1630,30 @@ async function checkScreenshots() {
   })`)
   assert.deepEqual(await interrupted(97,true),['AXO_RESPONSIVE_ERROR',2], 'cancel after scrolling')
   await restored()
-  await evaluate(subject,'document.body.style.height="70000px"')
-  assert.deepEqual(await interrupted(98,false),['AXO_RESPONSIVE_ERROR',0], 'do not pass off a partial page as complete')
+  // #86: with the user's own zoom (or a window the screen cannot hold) the tab zoom brings the viewport to the width,
+  // and the user's zoom and its per-site scope come back afterwards.
+  await settle(app, `chrome.tabs.setZoom(${subjectTab}, 1.5)`)
+  const zoomed = await settle(app,`new Promise(resolve => {
+    const port = window.renderPort
+    const listener = m => {
+      if (m.id !== 96) return
+      if (m.type === 'AXO_RESPONSIVE_FRAME') port.frame = [m.requested, m.viewportWidth, m.zoom]
+      if (/^AXO_RESPONSIVE_(DONE|ERROR|SKIP)$/.test(m.type)) {
+        port.onMessage.removeListener(listener)
+        resolve([m.type, port.frame, m.error ?? null])
+      }
+    }
+    port.onMessage.addListener(listener)
+    port.postMessage({type:'AXO_RESPONSIVE',id:96,widths:[1024]})
+  })`)
+  assert.deepEqual([zoomed[0], zoomed[1]?.[0], zoomed[1]?.[1]], ['AXO_RESPONSIVE_DONE', 1024, 1024], 'zoomed tab reaches the requested width: ' + JSON.stringify(zoomed))
+  assert.deepEqual(await settle(app, `Promise.all([chrome.tabs.getZoom(${subjectTab}), chrome.tabs.getZoomSettings(${subjectTab}).then(z => z.scope)])`),
+    [1.5,'per-origin'], 'user zoom 150 % restored')
+  await settle(app, `chrome.tabs.setZoom(${subjectTab}, 1)`)
+  await restored()
+  // #86: a page too long for one width is reported per width; nothing partial is passed off as complete.
+  await evaluate(subject,'document.body.style.height="200000px"')
+  assert.deepEqual(await interrupted(98,false),['AXO_RESPONSIVE_DONE',0,[390,768]], 'do not pass off a partial page as complete')
   await restored()
   await evaluate(subject, 'document.body.style.height=""; scrollTo(0, 0)')
   await evaluate(app, 'window.renderPort.disconnect()')

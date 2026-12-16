@@ -19,24 +19,31 @@ export type ResponsiveRender = {
   pageHeight: number
   /** Full document, composed from the measured regions at one width. */
   file: Blob
+  /** #86: the tab zoom that brought the viewport to the requested width when the window could not (1 = none). */
+  zoom?: number
 }
+/** #86: a width that failed on its own; the other widths were still captured. */
+export type ResponsiveFailure = { requested: number; message: string }
 
 type Event = Extract<BridgeMessage, { type: `AXO_RESPONSIVE_${string}` }>
 let nextId = 0
 
 /** Resolves with the renders in the requested order; a cancel, disconnect or failure rejects with the reason. */
 export function renderWidths(port: chrome.runtime.Port, widths: readonly number[], signal: AbortSignal,
-  onStatus: (message: string) => void, onRender?: (render: ResponsiveRender) => void) {
+  onStatus: (message: string) => void, onRender?: (render: ResponsiveRender) => void,
+  onFailure?: (failure: ResponsiveFailure) => void) {
   const id = ++nextId
   return new Promise<ResponsiveRender[]>((resolve, reject) => {
     signal.throwIfAborted()
     const renders: ResponsiveRender[] = []
+    let skipped = 0
+    const next = () => widths[renders.length + skipped]
     let queue = Promise.resolve()
     let settled = false
     const incomplete = new Error('Úplný snímek stránky se nepodařilo sestavit.')
-    let image = screenshotImage()
+    let image = screenshotImage({ fit: true })
     let x = 0, y = 0, rowHeight = 0, width = 0, height = 0
-    let timer = window.setTimeout(() => stop(incomplete), 135000)
+    let timer = window.setTimeout(() => stop(incomplete), 315000)
     function cleanup() {
       settled = true
       clearTimeout(timer)
@@ -75,7 +82,7 @@ export function renderWidths(port: chrome.runtime.Port, widths: readonly number[
           const r = message.region
           if (!y && !x) { width = r.width; height = r.height }
           if (!x) rowHeight = r.clipHeight
-          if (message.requested !== widths[renders.length] || r.width !== width || r.height !== height ||
+          if (message.requested !== next() || r.width !== width || r.height !== height ||
               r.x !== x || r.y !== y || r.clipHeight !== rowHeight || rowHeight < 1 || r.clipWidth < 1 ||
               x + r.clipWidth > width || y + rowHeight > height) throw incomplete
           await image.addFrame(message.png, r)
@@ -86,22 +93,33 @@ export function renderWidths(port: chrome.runtime.Port, widths: readonly number[
         queue = queue.then(async () => {
           if (settled || signal.aborted) return
           const { type: _type, id: _id, ...rest } = message
-          if (message.requested !== widths[renders.length] || width !== rest.layout.content ||
+          if (message.requested !== next() || width !== rest.layout.content ||
               height !== rest.pageHeight || x || y !== height) throw incomplete
           const result = await image.complete()
           if (settled || !result) return
           image.dispose()
-          image = screenshotImage()
+          image = screenshotImage({ fit: true })
           x = y = width = height = 0
           const render = { ...rest, file: result.file }
           renders.push(render)
           onRender?.(render)
         }).catch(stop)
+      } else if (message.type === 'AXO_RESPONSIVE_SKIP') {
+        queue = queue.then(() => {
+          if (settled || signal.aborted) return
+          if (message.requested !== next()) throw incomplete
+          // Tiles of the failed width are discarded; the next width starts a new image.
+          image.dispose()
+          image = screenshotImage({ fit: true })
+          x = y = width = height = 0
+          skipped++
+          onFailure?.({ requested: message.requested, message: message.error })
+        }).catch(stop)
       } else if (message.type === 'AXO_RESPONSIVE_DONE') {
         void queue.then(() => {
           if (settled) return
           if (signal.aborted) return fail(new Error('Náhledy byly zrušeny.'))
-          if (renders.length !== widths.length || width) return fail(incomplete)
+          if (renders.length + skipped !== widths.length || width) return fail(incomplete)
           cleanup()
           resolve(renders)
         })

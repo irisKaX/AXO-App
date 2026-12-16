@@ -78,8 +78,10 @@ export function takeScreenshot(port: chrome.runtime.Port, mode: ScreenshotMode, 
 
 // One bounded PNG per screenshot or responsive width. Decoding and painting
 // run in arrival order, and cancellation releases the backing canvas.
-export function screenshotImage() {
+/** `fit` (#86): compose a page larger than the canvas limit at a reduced resolution instead of refusing it. */
+export function screenshotImage({ fit = false } = {}) {
   let closed = false
+  let factor = 1
   let canvas: HTMLCanvasElement | undefined
   let viewport: { file: Blob; width: number; height: number } | undefined
   async function addFrame(png: string, region?: Region) {
@@ -94,15 +96,21 @@ export function screenshotImage() {
       }
       const scaleX = bitmap.width / region.viewportWidth
       const scaleY = bitmap.height / region.viewportHeight
-      const pixelX = (value: number) => Math.round(value * scaleX)
-      const pixelY = (value: number) => Math.round(value * scaleY)
+      if (!canvas && fit) {
+        const [w, h] = [region.width * scaleX, region.height * scaleY]
+        factor = Math.min(1, 16384 / w, 16384 / h, Math.sqrt(32_000_000 / (w * h)))
+      }
+      const pixelX = (value: number) => Math.round(value * scaleX * factor)
+      const pixelY = (value: number) => Math.round(value * scaleY * factor)
+      const sourceX = (value: number) => Math.round(value * scaleX)
+      const sourceY = (value: number) => Math.round(value * scaleY)
       if (canvas && (pixelX(region.width) !== canvas.width || pixelY(region.height) !== canvas.height)) {
         throw new Error('Měřítko snímku se během snímání změnilo.')
       }
       if (!canvas) {
         const width = pixelX(region.width)
         const height = pixelY(region.height)
-        if (width > 16384 || height > 16384 || width * height > 32_000_000) {
+        if (width < 1 || height < 1 || width > 16384 || height > 16384 || width * height > 32_000_000) {
           throw new Error('Výsledný snímek je příliš velký.')
         }
         canvas = document.createElement('canvas')
@@ -114,7 +122,7 @@ export function screenshotImage() {
       const x = pixelX(region.x)
       const y = pixelY(region.y)
       context.drawImage(bitmap,
-        pixelX(region.sourceX), pixelY(region.sourceY), pixelX(region.clipWidth), pixelY(region.clipHeight),
+        sourceX(region.sourceX), sourceY(region.sourceY), sourceX(region.clipWidth), sourceY(region.clipHeight),
         x, y, pixelX(region.x + region.clipWidth) - x, pixelY(region.y + region.clipHeight) - y,
       )
     } finally {
