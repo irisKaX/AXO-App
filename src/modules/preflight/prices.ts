@@ -88,14 +88,14 @@ export function basicLabels(card: OfferCard, row: Row, entry: WebPrice) {
   return simpleOffer(row) && !card.priceNotes.length && [entry.label,scalar(row.entity.name),scalar(row.entity.description)].every(plainLabel)
 }
 
-function identity(product: Entity, rows: Row[], card: OfferCard, prices: WebPrice[]) {
+function identity(product: Entity, rows: Row[], card: OfferCard, prices: WebPrice[], uniqueName:boolean) {
   if (!card.visible) return
   const keys = (['sku','productID'] as const).filter(k => card[k] && product[k] != null)
   if (keys.length) return keys.every(k => scalar(product[k]) === card[k]) ? keys.join(' + ') : undefined
   if (card.id && scalar(product['@id']) === '#' + card.id) return '@id'
   if (product.sku != null || product.productID != null || card.sku || card.productID) return
   const key = productKey(card.title)
-  if (!key || key !== productKey(scalar(product.name))) return
+  if (!uniqueName || !key || key !== productKey(scalar(product.name))) return
   for (const row of rows) {
     const v = row.variant
     if (!simpleOffer(row) || v.ambiguous || !v.role || row.value === undefined) continue
@@ -107,6 +107,33 @@ function identity(product: Entity, rows: Row[], card: OfferCard, prices: WebPric
       if (p.money.value === row.value) return 'název, částka, měna a varianta'
     }
   }
+  return 'jednoznačný název na stránce'
+}
+
+// Keep audience, commitment and duration qualifiers. Strip only price wording and the
+// product's own name. The first-period promotion on the card does not apply to a struck price.
+function qualifiers(text: string, product: string, struck = false) {
+  const title = productKey(product)
+  let rest = normalized(text)
+  if (title && productKey(text).startsWith(title + ' ')) rest = productKey(text).slice(title.length)
+  const addOn = title.split(' + ').at(-1)
+  if (addOn && addOn !== title) rest = rest.replace(addOn + ' za ', 'za ').replace(/za \d+(?:[,.]\d+)? kč (?=na první měsíc)/g,'')
+  if (struck) rest = rest.replace(/na první měsíc|(?:na )?prvních \d+ měsíců/g,'')
+  return rest.replace(/sleva z (?:běžné|standardní) ceny(?: o2\s*spolu)?(?: \d+(?:[,.]\d+)? kč)?/g,'')
+    .replace(/samostatně|bez (?:balíčku )?o2\s*spolu|(?:v (?:rámci )?balíčku |v |s )?o2\s*spolu/g,'')
+    .replace(/běžná|akční|standardní|zvýhodněná|cena|měsíčně|ročně|za měsíc|za rok|na měsíc/g,'')
+    .replace(/[\s.·–—():-]+/g,' ').trim()
+}
+
+function compatible(card: OfferCard, row: Row, p: WebPrice) {
+  const v = row.variant
+  if (p.ambiguous || !p.visible || !p.money || p.money.currency !== row.currency || p.period === '?' || v.period === '?' ||
+      (p.period && v.period && p.period !== v.period)) return false
+  if (sameTerms(card,row,p)) return true
+  const notes = normalized(card.priceNotes.join(' '))
+  const terms = visibleValidity(notes)?.text === notes ? '' : notes
+  return qualifiers(p.label + ' ' + terms,row.product,p.struck) ===
+    qualifiers([row.entity.name,row.entity.description].map(scalar).join(' '),row.product)
 }
 
 // Link products independently from verifying a price. Never break ties by DOM or graph order.
@@ -121,9 +148,14 @@ export function priceRows(cards: OfferCard[] = [], report: Schema, complete: boo
   const links = new Map<Entity,{ card:OfferCard; proof:string; prices:WebPrice[] }>()
   const used = new Set<OfferCard>()
   const ambiguous = new Set<OfferCard>()
+  const names = report.rows.filter(r => r.types.some(t => productTypes.has(t)) || r.types.includes('ProductGroup') && !list(r.entity.hasVariant).length)
+    .map(r => productKey(scalar(r.entity.name)))
   for (const [product,family] of families) {
+    const key = productKey(scalar(product.name))
+    const uniqueName = !!key && names.filter(n => n === key).length === 1 &&
+      web.filter(w => w.card.visible && productKey(w.card.title) === key).length === 1
     const candidates = web.flatMap(({ card,prices }) => {
-      const proof = identity(product,family,card,prices)
+      const proof = identity(product,family,card,prices,uniqueName)
       return proof ? [{ card,proof,prices }] : []
     })
     for (const { card } of candidates) {
@@ -132,25 +164,43 @@ export function priceRows(cards: OfferCard[] = [], report: Schema, complete: boo
     }
     if (candidates.length === 1) links.set(product,candidates[0])
   }
-  return rows.map(row => {
-    const family = row.owner && families.get(row.owner)
+  // Resolve the missing plan before testing uniqueness. Otherwise an inferred and an
+  // explicit declaration could both claim the same variant.
+  const resolved = rows.map(row => {
     const link = row.owner && links.get(row.owner)
     const { card, proof, prices = [] } = link && !ambiguous.has(link.card) ? link : {}
     const v = row.variant
-    // A bare role can be the standalone counterpart only with corroborating standalone DOM evidence.
-    const corroborating = card && !v.plan && v.role ? prices.filter(p => p.visible && (!p.role || p.role === v.role) &&
-      p.money && p.money.value === row.value && p.money.currency === row.currency && p.period === v.period && basicLabels(card,row,p)) : []
-    const single = !v.plan && v.role && v.unqualified && !v.ambiguous &&
-      family?.filter(r => r.variant.role === v.role && !r.variant.plan).length === 1 &&
-      !family.some(r => r.variant.role === v.role && r.variant.plan === 'Samostatně') &&
-      corroborating.length === 1 && corroborating[0].plan === 'Samostatně'
-    const variant = single ? { ...v, plan:'Samostatně' } : v
-    const matches = card ? prices.filter(p => sameTerms(card,row,p)) : []
-    const entry = matches.length === 1 ? matches[0] : undefined
-    const compared = complete && !report.invalid && card && !card.partial && entry?.money && row.value !== undefined &&
-      entry.money.currency === row.currency && family?.filter(r => normalized(scalar(r.entity.name)) === normalized(entry.label)).length === 1
-      ? { same:entry.money.value === row.value, web:entry.text, terms:entry.label } : undefined
-    return { ...row, variant, card, proof, compared }
+    const shown = card && !card.partial && simpleOffer(row) && !v.ambiguous && row.value !== undefined
+      ? prices.filter(p => compatible(card,row,p)) : []
+    const same = shown.filter(p => p.money?.value === row.value && (p.role === v.role || (!p.role && !p.struck)))
+    const plans = new Set(same.map(p => p.plan))
+    const plan = v.plan || (v.role && v.unqualified && plans.size === 1 ? same[0].plan : '')
+    const variant = { ...v, plan, ...(plan !== v.plan && { inferred:{ plan:true } }) }
+    return { ...row, variant, card, proof, shown }
+  })
+  return resolved.map(({ shown, ...row }) => {
+    const { card, variant:v } = row
+    const cell = v.plan && v.role ? shown.filter(p => p.plan === v.plan &&
+      (p.role === v.role || !p.role && !p.struck)) : []
+    const entry = cell.length === 1 ? cell[0] : undefined
+    const peers = entry && resolved.filter(r => r.owner === row.owner && r.variant.plan === v.plan &&
+      r.shown.includes(entry) && r.variant.role && (!entry.role || entry.role === r.variant.role))
+    const unique = peers?.length === 1
+    const compared = complete && !report.invalid && card && entry?.money && unique &&
+      (!entry.struck || entry.money.value === row.value)
+      ? { same:entry.money.value === row.value, web:entry.text, terms:entry.label, index:entry.index, struck:entry.struck,
+          basis:(v.inferred ? 'částka' : 'podmínky') as 'částka' | 'podmínky' } : undefined
+    return { ...row, compared }
   })
 }
 export type PriceRow = ReturnType<typeof priceRows>[number]
+
+// Carry the link to the exact DOM price. An equal amount in a different period is not evidence.
+export function cardPrices(card: OfferCard, rows: PriceRow[]) {
+  return domPrices(card).map(p => {
+    if (p.role || !p.visible || p.struck || !p.money || p.ambiguous) return p
+    const same = rows.filter(r => r.card === card && r.compared?.same && !r.compared.struck && r.compared.index === p.index)
+    if (same.length !== 1) return p
+    return { ...p, role:same[0].variant.role, inferred:{ role:true } }
+  })
+}

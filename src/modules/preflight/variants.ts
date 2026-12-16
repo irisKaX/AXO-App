@@ -15,8 +15,9 @@ function classify(text: string) {
   // The reference price explains the discount. Its plan may qualify the offer, its role cannot.
   const subject = text.replace(/(?:sleva |slev[ay] počítaná )?z (?:běžné|standardní|původní) ceny/g,'')
   const promo = /akční|zvýhodněn|prvních \d+|první měsíc|sleva\b|saleprice/.test(subject)
+  // Real O2 data (#74): both "cena v rámci balíčku O2 Spolu" and "cena v balíčku O2 Spolu" name the regular bundle price.
   const regular = /běžná|standardní|následná|od \d+\. měsíce|regularprice|listprice/.test(subject) ||
-    !promo && /cena v rámci balíčku o2\s*spolu/.test(subject)
+    !promo && /cena v (?:rámci )?balíčku o2\s*spolu/.test(subject)
   return {
     role: promo === regular ? '' : promo ? 'Akční' : 'Běžná',
     plan: single === bundle ? '' : bundle ? 'O2 Spolu' : 'Samostatně',
@@ -25,7 +26,8 @@ function classify(text: string) {
 }
 
 function frequency(text: string) {
-  const units = [/měsíčně|za měsíc|\/\s*měs|\b(?:mon|p1m|month)\b/, /ročně|za rok|\/\s*rok|\b(?:ann|p1y|year)\b/,
+  // "na první měsíc" is the duration of a promotion, not a billing period.
+  const units = [/měsíčně|za měsíc|(?<!první |prvních \d+ )na měsíc|\/\s*měs|\b(?:mon|p1m|month)\b/, /ročně|za rok|\/\s*rok|\b(?:ann|p1y|year)\b/,
     /týdně|za týden|\b(?:wee|p1w|week)\b/, /jednorázově/]
   const found = ['měsíčně','ročně','týdně','jednorázově'].filter((_,i) => units[i].test(text))
   return found.length > 1 ? '?' : found[0] ?? ''
@@ -56,11 +58,11 @@ function money(text: string) {
 }
 
 export function domPrices(card: OfferCard) {
-  return card.prices.flatMap(({ current, old, label, visible }) => {
+  return card.prices.flatMap(({ current, old, label, visible }, index) => {
     const variant = classify(normalized(label))
     const now = money(current), before = money(old)
     const discount = now && before && now.currency === before.currency && now.value < before.value
-    const base = { label, visible: card.visible && visible !== false, plan: variant.plan }
+    const base = { index, ambiguous:variant.planConflict || variant.roleConflict, label, visible: card.visible && visible !== false, plan: variant.plan }
     const role = variant.role || (discount && !variant.roleConflict ? 'Akční' : '')
     return [
       { ...base, role, text: current, money: now, struck:false, period:frequency(normalized(label + ' ' + current)) },

@@ -154,6 +154,20 @@ const server = createServer((request, response) => {
     response.end()
     return
   }
+  // #74: real public O2 tariff excerpts. As on www.o2.cz, a script's own request for the page is refused.
+  if (page.startsWith('/o2-real/')) {
+    const name = page.slice('/o2-real/'.length)
+    if (!['oneplay', 'oneplay-hbo-max'].includes(name) || request.headers['sec-fetch-mode'] !== 'navigate') {
+      response.writeHead(403)
+      response.end()
+      return
+    }
+    readFile(`scripts/fixtures/o2/${name}.html`).then((body) => {
+      response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' })
+      response.end(body)
+    })
+    return
+  }
   if (page === '/tariffs') {
     response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' })
     response.end(tariffFixture())
@@ -2627,8 +2641,10 @@ async function checkPreflightRules(app) {
   })
   assert.equal((await pricing())['Cena · Tarif A'], 'V pořádku')
   assert.equal((await pricing({price:'299'}))['Cena · Tarif A'], 'Chyba')
+  // #74 (real O2 cards): the struck reference price beside a promotion is the regular price of the same plan.
+  assert.equal((await pricing({ price:'499', name:'Běžná cena měsíčně · samostatně' }))['Cena · Tarif A'], 'V pořádku')
   for (const result of [
-    await pricing({ price:'499', name:'Běžná cena měsíčně · samostatně' }),
+    await pricing({ price:'459', name:'Běžná cena měsíčně · samostatně' }),
     await pricing({ priceCurrency:'EUR' }), await pricing({ name:'Akční cena ročně · samostatně' }),
     await pricing({ price:'299' },[{ ...card, prices:[{...card.prices[0],visible:false}] }]),
     await pricing({ price:'299', validThrough:'2027-01-02' }),
@@ -2722,10 +2738,14 @@ async function checkPreflightRules(app) {
     [[service],[{ ...internet,title:'Internet 1000' }]],
     [[{ ...service,sku:'fiber500' }],[{ ...internet,sku:'fiber1000' }]],
     [[service],[{ ...internet,visible:false }]],
-    [[{ ...service,offers:{ ...offer,name:'Cena' } }],[internet]],
-    [[{ ...service,offers:{ ...offer,priceCurrency:'EUR' } }],[internet]],
-    [[{ ...service,offers:{ ...offer,name:'Akční cena ročně · samostatně' } }],[internet]],
   ]) assert((await model(entities,cards)).every(([title,,,,same]) => !title && same === null))
+  // #74: identity does not depend on prices. One visible card and one product of the same name link,
+  // yet unknown role, another currency or another period leave the price unverified.
+  for (const entities of [
+    [{ ...service,offers:{ ...offer,name:'Cena' } }],
+    [{ ...service,offers:{ ...offer,priceCurrency:'EUR' } }],
+    [{ ...service,offers:{ ...offer,name:'Akční cena ročně · samostatně' } }],
+  ]) assert((await model(entities)).every(([title,,,,same]) => title === 'Internet 500' && same === null))
   assert.deepEqual(await model([{ ...service,sku:'fiber500',offers:{ '@type':'Offer',priceSpecification:[
     { name:'Akční cena bez O₂ Spolu',price:300,priceCurrency:'CZK' },
     { name:'Cena',price:450,priceCurrency:'EUR' },
@@ -2736,10 +2756,26 @@ async function checkPreflightRules(app) {
   assert.equal((await pricing(volume))['Cena · Tarif A'],undefined)
   const onlyBundle = 'Jen v balíčku O₂ Spolu'
   assert.deepEqual(await model([{ ...service,offers:{ ...offer,description:onlyBundle } }],
-    [{ ...internet,priceNotes:[onlyBundle] }]),[['','Akční','','249',null]])
+    [{ ...internet,priceNotes:[onlyBundle] }]),[['Internet 500','Akční','','249',null]])
   assert.deepEqual(await model([{ ...service,offers:{ ...offer,name:terms+' pro nové zákazníky' } }],
     [{ ...internet,prices:[{ ...internet.prices[0],label:terms+' pro stávající zákazníky' }] }]),
-    [['','Akční','Samostatně','249',null]])
+    [['Internet 500','Akční','Samostatně','249',null]])
+  // The same DOM number cannot verify two declarations, even after inferring a missing plan.
+  const unlabelled = { ...internet, prices:[{ current:'249 Kč',old:'',label:'Samostatně' }] }
+  for (const pair of [['Běžná cena samostatně','Akční cena samostatně'],['Běžná cena','Běžná cena samostatně']]) {
+    const offers = pair.map((name,i) => ({ ...offer,'@id':'#pair'+i,name,price:i ? 99 : 249 }))
+    assert.deepEqual((await model([{ ...service,offers }],[unlabelled])).map(r=>r[4]),[null,null])
+  }
+  for (const [label,name] of [['prvních 6 měsíců','prvních 3 měsíců'],['se závazkem na 12 měsíců','se závazkem na 24 měsíců']]) {
+    assert.equal((await model([{ ...service,offers:{ ...offer,name:terms+' '+name } }],
+      [{ ...internet,prices:[{ ...internet.prices[0],label:terms+' '+label }] }]))[0][4],null)
+  }
+  const recurring = { ...internet,prices:['měsíčně','ročně'].map(unit => ({current:'249 Kč',old:'',label:'Samostatně '+unit})) }
+  assert.deepEqual(await evaluate(app,`(() => {
+    const card = ${JSON.stringify(recurring)}
+    const rows = tariffModel.priceRows([card],tariffGraph.schema([${JSON.stringify(JSON.stringify(service))}]),true)
+    return tariffModel.cardPrices(card,rows).map(p=>p.role)
+  })()`),['Akční',''],'amount in another billing period is not evidence')
   const simultaneous = { ...offer,priceSpecification:{ name:'Běžná cena samostatně',price:499,priceCurrency:'CZK',validThrough:'2020-01-01' } }
   const combined = [{ ...service,offers:simultaneous }]
   assert.deepEqual((await model(combined)).map(r=>r[3]),['249','499'])
@@ -2760,6 +2796,48 @@ async function checkPreflightRules(app) {
   console.log('Verified Preflight profiles, purpose, configured rules, served HTML and incomplete evidence.')
 }
 
+/**
+ * #74: Collector and tariff model on real public O2 pages (scripts/fixtures/o2, exported by Iris on 16 Dec 2026).
+ * Expected matrix: scripts/fixtures/o2/expected.json, confirmed against the visible page. Product identity is
+ * independent of price agreement; open plan or role is completed only from the same card; the served HTML is refused.
+ */
+async function checkRealTariffs() {
+  const code = await bundle('scripts/tariff-fixture-check.ts', 'axoRealTariffs')
+  const expected = JSON.parse(await readFile('scripts/fixtures/o2/expected.json', 'utf8'))
+  const o2Address = (name) => 'https://www.o2.cz/osobni/' + name.replace('-hbo-max', '/hbo-a-max')
+  for (const [name, matrix] of Object.entries(expected)) {
+    const page = await newPage(`${fixture}/o2-real/${name}`)
+    await until(() => evaluate(page, 'document.readyState === "complete"'), `O2 fixture ${name}`)
+    await evaluate(page, code)
+    assert.deepEqual(await settle(page, `axoRealTariffs.run(${JSON.stringify(o2Address(name))})`), matrix, `real O2 tariffs: ${name}`)
+  }
+  const protectedPage = await newPage(fixture + '/o2-real/oneplay')
+  await until(() => evaluate(protectedPage,'document.readyState === "complete"'),'O2 protected counters')
+  await evaluate(protectedPage,`document.querySelector('#tariff-a368929').insertAdjacentHTML('beforeend',
+    '<form><div class="d3-tariff__feature__item"><span class="d3-tariff__feature__item__number d3-show--number">123456</span></div></form>')`)
+  await evaluate(protectedPage, code)
+  const protectedCard = (await settle(protectedPage,`axoRealTariffs.run(${JSON.stringify(o2Address('oneplay'))})`)).cards.find(c => c.title === 'Komfort')
+  assert.deepEqual(protectedCard.features,['69 Televizních kanálů (page)','?  (unavailable)'],'form counter withheld, public counter retained')
+  // Changed copies of the real page: a different declared amount, a duplicate card name, an amount absent from the card.
+  const changed = async (edit) => {
+    const page = await newPage(`${fixture}/o2-real/oneplay`)
+    await until(() => evaluate(page, 'document.readyState === "complete"'), 'O2 fixture copy')
+    await evaluate(page, `(() => { ${edit} })()`)
+    await evaluate(page, code)
+    return (await settle(page, `axoRealTariffs.run(${JSON.stringify(o2Address('oneplay'))})`)).offers.map(o => [o.product, o.price, o.role, o.plan, o.card, o.compared].join(' | '))
+  }
+  const json = (from, to) => `const s = [...document.querySelectorAll('script[type="application/ld+json"]')].find(s => s.textContent.includes(${JSON.stringify(from)}))
+    s.textContent = s.textContent.replace(${JSON.stringify(from)}, ${JSON.stringify(to)})`
+  const rows = await changed(json('"price": "349"', '"price": "359"'))
+  assert(rows.includes('Oneplay Extra Zábava | 359 CZK | Běžná | O2 Spolu | Extra Zábava | rozpor 349 Kč (podmínky)'), 'declared amount differs from the card')
+  const twins = await changed(`const card = document.querySelector('#tariff-a368929'); card.after(card.cloneNode(true))`)
+  assert(twins
+    .includes('Oneplay Komfort | 199 CZK | Běžná | ? |  | neověřeno'), 'two cards with one name link to neither')
+  assert((await changed(json('"price": "199"', '"price": "189"')))
+    .includes('Oneplay Komfort | 189 CZK | Běžná | ? | Komfort | neověřeno'), 'an amount absent from the card completes no plan')
+  console.log('Verified Collector and tariff model on real public O2 Oneplay and HBO Max tariffs.')
+}
+
 const collectorModule = () => bundle('src/core/collector/collector.ts', 'axoCollector')
 
 /**
@@ -2768,6 +2846,7 @@ const collectorModule = () => bundle('src/core/collector/collector.ts', 'axoColl
  * data nor leave it marked current, in any delivery order; Hledání keeps content after a failed fetch.
  */
 async function checkCollector(app) {
+  await checkRealTariffs()
   await checkPreflightRules(app)
   // The pages read live earlier in this run were recorded as rendered-DOM evidence with their assets.
   const live = await settle(app, `(async () => {
@@ -4479,7 +4558,10 @@ try {
     if (process.env.AXO_RC_STAGE) return checkReleaseProfile({ root: process.env.AXO_RC_ROOT, stage: process.env.AXO_RC_STAGE,
       nativeUrl, bridgeId, version: manifest.version, trustedClick, newTab, newPage, call, evaluate, settle, until, allowSite, readDatabase })
     if (process.env.AXO_COLOR_SAFE_ONLY) return checkMacColorHistory()
-    if (process.env.AXO_PREFLIGHT_ONLY) return checkPreflightRules(await newPage('about:blank'))
+    if (process.env.AXO_PREFLIGHT_ONLY) {
+      await checkRealTariffs()
+      return checkPreflightRules(await newPage('about:blank'))
+    }
     if (process.env.AXO_PANEL_ONLY) return checkSidePanel()
     if (process.env.AXO_CORE_ONLY) {
       await checkTransfer()
