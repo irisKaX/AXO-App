@@ -97,7 +97,9 @@ export function useSocial(data: SocialData | undefined, page: PageCaptureProps, 
         const value = tags.find(p => p.name.toLowerCase() === key)?.content ?? ''
         return <div key={key}>
           <dt className="font-semibold">{key}</dt>
-          <dd>{(key === 'og:url' || key === 'og:image' ? value && (pageAddress(value)?.href || 'Není absolutní webová adresa') : value) || 'Nedoloženo'}
+          {/* The title and description are read in the preview above; here only their length and result. */}
+          <dd>{(key === 'og:url' || key === 'og:image' ? value && (pageAddress(value)?.href || 'Není absolutní webová adresa')
+            : value && [...value].length + ' znaků · text v náhledu výše') || 'Značka chybí'}
             {key === 'og:image' && declared}{key === 'og:image' && image && ' · načteno v AXO ' + measured}</dd>
           <Verdict subject={key} />
         </div>
