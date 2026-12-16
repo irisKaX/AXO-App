@@ -2827,25 +2827,32 @@ async function checkRealTariffs() {
         assert(features[i][0].includes('JSON-LD · '+(hbo ? [69,110,106,156] : [66,107,104,154])[i]))
         assert.equal(features[i][0].includes('Rozdíl mezi zdroji'),!hbo)
       }
+      const evidence = await inspect('t.querySelector("details").textContent')
       const buttons = `[...document.querySelectorAll('${root} [role=group] button')]`
       for (const role of ['Běžná','Akční']) for (const plan of ['Samostatně','O2 Spolu']) {
         assert.deepEqual(await evaluate(page,`${buttons}.map(b=>b.textContent)`),['Vše','Běžná','Akční','Vše','Samostatně','O2 Spolu'])
         for (const value of [role,plan]) await evaluate(page,`${buttons}.find(b=>b.textContent==='${value}').click()`)
         const cells = await inspect(`[...t.querySelectorAll('[data-variant]')].map(v=>[
-          v.dataset.variant,v.querySelector('.bg-muted strong, .bg-muted s')?.textContent,
+          v.dataset.variant,v.querySelector('.bg-muted strong')?.textContent,
           v.querySelector('.space-y-1 strong')?.textContent,v.querySelector('[data-comparison]')?.textContent,
-          v.querySelector('[data-validity]')?.textContent,v.innerText])`)
+          v.querySelector('[data-validity]')?.textContent,v.innerText,
+          [...v.querySelectorAll('s')].map(s=>[s.textContent,s.parentElement.querySelector('strong')?.textContent,
+            getComputedStyle(s).textDecorationLine])])`)
         const missing = await inspect('t.innerText.includes("Vybraná varianta není doložena")')
         for (const [i,card] of visible.entries()) {
           const offer = matrix.offers.find(o=>o.card===card.title && o.role===role && o.plan===plan)
           assert.equal(missing[i],!offer)
           if (!offer) { assert.deepEqual(cells[i],[]); continue }
           assert.equal(cells[i].length,1)
-          const [[key,web,data,comparison,validity,text]] = cells[i]
+          const [[key,web,data,comparison,validity,text,references]] = cells[i]
           assert.deepEqual([key,web,data,comparison],[plan+'/'+role,offer.price.replace('CZK','Kč'),offer.price,'Částky se shodují'])
           assert.equal(text.includes('Balíček v JSON-LD odvozen'),offer.inferred==='plan')
           assert.equal(text.includes('Role ceny na kartě odvozena'),!hbo)
-          assert.equal(text.includes('přeškrtnutá'),hbo && role==='Běžná')
+          const regular = matrix.offers.find(o=>o.card===card.title && o.role==='Běžná' && o.plan===plan)
+          assert.deepEqual(references,role==='Akční' && regular ? [[regular.price.replace('CZK','Kč'),web,'line-through']] : [],
+            'only a promotional price has its own struck reference')
+          assert(!text.includes('přeškrtnutá'),'the original markup belongs in the evidence')
+          if (hbo && role==='Běžná') assert(evidence[i].includes('přeškrtnutá · '+web),'source strike retained in DOM evidence')
           assert.equal(validity.includes('Ukončená') && validity.includes('2026-04-30'),offer.validity==='ended')
           if (!offer.validity) assert(validity.includes('Neověřeno'))
         }
