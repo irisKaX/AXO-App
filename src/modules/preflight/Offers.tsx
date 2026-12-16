@@ -163,6 +163,8 @@ export function Offers({ data, timing }: { data: Data; timing: Timing }) {
       <div className="grid items-start gap-3" style={{ gridTemplateColumns: 'repeat(' + Math.min(4, groups.length) + ', minmax(15rem, 1fr))' }}>
         {groups.slice(0, all ? groups.length : 4).map(({ card, title, offers },index) => {
           const period = card && timing.results.get(card)
+          // Keep the original DOM pair available even when the regular row is filtered out.
+          const originals = buckets[index].flatMap(b => b.prices).filter(p => p.struck)
           const shown = buckets[index].filter(matches)
           const ended = offers.filter(r => timing.results.get(r)?.validity.state === 'ended' || timing.pricePeriods.get(r)?.validity.state === 'ended')
           const conflicts = offers.filter(r => r.compared?.same === false)
@@ -176,6 +178,7 @@ export function Offers({ data, timing }: { data: Data; timing: Timing }) {
               <p>Platnost karty · {period ? periodText(period) : 'Neověřeno'}</p>
               <details><summary className="cursor-pointer">Důkaz z karty</summary>
                 {offers[0]?.proof && <p>Vazba · {offers[0].proof} · {title}</p>}
+                {originals.map(p => <p key={p.index}>DOM · {p.label} · přeškrtnutá · {p.text}</p>)}
                 <p className="max-h-48 overflow-auto">{[card.title, card.subtitle, ...card.lines].filter(Boolean).join(' · ')}</p>
               </details>
             </> : <p className="text-xs text-muted-foreground">Vazba na kartu v DOM · Neověřeno</p>}
@@ -185,12 +188,18 @@ export function Offers({ data, timing }: { data: Data; timing: Timing }) {
             {shown.map(({ plan,role,prices,rows }) => <section key={plan + '/' + role} data-variant={plan + '/' + role}
               className="space-y-2 border-t border-border pt-2">
               <h4 className="font-semibold">{plan || 'Balíček neověřen'} · {role || 'Role neověřena'}</h4>
-              {prices.map((p,i) => <div className="rounded bg-muted p-2" key={i}>
-                <p>DOM · {p.struck ? <>přeškrtnutá <s>{p.text}</s></> : <strong className="text-base">{p.text || 'Cena nedoložena'}</strong>}</p>
-                {!p.money && p.text && <p className="text-xs">Částka není doložena.</p>}
-                {'inferred' in p && <p className="text-xs">Role ceny na kartě odvozena podle shodné částky v JSON-LD.</p>}
-                <p className="text-xs">{p.label || 'Podmínky ceny nedoloženy'}{!p.visible && ' · skrytá cena'}</p>
-              </div>)}
+              {prices.map((p,i) => {
+                const original = p.visible && !p.ambiguous && role === 'Akční' && p.period !== '?' &&
+                  originals.find(old => old.index === p.index && old.role === 'Běžná' && old.period === p.period)
+                return <div className="rounded bg-muted p-2" key={i}>
+                  <p>DOM · <strong className="text-base">{p.text || 'Cena nedoložena'}</strong>
+                    {original && <s className="ml-1.5 text-muted-foreground" aria-label={'Původní cena ' + original.text}>{original.text}</s>}
+                  </p>
+                  {!p.money && p.text && <p className="text-xs">Částka není doložena.</p>}
+                  {'inferred' in p && <p className="text-xs">Role ceny na kartě odvozena podle shodné částky v JSON-LD.</p>}
+                  <p className="text-xs">{p.label || 'Podmínky ceny nedoloženy'}{!p.visible && ' · skrytá cena'}</p>
+                </div>
+              })}
               {rows.map((row,i) => <Declaration key={i} row={row} timing={timing} />)}
             </section>)}
           </div>
