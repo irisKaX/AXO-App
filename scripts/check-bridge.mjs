@@ -12,6 +12,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { unzipSync } from 'fflate'
 import { checkReleaseProfile } from './check-release-profile.mjs'
 import { originPattern, PORT_NAME } from '../extension/protocol.js'
+import { checkWebpBatch, checkWebpComparison } from './check-webp.mjs'
 import { checkQr } from './check-qr.mjs'
 
 const appUrl = 'https://iriskax.github.io/AXO-App/'
@@ -639,7 +640,7 @@ async function checkConverter(url = appUrl) {
   const app = await newPage(url, url === appUrl)
   const click = (name, within = 'body') => evaluate(app,
     `Array.from(document.querySelector(${JSON.stringify(within)}).querySelectorAll('button'))
-      .find(button => button.textContent.trim() === ${JSON.stringify(name)}).click()`)
+      .find(button => button.textContent.trim() === ${JSON.stringify(name)} || button.ariaLabel === ${JSON.stringify(name)}).click()`)
   await until(() => evaluate(app, 'Boolean(document.querySelector("main > .dashboard"))'), 'converter app load')
   await checkDashboard(app)
   await checkDashboardPersonalization(app)
@@ -688,7 +689,7 @@ async function checkConverter(url = appUrl) {
   await evaluate(app, `Array.from(document.querySelectorAll('label'))
     .find(label => label.textContent.trim() === 'Změnit rozměry').querySelector('input').click()`)
   await evaluate(app, `(() => {
-    const input = document.querySelector('input[type=number]')
+    const input = document.querySelector('[data-webp] input[name=width]')
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, '6')
     input.dispatchEvent(new InputEvent('input', { bubbles: true }))
   })()`)
@@ -697,7 +698,7 @@ async function checkConverter(url = appUrl) {
   await openTool(app, 'Page Inspector')
   await openTool(app, 'Obrázky')
   await click('Konvertor')
-  assert.equal(await evaluate(app, 'document.querySelector("input[type=number]").value'), '6')
+  assert.equal(await evaluate(app, 'document.querySelector("[data-webp] input[name=width]").value'), '6')
   assert.equal(await evaluate(app, 'document.querySelectorAll("article").length'), 4)
   await click('Převést vše')
   await until(() => evaluate(app, 'document.querySelectorAll("article input").length === 3'), 'three valid WebP results')
@@ -705,7 +706,22 @@ async function checkConverter(url = appUrl) {
   assert(await evaluate(app, 'Array.from(document.querySelectorAll("article [role=alert]")).length === 1'))
   assert(await evaluate(app, 'document.querySelector("article").textContent.includes("6 × 4 px")'))
   await click('Porovnat', 'article')
-  await until(() => evaluate(app, 'Array.from(document.querySelectorAll("article:first-of-type img")).map(img => img.naturalWidth).join(",") === "12,6"'), 'decoded original and resized previews')
+  await until(() => evaluate(app, 'Array.from(document.querySelectorAll("dialog[open] img")).map(img => img.naturalWidth).join(",") === "12,6"'), 'decoded original and resized previews')
+  await evaluate(app, `(() => {
+    const range = document.querySelector('dialog[open] input[aria-label="Původní / WebP"]')
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(range,'25')
+    range.dispatchEvent(new Event('input',{bubbles:true}))
+  })()`)
+  assert(await evaluate(app, `(() => {
+    const [a,b] = document.querySelectorAll('dialog[open] img')
+    const bounds = img => JSON.stringify(img.getBoundingClientRect())
+    return a.width > 0 && bounds(a) === bounds(b) && a.parentElement.style.clipPath.includes("75%") &&
+      b.parentElement.style.clipPath.includes("25%")
+  })()`))
+  await click('Přiblížit', 'dialog[open]')
+  assert(await evaluate(app, 'document.querySelector("dialog[open]").textContent.includes("200 %")'))
+  await click('Přizpůsobit', 'dialog[open]')
+  await click('Zavřít', 'dialog[open]')
   await evaluate(app, `(() => {
     const input = document.querySelector('article input')
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, 'export')
@@ -730,7 +746,7 @@ async function checkConverter(url = appUrl) {
   for (const output of Object.values(zip)) assert.equal(Buffer.from(output).toString('ascii', 8, 12), 'WEBP')
 
   // SVG files (common for icons on O2.cz) are rasterized; createImageBitmap alone cannot decode them.
-  await click('Odebrat vše')
+  await click('Odstranit vše')
   await evaluate(app, `(() => {
     const transfer = new DataTransfer()
     transfer.items.add(new File(['<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20"><rect width="40" height="20" fill="#e00"/></svg>'], 'ikona.svg', { type: 'image/svg+xml' }))
@@ -740,9 +756,9 @@ async function checkConverter(url = appUrl) {
   await until(() => evaluate(app, 'document.querySelectorAll("article").length === 2 && document.body.textContent.includes("40 × 20 px") && document.body.textContent.includes("150 × 150 px")'), 'SVG files inspected')
   await click('Převést vše')
   await until(() => evaluate(app, 'Array.from(document.querySelectorAll("article [role=status]")).filter(item => item.textContent === "Převedeno").length === 2'), 'SVG files converted')
-  assert(await evaluate(app, 'document.querySelector("article").textContent.includes("image/webp · 6 × 3 px")'))
+  assert(await evaluate(app, 'document.querySelector("article").textContent.includes("WebP · 6 × 3 px")'))
   // Decode the actual converted alpha channel and verify Chrome emitted a lossless bitstream.
-  await click('Odebrat vše')
+  await click('Odstranit vše')
   const toggle = label => evaluate(app, `[...document.querySelectorAll('label')].find(l => l.textContent.trim() === '${label}').querySelector('input').click()`)
   await toggle('Změnit rozměry')
   await toggle('Bezztrátová komprese')
@@ -774,6 +790,8 @@ async function checkConverter(url = appUrl) {
     })()`)
     assert.deepEqual(decoded, ['VP8L',[32,64,128,255],alpha ? [0,0,0,0] : [255,255,255,255]])
   }
+  await checkWebpComparison({ app, click, call, evaluate, settle, until })
+  await checkWebpBatch({ app, click, toggle, evaluate, settle, until, setViewport })
   console.log('Offline converter: selected and dropped files, verified WebP and ZIP downloads, resizing, rename, SVG input, and isolated errors.')
 }
 
@@ -899,7 +917,7 @@ async function checkEditor(url = appUrl) {
   await until(() => evaluate(app, `document.querySelector('${panel} article')?.textContent.includes('Převedeno')`), 'edited input converted')
   assert(await evaluate(app, `document.querySelector('${panel} article').textContent.includes('80 × 60 px')`))
   assert.equal(await evaluate(app, `document.querySelector('${panel} article h3').textContent`), 'editor-original.png')
-  await click('Upravit výsledek')
+  await evaluate(app, `document.querySelector('${panel} article button[aria-label="Otevřít WebP v AXO Editoru"]').click()`)
   await until(sizeIs(80, 60), 'converted result opened')
   await click('Obnovit originál')
   await until(sizeIs(120, 80), 'original is still available after transfer')
