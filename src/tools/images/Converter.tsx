@@ -1,76 +1,19 @@
 import { useRef, useState, type Dispatch, type SetStateAction } from 'react'
-import { ImagePreview } from './ImagePreview'
+import { ArrowRight, FileArchive, ImagePlus, Plus, Trash2 } from 'lucide-react'
 import type { WorkspaceImage } from '../../core/data/imageWorkspace'
-import { convertWebp, downloadImage, downloadWebpZip, inspectImage, webpName } from '../../core/services/webp'
+import { convertWebp, downloadWebpZip, inspectImage, webpName } from '../../core/services/webp'
+import { WebpCard, type ConversionImage } from './WebpCard'
+import { bytes, Savings, WebpComparison } from './WebpComparison'
+import { initialSettings, validSettings, WebpSettings } from './WebpSettings'
 
-const action = 'ui-button'
-const primary = 'ui-button ui-button-primary'
-const field = 'ui-field'
-const initialResize = { width: 1920, height: 1080, keepRatio: true, noUpscale: true }
+type Job = { kind: 'loading' | 'converting' | 'zip'; ids: Map<string, number>; done: number }
 
-function describe(metadata: WorkspaceImage['currentMetadata']) {
-  const dimensions = metadata.width && metadata.height ? `${metadata.width} × ${metadata.height} px` : 'Neznámé rozměry'
-  const size = metadata.bytes === undefined ? 'Neznámá velikost' : `${metadata.bytes.toLocaleString('cs-CZ')} B`
-  return `${metadata.format || 'Neznámý formát'} · ${dimensions} · ${size}`
+function reason(error: unknown) {
+  return error instanceof Error && !(error instanceof DOMException) ? error.message : 'Prohlížeč nedokázal obrázek zpracovat.'
 }
 
-function ImageRow({ image, busy, canConvert, onConvert, onRemove, onRename, onEdit }: {
-  image: WorkspaceImage
-  busy: boolean
-  canConvert: boolean
-  onConvert: () => void
-  onEdit: () => void
-  onRemove: () => void
-  onRename: (name: string) => void
-}) {
-  const [compare, setCompare] = useState(false)
-  const { original, output, currentMetadata, outputName, status } = image
-  const input = image.input ?? original
-  const inputLabel = image.input ? 'Vstup' : 'Originál'
-  const difference = input.metadata.bytes && currentMetadata.bytes !== undefined
-    ? (1 - currentMetadata.bytes / input.metadata.bytes) * 100 : undefined
-
-  return (
-    <article className="space-y-3 rounded border border-border p-3">
-      <h3 className="break-all font-semibold">{original.name}</h3>
-      <div className={output && compare ? 'grid grid-cols-2 gap-3' : ''}>
-        {input.file && (!output || compare) && (
-          <figure className="space-y-1">
-            <ImagePreview file={input.file} label={`${inputLabel}: ${original.name}`} />
-            <figcaption className="text-sm">{inputLabel} · {describe(input.metadata)}</figcaption>
-          </figure>
-        )}
-        {output && (
-          <figure className="space-y-1">
-            <ImagePreview file={output} label={`Výsledek: ${original.name}`} />
-            <figcaption className="text-sm">Výsledek · {describe(currentMetadata)}</figcaption>
-          </figure>
-        )}
-      </div>
-      {output && !compare && <p className="text-sm">{inputLabel} · {describe(input.metadata)}</p>}
-      {output && difference !== undefined && (
-        <p className="text-sm">{difference >= 0 ? 'Úspora' : 'Nárůst velikosti'} {Math.abs(difference).toLocaleString('cs-CZ', { maximumFractionDigits: 1 })} %</p>
-      )}
-      <p className="text-sm" role={status === 'error' ? 'alert' : 'status'}>
-        {{ ready: 'Připraveno', processing: 'Probíhá zpracování…', complete: 'Převedeno', error: 'Soubor se nepodařilo zpracovat.' }[status]}
-      </p>
-      {output && (
-        <label className="flex flex-wrap items-center gap-2 text-sm">
-          Výstupní název
-          <input className={field} value={outputName ?? ''} disabled={busy} onChange={(event) => onRename(event.target.value)} />
-        </label>
-      )}
-      <div className="flex flex-wrap gap-2">
-        <button type="button" className={action} disabled={busy || !canConvert} onClick={onConvert}>{output ? 'Převést znovu' : 'Převést'}</button>
-        {output && <>
-          <button type="button" className={action} aria-pressed={compare} onClick={() => setCompare(!compare)}>Porovnat</button>
-          <button type="button" className={action} onClick={() => downloadImage(output, webpName(outputName))}>Stáhnout WebP</button>
-          <button type="button" className={action} onClick={onEdit}>Upravit výsledek</button>
-        </>}
-        <button type="button" className={action} disabled={busy} onClick={onRemove}>Odebrat</button>
-      </div>
-    </article>
-  )
+function total(images: WorkspaceImage[]) {
+  return images.reduce((sum, image) => sum + ((image.input ?? image.original).file?.size ?? 0), 0)
 }
 
 export function Converter({ images, setImages, onEdit }: {
@@ -79,169 +22,159 @@ export function Converter({ images, setImages, onEdit }: {
   onEdit: (image: WorkspaceImage) => void
 }) {
   const inputRef = useRef<HTMLInputElement>(null)
-  const operation = useRef(false)
-  const [quality, setQuality] = useState(85)
-  const [lossless, setLossless] = useState(false)
-  const [transparent, setTransparent] = useState(true)
-  const [background, setBackground] = useState('#ffffff')
-  const [resizeEnabled, setResizeEnabled] = useState(false)
-  const [resize, setResize] = useState(initialResize)
-  const [busy, setBusy] = useState(false)
-  const [zipError, setZipError] = useState(false)
-  const validSize = !resizeEnabled || [resize.width, resize.height].every((value) => Number.isInteger(value) && value > 0)
+  const operation = useRef<AbortController | null>(null)
+  const [settings, setSettings] = useState(initialSettings)
+  const [job, setJob] = useState<Job>()
+  const [message, setMessage] = useState('')
+  const [compare, setCompare] = useState<WorkspaceImage>()
+  const busy = Boolean(job)
+  const valid = validSettings(settings)
+  const results = images.filter(image => image.output)
+  const before = total(results)
+  const after = results.reduce((sum, image) => sum + image.output!.size, 0)
+  const done = job?.done ?? 0
 
-  function update(id: string, patch: Partial<WorkspaceImage>) {
-    setImages((current) => current.map((image) => image.id === id ? { ...image, ...patch } : image))
+  function update(id: string, patch: Partial<ConversionImage>) {
+    setImages(current => current.map(image => image.id === id ? { ...image, ...patch } : image))
   }
 
-  async function process(task: () => Promise<void>) {
-    if (operation.current) return
-    operation.current = true
-    setBusy(true)
+  // Keep the last good output until the new one commits. A cancelled encode
+  // may still finish inside Chrome, but cannot overwrite an accepted result.
+  async function process(kind: Job['kind'], items: WorkspaceImage[]) {
+    if (operation.current || !items.length) return
+    const controller = new AbortController()
+    operation.current = controller
+    const ids = new Map(items.map((image,index) => [image.id,index]))
+    const { quality, lossless, resize, resizeEnabled, transparent, background, preserveExif } = settings
+    setMessage('')
+    setJob({ kind, ids, done: 0 })
+    let finished = 0
     try {
-      await task()
+      if (kind === 'zip') {
+        await downloadWebpZip(items)
+        return
+      }
+      for (const image of items) {
+        if (controller.signal.aborted) break
+        const input = image.input ?? image.original
+        try {
+          if (!input.file) throw new Error('Chybí vstupní soubor.')
+          if (kind === 'loading') {
+            const metadata = { ...input.metadata, ...await inspectImage(input.file) }
+            update(image.id, { original: { ...image.original, metadata }, currentMetadata: metadata, status: 'ready' })
+          } else {
+            const result = await convertWebp(input.file, lossless ? 'lossless' : quality, resizeEnabled ? resize : undefined,
+              transparent ? undefined : background, preserveExif)
+            if (controller.signal.aborted) break
+            const { inputSize, ...output } = result
+            const metadata = { ...input.metadata, ...inputSize }
+            const source = image.input ? { input: { ...image.input, metadata } } : { original: { ...image.original, metadata } }
+            update(image.id, { ...source, ...output, status: 'complete', failure: undefined })
+          }
+        } catch (error) {
+          if (controller.signal.aborted) break
+          update(image.id, { status: 'error', failure: reason(error) })
+        }
+        finished++
+        setJob({ kind, ids, done: finished })
+      }
+      if (controller.signal.aborted) setMessage('Převod zrušen. Zpracováno ' + finished + ' z ' + items.length + '. Hotové výsledky zůstávají.')
+    } catch {
+      setMessage(kind === 'zip' ? 'ZIP se nepodařilo vytvořit. Stáhněte výsledky jednotlivě.' : 'Zpracování se přerušilo.')
     } finally {
-      operation.current = false
-      setBusy(false)
+      operation.current = null
+      setJob(undefined)
     }
   }
 
   function add(files: FileList) {
-    const added = Array.from(files, (file): WorkspaceImage & { original: { file: File } } => ({
-      id: crypto.randomUUID(),
-      source: 'local',
-      original: { name: file.name, file, metadata: { bytes: file.size, format: file.type || undefined } },
-      outputName: webpName(file.name.replace(/\.[^.]+$/, '')),
-      currentMetadata: {},
-      status: 'processing',
+    if (operation.current || !files.length) return
+    const added = Array.from(files, (file): WorkspaceImage => ({
+      id: crypto.randomUUID(), source: 'local',
+      original: { name: file.name, file, metadata: { bytes: file.size, format: file.type || file.name.match(/\.([a-z0-9]{1,8})$/i)?.[1] } },
+      outputName: webpName(file.name.replace(/\.[^.]+$/, '')), currentMetadata: {}, status: 'processing',
     }))
-    if (added.length === 0) return
-    void process(async () => {
-      setImages((current) => [...current, ...added])
-      for (const image of added) {
-        try {
-          const dimensions = await inspectImage(image.original.file)
-          const metadata = { ...image.original.metadata, ...dimensions }
-          update(image.id, { original: { ...image.original, metadata }, currentMetadata: metadata, status: 'ready' })
-        } catch {
-          update(image.id, { status: 'error' })
-        }
-      }
-    })
+    setImages(current => [...current, ...added])
+    void process('loading', added)
   }
 
-  function convert(items: WorkspaceImage[]) {
-    if (!validSize) return
-    void process(async () => {
-      for (const image of items) {
-        const file = image.input?.file ?? image.original.file
-        if (!file) continue
-        update(image.id, { status: 'processing' })
-        try {
-          const result = await convertWebp(file, lossless ? 'lossless' : quality, resizeEnabled ? resize : undefined,
-            transparent ? undefined : background)
-          update(image.id, { ...result, status: 'complete' })
-        } catch {
-          update(image.id, { status: 'error' })
-        }
-      }
-    })
+  function remove(id?: string) {
+    setMessage('')
+    setImages(current => id ? current.filter(image => image.id !== id) : [])
   }
 
-  function saveZip() {
-    setZipError(false)
-    void process(async () => {
-      try {
-        await downloadWebpZip(images)
-      } catch {
-        setZipError(true)
-      }
-    })
+  function edit({ id, source, sourceUrl, original, input, output, currentMetadata, outputName }: WorkspaceImage) {
+    onEdit({ id, source, sourceUrl, original, input, output, currentMetadata, outputName: webpName(outputName),
+      status: output ? 'complete' : 'ready' })
   }
 
-  return (
-    <div className="grid items-start gap-4 md:grid-cols-[minmax(230px,18rem)_minmax(0,1fr)]">
-      <div className="widget space-y-4">
-        <h2 className="font-semibold">Nastavení převodu do WebP</h2>
-        <label className="flex gap-2 text-sm">
-          <input type="checkbox" checked={lossless} disabled={busy} onChange={event => setLossless(event.target.checked)} />
-          Bezztrátová komprese
-        </label>
-        {lossless ? <p className="text-sm">Bez další ztráty po změně rozměrů a pozadí. Soubor může být větší.</p> :
-        <label className="grid gap-1 text-sm">
-          Kvalita · {quality} %
-          <input type="range" min="1" max="100" value={quality} disabled={busy}
-            onChange={(event) => setQuality(event.target.valueAsNumber)} />
-        </label>}
-        <label className="flex gap-2 text-sm">
-          <input type="checkbox" checked={transparent} disabled={busy} onChange={event => setTransparent(event.target.checked)} />
-          Zachovat průhlednost
-        </label>
-        {!transparent && <label className="flex items-center gap-2 text-sm">
-          Pozadí <input type="color" value={background} disabled={busy} onChange={event => setBackground(event.target.value)} />
-          {background}
-        </label>}
-        <label className="flex gap-2 text-sm">
-          <input type="checkbox" checked={resizeEnabled} disabled={busy}
-            onChange={(event) => setResizeEnabled(event.target.checked)} />
-          Změnit rozměry
-        </label>
-        {resizeEnabled && (
-          <fieldset disabled={busy} className="space-y-2 text-sm">
-            <button type="button" className={action}
-              onClick={() => setResize({ ...resize, width: 1920, height: 1080 })}>1920 × 1080 px</button>
-            <div className="grid grid-cols-2 gap-2">
-              <label className="grid min-w-0 gap-1">Šířka (px)
-                <input type="number" min="1" step="1" className={field} value={resize.width || ''}
-                  onChange={(event) => setResize({ ...resize, width: event.target.valueAsNumber })} />
-              </label>
-              <label className="grid min-w-0 gap-1">Výška (px)
-                <input type="number" min="1" step="1" className={field} value={resize.height || ''}
-                  onChange={(event) => setResize({ ...resize, height: event.target.valueAsNumber })} />
-              </label>
+  return <div data-webp="" className="@container space-y-3">
+    <header className="flex flex-wrap items-center justify-between gap-2">
+      <div>
+        <h2 className="text-xl font-semibold tracking-tight">WebP Konvertor</h2>
+        <p className="text-sm text-muted-foreground">Hromadný převod formátů JPG, PNG, GIF, SVG, ICO, BMP a AVIF do WebP</p>
+      </div>
+      {images.length > 0 && <div className="flex flex-wrap items-center gap-2">
+        <button type="button" className="ui-button" disabled={busy} onClick={() => inputRef.current?.click()}><Plus size={15}/>Přidat další</button>
+        <button type="button" className="ui-button" disabled={busy} onClick={() => remove()}><Trash2 size={15}/>Odstranit vše</button>
+        <button type="button" className="ui-button" disabled={busy || !results.length}
+          onClick={() => void process('zip', results)}><FileArchive size={15}/>Stáhnout ZIP</button>
+        {job?.kind === 'converting' ?
+          <button type="button" className="ui-button ui-button-primary" onClick={() => {
+            operation.current?.abort()
+            setMessage('Zastavuji převod…')
+          }}>Zrušit převod</button> :
+          <button type="button" className="ui-button ui-button-primary" disabled={busy || !valid}
+            onClick={() => void process('converting', images)}>Převést vše<ArrowRight size={15}/></button>}
+      </div>}
+    </header>
+    <div className="grid gap-3 @[48rem]:grid-cols-[minmax(0,1fr)_18.5rem]">
+      <div className="flex min-w-0 flex-col gap-3"
+        onDragOver={event => { event.preventDefault(); event.dataTransfer.dropEffect = busy ? 'none' : 'copy' }}
+        onDrop={event => { event.preventDefault(); add(event.dataTransfer.files) }}>
+        <input type="file" accept="image/*,.ico,.avif,.svg" multiple hidden ref={inputRef}
+          onChange={event => { if (event.currentTarget.files) add(event.currentTarget.files); event.currentTarget.value = '' }}/>
+        <div className="widget flex min-h-16 flex-wrap items-center justify-between gap-2 px-4 py-2 text-sm tabular-nums">
+          <div>
+            <p className="font-medium">Vstupní soubory · {images.length}</p>
+            <p className="text-xs text-muted-foreground">{bytes(total(images))} celkem · Výstup .webp</p>
+          </div>
+          {job ? <div className="grid min-w-40 flex-1 gap-1 text-right text-xs" role="status">
+            {job.kind === 'zip' ? 'Připravuji ZIP…' : <>
+              {job.kind === 'loading' ? 'Načítání' : 'Zpracováno'} {done} z {job.ids.size}
+              <progress aria-label="Dokončené soubory" className="h-1.5 w-full" value={done} max={job.ids.size} />
+            </>}
+          </div> : results.length > 0 && <>
+            <div>
+              <p className="font-medium">Hotovo · {results.length} z {images.length}</p>
+              <p className="text-xs">{bytes(before)} → {bytes(after)}</p>
             </div>
-            <label className="flex gap-2">
-              <input type="checkbox" checked={resize.keepRatio} onChange={(event) => setResize({ ...resize, keepRatio: event.target.checked })} />
-              Zachovat poměr stran
-            </label>
-            <label className="flex gap-2">
-              <input type="checkbox" checked={resize.noUpscale} onChange={(event) => setResize({ ...resize, noUpscale: event.target.checked })} />
-              Nezvětšovat menší obrázky
-            </label>
-            {!validSize && <p role="alert">Zadejte kladnou celočíselnou šířku i výšku.</p>}
-          </fieldset>
-        )}
-        <div className="flex flex-wrap gap-2">
-          <button type="button" className={primary} disabled={busy || !validSize || !images.length}
-            onClick={() => convert(images)}>Převést vše</button>
-          <button type="button" className={action} disabled={busy || !images.some((image) => image.output)}
-            onClick={saveZip}>Stáhnout ZIP</button>
+            <Savings before={before} after={after}/>
+          </>}
         </div>
-        {zipError && <p role="alert" className="text-sm">ZIP se nepodařilo vytvořit.</p>}
+        {message && <p role="status" className="text-sm">{message}</p>}
+        {images.length === 0 ?
+          <button type="button" className="widget flex min-h-64 flex-1 cursor-pointer flex-col items-center justify-center gap-2 border-2 border-dashed border-input text-center hover:border-foreground"
+            onClick={() => inputRef.current?.click()}>
+            <span className="mb-2 rounded-full bg-muted p-4"><ImagePlus size={30} strokeWidth={1.5}/></span>
+            <strong className="font-semibold">Přetáhněte obrázky sem nebo klikněte pro výběr</strong>
+            <span className="text-sm text-muted-foreground">Maximální velikost souboru je 40 MB</span>
+            <span className="ui-button ui-button-primary mt-3">Vybrat obrázky</span>
+          </button> :
+          <div data-webp-grid="" className="@container max-h-[max(25.5rem,calc(70dvh-9.5rem))] min-w-0 overflow-y-auto">
+            <div className="grid auto-rows-fr grid-cols-1 gap-3 p-0.5 @[30rem]:grid-cols-2 @[45rem]:grid-cols-3 @[61rem]:grid-cols-4">
+              {images.map(image => {
+                const index = job?.kind === 'converting' ? (job.ids.get(image.id) ?? -1) : -1
+                return <WebpCard key={image.id} image={image} busy={busy} valid={valid}
+                  pending={index < done ? undefined : index === done ? 'converting' : 'waiting'}
+                  onConvert={() => void process('converting', [image])} onEdit={edit} onCompare={() => setCompare(image)}
+                  onRename={outputName => update(image.id, { outputName })} onRemove={() => remove(image.id)}/>
+              })}
+            </div>
+          </div>}
       </div>
-      <div className="widget min-w-0 space-y-3">
-        <div className={`space-y-3 rounded border border-dashed border-input p-4 text-center ${images.length ? '' : 'py-12'}`}
-          onDragOver={(event) => { event.preventDefault(); event.dataTransfer.dropEffect = busy ? 'none' : 'copy' }}
-          onDrop={(event) => { event.preventDefault(); add(event.dataTransfer.files) }}>
-          <p>Přetáhněte sem obrázky</p>
-          <input type="file" accept="image/*" multiple hidden ref={inputRef}
-            onChange={(event) => {
-              if (event.currentTarget.files) add(event.currentTarget.files)
-              event.currentTarget.value = ''
-            }} />
-          <button type="button" className={action} disabled={busy} onClick={() => inputRef.current?.click()}>
-            {images.length ? 'Přidat soubory' : 'Vybrat soubory'}
-          </button>
-        </div>
-        {images.length > 0 && (
-          <button type="button" className={action} disabled={busy} onClick={() => setImages([])}>Odebrat vše</button>
-        )}
-        {images.map((image) => (
-          <ImageRow key={image.id} image={image} busy={busy} canConvert={validSize} onEdit={() => onEdit(image)} onConvert={() => convert([image])}
-            onRemove={() => setImages((current) => current.filter(({ id }) => id !== image.id))}
-            onRename={(outputName) => update(image.id, { outputName })} />
-        ))}
-      </div>
+      <WebpSettings settings={settings} setSettings={setSettings} busy={busy}/>
     </div>
-  )
+    {compare && <WebpComparison image={compare} onClose={() => setCompare(undefined)} onEdit={() => edit(compare)}/>}
+  </div>
 }
