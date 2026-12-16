@@ -61,7 +61,7 @@ Release #24 dokončen. Iris schválila plán #37 a přípravu zahájení, nikoli
 
 ## Preflight – URL Profile / implementační plán (14. 12. 2026)
 
-**Stav: produktový směr dle požadavků Iris, detailní plán k převzetí; implementace ani integrace zatím neautorizovány.** Navazuje na [#14 Collector](https://github.com/irisKaX/AXO-App/issues/14), [#22 Preflight](https://github.com/irisKaX/AXO-App/issues/22), #18 Inspector, #20 X-Ray, #32 relevance, #53 Links, #55 metadata, #57 Social a #63 HTML evidence. Nejde o nový samostatný designový katalog ani nový sběrný systém.
+**[Balík #74](https://github.com/irisKaX/AXO-App/issues/74) dokončen a prakticky převzat pro v0.6.7 dne 16. 12. 2026.** Navazuje na [#14 Collector](https://github.com/irisKaX/AXO-App/issues/14), [#22 Preflight](https://github.com/irisKaX/AXO-App/issues/22), #18 Inspector, #20 X-Ray, #32 relevance, #53 Links, #55 metadata, #57 Social a #63 HTML evidence. Nejde o nový samostatný designový katalog ani nový sběrný systém.
 
 ### Produkt a UX
 - Vizuální „životopis URL“ pro kontrolu před publikací i po ní. Profil CMS Preview a Live Web; vstup z otevřené oprávněné karty, případně veřejné URL přes existující Collector. Identita stránky, režim, zdroj (živý DOM vs HTML), čas, aktuálnost/úplnost, explicitní obnovit.
@@ -123,7 +123,7 @@ Není paralelní extraktor v Preflightu. Ověřit nejmenší bezpečný způsob 
 
 **Aktualizace 15. 12. 2026:** [#81](https://github.com/irisKaX/AXO-App/pull/81) integrován, CI PASS, praktické převzetí FAIL na tarifech; v0.6.7 HOLD. [Cílená datová oprava schválena](https://github.com/irisKaX/AXO-App/issues/74#issuecomment-7737438717), Claude data, Codex UI/integrace, podmínkou reálný anonymizovaný veřejný vzorek a koordinovaný kontrakt. [#47](https://github.com/irisKaX/AXO-App/issues/47#issuecomment-7737439133) a [#77](https://github.com/irisKaX/AXO-App/issues/77#issuecomment-7737419903) pozastaveny do rozhodnutí o bezpečném veřejném nepřihlášeném zdroji; #80 draft, bez integrace, Web Brain implementace stále neautorizována.
 
-**Aktualizace 16. 12. 2026:** datový vzorek a kontrakt doloženy; [matice a integrace schváleny Iris](https://github.com/irisKaX/AXO-App/issues/74#issuecomment-7762151763). [#82](https://github.com/irisKaX/AXO-App/pull/82) a [#83](https://github.com/irisKaX/AXO-App/pull/83) integrovány do `axo-0.3-polish` (`a3c0175`), [integrační CI PASS](https://github.com/irisKaX/AXO-App/actions/runs/49741544441). [Handoff](https://github.com/irisKaX/AXO-App/issues/74#issuecomment-7762529759): jeden kandidát v0.6.7 připraven k praktickému převzetí Iris; vydání HOLD. #47/#77 nadále pozastaveny, #80 bez integrace.
+**Aktualizace 16. 12. 2026:** datový vzorek a kontrakt doloženy; [matice a integrace schváleny Iris](https://github.com/irisKaX/AXO-App/issues/74#issuecomment-7762151763). [#82](https://github.com/irisKaX/AXO-App/pull/82) a [#83](https://github.com/irisKaX/AXO-App/pull/83) integrovány do `axo-0.3-polish` (`a3c0175`), [integrační CI PASS](https://github.com/irisKaX/AXO-App/actions/runs/49741544441). [Handoff](https://github.com/irisKaX/AXO-App/issues/74#issuecomment-7762529759): ověření tarifních dat a zobrazení. Po opravě přeškrtnutí cen v [#84](https://github.com/irisKaX/AXO-App/pull/84) Iris [převzala finální ZIP](https://github.com/irisKaX/AXO-App/issues/74#issuecomment-7763273747) a [schválila vydání v0.6.7](https://github.com/irisKaX/AXO-App/issues/74#issuecomment-7763366674). #47 a #77 zůstávají pozastavené, #80 bez integrace.
 
 ## Stav implementace – 9. 12. 2026
 
