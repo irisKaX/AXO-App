@@ -4,7 +4,7 @@ import type { BridgePort } from '../../core/bridge/bridge'
 import { Monitor, Smartphone, Tablet } from 'lucide-react'
 import type { Diagnostics } from '../../core/collector/diagnostics'
 import type { Finding } from './rules'
-import { Verdict } from './ProfileCard'
+import { Mark, Verdict } from './ProfileCard'
 
 const devices = [
   { label: 'Desktop', Icon: Monitor, requested: defaultWidths[0] },
@@ -136,8 +136,8 @@ export function Responsive({ diagnostics, state }: { diagnostics?: Diagnostics; 
   const layout = diagnostics?.layout
   return <>
     <div>
-      <p><b>Meta viewport</b> · {diagnostics?.viewport || 'Nedoložen'}</p>
-      <Verdict subject="viewport" />
+      <p className="flex flex-wrap items-center gap-2"><b>Meta viewport</b><Mark subject="viewport" /><span>{diagnostics?.viewport || 'Neuveden'}</span></p>
+      <Verdict subject="viewport" label="Viewport" value={diagnostics?.viewport} />
       <details className="text-xs"><summary className="cursor-pointer">Rozměry snímku</summary>
         <p>{layout ? 'Zachycená šířka ' + layout.width + ' CSS px · šířka obsahu ' + layout.content + ' CSS px'
           : 'Šířka rozložení není v tomto snímku doložena.'}</p></details>
@@ -155,10 +155,10 @@ export function Responsive({ diagnostics, state }: { diagnostics?: Diagnostics; 
       {devices.map(({ label, Icon, requested }) => {
         const frame = state.frames.find(f => f.requested === requested)
         return <div key={label} className="space-y-3 rounded-lg bg-muted p-3">
-          <h3 className="flex items-center gap-2 font-semibold"><Icon aria-hidden size={20} strokeWidth={1.5} />{label} · {requested} px</h3>
+          <h3 className="flex flex-wrap items-center gap-2 font-semibold"><Icon aria-hidden size={20} strokeWidth={1.5} />{label} · {requested} px<Mark subject={'render:' + requested} /></h3>
           {frame ? <Screen label={label} frame={frame} />
             : <p>{state.busy ? 'Čeká na snímek…' : state.failed === requested || state.failures?.some(f => f.requested === requested) ? 'Snímek této šířky se nepodařilo pořídit.' : 'Zatím nenasnímáno'}</p>}
-          <Verdict subject={'render:' + requested} />
+          <Verdict subject={'render:' + requested} label={label + ' · ' + requested + ' px'} />
         </div>
       })}
     </div>

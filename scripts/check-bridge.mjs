@@ -2755,7 +2755,7 @@ async function checkPreflightRules(app) {
   for (const [role, plan] of [['Běžná','Samostatně'],['Akční','Samostatně'],['Akční','O2 Spolu'],['Běžná','O2 Spolu']]) {
     await selectPrice(role)
     await selectPrice(plan)
-    declared += (await tariffTexts()).join('').match(/Důkaz JSON-LD/g)?.length ?? 0
+    declared += (await tariffTexts()).join('').match(/Zdrojová data nabídky/g)?.length ?? 0
   }
   assert.equal(declared,14,'all 14 offers across the four choices')
   assert(await evaluate(app,`document.querySelector('#offers-test [data-common]')?.textContent.includes('Ukončená platnost u všech karet')`),'shared campaign finding stated once')
@@ -2915,8 +2915,8 @@ async function checkRealTariffs() {
           assert.equal(exact.length,1)
           const [[key,web,data,comparison,validity,text,references]] = exact
           assert.deepEqual([key,web,data,comparison],[plan+'/'+role,offer.price.replace('CZK','Kč'),offer.price,'Částky se shodují'])
-          assert.equal(text.includes('Balíček v JSON-LD odvozen'),offer.inferred==='plan')
-          assert.equal(text.includes('Role ceny na kartě odvozena'),!hbo)
+          assert.equal(text.includes('Balíček v JSON-LD neuveden, určen podle'),offer.inferred==='plan')
+          assert.equal(text.includes('Role určena podle shodné částky'),!hbo)
           const regular = matrix.offers.find(o=>o.card===card.title && o.role==='Běžná' && o.plan===plan)
           assert.deepEqual(references,role==='Akční' && regular ? [[regular.price.replace('CZK','Kč'),web,'line-through']] : [],
             'only a promotional price has its own struck reference')
@@ -2938,6 +2938,19 @@ async function checkRealTariffs() {
   const komfort = (await settle(noted, `axoRealTariffs.run(${JSON.stringify(o2Address('oneplay-hbo-max'))})`)).offers
     .filter(o => o.card === 'Komfort + HBO Max').map(o => [o.price, o.role, o.plan, o.compared].join(' | '))
   assert.deepEqual(komfort, ['399 CZK | Běžná | Samostatně | shoda 399 Kč (částka)', '199 CZK | Akční | ? | neověřeno'], 'changed note: regular price kept, promotion not guessed')
+  // #86 (Iris, live Extra Zábava + HBO Max 349 Kč): a script or form inside the card protects that part only;
+  // the public prices of the card are still compared, and nothing from the protected part is read.
+  const guarded = await newPage(`${fixture}/o2-real/oneplay-hbo-max`)
+  await until(() => evaluate(guarded, 'document.readyState === "complete"'), 'O2 fixture with protected card content')
+  await evaluate(guarded, `[...document.querySelectorAll('.d3-tariff')].find(c => c.textContent.includes('Extra Zábava'))
+    .insertAdjacentHTML('beforeend','<form><input value="secret-349"></form><script type="application/json">{"price":"1"}</script>')`)
+  await evaluate(guarded, code)
+  const guardedResult = await settle(guarded, `axoRealTariffs.run(${JSON.stringify(o2Address('oneplay-hbo-max'))})`)
+  assert.deepEqual(guardedResult.offers.filter(o => o.card === 'Extra Zábava + HBO Max').map(o => [o.price, o.role, o.plan, o.compared].join(' | ')),
+    expected['oneplay-hbo-max'].offers.filter(o => o.card === 'Extra Zábava + HBO Max').map(o => [o.price, o.role, o.plan, o.compared].join(' | ')),
+    'protected part of a card does not block its public prices')
+  assert(!JSON.stringify(guardedResult).includes('secret-349'), 'protected content not read')
+  assert.equal(await evaluate(guarded,'axoRealTariffs.truncated()'),false,'a protected part outside prices does not make the offer evidence incomplete')
   const protectedPage = await newPage(fixture + '/o2-real/oneplay')
   await until(() => evaluate(protectedPage,'document.readyState === "complete"'),'O2 protected counters')
   await evaluate(protectedPage,`document.querySelector('#tariff-a368929').insertAdjacentHTML('beforeend',
@@ -2958,7 +2971,7 @@ async function checkRealTariffs() {
       // #86: the conflicting offer is the regular O2 Spolu price; select it in both views.
       await evaluate(page,`[...document.querySelectorAll('[data-tariffs] [role=group] button')].filter(b=>b.textContent==='O2 Spolu').forEach(b=>b.click())`)
       assert.deepEqual(await evaluate(page,`[...document.querySelectorAll('[data-comparison]')].filter(p=>p.innerText.includes('Rozpor'))
-        .map(p=>[p.innerText,p.parentElement.querySelector('strong').innerText])`),Array(2).fill(['Rozpor v ceně · na stránce 349 Kč','359 CZK']))
+        .map(p=>[p.innerText,p.closest('[data-variant]').querySelector('[data-declared] strong').innerText])`),Array(2).fill(['Rozpor v ceně · na stránce 349 Kč','359 CZK']))
     }
     return result.offers.map(o => [o.product, o.price, o.role, o.plan, o.card, o.compared].join(' | '))
   }

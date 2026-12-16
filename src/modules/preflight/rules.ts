@@ -150,12 +150,13 @@ export function checkPage(data: Evidence, complete: boolean, profile: Profile, p
     'Nabídky nejsou doložené.', 'Bez údajů nelze ověřit ceny.', 'Ověřte, zda stránka uvádí nabídku.')
   else if (prices.some(r => !r.compared) || data.offerCards?.some(c => c.visible && (!c.prices.length ||
       c.prices.some((p,i) => p.visible !== false && !prices.some(r => r.card === c && r.compared?.index === i && !r.compared.struck))))) {
-    // #86: name what is missing instead of a generic unverified state.
-    const reasons = [...new Set(prices.filter(r => !r.compared).map(r => (r.product || 'Nabídka') + ' · ' + (r.variant.plan || '?') + ' · ' +
-      (r.variant.role || '?') + ': ' + ('why' in r && r.why ? r.why : 'termín na kartě a v JSON-LD nelze spárovat.')))]
-    add('Nespárované ceny', unknown, reasons.length ? reasons.slice(0,3).join(' / ') + (reasons.length > 3 ? ' / … a další ' + (reasons.length - 3) : '')
-      : 'Část cen na kartách nemá odpovídající nabídku v JSON-LD.',
-      'Bez jisté vazby na produkt, variantu a podmínky AXO částky nepovažuje za ověřené.', 'Doplňte chybějící údaj na kartě nebo v JSON-LD.')
+    // #86: one shared finding; each card in the Ceny section names its own reason beside the price.
+    const open = prices.filter(r => !r.compared)
+    const names = [...new Set(open.map(r => r.card?.title || r.product || 'Nabídka bez produktu'))]
+    add('Nespárované ceny', unknown, open.length ? open.length + ' ' + (open.length === 1 ? 'nabídka' : open.length < 5 ? 'nabídky' : 'nabídek') + ' · ' +
+        names.slice(0,4).join(', ') + (names.length > 4 ? ' a další' : '') : 'Část cen na kartách nemá odpovídající nabídku v JSON-LD.',
+      'Bez jisté vazby na produkt, variantu a podmínky AXO částky nepovažuje za ověřené. Konkrétní důvod je u každé ceny v kartě tarifu.',
+      'Doplňte chybějící údaj na kartě nebo v JSON-LD.')
   }
 
   const d = data.diagnostics
@@ -188,16 +189,16 @@ export function checkPage(data: Evidence, complete: boolean, profile: Profile, p
   }
 
   category = 'Obrázky'; section = 'Images'
-  count('images', 'Chybějící atribut ALT', d?.images?.missingAlt, warn, 'Čtečka nemá alternativu z atributu alt.', 'Doplňte popis nebo u dekorace prázdný alt.')
-  count('images', 'Prázdný alternativní text', d?.images?.emptyAlt, unknown, 'Prázdný alt může být správný u dekorace.', 'Posuďte význam těchto obrázků.', { basis: 'manual' })
+  count('images', 'Chybějící atribut ALT', d?.images?.missingAlt, warn, 'Čtečka nemá alternativu z atributu alt.', 'Doplňte popis nebo u dekorace prázdný alt.', { subject: 'images:Chybí ALT' })
+  count('images', 'Prázdný alternativní text', d?.images?.emptyAlt, unknown, 'Prázdný alt může být správný u dekorace.', 'Posuďte význam těchto obrázků.', { basis: 'manual', subject: 'images:Prázdný ALT' })
   count('images', 'Chybějící zdroj', d?.images?.missingSource, warn, 'Prvek nemá doložený zdroj ani deklarovaný kandidát.', 'Zkontrolujte src, srcset a zdroje picture.')
   count('images', 'Nedoložený zdroj', d?.images?.noSource, unknown, 'Lazy obrázek ještě nemusí mít vybraný zdroj.', 'Načtěte obrázky a zopakujte kontrolu.')
-  count('images', 'Nedoložené rozměry', d?.images?.noSize, unknown, 'Zdrojové rozměry jsou dostupné až po načtení.', 'Ověřte načtení a přirozené rozměry.')
+  count('images', 'Nedoložené rozměry', d?.images?.noSize, unknown, 'Zdrojové rozměry jsou dostupné až po načtení.', 'Ověřte načtení a přirozené rozměry.', { subject: 'images:Bez zdrojových rozměrů' })
 
   if (Array.isArray(data.images)) {
     const failed = data.images.filter(i => i.failed)
     if (failed.length) add('Nenačtené obrázky', warn, 'Počet · ' + failed.length, 'Načítání skončilo bez obrazu.',
-      'Ověřte zdroj přímo na stránce.')
+      'Ověřte zdroj přímo na stránce.', { subject: 'images:Nenačtené' })
   }
 
   category = 'Social'; section = 'Social'

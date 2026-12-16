@@ -385,7 +385,10 @@ export async function collectMetadata(expectedUrl, bindings, remember) {
     const title = card.querySelector('.d3-tariff__title')
     if (restricted) {
       offers.protected++
-      cuts++
+      // #86: the protected part (a script, style, template or form) is withheld on purpose. The offer evidence stays
+      // complete unless a price, its note or a parameter itself is protected.
+      if (Array.from(card.querySelectorAll('.d3-tariff__price-comparison__box, .d3-tariff__price-block, .d3-tariff__price-comparison__legal, .d3-tariff__feature__item'))
+        .some(privateEvidence)) cuts++
       if (!title || !visibleText(title) || !isVisible(title)) { offers.omitted++; return [] }
     }
     if (card.querySelectorAll('.d3-tariff__price-comparison__box, .d3-tariff__price-block').length > 12 ||
@@ -520,8 +523,11 @@ export async function collectMetadata(expectedUrl, bindings, remember) {
     openGraph: measure('social', () => collect('head meta[property^="og:" i], head meta[name^="og:" i]', (element) => {
       const name = text(element.getAttribute('property') || element.getAttribute('name'))
       const value = element.getAttribute('content') ?? ''
-      const content = /^https?:\/\//i.test(value) ? httpUrl(value) : text(value)
-      return { name, content, ...(name.toLowerCase() === 'og:image' && content === value && /^https?:\/\//i.test(value) ? { exact: /** @type {const} */ (true) } : {}) }
+      // #86: og:image names a public image like <img src>; it keeps its full address (with a rendition query such as
+      // O2 `?field=data`) under the same rule as page images. Other addresses (og:url…) stay without query and fragment.
+      const image = /^og:image(?::url|:secure_url)?$/i.test(name) && /^https?:\/\//i.test(value.trim()) ? imageUrl(value.trim()) : ''
+      const content = image || (/^https?:\/\//i.test(value) ? httpUrl(value) : text(value))
+      return { name, content, ...(image && name.toLowerCase() === 'og:image' ? { exact: /** @type {const} */ (true) } : {}) }
     })),
     ...(!bindings && { metaEvidence: Array.from(document.querySelectorAll(
       'head title, head meta[name="description" i], head meta[name="title" i], head meta[name="robots" i], head meta[name="googlebot" i], head link[rel~="canonical" i]'

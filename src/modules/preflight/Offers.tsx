@@ -5,6 +5,7 @@ import { facts } from '../../tools/seo/structuredDataAnalysis'
 import { list, scalar, safe, schema, type Schema } from './schema'
 import { priceRows, cardPrices } from './prices'
 import { normalized } from './variants'
+import { Dot } from './ProfileCard'
 import type { Profile } from './rules'
 
 type Data = Pick<PageMetadata, 'offerCards' | 'structured' | 'diagnostics' | 'url'>
@@ -87,7 +88,8 @@ function Properties({ row, card }: { row?:Row; card?:OfferCard }) {
 
 function declaration(row: Row) {
   const { entity, spec } = row
-  return [entity.name, spec?.name, entity.description, spec?.description, entity.unitCode, spec?.unitCode,
+  // Name and description are shown on their own; here only the further terms.
+  return [spec?.name, spec?.description, entity.unitCode, spec?.unitCode,
     entity.billingDuration, spec?.billingDuration, entity.unitText, spec?.unitText, entity.eligibleRegion, entity.eligibleDuration,
     entity.eligibleCustomerType, spec?.priceType, entity.priceType].map(scalar).map(safe).filter(Boolean).join(' · ')
 }
@@ -95,34 +97,48 @@ function declaration(row: Row) {
 // #86: a card note belongs to a price only when the JSON-LD offer of that price states the same condition.
 const said = (row: Row, note: string) => normalized([row.entity.name,row.entity.description].map(scalar).join(' ')).includes(normalized(note))
 
+/** The JSON-LD amount, as prominent as the price on the page beside it (#86). */
+function Declared({ row }: { row: Row }) {
+  const { entity, price, currency } = row
+  const amount = price || [entity.lowPrice, entity.highPrice].map(scalar).map(safe).filter(Boolean).join(' – ')
+  return <div className="space-y-1 rounded bg-muted p-2" data-declared="">
+    <p className="text-xs text-muted-foreground">V JSON-LD</p>
+    <p><strong className="text-base">{amount || 'Cena neuvedena'} {currency || '· měna neuvedena'}</strong></p>
+  </div>
+}
+
 function Declaration({ row, timing, notes }: { row: Row; timing: Timing; notes: string[] }) {
   const { entity, price, currency, compared, block, evidence } = row
   const period = timing.results.get(row), pricePeriod = timing.pricePeriods.get(row)
   const minimum = entity.eligibleTransactionVolume as { price?:unknown; priceCurrency?:unknown } | undefined
-  const amount = price || [entity.lowPrice, entity.highPrice].map(scalar).map(safe).filter(Boolean).join(' – ')
   const why = 'why' in row ? row.why : undefined
-  return <div className="space-y-1 border-t border-border pt-2">
-    <p>JSON-LD · <strong className="text-base">{amount || 'Cena neuvedena'} {currency || '· měna neuvedena'}</strong></p>
-    {notes.map((note,i) => <p key={i} className="text-xs">Podmínka · {note}</p>)}
-    <p data-comparison="" className={compared?.same === false ? 'font-medium text-destructive' : ''}>
-      {!compared ? 'Shodu nelze ověřit' : compared.same ? 'Částky se shodují' : 'Rozpor v ceně · na stránce ' + compared.web}
+  const name = safe(scalar(entity.name)), description = safe(scalar(entity.description))
+  const terms = declaration(row)
+  const status = !compared ? 'Neověřeno' : compared.same ? 'V pořádku' : 'Chyba'
+  return <div className="space-y-1">
+    <p data-comparison="" className={'flex items-start gap-2 ' + (compared?.same === false ? 'font-medium text-destructive' : '')}>
+      <span className="mt-1.5"><Dot status={status} /></span>
+      <span>{!compared ? 'Shodu nelze ověřit' : compared.same ? 'Částky se shodují' : 'Rozpor v ceně · na stránce ' + compared.web}</span>
     </p>
     {!compared && why && <p className="text-xs">{why}</p>}
     {(row.variant.inferred?.plan || compared?.basis === 'částka') &&
-      <p className="text-xs">Balíček v JSON-LD odvozen podle ceny na kartě se shodnou částkou, rolí a podmínkami.</p>}
+      <p className="text-xs text-muted-foreground">Balíček v JSON-LD neuveden, určen podle ceny na kartě se shodnou částkou, rolí a podmínkami.</p>}
+    {notes.map((note,i) => <p key={i} className="text-xs">Podmínka · {note}</p>)}
     {minimum && <p>Podmínka objemu nákupu · {safe(scalar(minimum.price))} {safe(scalar(minimum.priceCurrency))}</p>}
     {pricePeriod && <p>Platnost ceny · {periodText(pricePeriod)}</p>}
     {period && <p data-validity="" className={period.validity.state === 'ended' ? 'font-medium' : ''}>Platnost nabídky · {periodText(period)}</p>}
     {!period && !pricePeriod && row.variant.role === 'Akční' && <p className="text-xs">Termín akce není v JSON-LD uveden.</p>}
     {timing.uncertain.has(row) && <p className="text-xs">Shoda termínů s kartou není doložena.</p>}
-    <details><summary className="cursor-pointer">Důkaz JSON-LD · blok {block + 1}</summary>
-      <dl className="mt-1 space-y-1">
-        <div><dt className="font-medium">Nabídka</dt><dd>{safe(scalar(entity.name)) || 'Bez názvu'}</dd></div>
-        {scalar(entity.description) && <div><dt className="font-medium">Popis</dt><dd>{safe(scalar(entity.description))}</dd></div>}
-        <div><dt className="font-medium">Podmínky ceny</dt><dd>{declaration(row) || 'Neuvedeny'}</dd></div>
-        {row.spec && <div><dt className="font-medium">Specifikace ceny</dt><dd>{price} {currency}</dd></div>}
+    <details><summary className="cursor-pointer text-xs">Zdrojová data nabídky</summary>
+      <dl className="mt-1 space-y-1 text-xs">
+        <div><dt className="font-medium">Název nabídky</dt><dd>{name || 'Neuveden'}</dd></div>
+        {description && description !== name && <div><dt className="font-medium">Popis</dt><dd>{description}</dd></div>}
+        {terms && <div><dt className="font-medium">Další podmínky</dt><dd>{terms}</dd></div>}
+        {row.spec && <div><dt className="font-medium">Cena ze specifikace</dt><dd>{price} {currency}</dd></div>}
       </dl>
-      <pre className="max-h-48 overflow-auto whitespace-pre-wrap rounded bg-muted p-2 text-xs">{evidence}</pre>
+      <details className="mt-1"><summary className="cursor-pointer text-xs">Zápis JSON-LD (blok {block + 1} na stránce)</summary>
+        <pre className="max-h-48 overflow-auto whitespace-pre-wrap rounded bg-muted p-2 text-xs">{evidence}</pre>
+      </details>
     </details>
   </div>
 }
@@ -228,18 +244,24 @@ export function Offers({ data, timing }: { data: Data; timing: Timing }) {
             {shown.map(({ plan,role,prices,rows }) => <section key={plan + '/' + role} data-variant={plan + '/' + role}
               className="space-y-2 border-t border-border pt-2">
               <h4 className="font-semibold">{plan || 'Balíček neurčen'} · {role || 'Role neurčena'}</h4>
-              {prices.map((p,i) => {
-                const original = p.visible && !p.ambiguous && role === 'Akční' && p.period !== '?' &&
-                  originals.find(old => old.index === p.index && old.role === 'Běžná' && old.period === p.period)
-                return <div className="rounded bg-muted p-2" key={i}>
-                  <p>Na stránce · <strong className="text-base">{p.text || 'Cena neuvedena'}</strong>
-                    {original && <s className="ml-1.5 text-muted-foreground" aria-label={'Původní cena ' + original.text}>{original.text}</s>}
-                  </p>
-                  {!p.money && p.text && <p className="text-xs">Částka není čitelná.</p>}
-                  {'inferred' in p && <p className="text-xs">Role ceny na kartě odvozena podle shodné částky v JSON-LD.</p>}
-                  {!p.visible && <p className="text-xs">Cena je na stránce skrytá.</p>}
-                </div>
-              })}
+              <div className="grid grid-cols-2 gap-2">
+                {prices.map((p,i) => {
+                  const original = p.visible && !p.ambiguous && role === 'Akční' && p.period !== '?' &&
+                    originals.find(old => old.index === p.index && old.role === 'Běžná' && old.period === p.period)
+                  return <div className="rounded bg-muted p-2" key={i}>
+                    <p className="text-xs text-muted-foreground">Na stránce</p>
+                    <p><strong className="text-base">{p.text || 'Cena neuvedena'}</strong>
+                      {original && <s className="ml-1.5 text-muted-foreground" aria-label={'Původní cena ' + original.text}>{original.text}</s>}
+                    </p>
+                    {!p.money && p.text && <p className="text-xs">Částka není čitelná.</p>}
+                    {'inferred' in p && <p className="text-xs">Role určena podle shodné částky v JSON-LD.</p>}
+                    {!p.visible && <p className="text-xs">Cena je na stránce skrytá.</p>}
+                  </div>
+                })}
+                {!prices.length && <div className="rounded border border-dashed border-border p-2 text-xs">Na kartě tato cena není.</div>}
+                {rows.map((row,i) => <Declared key={i} row={row} />)}
+                {!rows.length && <div className="rounded border border-dashed border-border p-2 text-xs">V JSON-LD tato nabídka není.</div>}
+              </div>
               {rows.map((row,i) => <Declaration key={i} row={row} timing={timing} notes={notes.filter(n => said(row,n))} />)}
             </section>)}
             {loose.length > 0 && <p className="text-xs">Poznámka u ceny · {loose.join(' · ')} · ke které nabídce patří, nelze z JSON-LD doložit.</p>}

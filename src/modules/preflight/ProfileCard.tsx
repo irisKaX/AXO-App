@@ -23,7 +23,10 @@ const rank: Outcome[] = ['Chyba', 'Varování', 'Neověřeno', 'V pořádku', 'N
  * listed once under its content, so no finding is shown twice and none is lost.
  */
 const placed = new Set(['title', 'description', 'metaTitle', 'canonical', 'robots', 'viewport', 'snapshot',
-  'og:title', 'og:description', 'og:image', 'og:url', 'render:1440', 'render:768', 'render:390'])
+  'og:title', 'og:description', 'og:image', 'og:url', 'render:1440', 'render:768', 'render:390',
+  'images:Chybí ALT', 'images:Prázdný ALT', 'images:Bez zdrojových rozměrů', 'images:Nenačtené'])
+/** Image checks shown at the statistic that filters the same images (Images.tsx). */
+export const imageChecks = ['Chybí ALT', 'Prázdný ALT', 'Bez zdrojových rozměrů', 'Nenačtené']
 
 export function jump(section: Section) {
   const card = document.getElementById(id(section))
@@ -49,11 +52,38 @@ function Row({ finding }: { finding: Finding }) {
   </li>
 }
 
-/** Findings that belong to one value, shown beside it (#86). */
-export function Verdict({ subject }: { subject: string }) {
+/**
+ * #86: the state of a value right beside its name: a dot and the short result. Assistive technology also hears
+ * the name of the check; the name is not repeated visibly. With several checks the most severe one is shown.
+ */
+export function Mark({ subject }: { subject: string }) {
   const rows = useContext(Findings).filter(f => f.subject === subject)
   if (!rows.length) return null
-  return <ul className="text-sm">{rows.map((f,i) => <Row key={i} finding={f} />)}</ul>
+  const f = [...rows].sort((a,b) => rank.indexOf(outcome(a)) - rank.indexOf(outcome(b)))[0]
+  return <span className="inline-flex items-center gap-1.5 text-xs font-normal" data-mark={subject}>
+    <Dot status={f.status} /><span className="sr-only">{f.title} · </span>{outcome(f)}</span>
+}
+
+/** A status dot for a compact control such as a statistic; the check's name and result are read out (#86). */
+export function StatusDot({ subject }: { subject: string }) {
+  const rows = useContext(Findings).filter(f => f.subject === subject)
+  if (!rows.length) return null
+  const f = [...rows].sort((a,b) => rank.indexOf(outcome(a)) - rank.indexOf(outcome(b)))[0]
+  return <><Dot status={f.status} /><span className="sr-only">{f.title} · {outcome(f)} · </span></>
+}
+
+/**
+ * The explanation of a value's checks, only when there is something to explain (#86). `label` and `value` are what
+ * the view already shows, so neither is repeated.
+ */
+export function Verdict({ subject, label, value }: { subject: string; label?: string; value?: string }) {
+  const rows = useContext(Findings).filter(f => f.subject === subject && outcome(f) !== 'V pořádku' && outcome(f) !== 'Nepoužije se')
+  if (!rows.length) return null
+  return <ul className="space-y-0.5 text-sm" data-verdict={subject}>{rows.map((f,i) => <li key={i}>
+    {f.title !== label && <strong className="mr-1 inline-flex items-center gap-1.5 font-medium"><Dot status={f.status} />{f.title} · {outcome(f)}</strong>}
+    {f.evidence !== value && <span>{f.evidence} </span>}
+    <span className="text-muted-foreground">{f.reason} {f.advice}</span>
+  </li>)}</ul>
 }
 
 /** Long content scrolls inside its component instead of stretching the page (#86). */

@@ -200,7 +200,9 @@ export function priceRows(cards: OfferCard[] = [], report: Schema, complete: boo
     const link = row.owner && links.get(row.owner)
     const { card, proof, prices = [] } = link && !ambiguous.has(link.card) ? link : {}
     const v = row.variant
-    const shown = card && !card.partial && simpleOffer(row) && !v.ambiguous && row.value !== undefined
+    // #86: a card with protected parts (a script, style, template or form inside it) is still comparable: the Collector
+    // reads each price, label and note on its own and withholds any that are protected, so only public text is used.
+    const shown = card && simpleOffer(row) && !v.ambiguous && row.value !== undefined
       ? prices.filter(p => compatible(card,row,p)) : []
     const same = shown.filter(p => p.money?.value === row.value && (p.role === v.role || (!p.role && !p.struck)))
     const plans = new Set(same.map(p => p.plan))
@@ -215,7 +217,6 @@ export function priceRows(cards: OfferCard[] = [], report: Schema, complete: boo
     if (!row.owner) return 'Nabídka v JSON-LD nepatří jednoznačně k jednomu produktu.'
     if (!link) return 'Produkt z JSON-LD nelze bezpečně přiřadit ke kartě na stránce (název nebo identifikátor není jedinečný).'
     if (ambiguous.has(link.card)) return 'Ke stejné kartě se hlásí více produktů z JSON-LD.'
-    if (link.card.partial) return 'Karta obsahuje chráněný obsah (např. formulář), její ceny se neporovnávají.'
     if (row.value === undefined) return 'Částka v JSON-LD není číslo.'
     if (!simpleOffer(row)) return 'Nabídka v JSON-LD má další podmínky (' + Object.keys(row.entity).filter(k => !offerFields.has(k)).slice(0,4).join(', ') + ').'
     if (v.ambiguous || !v.role) return 'Název nabídky v JSON-LD neurčuje, zda jde o běžnou, nebo akční cenu.'

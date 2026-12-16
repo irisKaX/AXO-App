@@ -6,6 +6,7 @@ import { nativeApp } from '../../core/bridge/bridge'
 import { Picture, previewBlock, previewSource, usePreview } from './Preview'
 import { imageFormat } from '../../core/collector/profile'
 import { identifyAsset, pageAddress } from '../../core/data/identity'
+import { StatusDot, Verdict, imageChecks } from './ProfileCard'
 
 type Image = PageMetadata['images'][number]
 type Source = { live: boolean; access: SiteAccess }
@@ -64,7 +65,8 @@ function priority(image: Image) {
 export function Images({ images, live, access }: Source & { images: Image[] }) {
   const [cursor, select] = useState(0)
   const [filter, setFilter] = useState('Vše')
-  if (!images.length) return <p>V tomto snímku nejsou k dispozici jednotlivé obrázky.</p>
+  if (!images.length) return <div className="space-y-2"><p>V tomto snímku nejsou k dispozici jednotlivé obrázky.</p>
+    {imageChecks.map(name => <Verdict key={name} subject={'images:' + name} />)}</div>
   const listed = images.map((image,index) => ({ image,index })).filter(({ image }) => filters[filter](image))
     .sort((a,b) => priority(a.image) - priority(b.image))
   const current = listed[cursor] ?? listed[0]
@@ -75,9 +77,12 @@ export function Images({ images, live, access }: Source & { images: Image[] }) {
       {Object.entries(filters).map(([name, test]) => {
         const count = images.filter(test).length
         return (name === 'Vše' || count > 0) && <button key={name} type="button" className="ui-button ui-button-sm" aria-pressed={filter === name}
-          onClick={() => { setFilter(name); select(0) }}>{name} · {count}</button>
+          onClick={() => { setFilter(name); select(0) }}><StatusDot subject={'images:' + name} />{name} · {count}</button>
       })}
     </div>
+    {/* #86: the explanation of a problem sits at the statistic of the same images, not in a separate list. */}
+    {(filter === 'Vše' ? imageChecks : [filter]).map(name => <Verdict key={name} subject={'images:' + name}
+      value={'Počet ve snímku · ' + images.filter(filters[name] ?? (() => false)).length} />)}
     <AccessNotice access={access} origins={missing}>Náhled, formát a velikost souborů obrázků z jiných webů vyžadují přístup. Bez přístupu:</AccessNotice>
     {!current ? <p>Filtru neodpovídá žádný obrázek.</p> : (() => {
       const { image, index } = current
