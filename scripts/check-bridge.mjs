@@ -1570,6 +1570,11 @@ async function checkScreenshots() {
       ['kept',0,40,''], 'original document, scroll and fixed elements restored')
   }
   await evaluate(app, await bundle('scripts/preflight-scroll-check.tsx','scrollCheck'))
+  const ok = ['V pořádku',null,'Obsah / dostupná šířka · 1440 / 1440 CSS px']
+  assert.deepEqual(await evaluate(app,'scrollCheck.partial()'),{
+    failed:[ok,['Neověřeno',null,'Rozložení se změnilo.'],['Neověřeno','notRun','Nespuštěno po selhání předchozí šířky.']],
+    stopped:[ok,['Neověřeno','notRun','Snímání nespuštěno.'],['Neověřeno','notRun','Snímání nespuštěno.']],
+    idle:Array(3).fill(['Neověřeno','notRun','Snímání nespuštěno.'])}, '#86 F4 partial renders')
   const pixels = await settle(app, `(async () => {
     const port = window.renderPort = chrome.runtime.connect({ name:'AXO_DATA_V2' })
     await new Promise((resolve,reject) => {
@@ -1643,7 +1648,9 @@ async function checkScreenshots() {
   const previews = '#profile-responsive [aria-label^="Posouvat stránku"] img'
   await until(() => evaluate(app,`document.querySelectorAll('${previews}').length === 3 &&
     [...document.querySelectorAll('${previews}')].every(i => i.complete && i.naturalHeight === 1600 &&
-      i.parentElement.scrollHeight > i.parentElement.clientHeight)`),'first gesture completes all Preflight widths')
+      i.parentElement.scrollHeight > i.parentElement.clientHeight) &&
+    document.querySelector('#profile-responsive').textContent.includes('Snímání dokončeno')`),'first gesture completes all Preflight widths')
+  // #86: each width appears as soon as it is rendered; the tab is restored before the capture reports completion.
   assert.deepEqual(await evaluate(cold,`[!!${notice},scrollY]`),[false,55])
   await evaluate(app,`window.firstPreview = document.querySelector('${previews}')
     window.firstPreview.parentElement.scrollTop = 55`)

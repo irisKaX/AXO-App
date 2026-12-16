@@ -2,7 +2,7 @@
 import { createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import { defaultWidths, renderWidths, type ResponsiveRender } from '../src/core/bridge/responsive'
-import { Responsive } from '../src/modules/preflight/Responsive'
+import { Responsive, renderFindings } from '../src/modules/preflight/Responsive'
 
 export function mount(frames: ResponsiveRender[]) {
   const box = document.body.appendChild(document.createElement('div'))
@@ -26,4 +26,12 @@ export async function inspect(port: chrome.runtime.Port) {
     bitmap.close()
   }
   return { pixels, unmount: mount(frames) }
+}
+
+/** #86 F4: a failure after the first width keeps that width's result; later widths are not started, not unverified. */
+export function partial() {
+  const frame = { requested:1440, viewportWidth:1440, viewportHeight:900, layout:{ width:1440, content:1440 }, capturedAt:1, pageHeight:900, file:new Blob() }
+  const results = (state: Parameters<typeof renderFindings>[0]) => renderFindings(state).map(f => [f.status, f.basis ?? null, f.evidence])
+  return { failed: results({ frames:[frame], busy:false, failed:768, message:'Rozložení se změnilo.' }),
+    stopped: results({ frames:[frame], busy:false, message:'Snímání zastaveno' }), idle: results({ frames:[], busy:false }) }
 }
