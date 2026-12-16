@@ -7,7 +7,7 @@ import {
   type OccurrenceRecord, type StoredPage,
 } from '../data/database'
 import type { ComponentIdentity } from '../domains/adapter'
-import { storablePage, storableCanonical } from '../data/identity'
+import { storablePage, storableCanonical, storedSocial } from '../data/identity'
 import { componentsOf } from '../domains/inspect'
 import { parsePage, servedDocument, servedFields } from './html'
 import { isPageContent } from './relevance'
@@ -44,7 +44,7 @@ import { isPageContent } from './relevance'
 export type { CollectionMethod, CollectionRecord }
 
 export type Field = 'metadata' | 'headings' | 'links' | 'openGraph' | 'structured' | 'images' | 'alts' | 'components' | 'controls' | 'offers'
-type Pair = { name: string; content: string }
+type Pair = { name: string; content: string; exact?: boolean }
 
 export type Collection = {
   /** Page address without query and fragment. */
@@ -119,8 +119,9 @@ export function isCurrent({ data, attempt }: CollectionRecord) {
 async function store(db: AxoDatabase, key: Key, attempt: Attempt, data?: Collection) {
   const previous = await db.collections.get([key.url, key.method, key.channel])
   const record = nextRecord(previous, key, attempt, data)
-  await db.collections.put(record)
-  return record
+  const sanitized = storedSocial(record)
+  await db.collections.put(sanitized)
+  return { record: sanitized, taken: !!data && record.data === data }
 }
 
 /** Records a rendered page read by Data Bridge: normalized evidence and its image assets, in one transaction. */
@@ -143,7 +144,7 @@ export async function collectRendered(data: PageMetadata, capturedAt: number) {
   const db = await database()
   return db.transaction('rw', [db.assets, db.occurrences, db.captures, db.collections], async () => {
     const assets = await applyPageAssets(db, data, capturedAt)
-    const record = await store(db, { url: page.href, method: 'rendered-dom', channel }, { at: capturedAt, outcome: reliability }, collection)
+    const { record } = await store(db, { url: page.href, method: 'rendered-dom', channel }, { at: capturedAt, outcome: reliability }, collection)
     return { record, assets }
   })
 }
@@ -161,7 +162,7 @@ export async function recordFailure(address: string, method: CollectionMethod, e
   await db.transaction('rw', db.collections, async () => {
     for (const channel of marked) {
       const previous = await db.collections.get([page.href, method, channel])
-      if (previous) await db.collections.put(nextRecord(previous, previous, { at, outcome: 'failed', error: error.slice(0, 500) }))
+      if (previous) await db.collections.put(storedSocial(nextRecord(previous, previous, { at, outcome: 'failed', error: error.slice(0, 500) })))
     }
   })
 }
@@ -211,8 +212,8 @@ export async function collectServed(url: string, origin: StoredPage['origin'], o
     if (page) {
       const key = { url: page.href, method: 'served-html' as const, channel }
       const data = collection && { ...collection, url: page.href, channel }
-      const record = await store(db, key, data ? { at, outcome: data.reliability } : { at, outcome: 'failed', error }, data)
-      taken = Boolean(data) && record.data === data
+      const result = await store(db, key, data ? { at, outcome: data.reliability } : { at, outcome: 'failed', error }, data)
+      taken = result.taken
     }
     // The index keeps earlier valid content unless the evidence took the new collection (rule 2).
     const stored = taken || previous?.status !== 'ok' ? fresh : previous
@@ -243,7 +244,7 @@ export async function readPage(address: string): Promise<PageEvidence | undefine
     const assets = (await db.assets.bulkGet(ids)).filter((asset): asset is AssetRecord => Boolean(asset))
     return {
       url: page.href, occurrences, assets,
-      collections: records.map((record) => ({ ...record, current: isCurrent(record) })),
+      collections: records.map(record => ({ ...storedSocial(record), current: isCurrent(record) })),
     }
   })
 }

@@ -1,5 +1,12 @@
 # AXO Changelog
 
+## 0.3 – 16. 12. 2026 (nativní rozšíření 0.6.8, Preflight)
+- [#86](https://github.com/irisKaX/AXO-App/issues/86) – V osmi sekcích Preflightu najdete výsledek přímo u kontrolované hodnoty. Filtry rozlišují chyby, varování, ruční kontroly a dosud nespuštěné testy. Snímek DOM bez HTTP hlaviček sám o sobě nepotvrdí indexovatelnost.
+- U cen vidíte rozdíly mezi tarifní kartou a JSON-LD, podmínky, platnost a konkrétní důvod, proč nelze částku ověřit.
+- Responzivní náhledy zvládají delší stránky. Pokud se nepodaří pořídit jednu šířku, ostatní mohou pokračovat. Po snímání AXO obnoví přiblížení a polohu stránky.
+- Živý náhled Social podporuje veřejné varianty obrázků. Parametry a fragmenty adres obrázků Open Graph se neukládají do historie ani do exportu. U chráněných či neznámých parametrů AXO náhled nenačte.
+- [v0.6.8](https://github.com/irisKaX/AXO-App/releases/tag/v0.6.8) · [SHA-256 instalačního ZIPu](scripts/release-pins/v0.6.8.sha256). Oprávnění rozšíření se nezměnila.
+
 ## 0.3 – 16. 12. 2026 (nativní rozšíření 0.6.7, Preflight 2.0)
 - [#74](https://github.com/irisKaX/AXO-App/issues/74) – Profil URL pro CMS Preview a Live Web spojuje nabídky, metadata, strukturovaná data, nadpisy, obrázky, sociální náhledy, odkazy a responzivní náhledy. Report zůstává dostupný při přepínání karet prohlížeče.
 - Celostránkové snímky lze procházet uvnitř náhledu zařízení. Při neúplném snímání Preflight uvádí omezení.

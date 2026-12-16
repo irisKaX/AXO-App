@@ -1,11 +1,11 @@
-import { useState } from 'react'
+import { characters } from '../inspector/metadataRules'
+import { ScrollList } from './ProfileCard'
 import type { PageMetadata } from '../../core/bridge/bridge'
 import { headingStructure } from '../inspector/headingRules'
 import { HtmlEvidence, ShowOnPage } from '../inspector/HtmlEvidence'
 import { headingTarget, type LiveSource } from '../xray/locate'
 
 export function Outline({ headings, complete, live }: { headings: PageMetadata['headings']; complete: boolean; live?: LiveSource }) {
-  const [all, expand] = useState(false)
   const main = headings.filter(h => !h.global)
   const { rows } = headingStructure(main, headings, complete)
   const global = headings.filter(h => h.global)
@@ -21,12 +21,14 @@ export function Outline({ headings, complete, live }: { headings: PageMetadata['
     <p>Obsah · {headings.filter(h => !h.global).length} · Globální · {headings.filter(h => h.global).length}{!complete && ' · částečná evidence'}</p>
     {headings.some(h => h.hidden || h.srOnly) && <p>Skryté · {headings.filter(h => h.hidden && !h.srOnly).length}
       {' · '}Jen pro čtečky · {headings.filter(h => h.srOnly).length}</p>}
-    <ol aria-label="Hierarchie nadpisů" className="divide-y divide-border">
-      {rows.slice(0, all ? rows.length : 6).map(({ heading, issues },i) => {
+    <ScrollList label="Hierarchie nadpisů · posuvný seznam"><ol aria-label="Hierarchie nadpisů" className="divide-y divide-border">
+      {rows.map(({ heading, issues },i) => {
         const target = live && headingTarget(headings, heading, live.locator)
         return <li className="space-y-1 py-2" key={i} style={{ paddingInlineStart: (heading.level - 1) * 10 }}>
-          <p><b>H{heading.level}</b> {heading.text || (heading.textUnavailable ? 'Text nedostupný' : 'Prázdný nadpis')}
-            {heading.global && ' · globální'}{heading.srOnly ? ' · jen pro čtečky' : heading.hidden && ' · skrytý'}</p>
+          <p><b>H{heading.level}</b> {heading.text || (heading.textUnavailable ? 'Text nedostupný' : 'Prázdný nadpis')}</p>
+          {/* #86: length, placement and visibility of each heading in its row. */}
+          <p className="text-xs text-muted-foreground">{heading.textUnavailable ? 'Délka neověřena' : characters(heading.text) + ' znaků'}
+            {' · '}{heading.global ? 'globální prvek' : 'obsah'}{' · '}{heading.srOnly ? 'jen pro čtečky' : heading.hidden ? 'skrytý' : 'viditelný'}</p>
           {!!issues.length && <p className="text-xs font-medium">{issues.join(' · ')}</p>}
           {live && target && <div className="flex flex-wrap gap-x-3 text-xs">
             <ShowOnPage live={live} target={target} label={'H' + heading.level + ' ' + heading.text} />
@@ -34,8 +36,6 @@ export function Outline({ headings, complete, live }: { headings: PageMetadata['
           </div>}
         </li>
       })}
-    </ol>
-    {rows.length > 6 && <button className="ui-button ui-button-sm" aria-expanded={all}
-      onClick={() => expand(!all)}>{all ? 'Zkrátit seznam' : 'Zobrazit všechny nadpisy · ' + rows.length}</button>}
+    </ol></ScrollList>
   </>
 }

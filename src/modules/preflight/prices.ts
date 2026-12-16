@@ -122,7 +122,7 @@ function qualifiers(text: string, product: string, struck = false) {
   return rest.replace(/sleva z (?:běžné|standardní) ceny(?: o2\s*spolu)?(?: \d+(?:[,.]\d+)? kč)?/g,'')
     .replace(/samostatně|bez (?:balíčku )?o2\s*spolu|(?:v (?:rámci )?balíčku |v |s )?o2\s*spolu/g,'')
     .replace(/běžná|akční|standardní|zvýhodněná|cena|měsíčně|ročně|za měsíc|za rok|na měsíc/g,'')
-    .replace(/[\s.·–—():-]+/g,' ').trim()
+    .replace(/[\s.,;·–—():-]+/g,' ').trim()
 }
 
 function compatible(card: OfferCard, row: Row, p: WebPrice) {
@@ -130,10 +130,40 @@ function compatible(card: OfferCard, row: Row, p: WebPrice) {
   if (p.ambiguous || !p.visible || !p.money || p.money.currency !== row.currency || p.period === '?' || v.period === '?' ||
       (p.period && v.period && p.period !== v.period)) return false
   if (sameTerms(card,row,p)) return true
-  const notes = normalized(card.priceNotes.join(' '))
+  // #86: the card's price notes describe the current (promotional) price. A struck original keeps only its own label.
+  const notes = p.struck ? '' : normalized(card.priceNotes.join(' '))
   const terms = visibleValidity(notes)?.text === notes ? '' : notes
   return qualifiers(p.label + ' ' + terms,row.product,p.struck) ===
     qualifiers([row.entity.name,row.entity.description].map(scalar).join(' '),row.product)
+}
+
+// #86: why a missing plan could not be completed from the card, per DOM price with the same amount.
+// Equal amounts alone never decide the plan; each blocking condition is named with both sides.
+function unplanned(card: OfferCard, row: Row, prices: WebPrice[]) {
+  const v = row.variant
+  const head = 'Balíček (samostatně / O2 Spolu) není v JSON-LD uveden'
+  if (!v.unqualified) return head + ' a název nabídky obsahuje další podmínky, které karta nedokládá.'
+  const same = prices.filter(p => p.money?.value === row.value && p.money?.currency === row.currency)
+  if (!same.length) return head + ' a na kartě není cena ' + row.price + ' ' + row.currency + '.'
+  const name = qualifiers([row.entity.name,row.entity.description].map(scalar).join(' '),row.product)
+  const notes = normalized(card.priceNotes.join(' '))
+  const reasons = same.map(p => {
+    const where = 'karta ' + [p.plan || 'balíček neuveden', p.struck ? 'přeškrtnutá' : '', p.text].filter(Boolean).join(' ')
+    if (!p.visible) return where + ': cena není viditelná'
+    if (p.ambiguous) return where + ': popisek ceny určuje více balíčků nebo rolí'
+    if (!p.plan) return where + ': u ceny není uveden balíček'
+    if (p.period === '?' || v.period === '?' || (p.period && v.period && p.period !== v.period))
+      return where + ': jiné období účtování (karta ' + (p.period || 'neuvedeno') + ', JSON-LD ' + (v.period || 'neuvedeno') + ')'
+    const own = p.struck ? '' : visibleValidity(notes)?.text === notes ? '' : notes
+    const web = qualifiers(p.label + ' ' + own,row.product,p.struck)
+    if (!sameTerms(card,row,p) && web !== name) return where + ': jiné podmínky (karta „' + (web || 'bez podmínek') + '“, JSON-LD „' + (name || 'bez podmínek') + '“)'
+    if (p.struck && !p.role) return where + ': u přeškrtnuté ceny není doložena role (aktuální cena není nižší)'
+    if (p.role && p.role !== v.role) return where + ': jiná role ceny (karta ' + p.role + ', JSON-LD ' + v.role + ')'
+    return ''
+  })
+  const plans = new Set(same.filter((_,i) => !reasons[i]).map(p => p.plan))
+  if (plans.size > 1) return head + ' a stejná částka je na kartě u více balíčků.'
+  return head + '. Stejná částka na kartě nestačí: ' + reasons.filter(Boolean).join('; ') + '.'
 }
 
 // Link products independently from verifying a price. Never break ties by DOM or graph order.
@@ -170,7 +200,9 @@ export function priceRows(cards: OfferCard[] = [], report: Schema, complete: boo
     const link = row.owner && links.get(row.owner)
     const { card, proof, prices = [] } = link && !ambiguous.has(link.card) ? link : {}
     const v = row.variant
-    const shown = card && !card.partial && simpleOffer(row) && !v.ambiguous && row.value !== undefined
+    // #86: a card with protected parts (a script, style, template or form inside it) is still comparable: the Collector
+    // reads each price, label and note on its own and withholds any that are protected, so only public text is used.
+    const shown = card && simpleOffer(row) && !v.ambiguous && row.value !== undefined
       ? prices.filter(p => compatible(card,row,p)) : []
     const same = shown.filter(p => p.money?.value === row.value && (p.role === v.role || (!p.role && !p.struck)))
     const plans = new Set(same.map(p => p.plan))
@@ -178,6 +210,25 @@ export function priceRows(cards: OfferCard[] = [], report: Schema, complete: boo
     const variant = { ...v, plan, ...(plan !== v.plan && { inferred:{ plan:true } }) }
     return { ...row, variant, card, proof, shown }
   })
+  // #86: the first condition that kept an offer from a verified comparison, named for the editor.
+  function unmatched(row: typeof resolved[number], cell: WebPrice[], peers = 0) {
+    const link = row.owner && links.get(row.owner)
+    const v = row.variant
+    if (!row.owner) return 'Nabídka v JSON-LD nepatří jednoznačně k jednomu produktu.'
+    if (!link) return 'Produkt z JSON-LD nelze bezpečně přiřadit ke kartě na stránce (název nebo identifikátor není jedinečný).'
+    if (ambiguous.has(link.card)) return 'Ke stejné kartě se hlásí více produktů z JSON-LD.'
+    if (row.value === undefined) return 'Částka v JSON-LD není číslo.'
+    if (!simpleOffer(row)) return 'Nabídka v JSON-LD má další podmínky (' + Object.keys(row.entity).filter(k => !offerFields.has(k)).slice(0,4).join(', ') + ').'
+    if (v.ambiguous || !v.role) return 'Název nabídky v JSON-LD neurčuje, zda jde o běžnou, nebo akční cenu.'
+    if (!v.plan) return unplanned(link.card, row, link.prices)
+    if (!cell.length) return 'Na kartě chybí čitelná cena pro variantu ' + v.plan + ' · ' + v.role + ' se shodnými podmínkami.'
+    if (cell.length > 1) return 'Na kartě je více cen pro variantu ' + v.plan + ' · ' + v.role + '.'
+    if (peers !== 1) return 'Cenu na kartě lze přiřadit více nabídkám z JSON-LD.'
+    if (!complete || report.invalid) return 'Sběr stránky nebo JSON-LD není úplný.'
+    const entry = cell[0]
+    if (entry.struck) return 'Přeškrtnutá cena na kartě má jinou částku než nabídka v JSON-LD; přeškrtnutí samo nedokládá rozpor.'
+    return 'Cenu na kartě nelze jednoznačně porovnat.'
+  }
   return resolved.map(({ shown, ...row }) => {
     const { card, variant:v } = row
     const cell = v.plan && v.role ? shown.filter(p => p.plan === v.plan &&
@@ -190,7 +241,7 @@ export function priceRows(cards: OfferCard[] = [], report: Schema, complete: boo
       (!entry.struck || entry.money.value === row.value)
       ? { same:entry.money.value === row.value, web:entry.text, terms:entry.label, index:entry.index, struck:entry.struck,
           basis:(v.inferred ? 'částka' : 'podmínky') as 'částka' | 'podmínky' } : undefined
-    return { ...row, compared }
+    return { ...row, compared, ...(compared ? {} : { why:unmatched({ ...row, shown }, cell, peers?.length) }) }
   })
 }
 export type PriceRow = ReturnType<typeof priceRows>[number]

@@ -22,6 +22,10 @@ const variantParameters = new Set(['w', 'width', 'h', 'height', 'q', 'quality', 
   'size', 'variant', 'v', 'version', 'rendition'])
 const plainValue = /^[\w.,:-]{0,32}$/
 
+function rendition(name: string, value: string) {
+  return variantParameters.has(name.toLowerCase()) && plainValue.test(value)
+}
+
 /** The address of an asset as it may be stored: no user info, fragment or parameter outside the allowlist. */
 export function storableAddress(value: URL): URL {
   const url = new URL(value)
@@ -29,7 +33,7 @@ export function storableAddress(value: URL): URL {
   url.password = ''
   url.hash = ''
   const kept = Array.from(url.searchParams).filter(([name, parameter]) =>
-    variantParameters.has(name.toLowerCase()) && plainValue.test(parameter))
+    rendition(name, parameter))
   url.search = new URLSearchParams(kept).toString()
   return url
 }
@@ -117,7 +121,32 @@ export function storablePage(page: StoredPage): StoredPage {
   return rest
 }
 
+// A live thumbnail may need a public rendition query. Never persist one or
+// silently request a different image after masking a signed or unknown URL.
+export function socialImage(name: string, value: string, live = false) {
+  const clean = /^https?:\/\//i.test(value.trim()) && pageAddress(value)
+  if (!clean) return { name, content: '', exact: false }
+  if (live && name.toLowerCase() === 'og:image') {
+    const url = new URL(value)
+    url.hash = ''
+    const safe = !url.username && !url.password && [...url.searchParams].every(([key, parameter]) =>
+      rendition(key, parameter) || (key === 'field' && parameter === 'data'))
+    if (safe) return { name, content: url.href, exact: true }
+  }
+  return { name, content: clean.href, exact: false }
+}
+
+// Also cover reads and transfers from profiles that tested an earlier candidate.
+export function storedSocial(record: CollectionRecord): CollectionRecord {
+  const data = record.data
+  if (!data?.openGraph?.some(tag => /^og:image(?::url|:secure_url)?$/i.test(tag.name.trim()))) return record
+  const openGraph = data.openGraph.map(tag => /^og:image(?::url|:secure_url)?$/i.test(tag.name.trim())
+    ? socialImage(tag.name, tag.content) : tag)
+  return { ...record, data: { ...data, openGraph } }
+}
+
 export function storableCollection(record: CollectionRecord): CollectionRecord {
+  record = storedSocial(record)
   if (!record.data) return record
   const { canonical, components, finalUrl } = record.data
   return { ...record, data: { ...record.data,

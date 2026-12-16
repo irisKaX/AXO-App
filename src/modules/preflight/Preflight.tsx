@@ -30,7 +30,7 @@ export function Preflight(props: Props) {
   const [o2, configure] = useState({ avoid: '', required: '', urlPrefix: '' })
   const controls = (
     <div data-settings="" className="flex min-w-0 flex-wrap items-center gap-3">
-      <label>Profil <select className="ui-field max-w-full" value={profile} onChange={e => setProfile(e.target.value as Profile)}><option>CMS Preview</option><option>Live Web</option></select></label>
+      <label>Hodnotit jako <select className="ui-field max-w-full" value={profile} onChange={e => setProfile(e.target.value as Profile)}><option value="CMS Preview">CMS náhled</option><option value="Live Web">Živý web</option></select></label>
       {profile === 'Live Web' && <label>Účel stránky <select className="ui-field max-w-full" value={purpose} onChange={e => setPurpose(e.target.value as Purpose)}>
         <option value="unknown">Neurčený</option><option value="indexed">Má být indexována</option><option value="private">Nemá být indexována</option></select></label>}
       <label><input type="checkbox" checked={enabled} onChange={e => enable(e.target.checked)} /> O2 Rules</label>
@@ -107,24 +107,25 @@ function Report({ port, page, url, hasQuery, tabId, analyze, controls, profile, 
     <header className="flex flex-wrap items-center justify-between gap-3"><h1 className="text-xl font-semibold">Preflight</h1>
       <button className="ui-button ui-button-primary" disabled={!allowed || page.reading || responsive.busy}
         onClick={() => { setSource('snapshot'); analyze() }}>{page.reading ? 'Probíhá kontrola…' : data ? 'Zkontrolovat znovu' : 'Spustit kontrolu'}</button></header>
-    {address ? <p>{address}{hasQuery && ' · varianta URL'}{tabId !== undefined && ' · karta ' + tabId}</p> : <p>Vyberte webovou kartu nebo adresu v horní URL liště.</p>}
+    {/* #86: the page address only; the internal tab ID is not shown. */}
+    {address ? <p>{address}{hasQuery && ' · varianta URL'}</p> : <p>Vyberte webovou kartu nebo adresu v horní URL liště.</p>}
     {page.connection.label !== 'Connected' || !page.access.managed ? <p role="status">Vyžaduje AXO Data Bridge s přístupem na vyžádání · {page.connection.label}</p>
       : <AccessNotice access={page.access} origins={requiredOrigins}>Pro kontrolu povolte přístup k webu</AccessNotice>}
     {failure && <p role="alert">{failure.error}</p>}
     <div className="widget flex flex-wrap items-center gap-3">
       {controls}
       {allowed && <label className="min-w-0">Zdroj <select className="ui-field max-w-full" value={source} disabled={responsive.busy} onChange={e => setSource(e.target.value)}>
-        <option value="snapshot">Snímek z vybrané stránky · DOM</option>
+        <option value="snapshot">Živá stránka · aktuální snímek DOM</option>
         {source !== 'snapshot' && !saved && <option value={source}>Evidence nedostupná</option>}
-        {records.map(r => <option key={r.method} value={r.method}>Uložená evidence · {r.method === 'served-html' ? 'HTML' : 'DOM'}</option>)}</select></label>}
+        {records.map(r => <option key={r.method} value={r.method}>{r.method === 'served-html' ? 'Uložené HTML ze serveru' : 'Uložený snímek DOM'}</option>)}</select></label>}
     </div>
     {allowed && <>
       {storageError && <p role="alert">Uloženou evidenci nelze načíst.</p>}
       {page.reading ? <p role="status">Načítání snímku…</p> : (!data || at === undefined)
         ? <p role="status">Pro tento zdroj chybí snímek. Spusťte kontrolu nebo vyberte uloženou evidenci.</p>
         : <>
-          <p role="status">{data.url !== address && data.url + ' · '}{live ? 'Snímek DOM' : source === 'served-html' ? 'Uložené HTML' : 'Uložený DOM'}
-            {' · '}{new Date(at).toLocaleString('cs')} · {complete ? 'úplný sběr' : 'částečný sběr'}
+          <p role="status">{data.url !== address && data.url + ' · '}{live ? 'Živá stránka · snímek DOM' : source === 'served-html' ? 'Uložené HTML ze serveru' : 'Uložený snímek DOM'}
+            {' · '}kontrola {new Date(at).toLocaleString('cs')} · {complete ? 'úplný sběr' : 'částečný sběr'}
             {stale && <strong> · Zastaralá evidence, po snímku proběhl další pokus o sběr.</strong>}</p>
           <ProfileGrid key={JSON.stringify([source,at,live?.imageCapture])} {...{ findings, source, tabId, at }}>
             {{

@@ -2,7 +2,7 @@
 import { createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import { defaultWidths, renderWidths, type ResponsiveRender } from '../src/core/bridge/responsive'
-import { Responsive } from '../src/modules/preflight/Responsive'
+import { Responsive, renderFindings } from '../src/modules/preflight/Responsive'
 
 export function mount(frames: ResponsiveRender[]) {
   const box = document.body.appendChild(document.createElement('div'))
@@ -22,8 +22,20 @@ export async function inspect(port: chrome.runtime.Port) {
     const ctx = canvas.getContext('2d')!
     ctx.drawImage(bitmap, 0, bitmap.height - 1, 1, 1, 0, 0, 1, 1)
     pixels.push({ requested: frame.requested, width: frame.viewportWidth, fits: frame.layout.content <= frame.layout.width,
-      height: frame.pageHeight, pngHeight: bitmap.height, bottom: [...ctx.getImageData(0,0,1,1).data] })
+      height: frame.pageHeight, pngHeight: bitmap.height, zoom: frame.zoom ?? 1, bottom: [...ctx.getImageData(0,0,1,1).data] })
     bitmap.close()
   }
   return { pixels, unmount: mount(frames) }
+}
+
+/** #86 F4: a failure after the first width keeps that width's result; later widths are not started, not unverified. */
+export function partial() {
+  const frame = { requested:1440, viewportWidth:1440, viewportHeight:900, layout:{ width:1440, content:1440 }, capturedAt:1, pageHeight:900, file:new Blob() }
+  const results = (state: Parameters<typeof renderFindings>[0]) => renderFindings(state).map(f => [f.status, f.basis ?? null, f.evidence])
+  return { failed: results({ frames:[frame], busy:false, failed:768, message:'Rozložení se změnilo.' }),
+    stopped: results({ frames:[frame], busy:false, message:'Snímání zastaveno' }), idle: results({ frames:[], busy:false }),
+    // #86: one width failed on its own, the next one was captured; a zoomed width states the factor.
+    isolated: results({ frames:[frame,{ ...frame, requested:390, viewportWidth:390, layout:{ width:390, content:390 } }], busy:false,
+      failures:[{ requested:768, message:'Stránka je v této šířce příliš dlouhá.' }] }),
+    zoomed: renderFindings({ frames:[{ ...frame, zoom:0.8 }], busy:false })[0].reason }
 }

@@ -366,12 +366,13 @@ async function capture(source, workspaceId, workspaceWindow, mode, selector, con
 }
 
 /** Shared traversal for full pages and cropped screenshots. Coordinates are CSS pixels.
- * @param {{width:number,height:number}} viewport @param {number} width @param {number} height */
-export function screenshotTiles(viewport, width, height, left = 0, top = 0) {
+ * @param {{width:number,height:number}} viewport @param {number} width @param {number} height
+ * `maxTiles`: the element tool keeps 36; full-page responsive renders of long pages need more (#86). */
+export function screenshotTiles(viewport, width, height, left = 0, top = 0, maxTiles = 36) {
   const columns = Math.ceil(width / viewport.width)
   const rows = Math.ceil(height / viewport.height)
   if (viewport.width < 1 || viewport.height < 1 || width < 1 || height < 1 ||
-      width * height > 32_000_000 || columns * rows > 36) {
+      width * height > 32_000_000 || columns * rows > maxTiles) {
     throw new Error('Oblast je příliš velká nebo není viditelná.')
   }
   const tiles = []
