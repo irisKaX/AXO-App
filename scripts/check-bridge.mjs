@@ -2810,6 +2810,47 @@ async function checkRealTariffs() {
     await until(() => evaluate(page, 'document.readyState === "complete"'), `O2 fixture ${name}`)
     await evaluate(page, code)
     assert.deepEqual(await settle(page, `axoRealTariffs.run(${JSON.stringify(o2Address(name))})`), matrix, `real O2 tariffs: ${name}`)
+    await evaluate(page,'axoRealTariffs.mount()')
+    await until(() => evaluate(page,'document.querySelectorAll("[data-tariff]").length===8'),'four visible products in both views')
+    const visible = matrix.cards.filter(c => c.visible)
+    const hbo = name === 'oneplay-hbo-max'
+    for (const view of ['cms','inspector']) {
+      const root = '#' + view + ' [data-tariffs]'
+      const inspect = expr => evaluate(page,`[...document.querySelectorAll('${root} [data-tariff]')].map(t=>${expr})`)
+      assert.deepEqual(await inspect('t.querySelector("h3").textContent'),visible.map(c=>c.title))
+      assert.deepEqual(await inspect('t.querySelectorAll("[data-comparison]").length'),
+        visible.map(c=>matrix.offers.filter(o=>o.card===c.title).length))
+      const features = await inspect('[...t.querySelectorAll("[data-feature]")].map(f=>f.innerText)')
+      for (const [i,card] of visible.entries()) {
+        assert.equal(features[i].length,card.features.length)
+        for (const [n,feature] of card.features.entries()) assert(features[i][n].includes('DOM '+feature.split(' ')[0]))
+        assert(features[i][0].includes('JSON-LD · '+(hbo ? [69,110,106,156] : [66,107,104,154])[i]))
+        assert.equal(features[i][0].includes('Rozdíl mezi zdroji'),!hbo)
+      }
+      const buttons = `[...document.querySelectorAll('${root} [role=group] button')]`
+      for (const role of ['Běžná','Akční']) for (const plan of ['Samostatně','O2 Spolu']) {
+        assert.deepEqual(await evaluate(page,`${buttons}.map(b=>b.textContent)`),['Vše','Běžná','Akční','Vše','Samostatně','O2 Spolu'])
+        for (const value of [role,plan]) await evaluate(page,`${buttons}.find(b=>b.textContent==='${value}').click()`)
+        const cells = await inspect(`[...t.querySelectorAll('[data-variant]')].map(v=>[
+          v.dataset.variant,v.querySelector('.bg-muted strong, .bg-muted s')?.textContent,
+          v.querySelector('.space-y-1 strong')?.textContent,v.querySelector('[data-comparison]')?.textContent,
+          v.querySelector('[data-validity]')?.textContent,v.innerText])`)
+        const missing = await inspect('t.innerText.includes("Vybraná varianta není doložena")')
+        for (const [i,card] of visible.entries()) {
+          const offer = matrix.offers.find(o=>o.card===card.title && o.role===role && o.plan===plan)
+          assert.equal(missing[i],!offer)
+          if (!offer) { assert.deepEqual(cells[i],[]); continue }
+          assert.equal(cells[i].length,1)
+          const [[key,web,data,comparison,validity,text]] = cells[i]
+          assert.deepEqual([key,web,data,comparison],[plan+'/'+role,offer.price.replace('CZK','Kč'),offer.price,'Částky se shodují'])
+          assert.equal(text.includes('Balíček v JSON-LD odvozen'),offer.inferred==='plan')
+          assert.equal(text.includes('Role ceny na kartě odvozena'),!hbo)
+          assert.equal(text.includes('přeškrtnutá'),hbo && role==='Běžná')
+          assert.equal(validity.includes('Ukončená') && validity.includes('2026-04-30'),offer.validity==='ended')
+          if (!offer.validity) assert(validity.includes('Neověřeno'))
+        }
+      }
+    }
   }
   const protectedPage = await newPage(fixture + '/o2-real/oneplay')
   await until(() => evaluate(protectedPage,'document.readyState === "complete"'),'O2 protected counters')
@@ -2819,22 +2860,30 @@ async function checkRealTariffs() {
   const protectedCard = (await settle(protectedPage,`axoRealTariffs.run(${JSON.stringify(o2Address('oneplay'))})`)).cards.find(c => c.title === 'Komfort')
   assert.deepEqual(protectedCard.features,['69 Televizních kanálů (page)','?  (unavailable)'],'form counter withheld, public counter retained')
   // Changed copies of the real page: a different declared amount, a duplicate card name, an amount absent from the card.
-  const changed = async (edit) => {
+  const changed = async (edit, conflict = false) => {
     const page = await newPage(`${fixture}/o2-real/oneplay`)
     await until(() => evaluate(page, 'document.readyState === "complete"'), 'O2 fixture copy')
     await evaluate(page, `(() => { ${edit} })()`)
     await evaluate(page, code)
-    return (await settle(page, `axoRealTariffs.run(${JSON.stringify(o2Address('oneplay'))})`)).offers.map(o => [o.product, o.price, o.role, o.plan, o.card, o.compared].join(' | '))
+    const result = await settle(page, `axoRealTariffs.run(${JSON.stringify(o2Address('oneplay'))})`)
+    if (conflict) {
+      await evaluate(page,'axoRealTariffs.mount()')
+      await until(() => evaluate(page,'document.querySelectorAll("[data-tariff]").length===8'),'rendered amount conflict')
+      assert.deepEqual(await evaluate(page,`[...document.querySelectorAll('[data-comparison]')].filter(p=>p.innerText.includes('Rozpor'))
+        .map(p=>[p.innerText,p.parentElement.querySelector('strong').innerText])`),Array(2).fill(['Rozpor v ceně · DOM 349 Kč','359 CZK']))
+    }
+    return result.offers.map(o => [o.product, o.price, o.role, o.plan, o.card, o.compared].join(' | '))
   }
   const json = (from, to) => `const s = [...document.querySelectorAll('script[type="application/ld+json"]')].find(s => s.textContent.includes(${JSON.stringify(from)}))
     s.textContent = s.textContent.replace(${JSON.stringify(from)}, ${JSON.stringify(to)})`
-  const rows = await changed(json('"price": "349"', '"price": "359"'))
+  const rows = await changed(json('"price": "349"', '"price": "359"'),true)
   assert(rows.includes('Oneplay Extra Zábava | 359 CZK | Běžná | O2 Spolu | Extra Zábava | rozpor 349 Kč (podmínky)'), 'declared amount differs from the card')
   const twins = await changed(`const card = document.querySelector('#tariff-a368929'); card.after(card.cloneNode(true))`)
   assert(twins
     .includes('Oneplay Komfort | 199 CZK | Běžná | ? |  | neověřeno'), 'two cards with one name link to neither')
   assert((await changed(json('"price": "199"', '"price": "189"')))
     .includes('Oneplay Komfort | 189 CZK | Běžná | ? | Komfort | neověřeno'), 'an amount absent from the card completes no plan')
+  console.log('Verified rendered Inspector and CMS Preview matrices, missing variants, channel differences, price conflict and expiry.')
   console.log('Verified Collector and tariff model on real public O2 Oneplay and HBO Max tariffs.')
 }
 

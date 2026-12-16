@@ -86,5 +86,7 @@ export function periods(cards: OfferCard[] = [], offers: Offer[], url: string, p
     if (price) pricePeriods.set(copy,price)
     return copy
   })
-  return { results, pricePeriods, findings, next, verified }
+  // A reported difference in dates may rule out a contractual conclusion, while
+  // the two observed amounts and their sources are still comparable in the UI.
+  return { results, pricePeriods, findings, next, verified, amounts:offers, uncertain }
 }

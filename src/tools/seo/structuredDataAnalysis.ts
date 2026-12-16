@@ -1,5 +1,5 @@
-import { priceRows, productTypes, basicLabels, type PriceRow } from '../../modules/preflight/prices'
-import { domPrices, productKey } from '../../modules/preflight/variants'
+import { priceRows, productTypes, cardPrices, type PriceRow } from '../../modules/preflight/prices'
+import { productKey } from '../../modules/preflight/variants'
 import { schema } from '../../modules/preflight/schema'
 import type { OfferCard } from '../../core/bridge/bridge'
 import { defaultZone, offerValidity } from '../../core/collector/profile'
@@ -195,7 +195,7 @@ function checkValidity(label: string, fromValue: unknown, toValue: unknown, toda
 function analyzeOffers(rows: PriceRow[], card: OfferCard | undefined, pageUrl: string, today: Date) {
   const unavailable = !!card && (card.partial || !card.visible || card.prices.some(p => p.visible === false))
   if (unavailable) card = undefined
-  const prices = card ? domPrices(card).filter(p => p.visible && p.money) : []
+  const prices = card ? cardPrices(card,rows).filter(p => p.visible && p.money) : []
   const notes = card ? [...card.priceNotes, ...card.prices.map(({ label }) => label)].map(normalize) : []
 
   const views = rows.map((row): OfferView => {
@@ -207,9 +207,8 @@ function analyzeOffers(rows: PriceRow[], card: OfferCard | undefined, pageUrl: s
       checks.push({ label: 'Cena', status: 'mismatch', data: plain(offer.price) || 'chybí', note: 'Offer musí obsahovat číselnou cenu.' })
     }
     if (!currency && !row.aggregate) checks.push({ label: 'Měna', status: 'mismatch', data: 'chybí', note: 'Chybí povinný údaj priceCurrency.' })
-    const candidates = prices.filter(p => variant.plan && p.plan === variant.plan &&
-      (p.role === variant.role || (!p.role && !p.struck && p.money?.value === price)))
-    const entry = candidates.length === 1 ? candidates[0] : undefined
+    const comparison = row.compared
+    const entry = comparison && prices.find(p => p.index === comparison.index && p.struck === comparison.struck)
     if (currency && entry?.money) {
       checks.push({ label:'Měna', status:currency === entry.money.currency ? 'match' : 'mismatch',
         web:entry.money.currency, data:currency })
@@ -218,10 +217,11 @@ function analyzeOffers(rows: PriceRow[], card: OfferCard | undefined, pageUrl: s
     const referenced = normalize(name).match(/sleva z (?:běžné )?ceny(?: o2 spolu)? ([\d\s]+)\s*kč/)?.[1]
     if (referenced) {
       const amount = Number(referenced.replace(/\s/g, ''))
-      const related = rows.some(r => r !== row && r.variant.plan === variant.plan && variant.plan &&
+      const referencePlan = variant.role === 'Běžná' && variant.plan === 'O2 Spolu' ? 'Samostatně' : variant.plan
+      const related = rows.some(r => r !== row && r.variant.plan === referencePlan && referencePlan &&
         r.variant.role === 'Běžná' && r.currency === 'CZK' && r.value === amount && r.variant.period === variant.period)
       checks.push({ label:'Cena uvedená v názvu nabídky', status:related ? 'match' : 'warning', data:formatPrice(amount),
-        note:related ? 'Odpovídá běžné ceně stejné varianty.' : 'Běžná cena stejné varianty není doložena.' })
+        note:related ? 'Odpovídá doložené běžné ceně produktu.' : 'Běžná cena stejné varianty není doložena.' })
     }
 
     const months = normalize(name).match(/prvních\s+(\d+)\s+měs/)?.[1]
@@ -259,14 +259,11 @@ function analyzeOffers(rows: PriceRow[], card: OfferCard | undefined, pageUrl: s
     const range = [offer.lowPrice,offer.highPrice].map(plain).filter(Boolean).join(' – ')
     const data = price === undefined ? row.price || range : formatPrice(price,currency)
     // Report the observed numbers separately from a verified comparison of contract terms.
-    const unique = rows.filter(r => r.variant.role === variant.role && r.variant.plan === variant.plan).length === 1
-    const comparable = unique && variant.role && !variant.ambiguous && entry?.money && price !== undefined &&
-      entry.money.currency === currency && entry.period === variant.period && entry.period !== '?' &&
-      (row.compared || (card && basicLabels(card,row,entry)))
-    checks.unshift(comparable && entry?.money
-      ? { label, status:entry.money.value === price ? 'match' : 'mismatch',
+    checks.unshift(comparison && entry?.money
+      ? { label, status:comparison.same ? 'match' : 'mismatch',
           web:entry.text + (entry.struck ? ' · přeškrtnutá' : ' · aktuální'), data,
-          note:'Pouze číselná hodnota. Platnost a podmínky jsou posouzeny v přehledu tarifů.' }
+          note:comparison.basis === 'částka' ? 'Balíček odvozen podle shodné částky na kartě.' :
+            'inferred' in entry ? 'Role ceny odvozena podle částky v JSON-LD.' : 'Platnost se posuzuje samostatně.' }
       : { label, status:'unknown', data, note:unavailable ? 'Karta obsahuje chráněná nebo skrytá data.' :
           'Není doložena jediná odpovídající cena se stejnou měnou, variantou a periodicitou.' })
     const tags = [variant.role ? variant.role + ' cena' : 'Role neověřena', variant.plan || 'Balíček neověřen',
@@ -289,12 +286,12 @@ function analyzeOffers(rows: PriceRow[], card: OfferCard | undefined, pageUrl: s
 
 type Candidate = { entity: Entity; group?: Entity; source: string }
 
-export function analyze(blocks: string[], cards: OfferCard[] | undefined, pageUrl: string, today = new Date()): Report {
+export function analyze(blocks: string[], cards: OfferCard[] | undefined, pageUrl: string, today = new Date(), complete = true): Report {
   const graph = schema(blocks)
   const parsed = blocks.map((_,index) => graph.roots[index])
   const resolve = (value: unknown) => graph.resolve(value) ?? value
   const tariffs = new Map<Entity,PriceRow[]>()
-  for (const row of priceRows(cards,graph,true)) if (row.owner) {
+  for (const row of priceRows(cards,graph,complete)) if (row.owner) {
     if (!tariffs.has(row.owner)) tariffs.set(row.owner,[])
     tariffs.get(row.owner)!.push(row)
   }
