@@ -61,7 +61,7 @@ export const CAPABILITIES = Object.freeze(['metadata', 'tabs', 'images', 'screen
  *   action: 'submit' | 'popup' | 'toggle' | 'unknown', form?: 'same-origin' | 'other-origin', cmsId?: string, disabled?: boolean,
  *   visible: boolean, global?: boolean }} PageControl
  */
-/** @typedef {{ url: string, anchor: string, cmsId?: string, missingName?: boolean, missingFragment?: boolean, emptyTarget?: boolean, rel: string, target: string, global?: boolean, cta?: boolean, location?: 'main'|'header'|'mega'|'footer'|'unknown', exact?: boolean, display?: string, position?: number }} LinkDetail */
+/** @typedef {{ url: string, anchor: string, cmsId?: string, missingName?: boolean, missingFragment?: boolean, emptyTarget?: boolean, action?: 'popup'|'toggle', rel: string, target: string, global?: boolean, cta?: boolean, location?: 'main'|'header'|'mega'|'footer'|'unknown', exact?: boolean, display?: string, position?: number }} LinkDetail */
 /**
  * Page data read by collect.js.
  * @typedef {{
@@ -83,6 +83,7 @@ export const CAPABILITIES = Object.freeze(['metadata', 'tabs', 'images', 'screen
  * `linkLocator` (0.6.5, #53) does the same for the elements of `linkDetails`. `display` (0.6.5, #36) is the safe presented
  * target of a link (linkContext.ts `presentTarget`), never a request address; older evidence has only `url`.
  * #74 (0.6.7): `controls`, `linkDetails[].cta`, `headings[].hidden`/`srOnly` (concealment in controls.ts); absent in older evidence.
+ * #86 (0.6.8): `linkDetails[].action`/`otherLinks[].action` (`popup` | `toggle`) for an anchor without destination that declares a scripted action in ARIA; such an anchor has no `emptyTarget`.
  * `global` (Data Bridge 0.6.1 and newer, src/core/collector/relevance.ts) marks a row outside the page's own content.
  */
 /**

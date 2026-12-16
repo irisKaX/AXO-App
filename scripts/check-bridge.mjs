@@ -2588,7 +2588,19 @@ async function checkPreflightRules(app) {
   for (const name of ['Syntaxe JSON-LD', 'Neplatné cíle']) assert.equal(preview[name], 'Chyba')
   for (const name of ['Prázdné cíle', 'Hierarchie H1–H6', 'Prázdné nadpisy', 'Chybějící atribut ALT', 'Chybějící zdroj']) assert.equal(preview[name], 'Varování')
   for (const name of ['H1','Typy JSON-LD','Jazyk dokumentu','Viewport']) assert.equal(preview[name], 'V pořádku')
-  for (const name of ['HTTP dostupnost odkazů','Prázdný alternativní text','Nedoložené rozměry','Vodorovný přesah']) assert.equal(preview[name], 'Neověřeno')
+  for (const name of ['HTTP dostupnost odkazů','Prázdný alternativní text','Nedoložené rozměry']) assert.equal(preview[name], 'Neověřeno')
+  // #86 F3: a snapshot without a mobile-width layout has no permanent unverified overflow row; renders measure it.
+  assert.equal(preview['Vodorovný přesah'], undefined)
+  // #86: manual checks and missing sources are typed so they are counted apart from Neověřeno.
+  const typed = await evaluate(app, `Object.fromEntries(preflightRules.checkPage(${JSON.stringify({ ...evidence, url:'https://preview.test/page' })},
+    true, 'Live Web', 'indexed').map(f => [f.title, preflightRules.outcome(f)]))`)
+  for (const name of ['HTTP dostupnost odkazů','Prázdný alternativní text','Klávesnice a fokus']) assert.equal(typed[name], 'Ruční ověření', name)
+  // #86 F1: a DOM snapshot has no X-Robots-Tag. Without a meta restriction the index result is not proven.
+  const dom = await evaluate(app, `preflightRules.checkPage(${JSON.stringify({ ...evidence, url:'https://preview.test/page', robots:[] })},
+    true, 'Live Web', 'indexed').find(f => f.title === 'Robots')`)
+  assert.deepEqual([dom.status, dom.basis, dom.subject], ['Neověřeno', 'sourceLacks', 'robots'])
+  for (const [profile, purpose] of [['CMS Preview','unknown'],['Live Web','private']]) assert.equal((await check(profile, purpose, true, {robots:[]})).Robots, 'Neověřeno')
+  assert.equal((await check('Live Web','indexed',true,{robots:[],robotsHeader:''})).Robots, 'V pořádku', 'read and absent header')
   assert.equal((await check('Live Web','indexed',true)).Robots, 'Chyba')
   assert.equal((await check('Live Web','private',true)).Robots, 'V pořádku')
   assert.equal((await check('Live Web','unknown',true)).Robots, 'Neověřeno')
@@ -2616,7 +2628,9 @@ async function checkPreflightRules(app) {
   const clipped = await htmlReport('<meta name="robots" content="' + 'follow,'.repeat(291) + 'ab, noindexable">')
   assert.equal(clipped.snapshot.Robots[0], 'Neověřeno', 'a clipped token cannot establish noindex')
   const big = await htmlReport('<html lang="cs"><title>T</title><link rel="canonical" href="?page=2&access_token=secret&api_key=private&X-Amz-Signature=signed&preview=canary24&opaque=canary24#section"><meta name="viewport" content="width=device-width"><meta property="og:title" content="T"><h2>Úvod</h2><h1><img alt="Produkt"></h1><p>body-only</p>' + '<a href="/ok">odkaz</a>'.repeat(300))
-  for (const name of ['H1','Hierarchie H1–H6','Prázdné nadpisy','Robots','Canonical','Viewport','Jazyk dokumentu','og:title']) assert.equal(big.snapshot[name][0], 'V pořádku', name)
+  for (const name of ['H1','Hierarchie H1–H6','Prázdné nadpisy','Canonical','Viewport','Jazyk dokumentu','og:title']) assert.equal(big.snapshot[name][0], 'V pořádku', name)
+  // #86 F1: this record has no X-Robots-Tag (as from a bridge before #74), so indexability stays unproven.
+  assert.equal(big.snapshot.Robots[0], 'Neověřeno', 'Robots without header')
   assert.equal(big.snapshot.Canonical[1], 'https://preview.test/page?page=2')
   assert.equal(big.snapshot.Description[0], 'Varování')
   assert.equal(big.snapshot['Neplatné cíle'][0], 'V pořádku')
@@ -2630,7 +2644,8 @@ async function checkPreflightRules(app) {
   assert.equal(big.indexed['Povinný text'][0], 'V pořádku')
   assert.equal((await htmlReport('<link rel="canonical" href="mailto:test@example.test"><h1></h1><h3>Skok</h3>')).snapshot.Canonical[0], 'Chyba')
   assert.equal((await htmlReport('<title>T</title>')).snapshot.Canonical[0], 'Varování')
-  assert.equal((await check('Live Web','indexed',true,{diagnostics:{ ...evidence.diagnostics,layout:{width:1280,content:1280} }}))['Vodorovný přesah'], 'Neověřeno')
+  // #86 F3: a desktop-wide snapshot leaves mobile overflow to the responsive renders instead of a permanent unverified row.
+  assert.equal((await check('Live Web','indexed',true,{diagnostics:{ ...evidence.diagnostics,layout:{width:1280,content:1280} }}))['Vodorovný přesah'], undefined)
   const terms = 'Akční cena měsíčně · samostatně'
   const card = { title:'Tarif A', subtitle:'', id:'tariff-a', visible:true, features:[], lines:[], priceNotes:[],
     prices:[{ current:'249 Kč', old:'499 Kč', label:terms,visible:true }] }
@@ -4212,7 +4227,7 @@ async function checkXray(app, panelView) {
     '<link rel="canonical" href="?page=2&access_token=secret&api_key=private&X-Amz-Signature=signed&preview=canary24&opaque=canary24#section"><meta name="viewport" content="width=device-width"><meta property="og:title" content="Fixture">');
     document.body.insertAdjacentHTML('beforeend','<h1>Fixture</h1>'+'<a href="/valid">link</a>'.repeat(300))`)
   await recheck()
-  await until(async () => (await text()).includes('Neplatné cíle · V pořádku') && (await text()).includes('Robots · V pořádku'), 'complete robots on page with 300 links')
+  await until(async () => (await text()).includes('Neplatné cíle · V pořádku') && (await text()).includes('Robots · Neověřeno'), 'complete robots on page with 300 links; DOM has no X-Robots-Tag (#86 F1)')
   for (const name of ['Canonical','Viewport','Jazyk dokumentu','og:title','H1']) assert((await text()).includes(name+' · V pořádku'),name)
   assert(!(await text()).includes('částečný sběr'), '300 links no longer truncate the DOM capture')
   assert(!(await text()).includes('access_token'))
@@ -4329,7 +4344,7 @@ async function checkHeadingLocation(app, inspector, target, id, inspectButton) {
     text: section.textContent, progress: !!section.querySelector('progress')
   }))(document.querySelector('[aria-label="Analýza odkazů"]'))`)
   assert.equal(local.summaries, 4)
-  assert.deepEqual(local.filters, ['all', 'any', 'empty', 'name', 'fragment', 'http'])
+  assert.deepEqual(local.filters, ['all', 'any', 'empty', 'placeholder', 'name', 'fragment', 'http'])
   assert.match(local.text, /Skrýt detail/)
   assert.doesNotMatch(local.text, /Ověřit|Ověřování|Neověřeno|Přesměrování|Nefunkční cíl|Stav a nálezy|Anonymní HEAD|Zastavit/)
   assert.equal(local.progress, false)

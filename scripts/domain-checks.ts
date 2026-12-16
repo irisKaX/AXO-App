@@ -31,6 +31,9 @@ function linkDiagnosticsChecks(): Case[] {
   const fields = servedFields(sample, page)
   const allRows = linkRows({ ...fields, url: page }, url => url.endsWith('/oneplay') ? { state: 'notfound', status: 404, label: 'Nenalezeno' } : undefined)
   const rows = allRows.filter(row => row.url)
+  const actionFields = servedFields(new DOMParser().parseFromString(`<a href="#" aria-expanded="false">Zobrazit vše</a>
+    <a href="#" aria-haspopup="dialog">Detail</a><a href="" aria-expanded="true">Méně</a><a href="#">Bez akce</a><a href="">Prázdný</a>`, 'text/html'), page)
+  const actions = linkRows({ ...actionFields, url: page })
   const many = servedFields(new DOMParser().parseFromString('<a href="/item">Same</a>'.repeat(1100) +
     '<area href="/last" alt="Last"><a href="mailto:hidden@test.invalid">Contact</a>', 'text/html'), 'https://other.example.test/catalog')
   const complete = linkRows({ ...many, url: 'https://other.example.test/catalog' }, () => undefined)
@@ -47,13 +50,17 @@ function linkDiagnosticsChecks(): Case[] {
     ['unnamed missing local fragment', rows[0].issues, ['name','fragment']],
     ['own CMS evidence', rows[0].detail?.cmsId, 'a123'],
     ['named anchor and image alt', rows[1].issues.includes('fragment') || rows[1].issues.includes('name'), false],
-    ['placeholder with accessible name', rows[2].issues.includes('empty') && !rows[2].issues.includes('name'), true],
+    ['placeholder with accessible name', rows[2].issues.includes('placeholder') && !rows[2].issues.includes('name'), true],
     ['HTTP target', rows[3].issues.includes('http'), true],
     ['CMS ID only for documented button', [rows[4].detail?.cmsId, rows[5].detail?.cmsId ?? null], ['a345', null]],
     ['no inherited verification on variant', rows[5].issues, []],
     ['unique after location and search', filterRows(rows, { ...initial, unique: true, place: 'footer', query: 'FOOT' }).map(r => r.index), [6]],
     ['confirmed failure', filterRows(rows, { ...initial, issue: 'broken', query: 'oneplay' }).map(r => r.index), [4,6]],
     ['old evidence has no invented diagnosis', linkRows({ url: page, links: [page] }, () => undefined)[0].issues, []],
+    // #86 F5: a destination-less anchor that declares its scripted action is a toggle or a popup, never an empty target.
+    ['declared actions instead of empty targets', actions.map(r => [r.detail?.action ?? null, r.issues]),
+      [['toggle', []], ['popup', []], ['toggle', []], [null, ['placeholder']], [null, ['empty']]]],
+    ['empty href count unchanged', actionFields.diagnostics.emptyLinks, 2],
   ]
 }
 
