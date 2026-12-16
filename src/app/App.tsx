@@ -54,7 +54,7 @@ export function App() {
       {route.section === '/inspector' && <PageInspector key={route.revision} detail={route.detail} source={route.source} revision={route.revision} tabId={tabId} tab={selectedTab} onImageHost={setImageHost} url={url} hasQuery={hasQuery} page={page} analyze={analyze} responsive={responsive} />}
       {route.section === '/workspace' && <Workspace />}
       {route.section === '/settings' && <Settings connection={page.connection} access={page.access} />}
-      <ToolScreens imageHost={imageHost} route={route} page={page} url={url} port={port} colorAction={setColorAction}
+      <ToolScreens sourceTab={tabId} imageHost={imageHost} route={route} page={page} url={url} port={port} colorAction={setColorAction}
         dashboardSearch={dashboardSearch} onIndexChange={setSearchIndex} />
     </AppShell>
   )

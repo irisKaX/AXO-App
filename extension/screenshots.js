@@ -89,7 +89,7 @@ export function attachScreenshots(port, getSource, temporaryTabs) {
       return
     }
     if (message?.type !== 'AXO_SCREENSHOT') return
-    const { id, mode, selector } = message
+    const { id } = message
     const source = getSource()
     const workspace = port.sender?.tab
     if (!source || workspace?.id === undefined || busy) {
@@ -100,7 +100,7 @@ export function attachScreenshots(port, getSource, temporaryTabs) {
     const controller = new AbortController()
     active = controller
     const deadline = setTimeout(cancel, 120000)
-    capture(source, workspace.id, workspace.windowId, mode, selector, controller, temporaryTabs,
+    capture(source, workspace.id, workspace.windowId, message, controller, temporaryTabs,
       (payload) => send(/** @type {import('./protocol.js').BridgeMessage} */ ({ ...payload, id }))).then(
       () => send({ type: 'AXO_SCREENSHOT_DONE', id }),
       (failure) => send({ type: 'AXO_SCREENSHOT_ERROR', id,
@@ -120,14 +120,14 @@ export function attachScreenshots(port, getSource, temporaryTabs) {
  * @param {{ kind: 'tab', tabId: number } | { kind: 'url', url: string }} source
  * @param {number} workspaceId
  * @param {number} workspaceWindow
- * @param {string} mode
- * @param {string} selector
+ * @param {Extract<import('./protocol.js').AppMessage, {type:'AXO_SCREENSHOT'}>} message
  * @param {AbortController} controller
  * @param {Set<number>} temporaryTabs
  * @param {(message: object) => void} send
  */
-async function capture(source, workspaceId, workspaceWindow, mode, selector, controller, temporaryTabs, send) {
+async function capture(source, workspaceId, workspaceWindow, message, controller, temporaryTabs, send) {
   const { signal } = controller
+  const { mode, selector, hideFixed, countdown } = message
   let temporary
   /** @type {number | undefined} */
   let targetId
@@ -135,6 +135,8 @@ async function capture(source, workspaceId, workspaceWindow, mode, selector, con
   let targetWindow
   /** @type {string | undefined} */
   let expectedUrl
+  /** @type {string | undefined} */
+  let documentId
   let initial
   let moved = false
   let watching = false
@@ -149,9 +151,9 @@ async function capture(source, workspaceId, workspaceWindow, mode, selector, con
     if (info.windowId === targetWindow && info.tabId !== targetId) controller.abort(waiting ? leftWaiting : undefined)
   }
 
-  /** @param {number} tabId @param {{url?: string}} change */
+  /** @param {number} tabId @param {{url?: string, status?:string}} change */
   function onUpdated(tabId, change) {
-    if (tabId === targetId && change.url && change.url !== expectedUrl) controller.abort()
+    if (tabId === targetId && (change.status === 'loading' || (change.url && change.url !== expectedUrl))) controller.abort()
   }
 
   /** @param {number} tabId */
@@ -162,10 +164,11 @@ async function capture(source, workspaceId, workspaceWindow, mode, selector, con
   /** @param {Parameters<typeof screenshotPage>[1]} command */
   async function page(command) {
     const [result] = await chrome.scripting.executeScript({
-      target: { tabId: /** @type {number} */ (targetId) },
+      target: { tabId: /** @type {number} */ (targetId), ...(documentId ? { documentIds: [documentId] } : {}) },
       func: screenshotPage,
       args: [/** @type {string} */ (expectedUrl), command],
     })
+    documentId ??= result?.documentId
     return result?.result
   }
 
@@ -173,7 +176,8 @@ async function capture(source, workspaceId, workspaceWindow, mode, selector, con
     signal.throwIfAborted()
     const tab = await chrome.tabs.get(/** @type {number} */ (targetId))
     const window = await chrome.windows.get(/** @type {number} */ (targetWindow))
-    if (!tab.active || tab.url !== expectedUrl || tab.pendingUrl || !window.focused) {
+    if (!tab.active || tab.windowId !== targetWindow || tab.status !== 'complete' || tab.incognito ||
+        ('splitViewId' in tab && tab.splitViewId !== -1 && tab.splitViewId !== undefined) || tab.url !== expectedUrl || tab.pendingUrl || !window.focused) {
       throw new Error('Během snímání musí zůstat vybraná karta v popředí.')
     }
     signal.throwIfAborted()
@@ -225,8 +229,10 @@ async function capture(source, workspaceId, workspaceWindow, mode, selector, con
     })
   }
 
+  /** @type {Promise<unknown> | undefined} */
+  let cancelling
   function cancelPicker() {
-    if (interacted) void page({ kind: 'cancel' }).catch(() => {})
+    if (interacted) cancelling = page({ kind: 'cancel' }).catch(() => {})
   }
 
   try {
@@ -258,12 +264,13 @@ async function capture(source, workspaceId, workspaceWindow, mode, selector, con
       if (Date.now() >= loadDeadline) throw new Error('Stránku se nepodařilo načíst.')
       await delay(100)
     } while (true)
+    if (tab.windowId !== targetWindow || targetId === workspaceId) throw new Error('Zkontrolujte výběr karty a okna.')
     expectedUrl = tab.url
     if (isHostedApp(expectedUrl)) {
       throw new Error('Vyberte webovou stránku mimo pracovní plochu AXO.')
     }
-    if (source.kind === 'url' && !temporary && expectedUrl !== source.url) {
-      throw new Error('Vybraná adresa se změnila.')
+    if (source.kind === 'url' && expectedUrl !== new URL(source.url).href) {
+      throw new Error('Adresa se změnila. Vyberte přímo cílovou kartu.')
     }
     await chrome.tabs.update(targetId, { active: true })
     await chrome.windows.update(targetWindow, { focused: true })
@@ -274,34 +281,65 @@ async function capture(source, workspaceId, workspaceWindow, mode, selector, con
     watching = true
 
     await delay(150)
-    let first
     try {
-      first = await frame()
+      // As before, probe Chrome's activeTab grant. Never forward the probe.
+      await frame()
     } catch (failure) {
       if (!(failure instanceof Error) || !failure.message.includes('activeTab')) throw failure
       await waitForGrant()
       signal.throwIfAborted()
-      if (mode === 'viewport') first = await frame()
     }
-    send({ type: 'AXO_SCREENSHOT_STATUS', message: 'Pořizování snímku…' })
-    if (mode === 'viewport') {
-      send({ type: 'AXO_SCREENSHOT_FRAME', png: first })
-      return
-    }
-
-    initial = await page({ kind: 'inspect', selector })
-    // A cancellation during the read must not open the selection layer afterwards.
+    interacted = true
+    initial = await page({ kind: 'inspect', selector, watch: true })
     signal.throwIfAborted()
     if (!initial) throw new Error('Stránka se změnila.')
+    const fallback = { x: initial.x, y: initial.y }
+    const layout = initial
+    if (mode !== 'viewport' && initial.zoom !== 1) throw new Error('Před výběrem vraťte přiblížení gestem na 100 %.')
+
+    /** @param {NonNullable<typeof initial>} current @param {number} index @param {number} total */
+    async function scannedFrame(current, index, total) {
+      await ensureActive()
+      const progress = total > 1 ? 'Snímání ' + index + ' / ' + total : 'Pořizování snímku…'
+      send({ type: 'AXO_SCREENSHOT_STATUS', message: progress })
+      const before = await page({ kind: 'scan', message: progress, countdown: index === 1 && countdown })
+      /** @param {typeof before} snapshot */
+      function check(snapshot) {
+        if (!snapshot) throw new Error('Snímání bylo zrušeno.')
+        if (snapshot.zoom !== layout.zoom || snapshot.scale !== layout.scale ||
+            (mode === 'full' && (snapshot.pageWidth !== layout.pageWidth || snapshot.pageHeight !== layout.pageHeight)) ||
+            snapshot.x !== current.x || snapshot.y !== current.y || snapshot.innerWidth !== current.innerWidth ||
+            snapshot.innerHeight !== current.innerHeight || snapshot.scale !== current.scale ||
+            snapshot.width !== current.width || snapshot.height !== current.height) {
+          throw new Error('Poloha nebo rozměry stránky se během snímání změnily.')
+        }
+      }
+      check(before)
+      await delay(80)
+      const png = await frame()
+      check(await page({ kind: 'check' }))
+      signal.throwIfAborted()
+      return png
+    }
+
+    if (mode === 'viewport') {
+      if (hideFixed) {
+        moved = true
+        await page({ kind: 'scroll', ...fallback, fallback, hideFixed, includeSticky: true })
+      }
+      const png = await scannedFrame(initial, 1, 1)
+      send({ type: 'AXO_SCREENSHOT_FRAME', png })
+      return
+    }
     let area = initial.rect
     if (mode === 'full') {
       area = { left: 0, top: 0, width: initial.pageWidth, height: initial.pageHeight }
     } else if (!selector) {
-      interacted = true
+      moved = true
       send({ type: 'AXO_SCREENSHOT_STATUS', message: 'Vyberte na stránce prvek nebo oblast. Esc výběr zruší.' })
       const picked = await page({ kind: 'select', mode })
-      interacted = false
       signal.throwIfAborted()
+      if (!picked) throw new Error('Snímání bylo zrušeno.')
       area = picked?.rect
     }
     if (!area || area.width < 1 || area.height < 1) throw new Error('Nebyla vybrána viditelná oblast.')
@@ -313,16 +351,20 @@ async function capture(source, workspaceId, workspaceWindow, mode, selector, con
     const width = right - left
     const height = bottom - top
     send({ type: 'AXO_SCREENSHOT_STATUS', message: 'Pořizování snímku…' })
-    for (const { x, y, clipWidth, clipHeight } of screenshotTiles(initial, width, height, left, top)) {
+    const tiles = screenshotTiles(initial, width, height, left, top)
+    for (const [index, { x, y, clipWidth, clipHeight }] of tiles.entries()) {
       await ensureActive()
       let current = mode === 'full' ? undefined : await page({ kind: 'inspect' })
-      if (!current || x < current.x || y < current.y ||
-        x + clipWidth > current.x + current.width || y + clipHeight > current.y + current.height) {
-        const hideFixed = mode === 'full' && (x !== left || y !== top)
+      const reposition = !current || x < current.x || y < current.y ||
+        x + clipWidth > current.x + current.width || y + clipHeight > current.y + current.height
+      if (reposition || hideFixed) {
+        signal.throwIfAborted()
         moved = true
-        current = await page({ kind: 'scroll', x, y, hideFixed })
+        current = await page({ kind: 'scroll', x: reposition ? x : current?.x, y: reposition ? y : current?.y,
+          hideFixed: hideFixed || (mode === 'full' && index > 0), includeSticky: true, fallback })
       }
-      if (!current || current.width !== initial.width || current.height !== initial.height ||
+      if (!current) throw new Error('Snímání bylo zrušeno.')
+      if (current.width !== initial.width || current.height !== initial.height ||
         current.innerWidth !== initial.innerWidth || current.innerHeight !== initial.innerHeight) {
         throw new Error('Rozměry stránky se během snímání změnily.')
       }
@@ -330,8 +372,7 @@ async function capture(source, workspaceId, workspaceWindow, mode, selector, con
         y + clipHeight > current.y + current.height + 0.5) {
         throw new Error('Stránku nelze posunout do požadované oblasti.')
       }
-      await delay(100)
-      const png = await frame()
+      const png = await scannedFrame(current, index + 1, tiles.length)
       send({ type: 'AXO_SCREENSHOT_FRAME', png, region: {
         width, height, viewportWidth: current.innerWidth, viewportHeight: current.innerHeight,
         sourceX: x - current.x, sourceY: y - current.y,
@@ -347,9 +388,10 @@ async function capture(source, workspaceId, workspaceWindow, mode, selector, con
       chrome.tabs.onUpdated.removeListener(onUpdated)
       chrome.tabs.onRemoved.removeListener(onRemoved)
     }
+    await cancelling
     if ((moved || interacted) && targetId !== undefined) {
       await page({ kind: 'cancel' }).catch(() => {})
-      if (moved && initial) await page({ kind: 'restore', x: initial.x, y: initial.y }).catch(() => {})
+      if (moved && initial) await page({ kind: 'restore', restoreDocument: Boolean(documentId), x: initial.x, y: initial.y }).catch(() => {})
     }
     const targetWasActive = targetId !== undefined &&
       (await chrome.tabs.get(targetId).catch(() => undefined))?.active === true &&
