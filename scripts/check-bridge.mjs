@@ -2710,12 +2710,21 @@ async function checkPreflightRules(app) {
   const tariffTexts = () => evaluate(app,`[...document.querySelectorAll('${tariff}')].map(t=>t.textContent)`)
   const selectPrice = name => evaluate(app,`[...document.querySelectorAll('#offers-test button')].find(b=>b.textContent===${JSON.stringify(name)}).click()`)
   await until(async () => (await tariffTexts()).length === 4, 'one tariff per product')
-  assert.equal((await tariffTexts()).join('').match(/Důkaz JSON-LD/g)?.length,14)
+  // #86: no „Vše“; the regular standalone price is the default and every offer stays reachable through the choices.
+  assert.deepEqual(await evaluate(app,`[...document.querySelectorAll('#offers-test [role=group] button')].map(b=>b.textContent)`),['Běžná','Akční','Samostatně','O2 Spolu'])
+  let declared = 0
+  for (const [role, plan] of [['Běžná','Samostatně'],['Akční','Samostatně'],['Akční','O2 Spolu'],['Běžná','O2 Spolu']]) {
+    await selectPrice(role)
+    await selectPrice(plan)
+    declared += (await tariffTexts()).join('').match(/Důkaz JSON-LD/g)?.length ?? 0
+  }
+  assert.equal(declared,14,'all 14 offers across the four choices')
+  assert(await evaluate(app,`document.querySelector('#offers-test [data-common]')?.textContent.includes('Ukončená platnost u všech karet')`),'shared campaign finding stated once')
   assert(await evaluate(app,`document.querySelector('${tariff}').parentElement.style.gridTemplateColumns.startsWith('repeat(4,')`))
   await selectPrice('Akční')
   await selectPrice('O2 Spolu')
   const selected = await tariffTexts()
-  assert(selected[0].includes('503 CZK') && !selected[0].includes('501 CZK') && selected[0].includes('Ukončená'))
+  assert(selected[0].includes('503 CZK') && !selected[0].includes('501 CZK'))
   assert(selected[2].includes('Vybraná varianta není doložena'))
   await selectPrice('Samostatně')
   assert((await tariffTexts())[0].includes('501 CZK'))
@@ -2724,8 +2733,9 @@ async function checkPreflightRules(app) {
   await evaluate(app,'window.disposeOffers()')
   await evaluate(app,'window.disposeOffers=offerUI.mount(true); void 0')
   await until(async () => (await tariffTexts()).length === 4,'four linked DOM and JSON-LD products')
-  assert((await tariffTexts()).every(t => t.includes('Vazba') && t.includes('Ukončená')))
-  assert.equal(await evaluate(app,`document.querySelectorAll('#offers-test [data-variant]').length`),16)
+  assert((await tariffTexts()).every(t => t.includes('Vazba')))
+  assert(await evaluate(app,`!!document.querySelector('#offers-test [data-common]')`))
+  assert.equal(await evaluate(app,`document.querySelectorAll('#offers-test [data-variant]').length`),4,'default Běžná + Samostatně')
   for (const [plan,role,amount] of [['Samostatně','Akční',399],['O2 Spolu','Akční',349],
     ['O2 Spolu','Běžná',549],['Samostatně','Běžná',599]]) {
     await selectPrice(plan)
@@ -2833,19 +2843,20 @@ async function checkRealTariffs() {
       const root = '#' + view + ' [data-tariffs]'
       const inspect = expr => evaluate(page,`[...document.querySelectorAll('${root} [data-tariff]')].map(t=>${expr})`)
       assert.deepEqual(await inspect('t.querySelector("h3").textContent'),visible.map(c=>c.title))
+      // #86: the default choice is the regular standalone price; undetermined variants stay visible.
       assert.deepEqual(await inspect('t.querySelectorAll("[data-comparison]").length'),
-        visible.map(c=>matrix.offers.filter(o=>o.card===c.title).length))
-      const features = await inspect('[...t.querySelectorAll("[data-feature]")].map(f=>f.innerText)')
+        visible.map(c=>matrix.offers.filter(o=>o.card===c.title && ['Běžná','?'].includes(o.role) && ['Samostatně','?'].includes(o.plan)).length))
+      const features = await inspect('[...t.querySelectorAll("[data-feature]")].map(f=>[...f.cells].map(c=>c.innerText))')
       for (const [i,card] of visible.entries()) {
         assert.equal(features[i].length,card.features.length)
-        for (const [n,feature] of card.features.entries()) assert(features[i][n].includes('DOM '+feature.split(' ')[0]))
-        assert(features[i][0].includes('JSON-LD · '+(hbo ? [69,110,106,156] : [66,107,104,154])[i]))
-        assert.equal(features[i][0].includes('Rozdíl mezi zdroji'),!hbo)
+        for (const [n,feature] of card.features.entries()) assert(features[i][n][1].includes('DOM '+feature.split(' ')[0]))
+        assert.equal(features[i][0][2],String((hbo ? [69,110,106,156] : [66,107,104,154])[i]))
+        assert.equal(features[i][0][3] === 'Rozdíl mezi zdroji',!hbo)
       }
-      const evidence = await inspect('t.querySelector("details").textContent')
+      const evidence = await inspect('[...t.querySelectorAll("details")].find(d=>d.querySelector("summary").textContent==="Důkaz z karty")?.textContent ?? ""')
       const buttons = `[...document.querySelectorAll('${root} [role=group] button')]`
       for (const role of ['Běžná','Akční']) for (const plan of ['Samostatně','O2 Spolu']) {
-        assert.deepEqual(await evaluate(page,`${buttons}.map(b=>b.textContent)`),['Vše','Běžná','Akční','Vše','Samostatně','O2 Spolu'])
+        assert.deepEqual(await evaluate(page,`${buttons}.map(b=>b.textContent)`),['Běžná','Akční','Samostatně','O2 Spolu'])
         for (const value of [role,plan]) await evaluate(page,`${buttons}.find(b=>b.textContent==='${value}').click()`)
         const cells = await inspect(`[...t.querySelectorAll('[data-variant]')].map(v=>[
           v.dataset.variant,v.querySelector('.bg-muted strong')?.textContent,
@@ -2857,9 +2868,12 @@ async function checkRealTariffs() {
         for (const [i,card] of visible.entries()) {
           const offer = matrix.offers.find(o=>o.card===card.title && o.role===role && o.plan===plan)
           assert.equal(missing[i],!offer)
-          if (!offer) { assert.deepEqual(cells[i],[]); continue }
-          assert.equal(cells[i].length,1)
-          const [[key,web,data,comparison,validity,text,references]] = cells[i]
+          // #86: a variant without documented role or plan stays visible beside the selected one.
+          const exact = cells[i].filter(c => c[0] === plan+'/'+role)
+          assert(cells[i].every(c => c[0] === plan+'/'+role || c[0].split('/').some(axis => !axis)), 'only the selected or an undetermined variant')
+          if (!offer) { assert.deepEqual(exact,[]); continue }
+          assert.equal(exact.length,1)
+          const [[key,web,data,comparison,validity,text,references]] = exact
           assert.deepEqual([key,web,data,comparison],[plan+'/'+role,offer.price.replace('CZK','Kč'),offer.price,'Částky se shodují'])
           assert.equal(text.includes('Balíček v JSON-LD odvozen'),offer.inferred==='plan')
           assert.equal(text.includes('Role ceny na kartě odvozena'),!hbo)
@@ -2891,6 +2905,8 @@ async function checkRealTariffs() {
     if (conflict) {
       await evaluate(page,'axoRealTariffs.mount()')
       await until(() => evaluate(page,'document.querySelectorAll("[data-tariff]").length===8'),'rendered amount conflict')
+      // #86: the conflicting offer is the regular O2 Spolu price; select it in both views.
+      await evaluate(page,`[...document.querySelectorAll('[data-tariffs] [role=group] button')].filter(b=>b.textContent==='O2 Spolu').forEach(b=>b.click())`)
       assert.deepEqual(await evaluate(page,`[...document.querySelectorAll('[data-comparison]')].filter(p=>p.innerText.includes('Rozpor'))
         .map(p=>[p.innerText,p.parentElement.querySelector('strong').innerText])`),Array(2).fill(['Rozpor v ceně · DOM 349 Kč','359 CZK']))
     }

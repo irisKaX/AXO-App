@@ -52,20 +52,25 @@ function Properties({ row, card }: { row?:Row; card?:OfferCard }) {
     [property?.name, property?.value ?? property?.description, property?.unitText].map(scalar).map(safe).filter(Boolean).join(' ')).filter(Boolean)
   const description = safe(scalar(row?.owner?.description))
   const declared = [...values,description].flatMap(facts)
+  // #86: one comparison of each parameter: on the page, in JSON-LD and the result.
   return <>
-    {card?.features.map(({ value,label,source },i) => {
-      const [feature] = value ? facts(value + ' ' + label) : []
-      const candidates = new Set(declared.filter(f => f.key === feature?.key).map(f => f.value))
-      const [amount] = candidates
-      const differs = feature && candidates.size === 1 && amount !== feature.value
-      return <div key={i} data-feature="" className="text-sm">
-        <p>{label} · {source === 'html' ? 'HTML' : 'DOM'} <strong>{value || 'Nedoloženo'}</strong></p>
-        {feature && <p className={differs ? 'font-medium text-destructive' : 'text-xs text-muted-foreground'}>
-          JSON-LD · {candidates.size === 1 ? amount : candidates.size ? 'Nejednoznačné' : 'Nedoloženo'}
-          {differs && ' · Rozdíl mezi zdroji'}
-        </p>}
-      </div>
-    })}
+    {!!card?.features.length && <table className="w-full table-fixed text-left text-xs [overflow-wrap:anywhere]" aria-label="Parametry tarifu">
+      <thead><tr className="text-muted-foreground"><th className="font-medium">Parametr</th><th className="font-medium">Na stránce</th>
+        <th className="font-medium">JSON-LD</th><th className="font-medium">Stav</th></tr></thead>
+      <tbody>{card.features.map(({ value,label,source },i) => {
+        const [feature] = value ? facts(value + ' ' + label) : []
+        const candidates = new Set(declared.filter(f => f.key === feature?.key).map(f => f.value))
+        const [amount] = candidates
+        const differs = feature && candidates.size === 1 && amount !== feature.value
+        return <tr key={i} data-feature="" className="border-t border-border align-top">
+          <td>{label}</td>
+          <td>{source === 'html' ? 'HTML' : 'DOM'} <strong>{value || 'Nedoloženo'}</strong></td>
+          <td>{!feature ? '—' : candidates.size === 1 ? amount : candidates.size ? 'Nejednoznačné' : 'Nedoloženo'}</td>
+          <td className={differs ? 'font-medium text-destructive' : ''}>{!feature ? 'Neporovnává se'
+            : differs ? 'Rozdíl mezi zdroji' : candidates.size === 1 ? 'Shoda' : 'Neověřeno'}</td>
+        </tr>
+      })}</tbody>
+    </table>}
     {(values.length > 0 || description) && <details><summary className="cursor-pointer">Parametry JSON-LD · {values.length}</summary>
       {description && <p>{description}</p>}
       {values.map((text,i) => <p key={i}>{text}</p>)}
@@ -136,21 +141,26 @@ function CardDiagnostics({ data }: { data: Data }) {
 }
 
 export function Offers({ data, timing }: { data: Data; timing: Timing }) {
-  const [role, setRole] = useState('')
-  const [plan, setPlan] = useState('')
+  // #86: fixed choices without „Vše“; regular standalone price first.
+  const [role, setRole] = useState('Běžná')
+  const [plan, setPlan] = useState('Samostatně')
   const [all, expand] = useState(false)
   const groups = products(data.offerCards ?? [], timing.amounts)
   const buckets = groups.map(variants)
-  const matches = (v: Axes) => (!role || role === v.role) && (!plan || plan === v.plan)
+  // A variant whose role or plan is not documented stays visible under every choice of the unknown axis.
+  const matches = (v: Axes) => (!v.role || role === v.role) && (!v.plan || plan === v.plan)
   const filters = (axis: 'role' | 'plan', choices: string[], selected: string, select: (v: string) => void) => {
     const title = axis === 'role' ? 'Cena' : 'Balíček'
     return <div role="group" aria-label={title} className="flex flex-wrap items-center gap-1">
       <strong className="mr-1">{title}</strong>
-      {['', ...choices].map(value => <button key={value} type="button" aria-pressed={value === selected}
-        onClick={() => select(value)} className={'ui-button ui-button-sm' + (value === selected ? ' ui-button-primary' : '')}>{value || 'Vše'}</button>)}
+      {choices.map(value => <button key={value} type="button" aria-pressed={value === selected}
+        onClick={() => select(value)} className={'ui-button ui-button-sm' + (value === selected ? ' ui-button-primary' : '')}>{value}</button>)}
     </div>
   }
   if (!groups.length) return <CardDiagnostics data={data} />
+  // #86: a campaign finding shared by every card is stated once above them.
+  const endedIn = groups.map(({ offers }) => offers.filter(r => timing.results.get(r)?.validity.state === 'ended' || timing.pricePeriods.get(r)?.validity.state === 'ended'))
+  const common = groups.length > 1 && endedIn.every(e => e.length) ? ['nabídky v JSON-LD ' + endedIn.flat().length] : []
   return <div className="min-w-0 space-y-3 text-sm [overflow-wrap:anywhere]" data-tariffs="">
     <p>Karty v přehledu · {groups.length} · nabídky v JSON-LD · {timing.amounts.length}</p>
     <CardDiagnostics data={data} />
@@ -158,7 +168,8 @@ export function Offers({ data, timing }: { data: Data; timing: Timing }) {
       {filters('role', ['Běžná', 'Akční'], role, setRole)}
       {filters('plan', ['Samostatně', 'O2 Spolu'], plan, setPlan)}
     </div>
-    {(plan || role) && <p className="text-xs">Varianty bez určeného balíčku nebo role najdete ve volbě Vše.</p>}
+    <p className="text-xs">Varianty bez určeného balíčku nebo role se zobrazují u každé volby s označením „neověřen“.</p>
+    {common.length > 0 && <p className="font-medium" data-common="">Ukončená platnost u všech karet · {common.join(', ')}</p>}
     <div className="overflow-x-auto overscroll-x-contain pb-2" role="region" aria-label="Porovnání tarifů" tabIndex={0}>
       <div className="grid items-start gap-3" style={{ gridTemplateColumns: 'repeat(' + Math.min(4, groups.length) + ', minmax(15rem, 1fr))' }}>
         {groups.slice(0, all ? groups.length : 4).map(({ card, title, offers },index) => {
@@ -166,25 +177,16 @@ export function Offers({ data, timing }: { data: Data; timing: Timing }) {
           // Keep the original DOM pair available even when the regular row is filtered out.
           const originals = buckets[index].flatMap(b => b.prices).filter(p => p.struck)
           const shown = buckets[index].filter(matches)
-          const ended = offers.filter(r => timing.results.get(r)?.validity.state === 'ended' || timing.pricePeriods.get(r)?.validity.state === 'ended')
+          const ended = common.length ? [] : endedIn[index]
           const conflicts = offers.filter(r => r.compared?.same === false)
+          // #86: the price right under the name, then parameters, validity and evidence.
           return <div key={index} data-tariff="" className="min-w-0 space-y-2 rounded-lg border border-border p-3">
             <h3 className="text-base font-semibold">{card?.title || title}</h3>
+            {card?.subtitle && <p>{card.subtitle}</p>}
             {ended.length > 0 && <p className="font-medium">Ukončená platnost napříč variantami · {ended.length}</p>}
             {conflicts.length > 0 && <p className="font-medium text-destructive">Rozpor v ceně · {conflicts.length}</p>}
-            {card ? <>
-              {card.subtitle && <p>{card.subtitle}</p>}
-              {card.priceNotes.map((note,i) => <p key={i}>Poznámka na kartě · {note}</p>)}
-              <p>Platnost karty · {period ? periodText(period) : 'Neověřeno'}</p>
-              <details><summary className="cursor-pointer">Důkaz z karty</summary>
-                {offers[0]?.proof && <p>Vazba · {offers[0].proof} · {title}</p>}
-                {originals.map(p => <p key={p.index}>DOM · {p.label} · přeškrtnutá · {p.text}</p>)}
-                <p className="max-h-48 overflow-auto">{[card.title, card.subtitle, ...card.lines].filter(Boolean).join(' · ')}</p>
-              </details>
-            </> : <p className="text-xs text-muted-foreground">Vazba na kartu v DOM · Neověřeno</p>}
             {!offers.length && <p>Odpovídající nabídka JSON-LD nedoložena.</p>}
-            <Properties row={offers[0]} card={card} />
-            {!shown.length && <p>Vybraná varianta není doložena.</p>}
+            {!shown.some(v => v.role === role && v.plan === plan) && <p>Vybraná varianta není doložena.</p>}
             {shown.map(({ plan,role,prices,rows }) => <section key={plan + '/' + role} data-variant={plan + '/' + role}
               className="space-y-2 border-t border-border pt-2">
               <h4 className="font-semibold">{plan || 'Balíček neověřen'} · {role || 'Role neověřena'}</h4>
@@ -202,6 +204,16 @@ export function Offers({ data, timing }: { data: Data; timing: Timing }) {
               })}
               {rows.map((row,i) => <Declaration key={i} row={row} timing={timing} />)}
             </section>)}
+            <Properties row={offers[0]} card={card} />
+            {card ? <>
+              {card.priceNotes.map((note,i) => <p key={i}>Poznámka na kartě · {note}</p>)}
+              <p>Platnost karty · {period ? periodText(period) : 'Neověřeno · datum na kartě neuvedeno'}</p>
+              <details><summary className="cursor-pointer">Důkaz z karty</summary>
+                {offers[0]?.proof && <p>Vazba · {offers[0].proof} · {title}</p>}
+                {originals.map(p => <p key={p.index}>DOM · {p.label} · přeškrtnutá · {p.text}</p>)}
+                <p className="max-h-48 overflow-auto">{[card.title, card.subtitle, ...card.lines].filter(Boolean).join(' · ')}</p>
+              </details>
+            </> : <p className="text-xs text-muted-foreground">Vazba na kartu v DOM · Neověřeno</p>}
           </div>
         })}
       </div>
