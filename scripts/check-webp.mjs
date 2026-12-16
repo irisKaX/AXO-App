@@ -97,3 +97,63 @@ export async function checkWebpBatch({ app, click, toggle, evaluate, settle, unt
   await click('Odstranit vše')
   console.log('Verified WebP formats, 40 MB boundary, EXIF opt-in and container boundaries, real progress, cancellation, grid and original Editor round trip.')
 }
+
+// The preceding alpha test leaves a white matte enabled. On this portrait the
+// input is transparent outside the subject, the real WebP is opaque white there.
+export async function checkWebpComparison({ app, click, call, evaluate, settle, until }) {
+  await click('Odstranit vše')
+  const read = expression => evaluate(app, expression)
+  await settle(app, `(async () => {
+    const c = document.createElement('canvas')
+    c.width = 780
+    c.height = 1040
+    const g = c.getContext('2d')
+    g.fillStyle = '#204080'
+    g.fillRect(468,0,234,1040)
+    const transfer = new DataTransfer()
+    transfer.items.add(new File([await new Promise(r=>c.toBlob(r))], 'portrait.png', {type:'image/png'}))
+    document.querySelector('[data-webp] input[type=file]').parentElement.dispatchEvent(new DragEvent('drop',{bubbles:true,dataTransfer:transfer}))
+  })()`)
+  await until(() => read('document.querySelector("article [role=status]")?.textContent === "Připraveno"'), 'portrait loaded')
+  await click('Převést vše')
+  await until(() => read('!!document.querySelector("article input")'), 'portrait converted')
+  await click('Porovnat','article')
+  const slider = 'document.querySelector("dialog[open] input[type=range]")'
+  await until(() => read(`${slider}?.valueAsNumber > 70 && ${slider}.valueAsNumber < 80 &&
+    [...document.querySelectorAll("dialog[open] img")].every(i => i.naturalWidth === 780)`), 'split over the visible subject')
+  const box = await read(slider+'.getBoundingClientRect().toJSON()')
+  assert(Math.abs(box.width / box.height - 0.75) < 0.01)
+  assert.equal(await read('document.querySelectorAll("dialog[open] input[type=range]").length'), 1)
+  // Sample the painted result, not just the input URLs or CSS declarations.
+  async function pixels() {
+    await settle(app,'new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>r(true))))')
+    const { data } = await call('Page.captureScreenshot', { fromSurface:true }, app)
+    return settle(app, `(async () => {
+      const png = Uint8Array.from(atob("${data}"), c=>c.charCodeAt(0))
+      const image = await createImageBitmap(new Blob([png],{type:'image/png'}))
+      const ctx = document.createElement('canvas').getContext('2d',{willReadFrequently:true})
+      return [0.2,0.65,0.85,0.95].map(f => {
+        ctx.drawImage(image,Math.floor((${box.x}+f*${box.width})*image.width/innerWidth),
+          Math.floor((${box.y}+0.3*${box.height})*image.height/innerHeight),1,1,0,0,1,1)
+        return [...ctx.getImageData(0,0,1,1).data].slice(0,3)
+      })
+    })()`)
+  }
+  const [transparent,left,right,white] = await pixels()
+  assert(transparent[0] < 255 && transparent[0] === transparent[1])
+  assert.deepEqual(left,[32,64,128])
+  assert.deepEqual(right,left)
+  assert.deepEqual(white,[255,255,255])
+  const mouse = (type,f) => call('Input.dispatchMouseEvent',{ type, x:box.x+box.width*f, y:box.y+box.height/2,
+    button:'left', buttons:type === 'mouseReleased' ? 0 : 1, clickCount:1 },app)
+  await mouse('mousePressed',0.75)
+  await mouse('mouseMoved',-0.05)
+  await mouse('mouseReleased',-0.05)
+  assert.equal(await read(slider+'.valueAsNumber'),0)
+  assert.deepEqual((await pixels())[0],white)
+  for (const type of ['keyDown','keyUp']) await call('Input.dispatchKeyEvent',{type,key:'End',code:'End',windowsVirtualKeyCode:35},app)
+  assert.equal(await read(slider+'.valueAsNumber'),100)
+  assert((await pixels())[3][0] < 255)
+  await click('Zavřít','dialog[open]')
+  console.log('Verified actual portrait pixels, alpha, opaque WebP matte, subject split, drag and keyboard endpoints.')
+}

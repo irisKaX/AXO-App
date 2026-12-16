@@ -12,7 +12,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { unzipSync } from 'fflate'
 import { checkReleaseProfile } from './check-release-profile.mjs'
 import { originPattern, PORT_NAME } from '../extension/protocol.js'
-import { checkWebpBatch } from './check-webp.mjs'
+import { checkWebpBatch, checkWebpComparison } from './check-webp.mjs'
 import { checkQr } from './check-qr.mjs'
 
 const appUrl = 'https://iriskax.github.io/AXO-App/'
@@ -712,7 +712,12 @@ async function checkConverter(url = appUrl) {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(range,'25')
     range.dispatchEvent(new Event('input',{bubbles:true}))
   })()`)
-  assert.deepEqual(await evaluate(app, '[...document.querySelectorAll("dialog[open] img")].map(img=>img.style.clipPath.includes("25%") || img.style.clipPath.includes("75%"))'), [true,true])
+  assert(await evaluate(app, `(() => {
+    const [a,b] = document.querySelectorAll('dialog[open] img')
+    const bounds = img => JSON.stringify(img.getBoundingClientRect())
+    return a.width > 0 && bounds(a) === bounds(b) && a.parentElement.style.clipPath.includes("75%") &&
+      b.parentElement.style.clipPath.includes("25%")
+  })()`))
   await click('Přiblížit', 'dialog[open]')
   assert(await evaluate(app, 'document.querySelector("dialog[open]").textContent.includes("200 %")'))
   await click('Přizpůsobit', 'dialog[open]')
@@ -785,6 +790,7 @@ async function checkConverter(url = appUrl) {
     })()`)
     assert.deepEqual(decoded, ['VP8L',[32,64,128,255],alpha ? [0,0,0,0] : [255,255,255,255]])
   }
+  await checkWebpComparison({ app, click, call, evaluate, settle, until })
   await checkWebpBatch({ app, click, toggle, evaluate, settle, until, setViewport })
   console.log('Offline converter: selected and dropped files, verified WebP and ZIP downloads, resizing, rename, SVG input, and isolated errors.')
 }
