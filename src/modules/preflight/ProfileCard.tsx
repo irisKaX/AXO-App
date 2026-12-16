@@ -74,7 +74,10 @@ export function ProfileGrid({ findings, children, tabId, source, at }: {
   const cards = (Object.keys(sections) as Section[]).map(section => {
     const rows = findings.filter(f => (f.section ?? 'Metadata') === section)
     const selected = rows.filter(f => filter === 'Vše' || filter === outcome(f))
-    const status = rank.find(s => rows.some(f => outcome(f) === s)) ?? 'Neověřeno'
+    const renders = rows.filter(f => f.subject?.startsWith('render:'))
+    // Responsive: until a width is measured, the section's own check has not run, whatever the viewport says.
+    const status = renders.length && renders.every(f => outcome(f) === 'Nespuštěno') ? 'Nespuštěno'
+      : rank.find(s => rows.some(f => outcome(f) === s)) ?? 'Neověřeno'
     return { section, rows, problems: rows.filter(problem), selected, status }
   })
   const shown = cards.filter(c => filter === 'Vše' || c.selected.length)

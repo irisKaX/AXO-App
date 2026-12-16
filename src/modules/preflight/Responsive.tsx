@@ -47,8 +47,11 @@ export function useResponsive(port?: BridgePort, capture?: string): State {
     }).then(frames => {
       if (active()) setResult({ capture, frames, busy:false, at:frames.at(-1)?.capturedAt, message:'Snímání dokončeno' })
     }, error => {
-      if (active()) setResult({ capture, frames:[...done], busy:false, at:done.at(-1)?.capturedAt, failed:defaultWidths[done.length],
-        message:error instanceof Error ? error.message : 'Snímání se nezdařilo.' })
+      // A stop by the user is not a failure: the widths not captured stay not started.
+      const stopped = controller.signal.aborted
+      if (active()) setResult({ capture, frames:[...done], busy:false, at:done.at(-1)?.capturedAt,
+        ...(stopped ? {} : { failed:defaultWidths[done.length] }),
+        message:stopped ? 'Snímání zastaveno' + (done.length ? ', dokončené šířky zůstávají.' : '.') : error instanceof Error ? error.message : 'Snímání se nezdařilo.' })
     }).finally(() => { if (active()) operation.current = null })
   }
   return { ...state, start, cancel:() => operation.current?.abort() }

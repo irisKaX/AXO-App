@@ -32,7 +32,7 @@ function linkDiagnosticsChecks(): Case[] {
   const allRows = linkRows({ ...fields, url: page }, url => url.endsWith('/oneplay') ? { state: 'notfound', status: 404, label: 'Nenalezeno' } : undefined)
   const rows = allRows.filter(row => row.url)
   const actionFields = servedFields(new DOMParser().parseFromString(`<a href="#" aria-expanded="false">Zobrazit vše</a>
-    <a href="#" aria-haspopup="dialog">Detail</a><a href="" aria-expanded="true">Méně</a><a href="#">Bez akce</a><a href="">Prázdný</a>`, 'text/html'), page)
+    <a href="#" aria-haspopup="dialog">Detail</a><a href="javascript:void(0)" aria-pressed="true">Méně</a><a href="" aria-expanded="true">Prázdný přepínač</a><a href="#">Bez akce</a><a href="">Prázdný</a>`, 'text/html'), page)
   const actions = linkRows({ ...actionFields, url: page })
   const many = servedFields(new DOMParser().parseFromString('<a href="/item">Same</a>'.repeat(1100) +
     '<area href="/last" alt="Last"><a href="mailto:hidden@test.invalid">Contact</a>', 'text/html'), 'https://other.example.test/catalog')
@@ -59,7 +59,7 @@ function linkDiagnosticsChecks(): Case[] {
     ['old evidence has no invented diagnosis', linkRows({ url: page, links: [page] }, () => undefined)[0].issues, []],
     // #86 F5: a destination-less anchor that declares its scripted action is a toggle or a popup, never an empty target.
     ['declared actions instead of empty targets', actions.map(r => [r.detail?.action ?? null, r.issues]),
-      [['toggle', []], ['popup', []], ['toggle', []], [null, ['placeholder']], [null, ['empty']]]],
+      [['toggle', []], ['popup', []], ['toggle', []], [null, ['empty']], [null, ['placeholder']], [null, ['empty']]]],
     ['empty href count unchanged', actionFields.diagnostics.emptyLinks, 2],
   ]
 }

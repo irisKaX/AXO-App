@@ -49,7 +49,8 @@ export function linkDiagnostics(element: Element, page: string, url: string, bas
 
   // #86 F5: an anchor without a destination that declares its scripted action in ARIA (e.g. „Zobrazit vše“ with
   // aria-expanded) is a toggle or a popup trigger, not an empty target. Same reading as controls (controlOf).
-  const placeholder = !href || href === '#' || /^javascript:/i.test(href)
+  // An empty href="" stays an empty target (it reloads the page), as counted in diagnostics.emptyLinks.
+  const placeholder = href === '#' || /^javascript:/i.test(href)
   const popup = element.getAttribute('aria-haspopup')
   const action = !placeholder ? undefined : popup && !/^false$/i.test(popup) ? 'popup' as const
     : element.hasAttribute('aria-expanded') || element.hasAttribute('aria-pressed') ? 'toggle' as const : undefined
@@ -60,7 +61,6 @@ export function linkDiagnostics(element: Element, page: string, url: string, bas
     ...(!named && !element.closest('[hidden], [aria-hidden="true" i]') ? { missingName: true } : {}),
     ...(missingFragment ? { missingFragment: true } : {}),
     ...(href === '#' && !action ? { emptyTarget: true } : {}),
-    ...(action && !href ? { emptyTarget: undefined } : {}),
   }
 }
 
