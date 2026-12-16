@@ -6,7 +6,7 @@ import { linkTarget, type LiveSource } from '../xray/locate'
 import { ScrollList } from './ProfileCard'
 
 type Control = NonNullable<PageMetadata['controls']>[number]
-type Item = { group: 'cta' | 'link' | 'control'; name: string; type: string; place: string; target: string; issues: string[]; global: boolean;
+export type Item = { group: 'cta' | 'link' | 'control'; name: string; type: string; place: string; target: string; issues: string[]; global: boolean;
   hidden: boolean; link?: LinkRow; search: string }
 
 const groups = { all: 'Vše', cta: 'Obchodní CTA', link: 'Odkazy', control: 'Ostatní tlačítka', problem: 'Problémy' } as const
@@ -24,7 +24,7 @@ function fromLink(row: LinkRow): Item {
     search: [name, display, detail?.cmsId].filter(Boolean).join(' ').toLowerCase() }
 }
 
-function fromControl(control: Control): Item {
+export function fromControl(control: Control): Item {
   const name = control.name || 'Bez doloženého názvu'
   const issues = !control.name && control.nameSource !== 'withheld' && !control.disabled && control.visible ? ['Bez doloženého názvu'] : []
   return { group: 'control', name, global: !!control.global, hidden: !control.visible, issues,

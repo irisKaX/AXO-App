@@ -125,7 +125,9 @@ export function storablePage(page: StoredPage): StoredPage {
 // silently request a different image after masking a signed or unknown URL.
 export function socialImage(name: string, value: string, live = false) {
   const clean = /^https?:\/\//i.test(value.trim()) && pageAddress(value)
-  if (!clean) return { name, content: '', exact: false }
+  // #94 B1: a present value that is not an absolute web address is never reported as missing.
+  // The value itself is not kept: a relative path may carry the same private parameters as any other URL.
+  if (!clean) return value.trim() ? { name, content: '', exact: false, invalid: true as const } : { name, content: '', exact: false }
   if (live && name.toLowerCase() === 'og:image') {
     const url = new URL(value)
     url.hash = ''
@@ -141,7 +143,7 @@ export function storedSocial(record: CollectionRecord): CollectionRecord {
   const data = record.data
   if (!data?.openGraph?.some(tag => /^og:image(?::url|:secure_url)?$/i.test(tag.name.trim()))) return record
   const openGraph = data.openGraph.map(tag => /^og:image(?::url|:secure_url)?$/i.test(tag.name.trim())
-    ? socialImage(tag.name, tag.content) : tag)
+    ? tag.invalid ? tag : socialImage(tag.name, tag.content) : tag)
   return { ...record, data: { ...data, openGraph } }
 }
 

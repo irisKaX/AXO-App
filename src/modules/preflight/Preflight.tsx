@@ -16,12 +16,14 @@ import { Images } from './Images'
 import { Offers, useOfferReport } from './Offers'
 import { schema } from './schema'
 import { Structured } from './Structured'
-import { Responsive, renderFindings, useResponsive } from './Responsive'
+import { Responsive, renderFindings, idle, type State as RenderState } from './Responsive'
+import type { BrowserTab } from '../../core/bridge/bridge'
 import { Outline } from './Outline'
 import { Actions } from './Actions'
 import { ProfileGrid } from './ProfileCard'
 
-type Props = { port?: BridgePort; page: PageCaptureProps; url: string; hasQuery?: boolean; tabId?: number; analyze: () => void }
+type Props = { port?: BridgePort; page: PageCaptureProps; url: string; hasQuery?: boolean; tabId?: number; analyze: () => void
+  responsive: RenderState; tab?: BrowserTab }
 
 export function Preflight(props: Props) {
   const [profile, setProfile] = useState<Profile>('CMS Preview')
@@ -46,7 +48,7 @@ export function Preflight(props: Props) {
     profile={profile} purpose={purpose} rules={enabled ? o2 : undefined} controls={controls} />
 }
 
-function Report({ port, page, url, hasQuery, tabId, analyze, controls, profile, purpose, rules }: Props & {
+function Report({ port, page, url, hasQuery, tabId, analyze, controls, profile, purpose, rules, responsive: shared }: Props & {
   controls: ReactNode; profile: Profile; purpose: Purpose; rules?: O2Rules
 }) {
   const [source, setSource] = useState('snapshot')
@@ -96,8 +98,9 @@ function Report({ port, page, url, hasQuery, tabId, analyze, controls, profile, 
   const requiredOrigins = missingOrigins(page.access, failure?.access ? [url, failure.access] : [url])
   const newer = live && records.some(r => r.method === 'rendered-dom' && r.attempt.at > live.capturedAt)
   const stale = newer || saved?.current === false
-  const responsive = useResponsive(port, allowed && !stale && nativeApp && tabId !== undefined && supports(page.connection,'responsive')
-    ? live?.imageCapture : undefined)
+  // #94 I11: the renders are shared with Page Inspector; they belong to the current live capture only.
+  const responsive = allowed && !stale && nativeApp && tabId !== undefined && supports(page.connection,'responsive') && live?.imageCapture
+    ? shared : idle
   const social = useSocial(allowed ? data : undefined,page,!!live && !stale)
   const findings = data && allowed ? checkPage(data, complete, profile, purpose, rules, indexedText(saved?.data, stored?.indexed), report, timing.verified)
     .filter(f => f.title !== 'HTTP dostupnost odkazů').concat(timing.findings,renderFindings(responsive),social.findings) : []

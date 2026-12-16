@@ -28,13 +28,6 @@ export function useOfferReport(data: Data | undefined, report: Schema, complete:
   return timing
 }
 
-export function InspectorOffers({ data, complete }: { data: Data; complete: boolean }) {
-  const report = useMemo(() => schema(data.structured), [data.structured])
-  const timing = useOfferReport(data, report, complete, 'Live Web')
-  if (!timing.amounts.length && !data.offerCards?.length) return null
-  return <Offers data={data} timing={timing} />
-}
-
 type Axes = { role:string; plan:string }
 function variants(group: Group) {
   const buckets = new Map<string, Axes & { prices:ReturnType<typeof cardPrices>; rows:Row[] }>()
@@ -51,7 +44,7 @@ function variants(group: Group) {
 
 const origin = { page:'vykreslená stránka', html:'HTML ze serveru', unavailable:'nedostupné (chráněný obsah)' } as const
 
-function Properties({ row, card }: { row?:Row; card?:OfferCard }) {
+function Properties({ row, card, neutral }: { row?:Row; card?:OfferCard; neutral?: boolean }) {
   const params = list(row?.owner?.additionalProperty).map(property => ({
     name:safe(scalar(property?.name)),
     value:[property?.value ?? property?.description, property?.unitText].map(scalar).map(safe).filter(Boolean).join(' '),
@@ -72,7 +65,7 @@ function Properties({ row, card }: { row?:Row; card?:OfferCard }) {
           <td>{label}</td>
           <td><strong>{value || 'Nedostupné'}</strong></td>
           <td>{!feature ? '—' : candidates.size === 1 ? amount : candidates.size ? 'Více hodnot' : 'Neuvedeno'}</td>
-          <td className={differs ? 'font-medium text-destructive' : ''}>{!value ? 'Nelze ověřit' : !feature ? 'Neporovnává se'
+          <td className={differs ? neutral ? 'font-medium' : 'font-medium text-destructive' : ''}>{!value ? 'Nelze ověřit' : !feature ? 'Neporovnává se'
             : differs ? 'Rozdíl mezi zdroji' : candidates.size === 1 ? 'Shoda' : 'V JSON-LD neuvedeno'}</td>
         </tr>
       })}</tbody>
@@ -107,7 +100,7 @@ function Declared({ row }: { row: Row }) {
   </div>
 }
 
-function Declaration({ row, timing, notes }: { row: Row; timing: Timing; notes: string[] }) {
+function Declaration({ row, timing, notes, neutral }: { row: Row; timing: Timing; notes: string[]; neutral?: boolean }) {
   const { entity, price, currency, compared, block, evidence } = row
   const period = timing.results.get(row), pricePeriod = timing.pricePeriods.get(row)
   const minimum = entity.eligibleTransactionVolume as { price?:unknown; priceCurrency?:unknown } | undefined
@@ -116,9 +109,10 @@ function Declaration({ row, timing, notes }: { row: Row; timing: Timing; notes: 
   const terms = declaration(row)
   const status = !compared ? 'Neověřeno' : compared.same ? 'V pořádku' : 'Chyba'
   return <div className="space-y-1">
-    <p data-comparison="" className={'flex items-start gap-2 ' + (compared?.same === false ? 'font-medium text-destructive' : '')}>
-      <span className="mt-1.5"><Dot status={status} /></span>
-      <span>{!compared ? 'Shodu nelze ověřit' : compared.same ? 'Částky se shodují' : 'Rozpor v ceně · na stránce ' + compared.web}</span>
+    <p data-comparison="" className={'flex items-start gap-2 ' + (compared?.same === false ? neutral ? 'font-medium' : 'font-medium text-destructive' : '')}>
+      {!neutral && <span className="mt-1.5"><Dot status={status} /></span>}
+      <span>{!compared ? neutral ? 'Přiřazení ke kartě nelze doložit' : 'Shodu nelze ověřit' : compared.same ? 'Částky se shodují'
+        : (neutral ? 'Částky se liší' : 'Rozpor v ceně') + ' · na stránce ' + compared.web}</span>
     </p>
     {!compared && why && <p className="text-xs">{why}</p>}
     {(row.variant.inferred?.plan || compared?.basis === 'částka') &&
@@ -190,13 +184,31 @@ function CardDiagnostics({ data }: { data: Data }) {
   </div>
 }
 
-export function Offers({ data, timing }: { data: Data; timing: Timing }) {
+/** #94 I8: the price comparison as Page Inspector shows it: facts only, live-web timing, no verdict colours. */
+export function InspectorOffers({ data, complete }: { data: Data; complete: boolean }) {
+  const report = useMemo(() => schema(data.structured), [data.structured])
+  const timing = useOfferReport(data, report, complete, 'Live Web')
+  if (!timing.amounts.length && !data.offerCards?.length) return null
+  return <Offers data={data} timing={timing} neutral />
+}
+
+/**
+ * Tariff and offer cards compared with JSON-LD. Preflight shows it with results (#86); Page Inspector (#94 I8) with
+ * `neutral`: the same comparison as facts, without result colours, and only the variant axes the evidence documents.
+ */
+export function Offers({ data, timing, neutral }: { data: Data; timing: Timing; neutral?: boolean }) {
   // #86: fixed choices without „Vše“; regular standalone price first.
-  const [role, setRole] = useState('Běžná')
-  const [plan, setPlan] = useState('Samostatně')
+  const [chosenRole, setRole] = useState('Běžná')
+  const [chosenPlan, setPlan] = useState('Samostatně')
   const [all, expand] = useState(false)
   const groups = products(data.offerCards ?? [], timing.amounts)
   const buckets = groups.map(variants)
+  // Inspector: an axis the evidence never documents (e.g. no O2 Spolu on another web) is not offered as a choice.
+  const documented = (axis: 'role' | 'plan', choices: string[]) => neutral && !buckets.some(b => b.some(v => choices.includes(v[axis])))
+    ? [] : choices
+  const roles = documented('role', ['Běžná', 'Akční']), plans = documented('plan', ['Samostatně', 'O2 Spolu'])
+  const role = roles.includes(chosenRole) || !roles.length ? chosenRole : roles[0]
+  const plan = plans.includes(chosenPlan) || !plans.length ? chosenPlan : plans[0]
   // A variant whose role or plan is not documented stays visible under every choice of the unknown axis.
   const matches = (v: Axes) => (!v.role || role === v.role) && (!v.plan || plan === v.plan)
   const filters = (axis: 'role' | 'plan', choices: string[], selected: string, select: (v: string) => void) => {
@@ -215,8 +227,8 @@ export function Offers({ data, timing }: { data: Data; timing: Timing }) {
     <p>Karty v přehledu · {groups.length} · nabídky v JSON-LD · {timing.amounts.length}</p>
     <CardDiagnostics data={data} />
     <div className="flex flex-wrap gap-3">
-      {filters('role', ['Běžná', 'Akční'], role, setRole)}
-      {filters('plan', ['Samostatně', 'O2 Spolu'], plan, setPlan)}
+      {roles.length > 0 && filters('role', roles, role, setRole)}
+      {plans.length > 0 && filters('plan', plans, plan, setPlan)}
     </div>
     <p className="text-xs">Varianty bez určeného balíčku nebo role se zobrazují u každé volby s označením „neurčen“.</p>
     {common.length > 0 && <p className="font-medium" data-common="">Ukončená platnost u všech karet · {common.join(', ')}</p>}
@@ -238,9 +250,9 @@ export function Offers({ data, timing }: { data: Data; timing: Timing }) {
             <h3 className="text-base font-semibold">{card?.title || title}</h3>
             {card?.subtitle && <p>{card.subtitle}</p>}
             {ended.length > 0 && <p className="font-medium">Ukončená platnost napříč variantami · {ended.length}</p>}
-            {conflicts.length > 0 && <p className="font-medium text-destructive">Rozpor v ceně · {conflicts.length}</p>}
+            {conflicts.length > 0 && <p className={neutral ? 'font-medium' : 'font-medium text-destructive'}>{neutral ? 'Částky se liší' : 'Rozpor v ceně'} · {conflicts.length}</p>}
             {!offers.length && <p>Odpovídající nabídka v JSON-LD chybí.</p>}
-            {!shown.some(v => v.role === role && v.plan === plan) && <p>Vybraná varianta není na kartě ani v JSON-LD doložena.</p>}
+            {!shown.some(v => (v.role === role || !roles.length) && (v.plan === plan || !plans.length)) && <p>Vybraná varianta není na kartě ani v JSON-LD doložena.</p>}
             {shown.map(({ plan,role,prices,rows }) => <section key={plan + '/' + role} data-variant={plan + '/' + role}
               className="space-y-2 border-t border-border pt-2">
               <h4 className="font-semibold">{plan || 'Balíček neurčen'} · {role || 'Role neurčena'}</h4>
@@ -262,11 +274,11 @@ export function Offers({ data, timing }: { data: Data; timing: Timing }) {
                 {rows.map((row,i) => <Declared key={i} row={row} />)}
                 {!rows.length && <div className="rounded border border-dashed border-border p-2 text-xs">V JSON-LD tato nabídka není.</div>}
               </div>
-              {rows.map((row,i) => <Declaration key={i} row={row} timing={timing} notes={notes.filter(n => said(row,n))} />)}
+              {rows.map((row,i) => <Declaration key={i} row={row} timing={timing} neutral={neutral} notes={notes.filter(n => said(row,n))} />)}
             </section>)}
             {loose.length > 0 && <p className="text-xs">Poznámka u ceny · {loose.join(' · ')} · ke které nabídce patří, nelze z JSON-LD doložit.</p>}
             {period && !offers.some(r => timing.results.get(r) || timing.pricePeriods.get(r)) && <p className={period.validity.state === 'ended' ? 'font-medium' : 'text-xs'}>Termín uvedený na kartě · {periodText(period)}</p>}
-            <Properties row={offers[0]} card={card} />
+            <Properties row={offers[0]} card={card} neutral={neutral} />
             {card ? <CardEvidence card={card} proof={offers[0]?.proof} title={title} prices={prices} />
               : <p className="text-xs text-muted-foreground">Karta na stránce k této nabídce nebyla nalezena.</p>}
           </div>

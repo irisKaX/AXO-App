@@ -1,5 +1,4 @@
 import { useMemo, useState, type ReactNode } from 'react'
-import { InspectorOffers } from '../../modules/preflight/Offers'
 import type { OfferCard, PageMetadata } from '../../core/bridge/bridge'
 import {
   analyze, cleanText, plain, worst, type Check, type OfferView, type OtherEntity, type ProductView, type PropertyView, type Status,
@@ -282,7 +281,11 @@ function OtherCard({ other }: { other: OtherEntity }) {
   )
 }
 
-export function StructuredData({ data, stored = false, complete = false }: { data: Pick<PageMetadata, 'structured' | 'offerCards' | 'url' | 'diagnostics'>; stored?: boolean; complete?: boolean }) {
+/**
+ * Structured data of the page with its comparison to the product cards. #94 B10: the tariff price comparison is the
+ * Inspector section Ceny a nabídky; `onOffers` points there instead of repeating it here.
+ */
+export function StructuredData({ data, stored = false, complete = false, onOffers }: { data: Pick<PageMetadata, 'structured' | 'offerCards' | 'url' | 'diagnostics'>; stored?: boolean; complete?: boolean; onOffers?: () => void }) {
   const report = useMemo(() => analyze(data.structured, data.offerCards, data.url, new Date(), complete && !data.diagnostics?.invalidJson), [data, complete])
   const [onlyProblems, setOnlyProblems] = useState(false)
   const problems = report.counts.mismatch + report.counts.warning
@@ -291,7 +294,8 @@ export function StructuredData({ data, stored = false, complete = false }: { dat
       ...product.properties.flatMap(({ checks }) => checks)])))
     : report.products
 
-  const overview = <InspectorOffers data={data} complete={complete} />
+  const overview = onOffers && (report.products.length > 0 || !!data.offerCards?.length)
+    ? <button type="button" className="block underline" onClick={onOffers}>Ceny nabídek a jejich porovnání s kartami jsou v sekci Ceny a nabídky</button> : null
   if (!data.structured.length) return <>{overview}<p>Stránka neobsahuje žádná strukturovaná data JSON-LD.</p></>
 
   return (

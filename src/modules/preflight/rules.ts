@@ -203,8 +203,10 @@ export function checkPage(data: Evidence, complete: boolean, profile: Profile, p
 
   category = 'Social'; section = 'Social'
   for (const key of ['og:title','og:description','og:image','og:url']) {
-    const value = data.openGraph.find(p => p.name.toLowerCase() === key)?.content ?? ''
-    if ((key === 'og:image' || key === 'og:url') && value && !pageAddress(value)) {
+    const tag = data.openGraph.find(p => p.name.toLowerCase() === key)
+    const value = tag?.content ?? ''
+    // #94 B1: a relative or otherwise unusable og:image is present, only not usable; it is never reported as missing.
+    if ((key === 'og:image' || key === 'og:url') && ((value && !pageAddress(value)) || tag?.invalid)) {
       add(key, warn, 'Hodnota není absolutní webová URL.', 'Sdílecí robot potřebuje úplnou adresu.', 'Zadejte úplnou HTTPS adresu.', { subject: key })
       continue
     }

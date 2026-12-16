@@ -38,7 +38,7 @@ export const CAPABILITIES = Object.freeze(['metadata', 'tabs', 'images', 'screen
 
 // --- Data ------------------------------------------------------------------------------------------------
 
-/** @typedef {{ name: string, content: string, exact?: boolean }} Pair */
+/** @typedef {{ name: string, content: string, exact?: boolean, invalid?: true }} Pair */
 /** Only a live, public og:image rendition is exact. A masked address is not a request target. */
 /**
  * @typedef {{

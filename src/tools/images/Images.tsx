@@ -29,8 +29,16 @@ function exportName(image: WorkspaceImage, name: string | undefined, format: str
 type Request = (index: number, mode: 'metadata' | 'file', signal: AbortSignal) =>
   ReturnType<typeof requestWebImage>
 
-type Filter = 'visible' | 'hidden' | 'all'
-const filters = { visible: 'Viditelné obrázky', hidden: 'Skryté obrázky', all: 'Všechny obrázky' }
+type Filter = 'visible' | 'hidden' | 'all' | 'noAlt' | 'emptyAlt' | 'background'
+const filters = { visible: 'Viditelné obrázky', hidden: 'Skryté obrázky', all: 'Všechny obrázky',
+  noAlt: 'Bez atributu ALT', emptyAlt: 'Prázdný ALT', background: 'Pozadí CSS' }
+type Occurrence = WebWorkspaceImage['occurrences'][number]
+/** #94 I7: facts of an occurrence that filter the list; an image matches when any of its occurrences does. */
+const occurrenceFilters: Partial<Record<Filter, (o: Occurrence) => boolean>> = {
+  noAlt: o => o.kind !== 'background' && o.alt === null,
+  emptyAlt: o => o.kind !== 'background' && o.alt !== null && o.alt !== undefined && !o.alt.trim(),
+  background: o => o.kind === 'background',
+}
 
 function altLabel(alt?: string | null) {
   return alt === null ? 'Chybí' : alt || 'Prázdný'
@@ -96,27 +104,29 @@ function WebImageRow({ image, filter, checked, onCheck, name, onRename, request,
     }
   }, [image.captureIndex, image.sourceUrl, request])
 
-  const occurrence = (filter === 'all' ? undefined : image.occurrences.find(({ visible }) => visible === (filter === 'visible')))
+  const test = occurrenceFilters[filter]
+  const occurrence = (test ? image.occurrences.find(test) : filter === 'all' ? undefined : image.occurrences.find(({ visible }) => visible === (filter === 'visible')))
     ?? image.occurrences.find(({ visible }) => visible) ?? image.occurrences[0]
   const { alt, width, height, renderedWidth, renderedHeight, loading, visible, kind } = occurrence
   const inline = image.sourceUrl?.startsWith('data:')
   return (
-    <article ref={row} className="grid gap-3 rounded border border-border p-3 sm:grid-cols-[10rem_minmax(0,1fr)]">
+    <article ref={row} className="grid gap-3 rounded border border-border p-2 sm:grid-cols-[7rem_minmax(0,1fr)]">
       {image.sourceUrl && !previewFailed
         ? <ImageLightbox src={image.sourceUrl} label={alt || image.original.name || 'Obrázek z webu'}>
           <img src={image.sourceUrl} alt={alt ?? ''} loading="lazy" referrerPolicy="no-referrer"
             onError={() => setPreviewFailed(true)} onLoad={({ currentTarget }) =>
               setPreviewDimensions({ width: currentTarget.naturalWidth, height: currentTarget.naturalHeight })}
-            className="h-28 w-full rounded bg-muted object-contain" />
+            className="h-20 w-full rounded bg-muted object-contain" />
         </ImageLightbox>
-        : <p className="grid h-28 place-items-center rounded bg-muted p-2 text-sm">Náhled není dostupný</p>}
-      <div className="min-w-0 space-y-3">
+        : <p className="grid h-20 place-items-center rounded bg-muted p-2 text-sm">Náhled není dostupný</p>}
+      <div className="min-w-0 space-y-2">
         <label className="flex items-start gap-2 break-all font-semibold">
           <input type="checkbox" className="mt-1 shrink-0" checked={checked} disabled={busy}
             onChange={(event) => onCheck(event.target.checked)} />
           {image.original.name ?? 'Neznámý původní název'}
         </label>
-        <dl className="grid gap-x-4 gap-y-1 break-all text-sm sm:grid-cols-[auto_minmax(0,1fr)]">
+        {/* #94 I7: the facts most used for review in one compact grid; the rest one click away. */}
+        <dl className="grid gap-x-4 gap-y-0.5 break-all text-sm sm:grid-cols-[auto_minmax(0,1fr)_auto_minmax(0,1fr)]">
           {kind === 'background' && <><dt>Typ</dt><dd>Pozadí CSS</dd></>}
           <dt>ALT</dt><dd>{kind === 'background' ? 'Nepoužívá se' : altLabel(alt)}</dd>
           <dt>Viditelnost</dt><dd>{visibility(visible)}</dd>
@@ -124,11 +134,16 @@ function WebImageRow({ image, filter, checked, onCheck, name, onRename, request,
           <dt>Velikost souboru</dt><dd>{fileInfo.bytes === undefined ? 'Neznámá' : `${fileInfo.bytes.toLocaleString('cs-CZ')} B`}</dd>
           <dt>Originální rozměry</dt><dd>{dimensions(width ?? previewDimensions?.width, height ?? previewDimensions?.height)}</dd>
           <dt>Vykreslené rozměry</dt><dd>{dimensions(renderedWidth, renderedHeight)}</dd>
-          <dt>Načítání</dt><dd><LoadingHint loading={loading} /></dd>
-          <dt>Zdrojová URL</dt><dd>{inline ? 'Vložený obrázek (data:)' : image.sourceUrl ?? 'Nedostupná'}</dd>
         </dl>
+        <p className="break-all text-xs text-muted-foreground">{inline ? 'Vložený obrázek (data:)' : image.sourceUrl ?? 'Zdrojová URL nedostupná'}</p>
+        <details className="text-sm">
+          <summary className="w-fit cursor-pointer">Další údaje a výstupní název</summary>
+          <dl className="mt-1 grid gap-x-4 gap-y-1 break-all sm:grid-cols-[auto_minmax(0,1fr)]">
+            <dt>Načítání</dt><dd><LoadingHint loading={loading} /></dd>
+            <dt>Zdrojová URL</dt><dd>{inline ? 'Vložený obrázek (data:)' : image.sourceUrl ?? 'Nedostupná'}</dd>
+          </dl>
         {image.occurrences.length > 1 && (
-          <details className="text-sm">
+          <details className="mt-1 text-sm">
             <summary className="cursor-pointer">Výskyty ({image.occurrences.length})</summary>
             <ul className="mt-1 space-y-1">
               {image.occurrences.map((entry, order) => (
@@ -137,16 +152,17 @@ function WebImageRow({ image, filter, checked, onCheck, name, onRename, request,
             </ul>
           </details>
         )}
-        <label className="flex flex-wrap items-center gap-2 text-sm">
+        <label className="mt-1 flex flex-wrap items-center gap-2 text-sm">
           Výstupní název
           <input className={field} value={name} disabled={busy} onChange={(event) => onRename(event.target.value)} />
         </label>
+        </details>
         <div className="flex flex-wrap gap-2">
-          <button type="button" className={action} disabled={busy || !request || !image.sourceUrl} onClick={onDownload}>Stáhnout</button>
-          <button type="button" className={action} disabled={busy || !request || !image.sourceUrl} onClick={onEdit}>Upravit obrázek</button>
+          <button type="button" className={action + ' ui-button-sm'} disabled={busy || !request || !image.sourceUrl} onClick={onDownload}>Stáhnout</button>
+          <button type="button" className={action + ' ui-button-sm'} disabled={busy || !request || !image.sourceUrl} onClick={onEdit}>Upravit obrázek</button>
           {image.sourceUrl && <>
-            <button type="button" className={action} onClick={onCopy}>Kopírovat URL</button>
-            {!inline && <a className={action} href={image.sourceUrl} target="_blank" rel="noopener noreferrer">Otevřít originál</a>}
+            <button type="button" className={action + ' ui-button-sm'} onClick={onCopy}>Kopírovat URL</button>
+            {!inline && <a className={action + ' ui-button-sm'} href={image.sourceUrl} target="_blank" rel="noopener noreferrer">Otevřít originál</a>}
           </>}
         </div>
       </div>
@@ -171,8 +187,14 @@ export function Images({ host, images, visibilityAvailable, request, onImport, o
   const currentOperation = useRef<AbortController | null>(null)
   useEffect(() => () => currentOperation.current?.abort(), [])
 
-  const listed = filter === 'all' ? images : !visibilityAvailable ? [] : images.filter(({ occurrences }) =>
-    occurrences.some(({ visible }) => visible === (filter === 'visible')))
+  const matching = (key: Filter) => {
+    const test = occurrenceFilters[key]
+    if (test) return images.filter(({ occurrences }) => occurrences.some(test))
+    return key === 'all' ? images : !visibilityAvailable ? [] : images.filter(({ occurrences }) =>
+      occurrences.some(({ visible }) => visible === (key === 'visible')))
+  }
+  const listed = matching(filter)
+  const occurrences = images.reduce((sum, image) => sum + image.occurrences.length, 0)
   const selection = listed.filter(({ id }) => selected.has(id))
 
   function renameSelected() {
@@ -252,14 +274,18 @@ export function Images({ host, images, visibilityAvailable, request, onImport, o
   if (!host) return null
   return createPortal(
     <section className="space-y-3">
-      <h2 className="font-semibold">Obrázky{(visibilityAvailable || filter === 'all') && ` (${listed.length})`}</h2>
+      <h2 className="font-semibold">Obrázky{(visibilityAvailable || filter === 'all' || filter in occurrenceFilters) && ` (${listed.length})`}</h2>
+      {/* #94 B2: every number says what it counts; the same numbers as the Inspector overview. */}
+      <p className="text-sm" data-image-summary="">Unikátní obrázky v obsahu stránky · {images.length} · výskyty · {occurrences}
+        {visibilityAvailable && ' · viditelné · ' + matching('visible').length + ' · skryté · ' + matching('hidden').length}
+        {' · bez ALT · '}{matching('noAlt').length}{' · prázdný ALT · '}{matching('emptyAlt').length}{' · pozadí CSS · '}{matching('background').length}</p>
       <label className="flex items-center gap-2 text-sm">
         Zobrazit
         <select className={field} disabled={busy} value={filter} onChange={(event) => {
           setFilter(event.target.value as Filter)
           setSelected(new Set())
         }}>
-          {Object.entries(filters).map(([value, label]) => <option key={value} value={value} disabled={!visibilityAvailable && value !== 'all'}>{label}</option>)}
+          {Object.entries(filters).map(([value, label]) => <option key={value} value={value} disabled={!visibilityAvailable && (value === 'visible' || value === 'hidden')}>{label}</option>)}
         </select>
       </label>
       {!visibilityAvailable && (
