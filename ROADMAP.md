@@ -1,6 +1,8 @@
 # AXO Roadmap
 
-Stav 14. 12. 2026. Skutečné dokončení pouze podle doložených výsledků.
+Stav 16. 12. 2026. Skutečné dokončení pouze podle doložených výsledků.
+
+**Aktuální priorita:** po vydání [v0.6.7](https://github.com/irisKaX/AXO-App/releases/tag/v0.6.7) je samostatně [schválen #86 Preflight UX (A+B)](https://github.com/irisKaX/AXO-App/issues/86#issuecomment-7765184419) v režii Claude, před Workspace. Implementace a ověření zatím nedoloženy, živý stav v PROJECT_STATE.md. #47/#77 pozastaveny, #80 mimo rozsah; AXO 0.4 nezahajovat.
 
 | Verze | Milník | Rozsah |
 |---|---|---|
