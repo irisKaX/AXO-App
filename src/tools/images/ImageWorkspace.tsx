@@ -10,6 +10,7 @@ import { webWorkspaceImages, type WorkspaceImage } from '../../core/data/imageWo
 import { Converter } from './Converter'
 import { requestWebImage } from '../../core/bridge/webImageTransfer'
 import { Images } from './Images'
+import type { Shot } from './screenshotFiles'
 import { Screenshot } from './Screenshot'
 import { Editor } from './Editor'
 
@@ -21,7 +22,8 @@ export type ImageWorkspaceHandle = {
   openEditor: (image: WorkspaceImage) => void
 }
 
-export function ImageWorkspace({ imageHost, hidden, port, url, ref, active, onSelect, ...page }: PageCaptureProps & {
+export function ImageWorkspace({ sourceTab, imageHost, hidden, port, url, ref, active, onSelect, ...page }: PageCaptureProps & {
+  sourceTab?: number
   imageHost: HTMLDivElement | null
   active: ImageTab | null
   onSelect: (tab: ImageTab) => void
@@ -37,7 +39,7 @@ export function ImageWorkspace({ imageHost, hidden, port, url, ref, active, onSe
 
   const [editorImages, setEditorImages] = useState<WorkspaceImage[]>([])
   const [editorId, setEditorId] = useState<string>()
-  const [screenshots, setScreenshots] = useState<WorkspaceImage[]>([])
+  const [screenshots, setScreenshots] = useState<Shot[]>([])
   const screenshotPort = supports(page.connection, 'screenshots') ? port : undefined
   const [converterImages, setConverterImages] = useState<WorkspaceImage[]>([])
   const imageVisibility = Boolean(data && (data.images.length > 0
@@ -83,7 +85,7 @@ export function ImageWorkspace({ imageHost, hidden, port, url, ref, active, onSe
           case 'Konvertor':
             return <Converter images={converterImages} setImages={setConverterImages} onEdit={openEditor} />
           case 'Screenshot':
-            return <Screenshot port={screenshotPort} selected={nativeApp ? Boolean(url) : page.selected} sourceUrl={url || undefined}
+            return <Screenshot sourceTab={sourceTab} port={screenshotPort} selected={nativeApp ? Boolean(url) : page.selected} sourceUrl={url || undefined}
               images={screenshots} setImages={setScreenshots} onImport={(image) => importImages([image], true)} onEdit={openEditor} />
           case 'Úpravy':
             return <Editor images={editorImages} image={editorImages.find(({ id }) => id === editorId)}
