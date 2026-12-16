@@ -37,6 +37,9 @@ export function linkDiagnostics(element: Element, page: string, url: string, bas
     Array.from(element.querySelectorAll('img[alt], [aria-label]')).some(node =>
       !node.closest(hidden) && (node.getAttribute('alt')?.trim() || node.getAttribute('aria-label')?.trim()))
 
+  const popup = element.getAttribute('aria-haspopup')
+  const action = popup && !/^false$/i.test(popup) ? 'popup' as const
+    : element.hasAttribute('aria-expanded') || element.hasAttribute('aria-controls') || element.hasAttribute('aria-pressed') ? 'toggle' as const : undefined
   let missingFragment = false
   try {
     const target = new URL(href, base)
@@ -52,7 +55,9 @@ export function linkDiagnostics(element: Element, page: string, url: string, bas
     ...(identity && identity.kind === 'real' ? { cmsId: identity.id } : {}),
     ...(!named && !element.closest('[hidden], [aria-hidden="true" i]') ? { missingName: true } : {}),
     ...(missingFragment ? { missingFragment: true } : {}),
-    ...(href === '#' ? { emptyTarget: true } : {}),
+    // #86: an anchor that declares a toggle or popup (like buttons in controls.ts) is not an empty target.
+    // A bare '#' without such a declaration is a script action AXO cannot determine, not a missing target.
+    ...(action ? { action } : href === '#' ? { placeholder: true } : {}),
   }
 }
 

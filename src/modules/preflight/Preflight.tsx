@@ -20,6 +20,7 @@ import { Responsive, renderFindings, useResponsive } from './Responsive'
 import { Outline } from './Outline'
 import { Actions } from './Actions'
 import { ProfileGrid } from './ProfileCard'
+import { requestWebImage } from '../../core/bridge/webImageTransfer'
 
 type Props = { port?: BridgePort; page: PageCaptureProps; url: string; hasQuery?: boolean; tabId?: number; analyze: () => void }
 
@@ -30,7 +31,8 @@ export function Preflight(props: Props) {
   const [o2, configure] = useState({ avoid: '', required: '', urlPrefix: '' })
   const controls = (
     <div data-settings="" className="flex min-w-0 flex-wrap items-center gap-3">
-      <label>Profil <select className="ui-field max-w-full" value={profile} onChange={e => setProfile(e.target.value as Profile)}><option>CMS Preview</option><option>Live Web</option></select></label>
+      <label>Hodnotit jako <select className="ui-field max-w-full" value={profile} onChange={e => setProfile(e.target.value as Profile)}>
+        <option value="CMS Preview">CMS náhled</option><option value="Live Web">Živý web</option></select></label>
       {profile === 'Live Web' && <label>Účel stránky <select className="ui-field max-w-full" value={purpose} onChange={e => setPurpose(e.target.value as Purpose)}>
         <option value="unknown">Neurčený</option><option value="indexed">Má být indexována</option><option value="private">Nemá být indexována</option></select></label>}
       <label><input type="checkbox" checked={enabled} onChange={e => enable(e.target.checked)} /> O2 Rules</label>
@@ -99,6 +101,10 @@ function Report({ port, page, url, hasQuery, tabId, analyze, controls, profile, 
   const responsive = useResponsive(port, allowed && !stale && nativeApp && tabId !== undefined && supports(page.connection,'responsive')
     ? live?.imageCapture : undefined)
   const social = useSocial(allowed ? data : undefined,page,!!live && !stale)
+  const capture = !stale && nativeApp && port ? live?.imageCapture : undefined
+  // #86 F2: images of origins without access go through Data Bridge, like the gallery.
+  const read = useMemo(() => capture && port ? (index: number, signal: AbortSignal) => requestWebImage(port, capture, index, 'file', signal) : undefined,
+    [port, capture])
   const findings = data && allowed ? checkPage(data, complete, profile, purpose, rules, indexedText(saved?.data, stored?.indexed), report, timing.verified)
     .filter(f => f.title !== 'HTTP dostupnost odkazů').concat(timing.findings,renderFindings(responsive),social.findings) : []
   const locate = (locator?: string) => !stale && nativeApp && tabId !== undefined && live && locator
@@ -107,37 +113,37 @@ function Report({ port, page, url, hasQuery, tabId, analyze, controls, profile, 
     <header className="flex flex-wrap items-center justify-between gap-3"><h1 className="text-xl font-semibold">Preflight</h1>
       <button className="ui-button ui-button-primary" disabled={!allowed || page.reading || responsive.busy}
         onClick={() => { setSource('snapshot'); analyze() }}>{page.reading ? 'Probíhá kontrola…' : data ? 'Zkontrolovat znovu' : 'Spustit kontrolu'}</button></header>
-    {address ? <p>{address}{hasQuery && ' · varianta URL'}{tabId !== undefined && ' · karta ' + tabId}</p> : <p>Vyberte webovou kartu nebo adresu v horní URL liště.</p>}
+    {address ? <p>{address}{hasQuery && ' · varianta URL'}</p> : <p>Vyberte webovou kartu nebo adresu v horní URL liště.</p>}
     {page.connection.label !== 'Connected' || !page.access.managed ? <p role="status">Vyžaduje AXO Data Bridge s přístupem na vyžádání · {page.connection.label}</p>
       : <AccessNotice access={page.access} origins={requiredOrigins}>Pro kontrolu povolte přístup k webu</AccessNotice>}
     {failure && <p role="alert">{failure.error}</p>}
     <div className="widget flex flex-wrap items-center gap-3">
       {controls}
       {allowed && <label className="min-w-0">Zdroj <select className="ui-field max-w-full" value={source} disabled={responsive.busy} onChange={e => setSource(e.target.value)}>
-        <option value="snapshot">Snímek z vybrané stránky · DOM</option>
-        {source !== 'snapshot' && !saved && <option value={source}>Evidence nedostupná</option>}
-        {records.map(r => <option key={r.method} value={r.method}>Uložená evidence · {r.method === 'served-html' ? 'HTML' : 'DOM'}</option>)}</select></label>}
+        <option value="snapshot">Živá stránka · aktuální karta</option>
+        {source !== 'snapshot' && !saved && <option value={source}>Uložený výsledek nedostupný</option>}
+        {records.map(r => <option key={r.method} value={r.method}>{r.method === 'served-html' ? 'Uložené HTML ze serveru' : 'Uložený DOM'}</option>)}</select></label>}
     </div>
     {allowed && <>
       {storageError && <p role="alert">Uloženou evidenci nelze načíst.</p>}
       {page.reading ? <p role="status">Načítání snímku…</p> : (!data || at === undefined)
         ? <p role="status">Pro tento zdroj chybí snímek. Spusťte kontrolu nebo vyberte uloženou evidenci.</p>
         : <>
-          <p role="status">{data.url !== address && data.url + ' · '}{live ? 'Snímek DOM' : source === 'served-html' ? 'Uložené HTML' : 'Uložený DOM'}
-            {' · '}{new Date(at).toLocaleString('cs')} · {complete ? 'úplný sběr' : 'částečný sběr'}
+          <p role="status"><strong>{live ? 'Živá stránka' : source === 'served-html' ? 'Uložené HTML ze serveru' : 'Uložený DOM'}</strong>
+            {data.url !== address && ' · ' + data.url}{' · kontrola '}{new Date(at).toLocaleString('cs')} · {complete ? 'úplný sběr' : 'částečný sběr'}
             {stale && <strong> · Zastaralá evidence, po snímku proběhl další pokus o sběr.</strong>}</p>
           <ProfileGrid key={JSON.stringify([source,at,live?.imageCapture])} {...{ findings, source, tabId, at }}>
             {{
               offers: <Offers data={data} timing={timing} />,
-              Metadata: <Metadata data={data} complete={complete} evidence={live?.data.metaEvidence} />,
-              Social: social.content,
+              Metadata: <Metadata data={data} complete={complete} evidence={live?.data.metaEvidence} findings={findings} />,
+              Social: social.content(findings),
               'Structured Data': <Structured blocks={data.structured} report={report} />,
-              Headings: <Outline headings={data.headings} live={locate(live?.data.headingLocator)}
+              Headings: <Outline headings={data.headings} live={locate(live?.data.headingLocator)} findings={findings}
                 complete={data.diagnostics?.incomplete ? !data.diagnostics.incomplete.includes('headings') : complete} />,
               Images: saved?.data?.method === 'served-html' ? <p>Uložené HTML obsahuje jen výběr ALT textů. Jednotlivé obrázky získáte analýzou DOM.</p> :
-                <Images images={live?.data.images ?? storedImages(stored,saved)} live={!!live && !stale} access={page.access} />,
+                <Images images={live?.data.images ?? storedImages(stored,saved)} live={!!live && !stale} access={page.access} read={read} />,
               Links: <Actions data={data} live={locate(live?.data.linkLocator)} />,
-              responsive: <Responsive diagnostics={data.diagnostics} state={responsive} />,
+              responsive: <Responsive diagnostics={data.diagnostics} state={responsive} findings={findings} />,
             }}
           </ProfileGrid>
         </>}

@@ -61,7 +61,7 @@ export const CAPABILITIES = Object.freeze(['metadata', 'tabs', 'images', 'screen
  *   action: 'submit' | 'popup' | 'toggle' | 'unknown', form?: 'same-origin' | 'other-origin', cmsId?: string, disabled?: boolean,
  *   visible: boolean, global?: boolean }} PageControl
  */
-/** @typedef {{ url: string, anchor: string, cmsId?: string, missingName?: boolean, missingFragment?: boolean, emptyTarget?: boolean, rel: string, target: string, global?: boolean, cta?: boolean, location?: 'main'|'header'|'mega'|'footer'|'unknown', exact?: boolean, display?: string, position?: number }} LinkDetail */
+/** @typedef {{ url: string, anchor: string, cmsId?: string, missingName?: boolean, missingFragment?: boolean, emptyTarget?: boolean, placeholder?: boolean, action?: 'toggle' | 'popup', rel: string, target: string, global?: boolean, cta?: boolean, location?: 'main'|'header'|'mega'|'footer'|'unknown', exact?: boolean, display?: string, position?: number }} LinkDetail */
 /**
  * Page data read by collect.js.
  * @typedef {{

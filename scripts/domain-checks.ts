@@ -47,7 +47,14 @@ function linkDiagnosticsChecks(): Case[] {
     ['unnamed missing local fragment', rows[0].issues, ['name','fragment']],
     ['own CMS evidence', rows[0].detail?.cmsId, 'a123'],
     ['named anchor and image alt', rows[1].issues.includes('fragment') || rows[1].issues.includes('name'), false],
-    ['placeholder with accessible name', rows[2].issues.includes('empty') && !rows[2].issues.includes('name'), true],
+    // #86 F5: '#' is a script action AXO cannot determine, not an empty target; a declared toggle or popup is named.
+    ['placeholder with accessible name', [rows[2].detail?.placeholder, rows[2].issues], [true, []]],
+    ...(() => {
+      const actions = servedFields(new DOMParser().parseFromString('<a href="#" aria-expanded="false">Zobrazit vše</a>' +
+        '<a href="#" aria-haspopup="dialog">Detail</a><a href="#" aria-controls="panel">Více</a><a href="#">Skript</a>', 'text/html'), page)
+      return [['declared anchor actions', actions.linkDetails.map(d => [d.action ?? '', !!d.placeholder, !!d.emptyTarget]),
+        [['toggle', false, false], ['popup', false, false], ['toggle', false, false], ['', true, false]]]] as Case[]
+    })(),
     ['HTTP target', rows[3].issues.includes('http'), true],
     ['CMS ID only for documented button', [rows[4].detail?.cmsId, rows[5].detail?.cmsId ?? null], ['a345', null]],
     ['no inherited verification on variant', rows[5].issues, []],
@@ -83,6 +90,9 @@ function profileChecks(): Case[] {
     ['robots header conflict', robots([['robots', 'index, follow']], 'noindex', true), { index: 'noindex', follow: 'follow', explicitIndex: true, conflicts: ['index'], header: 'present' }],
     ['googlebot none, header unavailable', robots([['googlebot', 'none']], undefined), { index: 'noindex', follow: 'nofollow', explicitIndex: true, conflicts: [], header: 'unavailable' }],
     ['incomplete robots stay unknown', robots([], undefined, false), { index: 'unknown', follow: 'unknown', explicitIndex: false, conflicts: [], header: 'unavailable' }],
+    // #86 F1: a DOM snapshot has no X-Robots-Tag, so neither a default nor an explicit allowance is the page's state.
+    ['DOM snapshot without header stays unknown', robots([], undefined, true), { index: 'unknown', follow: 'unknown', explicitIndex: false, conflicts: [], header: 'unavailable' }],
+    ['explicit meta index without header stays unknown', robots([['robots', 'index, follow']], undefined, true).index, 'unknown'],
     ['other agent in header ignored', robots([], 'otherbot: noindex', true).index, 'index'],
     ['scoped googlebot header', robots([], 'googlebot: noindex, nofollow', true).follow, 'nofollow'],
     ['date-only end lasts the Prague day', parseBound('2026-12-31', 'end')?.at, Date.UTC(2026, 11, 31, 23)],

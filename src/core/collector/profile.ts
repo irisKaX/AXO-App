@@ -53,9 +53,12 @@ export function robotsState(robots: Pair[], header: string | undefined, complete
   const has = (...names: string[]) => all.some(d => names.includes(d))
   const noindex = has('noindex', 'none'), index = has('index', 'all')
   const nofollow = has('nofollow', 'none'), follow = has('follow', 'all')
+  // #86 F1: without the X-Robots-Tag header (a DOM snapshot) only a restriction is proven. The header can still
+  // carry noindex/nofollow, so neither an explicit nor a default allowance is the page's actual state.
+  const known = complete && header !== undefined
   return {
-    index: noindex ? 'noindex' : index || complete ? 'index' : 'unknown',
-    follow: nofollow ? 'nofollow' : follow || complete ? 'follow' : 'unknown',
+    index: noindex ? 'noindex' : header !== undefined && (index || known) ? 'index' : 'unknown',
+    follow: nofollow ? 'nofollow' : header !== undefined && (follow || known) ? 'follow' : 'unknown',
     explicitIndex: noindex || index,
     explicitFollow: nofollow || follow,
     sources,

@@ -4,6 +4,7 @@ import type { BridgePort } from '../../core/bridge/bridge'
 import { Monitor, Smartphone, Tablet } from 'lucide-react'
 import type { Diagnostics } from '../../core/collector/diagnostics'
 import type { Finding } from './rules'
+import { checks } from './Check'
 
 const devices = [
   { label: 'Desktop', Icon: Monitor, requested: defaultWidths[0] },
@@ -12,7 +13,9 @@ const devices = [
 ]
 
 type Render = ResponsiveRender
-type State = { frames: Render[]; at?: number; busy: boolean; message?: string; start?: () => void; cancel?: () => void }
+// `failed`: the width that did not complete and why; the widths captured before it stay (#86 F4).
+type State = { frames: Render[]; at?: number; busy: boolean; message?: string; failed?: { requested: number; reason: string }
+  start?: () => void; cancel?: () => void }
 
 // Keep screenshots in this view only. Losing the port, document, grant or current
 // selection cancels the service and removes its evidence even on same-URL reload.
@@ -31,32 +34,46 @@ export function useResponsive(port?: BridgePort, capture?: string): State {
     const controller = new AbortController()
     operation.current = controller
     const active = () => operation.current === controller
+    const done: Render[] = []
     const progress = (message: string) => {
-      if (active()) setResult({ capture, frames:[], busy:true, message })
+      if (active()) setResult({ capture, frames:[...done], busy:true, message })
     }
     progress('Příprava snímání…')
-    void renderWidths(port,defaultWidths,controller.signal,progress).then(frames => {
+    void renderWidths(port,defaultWidths,controller.signal,progress,render => { done.push(render) }).then(frames => {
       if (active()) setResult({ capture, frames, busy:false, at:frames.at(-1)?.capturedAt, message:'Snímání dokončeno' })
     }, error => {
-      if (active()) setResult({ capture, frames:[], busy:false, message:error instanceof Error ? error.message : 'Snímání se nezdařilo.' })
+      const reason = error instanceof Error ? error.message : 'Snímání se nezdařilo.'
+      const requested = defaultWidths[done.length]
+      if (active()) setResult({ capture, frames:[...done], busy:false, at:done.at(-1)?.capturedAt, message:reason,
+        ...(requested && { failed:{ requested, reason } }) })
     }).finally(() => { if (active()) operation.current = null })
   }
   return { ...state, start, cancel:() => operation.current?.abort() }
 }
 
-export function renderFindings({ frames }: State): Finding[] {
+// #86 F3/F4: horizontal overflow is measured on each real render (scrollWidth vs clientWidth of the root).
+// Before capture the checks are not run; a failed width keeps its reason, the others their measurement.
+export function renderFindings({ frames, failed, busy, message }: State): Finding[] {
   return devices.map(({ label, requested }) => {
     const frame = frames.find(r => r.requested === requested)
     const layout = frame?.layout
     const overflow = layout && layout.content > layout.width
     const exact = frame && frame.viewportWidth === requested
-    return {
-      category: 'Responzivní náhledy', section: 'responsive', title: label + ' · ' + requested + ' px',
-      status: overflow ? 'Varování' : exact && layout?.width ? 'V pořádku' : 'Neověřeno',
-      evidence: layout ? 'Obsah / dostupná šířka · ' + layout.content + ' / ' + layout.width + ' CSS px' : 'Chybí samostatný render.',
-      reason: overflow ? 'Obsah přesahuje dostupnou šířku.' : !exact ? 'Požadovaná šířka není doložena.' : 'Kontrola měří vodorovný přesah.',
-      advice: overflow ? 'Projděte široké prvky a zkontrolujte vodorovné posouvání.' : 'Ověřte rozložení také na zařízení.',
+    const base = { category: 'Responzivní náhledy', section: 'responsive' as const, title: 'Vodorovný přesah · ' + label + ' · ' + requested + ' px',
+      subject: 'render:' + requested }
+    if (!frame) {
+      const error = failed?.requested === requested
+      const pending = busy || (failed && requested > failed.requested) || (!failed && message === 'Snímání dokončeno')
+      return { ...base, status: 'Neověřeno', basis: error || pending ? undefined : 'notRun',
+        evidence: error ? 'Snímek se nezdařil.' : pending ? 'Snímek nevznikl.' : 'Snímání nebylo spuštěno.',
+        reason: error ? failed.reason : pending ? 'Snímání skončilo dříve.' : 'Přesah se měří na skutečném snímku v dané šířce.',
+        advice: error || pending ? 'Zkuste snímání znovu, nejlépe na ustálené stránce.' : 'Spusťte snímání ve třech šířkách.' }
     }
+    return { ...base,
+      status: overflow ? 'Varování' : exact && layout?.width ? 'V pořádku' : 'Neověřeno',
+      evidence: 'Obsah / dostupná šířka · ' + layout!.content + ' / ' + layout!.width + ' CSS px',
+      reason: overflow ? 'Obsah přesahuje dostupnou šířku.' : !exact ? 'Okno dosáhlo jen ' + frame.viewportWidth + ' CSS px.' : 'Obsah se vejde do šířky.',
+      advice: overflow ? 'Projděte široké prvky a zkontrolujte vodorovné posouvání.' : !exact ? 'Zvětšete okno nebo použijte větší displej.' : 'Ověřte rozložení také na zařízení.' }
   })
 }
 
@@ -80,7 +97,8 @@ function Screen({ frame, label }: { frame: Render; label: string }) {
       style={{ aspectRatio: frame.layout.width + ' / ' + frame.viewportHeight }}>
       <img className="block h-auto max-w-none" style={fit} alt={'Celá stránka · ' + title} src={png} />
     </div>
-    <p className="text-xs">Okno · {dimensions}<br />Stránka · {pageSize}<br />{new Date(frame.capturedAt).toLocaleTimeString('cs')}</p>
+    <details className="text-xs"><summary className="cursor-pointer">Technické rozměry</summary>
+      <p>Okno · {dimensions}<br />Stránka · {pageSize}<br />{new Date(frame.capturedAt).toLocaleTimeString('cs')}</p></details>
     <button disabled={!png} className="ui-button w-full" aria-label={'Zvětšit ' + title}
       onClick={() => { setZoom(false); dialog.current?.showModal() }}>Zvětšit</button>
     <dialog ref={dialog} className="m-auto w-[94vw] max-w-none rounded-lg bg-card p-3 backdrop:bg-black/50" aria-label={title}>
@@ -96,12 +114,13 @@ function Screen({ frame, label }: { frame: Render; label: string }) {
   </>
 }
 
-export function Responsive({ diagnostics, state }: { diagnostics?: Diagnostics; state: State }) {
+export function Responsive({ diagnostics, state, findings = [] }: { diagnostics?: Diagnostics; state: State; findings?: Finding[] }) {
   const layout = diagnostics?.layout
   return <>
-    <p>Viewport · {diagnostics?.viewport || 'Nedoložen'}</p>
-    <p>{layout ? 'Zachycená šířka ' + layout.width + ' CSS px · šířka obsahu ' + layout.content + ' CSS px'
-      : 'Šířka rozložení není v tomto snímku doložena.'}</p>
+    <div><p><b>Meta viewport</b> · {diagnostics?.viewport || 'Nedoložen'}</p>{checks(findings,'viewport')}</div>
+    {checks(findings,'snapshot-layout')}
+    {layout && <details className="text-xs"><summary className="cursor-pointer">Rozměry snímku</summary>
+      <p>Okno snímku {layout.width} CSS px · šířka obsahu {layout.content} CSS px. Mobilní přesah se měří na náhledech níže.</p></details>}
     {state.start && <div className="space-y-2">
       <p>AXO dočasně přesune vybranou kartu do samostatného okna, postupně změní jeho šířku a vrátí kartu zpět.
         Zavřením okna náhledu zavřete i původní kartu. Během snímání nepřepínejte okna. Pokud Chrome požádá o potvrzení, použijte na dané kartě ikonu AXO.</p>
@@ -115,10 +134,9 @@ export function Responsive({ diagnostics, state }: { diagnostics?: Diagnostics; 
         const frame = state.frames.find(f => f.requested === requested)
         return <div key={label} className="space-y-3 rounded-lg bg-muted p-3">
           <h3 className="flex items-center gap-2 font-semibold"><Icon aria-hidden size={20} strokeWidth={1.5} />{label} · {requested} px</h3>
-          {frame ? <>
-            <Screen label={label} frame={frame} />
-            {frame.viewportWidth !== requested && <p>Okno nedosáhlo požadované šířky.</p>}
-          </> : <p>{state.busy ? 'Čeká na snímek…' : 'Samostatný náhled nedostupný'}</p>}
+          {checks(findings,'render:' + requested)}
+          {frame ? <Screen label={label} frame={frame} />
+            : <p>{state.busy ? 'Čeká na snímek…' : state.failed?.requested === requested ? 'Snímek se nezdařil.' : 'Zatím nenasnímáno.'}</p>}
         </div>
       })}
     </div>

@@ -2588,7 +2588,8 @@ async function checkPreflightRules(app) {
   for (const name of ['Syntaxe JSON-LD', 'Neplatné cíle']) assert.equal(preview[name], 'Chyba')
   for (const name of ['Prázdné cíle', 'Hierarchie H1–H6', 'Prázdné nadpisy', 'Chybějící atribut ALT', 'Chybějící zdroj']) assert.equal(preview[name], 'Varování')
   for (const name of ['H1','Typy JSON-LD','Jazyk dokumentu','Viewport']) assert.equal(preview[name], 'V pořádku')
-  for (const name of ['HTTP dostupnost odkazů','Prázdný alternativní text','Nedoložené rozměry','Vodorovný přesah']) assert.equal(preview[name], 'Neověřeno')
+  for (const name of ['HTTP dostupnost odkazů','Prázdný alternativní text','Nedoložené rozměry']) assert.equal(preview[name], 'Neověřeno')
+  assert.equal(preview['Vodorovný přesah'], undefined, '#86 F3: without a mobile snapshot the overflow belongs to the renders')
   assert.equal((await check('Live Web','indexed',true)).Robots, 'Chyba')
   assert.equal((await check('Live Web','private',true)).Robots, 'V pořádku')
   assert.equal((await check('Live Web','unknown',true)).Robots, 'Neověřeno')
@@ -2605,7 +2606,7 @@ async function checkPreflightRules(app) {
     const doc = preflightHtml.servedDocument(${JSON.stringify(html)})
     const url = 'https://preview.test/page'
     const d = preflightHtml.servedFields(doc, url + '?token=private')
-    const record = {...d, url, method:'served-html', channel:'page', collectedAt:1, finalUrl:url}
+    const record = {...d, url, method:'served-html', channel:'page', collectedAt:1, finalUrl:url, robotsHeader:''}
     const page = {...preflightHtml.parsePage(doc,url), url, finalUrl:url, fetchedAt:1, status:'ok', source:'html'}
     const config = {avoid:'body-only', required:'body-only', urlPrefix:''}
     const report = body => Object.fromEntries(preflightRules.checkPage(record, !d.truncated, 'Live Web','indexed',config,body)
@@ -2630,7 +2631,8 @@ async function checkPreflightRules(app) {
   assert.equal(big.indexed['Povinný text'][0], 'V pořádku')
   assert.equal((await htmlReport('<link rel="canonical" href="mailto:test@example.test"><h1></h1><h3>Skok</h3>')).snapshot.Canonical[0], 'Chyba')
   assert.equal((await htmlReport('<title>T</title>')).snapshot.Canonical[0], 'Varování')
-  assert.equal((await check('Live Web','indexed',true,{diagnostics:{ ...evidence.diagnostics,layout:{width:1280,content:1280} }}))['Vodorovný přesah'], 'Neověřeno')
+  assert.equal((await check('Live Web','indexed',true,{diagnostics:{ ...evidence.diagnostics,layout:{width:1280,content:1280} }}))['Vodorovný přesah'], undefined,
+    '#86 F3: a desktop snapshot does not decide mobile overflow')
   const terms = 'Akční cena měsíčně · samostatně'
   const card = { title:'Tarif A', subtitle:'', id:'tariff-a', visible:true, features:[], lines:[], priceNotes:[],
     prices:[{ current:'249 Kč', old:'499 Kč', label:terms,visible:true }] }
@@ -2695,13 +2697,24 @@ async function checkPreflightRules(app) {
   const tariffTexts = () => evaluate(app,`[...document.querySelectorAll('${tariff}')].map(t=>t.textContent)`)
   const selectPrice = name => evaluate(app,`[...document.querySelectorAll('#offers-test button')].find(b=>b.textContent===${JSON.stringify(name)}).click()`)
   await until(async () => (await tariffTexts()).length === 4, 'one tariff per product')
-  assert.equal((await tariffTexts()).join('').match(/Důkaz JSON-LD/g)?.length,14)
+  // #86: the default choice is Běžná + Samostatně; the four fixed choices together still cover all 14 offers.
+  const proofs = async () => (await tariffTexts()).join('').match(/Důkaz JSON-LD/g)?.length ?? 0
+  assert.equal(await proofs(),4)
+  let covered = 0
+  for (const role of ['Běžná','Akční']) for (const plan of ['Samostatně','O2 Spolu']) {
+    await selectPrice(role); await selectPrice(plan); covered += await proofs()
+  }
+  assert.equal(covered,14)
+  await selectPrice('Běžná'); await selectPrice('Samostatně')
   assert(await evaluate(app,`document.querySelector('${tariff}').parentElement.style.gridTemplateColumns.startsWith('repeat(4,')`))
   await selectPrice('Akční')
   await selectPrice('O2 Spolu')
   const selected = await tariffTexts()
-  assert(selected[0].includes('503 CZK') && !selected[0].includes('501 CZK') && selected[0].includes('Ukončená'))
-  assert(selected[2].includes('Vybraná varianta není doložena'))
+  assert(selected[0].includes('503 CZK') && !selected[0].includes('501 CZK'))
+  // #86: the ended campaign is stated once above the cards, whatever the choice.
+  const campaign = () => evaluate(app,`document.querySelector('#offers-test [data-campaign]')?.textContent ?? ''`)
+  assert((await campaign()).includes('Ukončená platnost v JSON-LD'))
+  assert(selected[2].includes('Vybraná varianta není na stránce ani v JSON-LD doložena'))
   await selectPrice('Samostatně')
   assert((await tariffTexts())[0].includes('501 CZK'))
   await selectPrice('Běžná')
@@ -2709,8 +2722,9 @@ async function checkPreflightRules(app) {
   await evaluate(app,'window.disposeOffers()')
   await evaluate(app,'window.disposeOffers=offerUI.mount(true); void 0')
   await until(async () => (await tariffTexts()).length === 4,'four linked DOM and JSON-LD products')
-  assert((await tariffTexts()).every(t => t.includes('Vazba') && t.includes('Ukončená')))
-  assert.equal(await evaluate(app,`document.querySelectorAll('#offers-test [data-variant]').length`),16)
+  assert((await tariffTexts()).every(t => t.includes('Vazba')))
+  assert((await campaign()).includes('Ukončená platnost v JSON-LD'))
+  assert.equal(await evaluate(app,`document.querySelectorAll('#offers-test [data-variant]').length`),4,'one default variant per card')
   for (const [plan,role,amount] of [['Samostatně','Akční',399],['O2 Spolu','Akční',349],
     ['O2 Spolu','Běžná',549],['Samostatně','Běžná',599]]) {
     await selectPrice(plan)
@@ -2819,18 +2833,20 @@ async function checkRealTariffs() {
       const inspect = expr => evaluate(page,`[...document.querySelectorAll('${root} [data-tariff]')].map(t=>${expr})`)
       assert.deepEqual(await inspect('t.querySelector("h3").textContent'),visible.map(c=>c.title))
       assert.deepEqual(await inspect('t.querySelectorAll("[data-comparison]").length'),
-        visible.map(c=>matrix.offers.filter(o=>o.card===c.title).length))
-      const features = await inspect('[...t.querySelectorAll("[data-feature]")].map(f=>f.innerText)')
+        visible.map(c=>matrix.offers.filter(o=>o.card===c.title && o.role==='Běžná' && o.plan==='Samostatně').length),
+        '#86: the regular standalone price is the default choice')
+      // #86: one table row per parameter: label, on the page, JSON-LD, state.
+      const features = await inspect('[...t.querySelectorAll("[data-feature]")].map(f=>[...f.cells].map(c=>c.textContent))')
       for (const [i,card] of visible.entries()) {
         assert.equal(features[i].length,card.features.length)
-        for (const [n,feature] of card.features.entries()) assert(features[i][n].includes('DOM '+feature.split(' ')[0]))
-        assert(features[i][0].includes('JSON-LD · '+(hbo ? [69,110,106,156] : [66,107,104,154])[i]))
-        assert.equal(features[i][0].includes('Rozdíl mezi zdroji'),!hbo)
+        for (const [n,feature] of card.features.entries()) assert(features[i][n][1].startsWith(feature.split(' ')[0]))
+        assert.equal(features[i][0][2],String((hbo ? [69,110,106,156] : [66,107,104,154])[i]))
+        assert.equal(features[i][0][3],hbo ? 'Shoda' : 'Rozdíl')
       }
-      const evidence = await inspect('t.querySelector("details").textContent')
+      const evidence = await inspect('[...t.querySelectorAll("details")].find(d=>d.querySelector("summary").textContent==="Důkaz z karty").textContent')
       const buttons = `[...document.querySelectorAll('${root} [role=group] button')]`
       for (const role of ['Běžná','Akční']) for (const plan of ['Samostatně','O2 Spolu']) {
-        assert.deepEqual(await evaluate(page,`${buttons}.map(b=>b.textContent)`),['Vše','Běžná','Akční','Vše','Samostatně','O2 Spolu'])
+        assert.deepEqual(await evaluate(page,`${buttons}.map(b=>b.textContent)`),['Běžná','Akční','Samostatně','O2 Spolu'])
         for (const value of [role,plan]) await evaluate(page,`${buttons}.find(b=>b.textContent==='${value}').click()`)
         const cells = await inspect(`[...t.querySelectorAll('[data-variant]')].map(v=>[
           v.dataset.variant,v.querySelector('.bg-muted strong')?.textContent,
@@ -2838,10 +2854,15 @@ async function checkRealTariffs() {
           v.querySelector('[data-validity]')?.textContent,v.innerText,
           [...v.querySelectorAll('s')].map(s=>[s.textContent,s.parentElement.querySelector('strong')?.textContent,
             getComputedStyle(s).textDecorationLine])])`)
-        const missing = await inspect('t.innerText.includes("Vybraná varianta není doložena")')
+        const missing = await inspect('t.innerText.includes("Vybraná varianta není na stránce ani v JSON-LD doložena")')
         for (const [i,card] of visible.entries()) {
           const offer = matrix.offers.find(o=>o.card===card.title && o.role===role && o.plan===plan)
           assert.equal(missing[i],!offer)
+          // #86: a variant without a determined role or plan is never hidden by the choice and is named as such.
+          const undetermined = cells[i].filter(([key])=>key.startsWith('/') || key.endsWith('/'))
+          assert(undetermined.every(([,,,,,text])=>text.startsWith('Neurčená varianta')))
+          assert(undetermined.every(([,,,comparison])=>comparison!=='Částky se shodují'))
+          cells[i] = cells[i].filter(c=>!undetermined.includes(c))
           if (!offer) { assert.deepEqual(cells[i],[]); continue }
           assert.equal(cells[i].length,1)
           const [[key,web,data,comparison,validity,text,references]] = cells[i]
@@ -2876,6 +2897,7 @@ async function checkRealTariffs() {
     if (conflict) {
       await evaluate(page,'axoRealTariffs.mount()')
       await until(() => evaluate(page,'document.querySelectorAll("[data-tariff]").length===8'),'rendered amount conflict')
+      await evaluate(page,`[...document.querySelectorAll('[data-tariffs] [role=group] button')].filter(b=>b.textContent==='O2 Spolu').forEach(b=>b.click())`)
       assert.deepEqual(await evaluate(page,`[...document.querySelectorAll('[data-comparison]')].filter(p=>p.innerText.includes('Rozpor'))
         .map(p=>[p.innerText,p.parentElement.querySelector('strong').innerText])`),Array(2).fill(['Rozpor v ceně · DOM 349 Kč','359 CZK']))
     }

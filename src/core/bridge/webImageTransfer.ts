@@ -53,11 +53,12 @@ function send(port: chrome.runtime.Port, capture: string, index: number,
       reject(new Error('Obrázek není dostupný.'))
     }
 
-    function onMessage(message: { type: string; id: number; image?: ImageResponse }) {
+    function onMessage(message: { type: string; id: number; image?: ImageResponse; access?: string }) {
       if (message.type !== 'AXO_IMAGE_RESULT' || message.id !== id) return
       cleanup()
       if (message.image) resolve(message.image)
-      else reject(new Error('Obrázek se nepodařilo načíst.'))
+      // #86: the origin AXO lacks access to, when that was the reason (siteAccess origin, never a full URL).
+      else reject(Object.assign(new Error('Obrázek se nepodařilo načíst.'), message.access ? { access: message.access } : {}))
     }
 
     const timer = window.setTimeout(cancel, 14000)
