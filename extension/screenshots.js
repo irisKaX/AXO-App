@@ -19,6 +19,45 @@ export function grantScreenshot(tab) {
   return true
 }
 
+/**
+ * Shared with the Responsive Service (responsive.js, #74): one capture at a time, Chrome's capture rate, and the
+ * same user gesture (activeTab) on the selected tab.
+ */
+export const captureState = {
+  get busy() { return busy },
+  set busy(value) { busy = value },
+  /** Waits until Chrome's captureVisibleTab quota allows the next frame. */
+  async pace() {
+    await delay(Math.max(0, 600 - (Date.now() - lastFrame)))
+    lastFrame = Date.now()
+  },
+}
+
+/**
+ * Waits for the AXO action gesture on a tab, marked by the action badge only (no page notice).
+ * @param {number} tabId @param {AbortSignal} signal
+ */
+export function waitForGesture(tabId, signal) {
+  return new Promise((resolve, reject) => {
+    signal.throwIfAborted()
+    void chrome.action.setBadgeText({ tabId, text: '!' }).catch(() => {})
+    function clear() {
+      grants.delete(tabId)
+      void chrome.action.setBadgeText({ tabId, text: '' }).catch(() => {})
+    }
+    function abort() {
+      clear()
+      reject(signal.reason)
+    }
+    grants.set(tabId, () => {
+      clear()
+      signal.removeEventListener('abort', abort)
+      resolve(undefined)
+    })
+    signal.addEventListener('abort', abort, { once: true })
+  })
+}
+
 /** @param {number} ms */
 function delay(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms))
@@ -273,40 +312,31 @@ async function capture(source, workspaceId, workspaceWindow, mode, selector, con
     const bottom = Math.min(initial.pageHeight, Math.ceil(area.top + area.height))
     const width = right - left
     const height = bottom - top
-    const columns = Math.ceil(width / initial.width)
-    const rows = Math.ceil(height / initial.height)
-    if (width < 1 || height < 1 || width * height > 32_000_000 || columns * rows > 36) {
-      throw new Error('Oblast je příliš velká nebo není viditelná.')
-    }
     send({ type: 'AXO_SCREENSHOT_STATUS', message: 'Pořizování snímku…' })
-    for (let y = top; y < bottom; y += initial.height) {
-      for (let x = left; x < right; x += initial.width) {
-        await ensureActive()
-        const clipWidth = Math.min(initial.width, right - x)
-        const clipHeight = Math.min(initial.height, bottom - y)
-        let current = mode === 'full' ? undefined : await page({ kind: 'inspect' })
-        if (!current || x < current.x || y < current.y ||
-          x + clipWidth > current.x + current.width || y + clipHeight > current.y + current.height) {
-          const hideFixed = mode === 'full' && (x !== left || y !== top)
-          moved = true
-          current = await page({ kind: 'scroll', x, y, hideFixed })
-        }
-        if (!current || current.width !== initial.width || current.height !== initial.height ||
-          current.innerWidth !== initial.innerWidth || current.innerHeight !== initial.innerHeight) {
-          throw new Error('Rozměry stránky se během snímání změnily.')
-        }
-        if (x < current.x || y < current.y || x + clipWidth > current.x + current.width + 0.5 ||
-          y + clipHeight > current.y + current.height + 0.5) {
-          throw new Error('Stránku nelze posunout do požadované oblasti.')
-        }
-        await delay(100)
-        const png = await frame()
-        send({ type: 'AXO_SCREENSHOT_FRAME', png, region: {
-          width, height, viewportWidth: current.innerWidth, viewportHeight: current.innerHeight,
-          sourceX: x - current.x, sourceY: y - current.y,
-          x: x - left, y: y - top, clipWidth, clipHeight,
-        } })
+    for (const { x, y, clipWidth, clipHeight } of screenshotTiles(initial, width, height, left, top)) {
+      await ensureActive()
+      let current = mode === 'full' ? undefined : await page({ kind: 'inspect' })
+      if (!current || x < current.x || y < current.y ||
+        x + clipWidth > current.x + current.width || y + clipHeight > current.y + current.height) {
+        const hideFixed = mode === 'full' && (x !== left || y !== top)
+        moved = true
+        current = await page({ kind: 'scroll', x, y, hideFixed })
       }
+      if (!current || current.width !== initial.width || current.height !== initial.height ||
+        current.innerWidth !== initial.innerWidth || current.innerHeight !== initial.innerHeight) {
+        throw new Error('Rozměry stránky se během snímání změnily.')
+      }
+      if (x < current.x || y < current.y || x + clipWidth > current.x + current.width + 0.5 ||
+        y + clipHeight > current.y + current.height + 0.5) {
+        throw new Error('Stránku nelze posunout do požadované oblasti.')
+      }
+      await delay(100)
+      const png = await frame()
+      send({ type: 'AXO_SCREENSHOT_FRAME', png, region: {
+        width, height, viewportWidth: current.innerWidth, viewportHeight: current.innerHeight,
+        sourceX: x - current.x, sourceY: y - current.y,
+        x: x - left, y: y - top, clipWidth, clipHeight,
+      } })
     }
   } finally {
     grants.delete(targetId)
@@ -333,4 +363,23 @@ async function capture(source, workspaceId, workspaceWindow, mode, selector, con
       await chrome.windows.update(workspaceWindow, { focused: true }).catch(() => {})
     }
   }
+}
+
+/** Shared traversal for full pages and cropped screenshots. Coordinates are CSS pixels.
+ * @param {{width:number,height:number}} viewport @param {number} width @param {number} height */
+export function screenshotTiles(viewport, width, height, left = 0, top = 0) {
+  const columns = Math.ceil(width / viewport.width)
+  const rows = Math.ceil(height / viewport.height)
+  if (viewport.width < 1 || viewport.height < 1 || width < 1 || height < 1 ||
+      width * height > 32_000_000 || columns * rows > 36) {
+    throw new Error('Oblast je příliš velká nebo není viditelná.')
+  }
+  const tiles = []
+  for (let y = top; y < top + height; y += viewport.height) {
+    for (let x = left; x < left + width; x += viewport.width) {
+      tiles.push({ x, y, clipWidth: Math.min(viewport.width, left + width - x),
+        clipHeight: Math.min(viewport.height, top + height - y) })
+    }
+  }
+  return tiles
 }

@@ -4,11 +4,11 @@
  * Runs in the selected tab's isolated world. The expected address protects
  * against navigation between a tabs API check and script execution.
  * @param {string} expectedUrl
- * @param {{kind: 'inspect' | 'scroll' | 'restore' | 'select' | 'cancel' | 'prompt', message?: string, selector?: string, mode?: string, x?: number, y?: number, hideFixed?: boolean}} command
+ * @param {{kind: 'inspect' | 'scroll' | 'restore' | 'select' | 'cancel' | 'prompt', message?: string, selector?: string, mode?: string, x?: number, y?: number, hideFixed?: boolean, fallback?: {x:number,y:number}, restoreDocument?:boolean}} command
  */
 export async function screenshotPage(expectedUrl, command) {
   const root = document.documentElement
-  const state = /** @type {typeof globalThis & { axoPick?: () => void; axoHidden?: Map<HTMLElement, [string, string]> }} */ (globalThis)
+  const state = /** @type {typeof globalThis & { axoPick?: () => void; axoRestore?: number; axoHidden?: Map<HTMLElement, [string, string]> }} */ (globalThis)
 
   // Removing AXO's own notice or selection layer needs no address check: a same-document URL change
   // must not leave it behind. Resolves once the page has painted without it.
@@ -21,7 +21,9 @@ export async function screenshotPage(expectedUrl, command) {
     })
     return null
   }
-  if (location.href !== expectedUrl) return null
+  // Responsive cleanup is injected only into the original documentId. A same-document
+  // navigation must not strand hidden elements. Never read a different URL for capture.
+  if (location.href !== expectedUrl && !(command.kind === 'restore' && command.restoreDocument)) return null
   if (command.kind === 'prompt') {
     // Chrome allows the capture only after the user's gesture on AXO in this tab; say so where the user is.
     state.axoPick?.()
@@ -34,24 +36,46 @@ export async function screenshotPage(expectedUrl, command) {
     })
     help.textContent = 'Snímek AXO: ' + command.message
     root.append(help)
-    const remove = () => { help.remove(); if (state.axoPick === remove) delete state.axoPick }
+    const remove = () => {
+      clearTimeout(expiry)
+      help.remove()
+      if (state.axoPick === remove) delete state.axoPick
+    }
+    // A grant can disappear while Chrome awaits the user's toolbar gesture.
+    const expiry = window.setTimeout(remove, 120000)
     state.axoPick = remove
     return null
   }
   if (command.kind === 'restore' || command.kind === 'scroll') {
-    if (command.kind === 'restore' && state.axoHidden) {
+    const show = () => {
+      if (!state.axoHidden) return
       for (const [element, [value, priority]] of state.axoHidden) {
         if (value) element.style.setProperty('visibility', value, priority)
         else element.style.removeProperty('visibility')
       }
       delete state.axoHidden
     }
+    if (command.kind === 'restore' || command.fallback) {
+      clearTimeout(state.axoRestore)
+      delete state.axoRestore
+    }
+    if (command.kind === 'restore') show()
+    const fallback = command.fallback
+    if (fallback) {
+      // A revoked grant can block a final executeScript. Leave a local, renewable
+      // cleanup in the isolated world so even that path releases the page.
+      state.axoRestore = window.setTimeout(() => {
+        show()
+        window.scrollTo({ left: fallback.x, top: fallback.y, behavior: 'instant' })
+        delete state.axoRestore
+      }, 8000)
+    }
     if (command.hideFixed && !state.axoHidden) {
       state.axoHidden = new Map()
       for (const node of document.querySelectorAll('body *')) {
         if (!(node instanceof HTMLElement)) continue
         const { position, visibility } = getComputedStyle(node)
-        if ((position === 'fixed' || position === 'sticky') && visibility === 'visible') {
+        if ((position === 'fixed' || (!fallback && position === 'sticky')) && visibility === 'visible') {
           state.axoHidden.set(node, [node.style.getPropertyValue('visibility'), node.style.getPropertyPriority('visibility')])
           node.style.setProperty('visibility', 'hidden', 'important')
         }
@@ -156,7 +180,7 @@ export async function screenshotPage(expectedUrl, command) {
   }
 
   return {
-    x: scrollX, y: scrollY, innerWidth, innerHeight,
+    x: scrollX, y: scrollY, innerWidth, innerHeight, quirks: document.compatMode === 'BackCompat', scale: devicePixelRatio, zoom: visualViewport?.scale ?? 1,
     width: root.clientWidth, height: root.clientHeight,
     pageWidth: Math.max(root.scrollWidth, root.clientWidth),
     pageHeight: Math.max(root.scrollHeight, root.clientHeight),

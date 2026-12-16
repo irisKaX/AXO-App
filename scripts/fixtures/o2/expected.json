@@ -1,0 +1,350 @@
+{
+ "oneplay": {
+  "cards": [
+   {
+    "title": "Oneplay na zkoušku",
+    "visible": false,
+    "features": [],
+    "prices": []
+   },
+   {
+    "title": "Komfort",
+    "visible": true,
+    "features": [
+     "69 Televizních kanálů (page)"
+    ],
+    "prices": [
+     "199 Kč · Běžná · Samostatně",
+     "Výhodněji · ? · O2 Spolu"
+    ]
+   },
+   {
+    "title": "Extra Zábava",
+    "visible": true,
+    "features": [
+     "110 Televizních kanálů (page)"
+    ],
+    "prices": [
+     "399 Kč · Běžná · Samostatně",
+     "349 Kč · Běžná · O2 Spolu"
+    ]
+   },
+   {
+    "title": "Extra Sport",
+    "visible": true,
+    "features": [
+     "106 Televizních kanálů (page)"
+    ],
+    "prices": [
+     "599 Kč · Běžná · Samostatně",
+     "499 Kč · Běžná · O2 Spolu"
+    ]
+   },
+   {
+    "title": "Maximum",
+    "visible": true,
+    "features": [
+     "156 Televizních kanálů (page)"
+    ],
+    "prices": [
+     "799 Kč · Běžná · Samostatně",
+     "699 Kč · Běžná · O2 Spolu"
+    ]
+   }
+  ],
+  "offers": [
+   {
+    "product": "Oneplay Komfort",
+    "price": "199 CZK",
+    "role": "Běžná",
+    "plan": "Samostatně",
+    "inferred": "plan",
+    "card": "Komfort",
+    "proof": "jednoznačný název na stránce",
+    "compared": "shoda 199 Kč (částka)",
+    "validity": ""
+   },
+   {
+    "product": "Oneplay Extra Zábava",
+    "price": "399 CZK",
+    "role": "Běžná",
+    "plan": "Samostatně",
+    "inferred": "plan",
+    "card": "Extra Zábava",
+    "proof": "název, částka, měna a varianta",
+    "compared": "shoda 399 Kč (částka)",
+    "validity": ""
+   },
+   {
+    "product": "Oneplay Extra Zábava",
+    "price": "349 CZK",
+    "role": "Běžná",
+    "plan": "O2 Spolu",
+    "inferred": "",
+    "card": "Extra Zábava",
+    "proof": "název, částka, měna a varianta",
+    "compared": "shoda 349 Kč (podmínky)",
+    "validity": ""
+   },
+   {
+    "product": "Oneplay Extra Sport",
+    "price": "599 CZK",
+    "role": "Běžná",
+    "plan": "Samostatně",
+    "inferred": "plan",
+    "card": "Extra Sport",
+    "proof": "název, částka, měna a varianta",
+    "compared": "shoda 599 Kč (částka)",
+    "validity": ""
+   },
+   {
+    "product": "Oneplay Extra Sport",
+    "price": "499 CZK",
+    "role": "Běžná",
+    "plan": "O2 Spolu",
+    "inferred": "",
+    "card": "Extra Sport",
+    "proof": "název, částka, měna a varianta",
+    "compared": "shoda 499 Kč (podmínky)",
+    "validity": ""
+   },
+   {
+    "product": "Oneplay Maximum",
+    "price": "799 CZK",
+    "role": "Běžná",
+    "plan": "Samostatně",
+    "inferred": "plan",
+    "card": "Maximum",
+    "proof": "název, částka, měna a varianta",
+    "compared": "shoda 799 Kč (částka)",
+    "validity": ""
+   },
+   {
+    "product": "Oneplay Maximum",
+    "price": "699 CZK",
+    "role": "Běžná",
+    "plan": "O2 Spolu",
+    "inferred": "",
+    "card": "Maximum",
+    "proof": "název, částka, měna a varianta",
+    "compared": "shoda 699 Kč (podmínky)",
+    "validity": ""
+   }
+  ]
+ },
+ "oneplay-hbo-max": {
+  "cards": [
+   {
+    "title": "Komfort + HBO Max",
+    "visible": true,
+    "features": [
+     "69 Televizních kanálů (page)",
+     "4 Sportovní kanály (page)"
+    ],
+    "prices": [
+     "199 Kč · Akční · Samostatně",
+     "399 Kč přeškrtnutá · Běžná · Samostatně",
+     "Výhodněji · ? · O2 Spolu"
+    ]
+   },
+   {
+    "title": "Extra Zábava + HBO Max",
+    "visible": true,
+    "features": [
+     "110 Televizních kanálů (page)",
+     "8 Sportovní kanály (page)"
+    ],
+    "prices": [
+     "399 Kč · Akční · Samostatně",
+     "599 Kč přeškrtnutá · Běžná · Samostatně",
+     "349 Kč · Akční · O2 Spolu",
+     "549 Kč přeškrtnutá · Běžná · O2 Spolu"
+    ]
+   },
+   {
+    "title": "Extra Sport + HBO Max",
+    "visible": true,
+    "features": [
+     "106 Televizních kanálů (page)",
+     "34 Sportovní kanály (page)"
+    ],
+    "prices": [
+     "599 Kč · Akční · Samostatně",
+     "799 Kč přeškrtnutá · Běžná · Samostatně",
+     "499 Kč · Akční · O2 Spolu",
+     "699 Kč přeškrtnutá · Běžná · O2 Spolu"
+    ]
+   },
+   {
+    "title": "Maximum + HBO Max",
+    "visible": true,
+    "features": [
+     "156 Televizních kanálů (page)",
+     "39 Sportovní kanály (page)"
+    ],
+    "prices": [
+     "799 Kč · Akční · Samostatně",
+     "999 Kč přeškrtnutá · Běžná · Samostatně",
+     "699 Kč · Akční · O2 Spolu",
+     "899 Kč přeškrtnutá · Běžná · O2 Spolu"
+    ]
+   }
+  ],
+  "offers": [
+   {
+    "product": "Oneplay tarif Komfort s HBO Max",
+    "price": "399 CZK",
+    "role": "Běžná",
+    "plan": "Samostatně",
+    "inferred": "plan",
+    "card": "Komfort + HBO Max",
+    "proof": "jednoznačný název na stránce",
+    "compared": "shoda 399 Kč (částka)",
+    "validity": ""
+   },
+   {
+    "product": "Oneplay tarif Komfort s HBO Max",
+    "price": "199 CZK",
+    "role": "Akční",
+    "plan": "Samostatně",
+    "inferred": "plan",
+    "card": "Komfort + HBO Max",
+    "proof": "jednoznačný název na stránce",
+    "compared": "shoda 199 Kč (částka)",
+    "validity": "ended"
+   },
+   {
+    "product": "Oneplay tarif Extra Zábava s HBO Max",
+    "price": "599 CZK",
+    "role": "Běžná",
+    "plan": "Samostatně",
+    "inferred": "plan",
+    "card": "Extra Zábava + HBO Max",
+    "proof": "jednoznačný název na stránce",
+    "compared": "shoda 599 Kč (částka)",
+    "validity": ""
+   },
+   {
+    "product": "Oneplay tarif Extra Zábava s HBO Max",
+    "price": "399 CZK",
+    "role": "Akční",
+    "plan": "Samostatně",
+    "inferred": "plan",
+    "card": "Extra Zábava + HBO Max",
+    "proof": "jednoznačný název na stránce",
+    "compared": "shoda 399 Kč (částka)",
+    "validity": "ended"
+   },
+   {
+    "product": "Oneplay tarif Extra Zábava s HBO Max",
+    "price": "549 CZK",
+    "role": "Běžná",
+    "plan": "O2 Spolu",
+    "inferred": "",
+    "card": "Extra Zábava + HBO Max",
+    "proof": "jednoznačný název na stránce",
+    "compared": "shoda 549 Kč (podmínky)",
+    "validity": ""
+   },
+   {
+    "product": "Oneplay tarif Extra Zábava s HBO Max",
+    "price": "349 CZK",
+    "role": "Akční",
+    "plan": "O2 Spolu",
+    "inferred": "",
+    "card": "Extra Zábava + HBO Max",
+    "proof": "jednoznačný název na stránce",
+    "compared": "shoda 349 Kč (podmínky)",
+    "validity": "ended"
+   },
+   {
+    "product": "Oneplay tarif Extra Sport s HBO Max",
+    "price": "799 CZK",
+    "role": "Běžná",
+    "plan": "Samostatně",
+    "inferred": "plan",
+    "card": "Extra Sport + HBO Max",
+    "proof": "jednoznačný název na stránce",
+    "compared": "shoda 799 Kč (částka)",
+    "validity": ""
+   },
+   {
+    "product": "Oneplay tarif Extra Sport s HBO Max",
+    "price": "599 CZK",
+    "role": "Akční",
+    "plan": "Samostatně",
+    "inferred": "plan",
+    "card": "Extra Sport + HBO Max",
+    "proof": "jednoznačný název na stránce",
+    "compared": "shoda 599 Kč (částka)",
+    "validity": "ended"
+   },
+   {
+    "product": "Oneplay tarif Extra Sport s HBO Max",
+    "price": "699 CZK",
+    "role": "Běžná",
+    "plan": "O2 Spolu",
+    "inferred": "",
+    "card": "Extra Sport + HBO Max",
+    "proof": "jednoznačný název na stránce",
+    "compared": "shoda 699 Kč (podmínky)",
+    "validity": ""
+   },
+   {
+    "product": "Oneplay tarif Extra Sport s HBO Max",
+    "price": "499 CZK",
+    "role": "Akční",
+    "plan": "O2 Spolu",
+    "inferred": "",
+    "card": "Extra Sport + HBO Max",
+    "proof": "jednoznačný název na stránce",
+    "compared": "shoda 499 Kč (podmínky)",
+    "validity": "ended"
+   },
+   {
+    "product": "Oneplay tarif Maximum s HBO Max",
+    "price": "999 CZK",
+    "role": "Běžná",
+    "plan": "Samostatně",
+    "inferred": "plan",
+    "card": "Maximum + HBO Max",
+    "proof": "jednoznačný název na stránce",
+    "compared": "shoda 999 Kč (částka)",
+    "validity": ""
+   },
+   {
+    "product": "Oneplay tarif Maximum s HBO Max",
+    "price": "799 CZK",
+    "role": "Akční",
+    "plan": "Samostatně",
+    "inferred": "plan",
+    "card": "Maximum + HBO Max",
+    "proof": "jednoznačný název na stránce",
+    "compared": "shoda 799 Kč (částka)",
+    "validity": "ended"
+   },
+   {
+    "product": "Oneplay tarif Maximum s HBO Max",
+    "price": "899 CZK",
+    "role": "Běžná",
+    "plan": "O2 Spolu",
+    "inferred": "",
+    "card": "Maximum + HBO Max",
+    "proof": "jednoznačný název na stránce",
+    "compared": "shoda 899 Kč (podmínky)",
+    "validity": ""
+   },
+   {
+    "product": "Oneplay tarif Maximum s HBO Max",
+    "price": "699 CZK",
+    "role": "Akční",
+    "plan": "O2 Spolu",
+    "inferred": "",
+    "card": "Maximum + HBO Max",
+    "proof": "jednoznačný název na stránce",
+    "compared": "shoda 699 Kč (podmínky)",
+    "validity": "ended"
+   }
+  ]
+ }
+}

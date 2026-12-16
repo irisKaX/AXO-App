@@ -1,5 +1,11 @@
 # AXO Changelog
 
+## 0.3 – 16. 12. 2026 (nativní rozšíření 0.6.7, Preflight 2.0)
+- [#74](https://github.com/irisKaX/AXO-App/issues/74) – Profil URL pro CMS Preview a Live Web spojuje nabídky, metadata, strukturovaná data, nadpisy, obrázky, sociální náhledy, odkazy a responzivní náhledy. Report zůstává dostupný při přepínání karet prohlížeče.
+- Celostránkové snímky lze procházet uvnitř náhledu zařízení. Při neúplném snímání Preflight uvádí omezení.
+- Tarifní přehled v Preflightu a Inspectoru rozlišuje cenové varianty, podmínky, platnost a nesrovnalosti mezi DOM a JSON-LD. Přeškrtnutá původní částka se v přehledu zobrazí jen vedle doložené akční ceny. Detail zachovává původní důkaz z karty.
+- [v0.6.7](https://github.com/irisKaX/AXO-App/releases/tag/v0.6.7) · [SHA-256 instalačního ZIPu](scripts/release-pins/v0.6.7.sha256) · [Licence ikon Lucide a Feather](docs/lucide-react-LICENSE.txt). Oprávnění rozšíření se nezměnila.
+
 ## 0.3 – 15. 12. 2026 (nativní rozšíření 0.6.6, Basic UI a PDF)
 - #68 – Černobílé rozhraní se systémovým písmem a sdílenými ovládacími prvky. Spodní lišta Quick Tools nabízí WebP, screenshot, úpravy obrázků, QR, kapátko a PDF. Hledání zůstává dostupné na Dashboardu.
 - #42 – PDF nástroj na analyzované stránce rozpoznává přímé a vložené dokumenty a odstraňuje duplicitní cíle. Na O2 pozná i PDF bez přípony podle označení v řádku tabulky. Po výběru lze stáhnout jeden dokument nebo ZIP a zobrazit chyby jednotlivých souborů.

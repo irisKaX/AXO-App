@@ -4,8 +4,9 @@ const maxBytes = 12 * 1024 * 1024
  * @param {string} url
  * @param {'metadata' | 'file'} mode
  * @param {AbortSignal} snapshot
+ * @param {RequestRedirect} [redirect]
  */
-export async function readImage(url, mode, snapshot) {
+export async function readImage(url, mode, snapshot, redirect = 'follow') {
   const controller = new AbortController()
   const cancel = () => controller.abort()
   snapshot.throwIfAborted()
@@ -14,7 +15,7 @@ export async function readImage(url, mode, snapshot) {
 
   try {
     const response = await fetch(url, {
-      credentials: 'omit',
+      credentials: 'omit', redirect,
       referrerPolicy: 'no-referrer',
       signal: controller.signal,
     })

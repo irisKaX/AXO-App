@@ -80,7 +80,7 @@ export function useRoute() {
   const tool = tools.find((entry) => path === entry.path || path.startsWith(entry.path + '/'))?.path
   const section: SectionPath = tool ? '/tools' : path as SectionPath
 
-  return { section, tool, inspectorTab: tab && /^\d+$/.test(tab) ? Number(tab) : undefined, legacy, detail: legacy ?? params.get('detail'), source: params.get('source'), imageTab: activeTab(imagePaths, path) }
+  return { section, tool, inspectorTab: tab && /^\d+$/.test(tab) ? Number(tab) : undefined, legacy, detail: legacy ?? params.get('detail'), source: params.get('source'), revision: params.get('at'), imageTab: activeTab(imagePaths, path) }
 }
 
 export type Route = ReturnType<typeof useRoute>

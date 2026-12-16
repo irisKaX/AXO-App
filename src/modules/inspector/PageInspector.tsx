@@ -16,10 +16,11 @@ import { InspectorSocial } from './InspectorSocial'
 
 const sections = ['Overview', 'Metadata', 'Headings', 'Structured Data', 'Social', 'Links', 'Images', 'Assets', 'Components'] as const
 type Section = typeof sections[number]
-type Props = { detail: string | null; source: string | null; tabId?: number; page: PageCaptureProps; url: string; hasQuery?: boolean; analyze: () => void; onImageHost: (host: HTMLDivElement | null) => void }
+type Props = { revision?: string | null; detail: string | null; source: string | null; tabId?: number; page: PageCaptureProps; url: string; hasQuery?: boolean; analyze: () => void; onImageHost: (host: HTMLDivElement | null) => void }
 
 export function PageInspector(props: Props) {
   const { page, url } = props
+  const [refresh, setRefresh] = useState(false)
   const failure = page.capture && 'error' in page.capture ? page.capture : undefined
   const requiredOrigins = missingOrigins(page.access, failure?.access ? [url, failure.access] : [url])
   const allowed = url && page.connection.label === 'Connected' && covers(page.access, url)
@@ -27,7 +28,7 @@ export function PageInspector(props: Props) {
     <header className="flex items-center gap-4">
       <h1 className="text-xl font-semibold">Page Inspector</h1>
       <button className="ui-button" disabled={!allowed || page.reading}
-        onClick={props.analyze}>{page.reading ? 'Probíhá analýza…' : 'Analyzovat'}</button>
+        onClick={() => { setRefresh(true); props.analyze() }}>{page.reading ? 'Probíhá analýza…' : 'Analyzovat'}</button>
       <a className="underline" href={'#/preflight' + (props.tabId === undefined ? '' : '?tab=' + props.tabId)}>Preflight</a>
     </header>
     {!url && <p>Vyberte webovou kartu nebo zadejte adresu v horní URL liště.</p>}
@@ -35,14 +36,16 @@ export function PageInspector(props: Props) {
       {'version' in page.connection && ' · v' + page.connection.version}</p>
     {url && <AccessNotice access={page.access} origins={requiredOrigins}>Pro analýzu povolte přístup k webu</AccessNotice>}
     {failure && <p role="alert">{failure.error}</p>}
-    {allowed && <InspectorEvidence key={JSON.stringify([props.tabId,url,props.hasQuery,props.detail,props.source])} {...props} />}
+    {allowed && <InspectorEvidence key={JSON.stringify([props.tabId,url,props.hasQuery,props.detail,props.source,props.revision,refresh])} {...props}
+      revision={refresh ? null : props.revision} source={refresh ? null : props.source} />}
   </section>
 }
 
-function InspectorEvidence({ url, hasQuery, page, onImageHost, detail, source: initialSource, analyze, tabId }: Props) {
+function InspectorEvidence({ url, hasQuery, page, onImageHost, detail, source: initialSource, revision, analyze, tabId }: Props) {
   // Older Preflight links name the Metadata section SEO.
   const [section, select] = useState<Section>(sections.find(s => s === (detail === 'SEO' ? 'Metadata' : detail)) ?? 'Overview')
   const [source, setSource] = useState(initialSource ?? 'latest')
+  const [pinned, pin] = useState(Boolean(revision))
   const [stored, setStored] = useState<PageEvidence>()
   const [error, setError] = useState(false)
   const result = page.capture && 'data' in page.capture ? page.capture : undefined
@@ -57,12 +60,12 @@ function InspectorEvidence({ url, hasQuery, page, onImageHost, detail, source: i
   // A tab list from an older bridge has no query flag. Only the explicit read identifies its channel.
   const plain = (live ? live.hasQuery : hasQuery) === false
   const records = stored?.url === address ? stored?.collections.filter(r => {
-    if (!r.data) return false
+    if (!r.data || (r.data.finalUrl && !covers(page.access, r.data.finalUrl))) return false
     if (plain) return r.channel === 'page'
     return r.channel === 'variant' && r.method === 'rendered-dom' && result?.capturedAt === r.data.collectedAt
   }) ?? [] : []
   const capturedRecord = records.find(r => r.method === 'rendered-dom' && r.data?.collectedAt === result?.capturedAt)
-  const choices = records.filter(r => r !== capturedRecord)
+  const choices = records.filter(r => r !== capturedRecord || (pinned && source === 'rendered-dom'))
   const selected = choices.find(r => r.method === source)
   const currentLive = selected ? undefined : live
   const record = currentLive ? capturedRecord : selected ?? choices.find(r => r.method === 'rendered-dom') ?? choices[0]
@@ -78,6 +81,14 @@ function InspectorEvidence({ url, hasQuery, page, onImageHost, detail, source: i
   const assets = stored?.assets.filter(a => ids.has(a.id))
   const componentIds = cmsAssets(data?.components)
   const partial = currentLive ? currentLive.truncated !== false : saved?.reliability === 'partial'
+  // A Preflight deep link refers to one capture, even if a newer record arrived between screens.
+  if (pinned && (String(at) !== revision || (source === 'snapshot' ? !currentLive : saved?.method !== source || !!currentLive))) {
+    if (source !== 'snapshot' && !stored && !error) return <p role="status">Načítání uložené evidence…</p>
+    return <div className="widget space-y-3">
+      <p role="status">Původní snímek Preflightu už není dostupný.</p>
+      <button className="ui-button" onClick={() => pin(false)}>Přejít na dostupnou evidenci</button>
+    </div>
+  }
   // #54: categories only once evidence exists; until then one clear state and the analysis action.
   if (!data || at === undefined) return <div className="widget max-w-xl space-y-3" data-inspector-state={error ? 'error' : !stored ? 'loading' : page.reading ? 'reading' : 'empty'}>
     {error ? <p role="alert">Uloženou evidenci nelze načíst. Novou analýzou ji můžete získat znovu.</p>
@@ -95,7 +106,7 @@ function InspectorEvidence({ url, hasQuery, page, onImageHost, detail, source: i
     <article className="widget min-w-0 space-y-3 break-words">
       <h2 className="text-lg font-semibold">{section}</h2>
       {choices.length + Number(Boolean(live)) > 1 && <label>Evidence <select className="border" value={currentLive ? 'latest' : record?.method}
-        onChange={event => setSource(event.target.value)}>
+        onChange={event => { pin(false); setSource(event.target.value) }}>
         {live && <option value="latest">Aktuální analýza · DOM</option>}
         {choices.map(r => <option key={r.method} value={r.method}>Uložená · {r.method === 'served-html' ? 'HTML' : 'DOM'}</option>)}
       </select></label>}
@@ -109,7 +120,7 @@ function InspectorEvidence({ url, hasQuery, page, onImageHost, detail, source: i
         {section === 'Headings' && <InspectorHeadings headings={data.headings} all={collected.headings}
           complete={collected.diagnostics?.incomplete ? !collected.diagnostics.incomplete.includes('headings') : !partial}
           locate={nativeApp && tabId !== undefined && currentLive?.headingLocator ? { tabId, url: data.url, locator: currentLive.headingLocator } : undefined} />}
-        {section === 'Structured Data' && <StructuredData data={data} stored={!currentLive} />}
+        {section === 'Structured Data' && <StructuredData key={at} data={data} stored={!currentLive} complete={!partial} />}
         {section === 'Social' && <InspectorSocial data={data} page={page} />}
         {section === 'Links' && collected && <InspectorLinks key={JSON.stringify([source,at])} data={collected}
           live={nativeApp && tabId !== undefined && currentLive?.linkLocator ? { tabId, url: data.url, locator: currentLive.linkLocator } : undefined} />}
