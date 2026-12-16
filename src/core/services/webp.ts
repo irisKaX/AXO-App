@@ -1,4 +1,5 @@
 import { zipSync } from 'fflate'
+import { withExif } from './webpExif'
 import type { WorkspaceImage } from '../data/imageWorkspace'
 
 export type ResizeOptions = {
@@ -45,8 +46,20 @@ export async function decodeImage(file: Blob): Promise<ImageBitmap> {
   }
 }
 
-export async function inspectImage(file: File) {
-  const bitmap = await decodeImage(file)
+export const maxWebpInput = 40_000_000
+
+async function converterInput(file: Blob) {
+  if (file.size > maxWebpInput) throw new Error('Soubor překračuje limit 40 MB.')
+  if (!file.size) throw new Error('Soubor je prázdný.')
+  try {
+    return await decodeImage(file)
+  } catch {
+    throw new Error('Obrázek je poškozený nebo má nepodporovaný formát.')
+  }
+}
+
+export async function inspectImage(file: Blob) {
+  const bitmap = await converterInput(file)
   try {
     return { width: bitmap.width, height: bitmap.height }
   } finally {
@@ -68,8 +81,8 @@ async function isLossless(output: Blob) {
   return false
 }
 
-export async function convertWebp(file: Blob, quality: number | 'lossless', resize?: ResizeOptions, background?: string) {
-  const bitmap = await decodeImage(file)
+export async function convertWebp(file: Blob, quality: number | 'lossless', resize?: ResizeOptions, background?: string, preserveExif = false) {
+  const bitmap = await converterInput(file)
   const canvas = document.createElement('canvas')
   try {
     let { width, height } = bitmap
@@ -80,6 +93,12 @@ export async function convertWebp(file: Blob, quality: number | 'lossless', resi
     } else if (resize) {
       width = resize.noUpscale ? Math.min(width, resize.width) : resize.width
       height = resize.noUpscale ? Math.min(height, resize.height) : resize.height
+    }
+    if (width > 16383 || height > 16383) {
+      throw new Error('Zmenšete výstup na nejvýše 16 383 px na stranu.')
+    }
+    if (width * height > Math.max(64_000_000, bitmap.width * bitmap.height)) {
+      throw new Error('Při zvětšování omezte výstup na 64 Mpx.')
     }
     canvas.width = width
     canvas.height = height
@@ -96,7 +115,12 @@ export async function convertWebp(file: Blob, quality: number | 'lossless', resi
     if (quality === 'lossless' && !await isLossless(output)) {
       throw new Error('Tento prohlížeč nevytvořil bezztrátový WebP.')
     }
-    return { output, currentMetadata: { width, height, bytes: output.size, format: 'image/webp' } }
+    const result = preserveExif ? await withExif(file, output, width, height) : output
+    return {
+      output: result, currentMetadata: { width, height, bytes: result.size, format: 'image/webp' },
+      exif: preserveExif ? result !== output : undefined,
+      inputSize: { width: bitmap.width, height: bitmap.height },
+    }
   } finally {
     bitmap.close()
     canvas.width = canvas.height = 0
