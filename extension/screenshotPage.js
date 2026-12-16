@@ -4,15 +4,16 @@
  * Runs in the selected tab's isolated world. The expected address protects
  * against navigation between a tabs API check and script execution.
  * @param {string} expectedUrl
- * @param {{kind: 'inspect' | 'scroll' | 'restore' | 'select' | 'cancel' | 'prompt', message?: string, selector?: string, mode?: string, x?: number, y?: number, hideFixed?: boolean, fallback?: {x:number,y:number}, restoreDocument?:boolean}} command
+ * @param {{kind: 'inspect' | 'scroll' | 'restore' | 'select' | 'cancel' | 'prompt' | 'scan' | 'check', watch?: boolean, countdown?: boolean, includeSticky?: boolean, message?: string, selector?: string, mode?: string, x?: number, y?: number, hideFixed?: boolean, fallback?: {x:number,y:number}, restoreDocument?:boolean}} command
  */
 export async function screenshotPage(expectedUrl, command) {
   const root = document.documentElement
-  const state = /** @type {typeof globalThis & { axoPick?: () => void; axoRestore?: number; axoHidden?: Map<HTMLElement, [string, string]> }} */ (globalThis)
+  const state = /** @type {typeof globalThis & { axoWatch?: { target?: Element, cancelled:boolean, stop:()=>void }; axoPick?: () => void; axoRestore?: number; axoHidden?: Map<HTMLElement, [string, string]> }} */ (globalThis)
 
   // Removing AXO's own notice or selection layer needs no address check: a same-document URL change
   // must not leave it behind. Resolves once the page has painted without it.
   if (command.kind === 'cancel') {
+    state.axoWatch?.stop()
     if (!state.axoPick) return null
     state.axoPick()
     await new Promise((resolve) => {
@@ -24,6 +25,77 @@ export async function screenshotPage(expectedUrl, command) {
   // Responsive cleanup is injected only into the original documentId. A same-document
   // navigation must not strand hidden elements. Never read a different URL for capture.
   if (location.href !== expectedUrl && !(command.kind === 'restore' && command.restoreDocument)) return null
+  if (command.watch) {
+    state.axoWatch?.stop()
+    const timer = setTimeout(stop, 125000)
+    function stop() {
+      clearTimeout(timer)
+      window.removeEventListener('keydown', escape, true)
+      delete state.axoWatch
+    }
+    /** @param {KeyboardEvent} event */
+    function escape(event) {
+      if (event.key !== 'Escape' || !state.axoWatch) return
+      event.preventDefault()
+      event.stopImmediatePropagation()
+      state.axoWatch.cancelled = true
+      state.axoPick?.()
+    }
+    state.axoWatch = { cancelled: false, stop }
+    window.addEventListener('keydown', escape, true)
+  }
+  if (['select', 'scan', 'check'].includes(command.kind) && !state.axoWatch) return null
+  if (state.axoWatch?.cancelled && command.kind !== 'restore') return null
+
+  if (command.kind === 'scan') {
+    // The animation is a cue for the current tile. Only the worker counts tiles.
+    const host = document.createElement('div')
+    host.dataset.axoScan = ''
+    host.style.cssText = 'all:initial!important;position:fixed!important;inset:0!important;z-index:2147483647!important;pointer-events:none!important'
+    const layer = host.attachShadow({ mode: 'open' })
+    const beam = document.createElement('div')
+    beam.style.cssText = 'position:absolute;inset:0 0 auto;height:3px;background:white;box-shadow:0 1px 5px black'
+    const label = document.createElement('div')
+    label.style.cssText = 'position:absolute;top:16px;left:50%;transform:translateX(-50%);background:#171717;color:white;padding:8px 14px;border-radius:6px;font:14px system-ui'
+    label.setAttribute('role', 'status')
+    layer.append(beam, label)
+    root.append(host)
+    const completed = await new Promise(resolve => {
+      let seconds = command.countdown ? 3 : 0
+      let timer = 0
+      /** @param {boolean} ok */
+      function end(ok) {
+        clearTimeout(timer)
+        host.remove()
+        delete state.axoPick
+        resolve(ok)
+      }
+      function tick() {
+        label.textContent = 'AXO · ' + (seconds ? 'Za ' + seconds + ' s' : command.message) + ' · Esc zruší'
+        if (seconds > 0) {
+          seconds--
+          timer = window.setTimeout(tick, 1000)
+          return
+        }
+        if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+          beam.animate([{top:'0%'}, {top:'100%'}], {duration:350})
+        }
+        timer = window.setTimeout(() => end(true), 360)
+      }
+      state.axoPick = () => end(false)
+      tick()
+    })
+    if (!completed) return null
+    // Wait for paint without AXO. A background tab may suspend animation frames.
+    const painted = await new Promise(resolve => {
+      const timer = setTimeout(() => resolve(false), 1500)
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        clearTimeout(timer)
+        resolve(true)
+      }))
+    })
+    if (!painted || state.axoWatch?.cancelled || location.href !== expectedUrl) return null
+  }
   if (command.kind === 'prompt') {
     // Chrome allows the capture only after the user's gesture on AXO in this tab; say so where the user is.
     state.axoPick?.()
@@ -73,9 +145,9 @@ export async function screenshotPage(expectedUrl, command) {
     if (command.hideFixed && !state.axoHidden) {
       state.axoHidden = new Map()
       for (const node of document.querySelectorAll('body *')) {
-        if (!(node instanceof HTMLElement)) continue
+        if (!(node instanceof HTMLElement) || (state.axoWatch?.target && node.contains(state.axoWatch.target))) continue
         const { position, visibility } = getComputedStyle(node)
-        if ((position === 'fixed' || (!fallback && position === 'sticky')) && visibility === 'visible') {
+        if ((position === 'fixed' || ((!fallback || command.includeSticky) && position === 'sticky')) && visibility === 'visible') {
           state.axoHidden.set(node, [node.style.getPropertyValue('visibility'), node.style.getPropertyPriority('visibility')])
           node.style.setProperty('visibility', 'hidden', 'important')
         }
@@ -95,6 +167,7 @@ export async function screenshotPage(expectedUrl, command) {
     let element
     try { element = document.querySelector(command.selector) } catch { throw new Error('Neplatný CSS selektor.') }
     if (!element) throw new Error('CSS selektor nenašel žádný prvek.')
+    if (state.axoWatch) state.axoWatch.target = element
     rect = documentRect(element.getBoundingClientRect())
   }
 
@@ -102,9 +175,9 @@ export async function screenshotPage(expectedUrl, command) {
     state.axoPick?.()
     rect = await new Promise((resolve) => {
       const overlay = document.createElement('div')
-      Object.assign(overlay.style, {
-        position: 'fixed', inset: '0', zIndex: '2147483647', pointerEvents: 'none',
-      })
+      // A transparent shield keeps clicks out of embedded documents as well.
+      overlay.style.cssText = 'all:initial!important;position:fixed!important;inset:0!important;z-index:2147483647!important;pointer-events:auto!important;cursor:crosshair!important;touch-action:none!important'
+      overlay.dataset.axoPicker = ''
       const help = document.createElement('div')
       Object.assign(help.style, {
         position: 'absolute', top: '8px', left: '50%', transform: 'translateX(-50%)',
@@ -137,11 +210,17 @@ export async function screenshotPage(expectedUrl, command) {
       /** @param {PointerEvent} event */
       function move(event) {
         if (command.mode === 'element') {
-          selection = document.elementFromPoint(event.clientX, event.clientY)?.getBoundingClientRect()
+          const element = document.elementsFromPoint(event.clientX, event.clientY).find(node => !overlay.contains(node))
+          if (state.axoWatch) state.axoWatch.target = element
+          selection = element?.getBoundingClientRect()
         } else if (start) {
           const x = Math.max(0, Math.min(root.clientWidth, event.clientX))
           const y = Math.max(0, Math.min(root.clientHeight, event.clientY))
           selection = { left: Math.min(start.x, x), top: Math.min(start.y, y), width: Math.abs(x - start.x), height: Math.abs(y - start.y) }
+        }
+        if (selection) {
+          const label = command.mode === 'area' ? 'Výřez' : 'Prvek'
+          help.textContent = label + ' · ' + Math.round(selection.width) + ' × ' + Math.round(selection.height) + ' px · Esc zruší'
         }
         if (selection) Object.assign(outline.style, {
           left: `${selection.left}px`, top: `${selection.top}px`,
@@ -158,10 +237,12 @@ export async function screenshotPage(expectedUrl, command) {
       window.addEventListener('keydown', (event) => {
         if (event.key === 'Escape') { block(event); finish() }
       }, options)
+      window.addEventListener('pointercancel', () => finish(), options)
       window.addEventListener('pointermove', move, options)
       window.addEventListener('pointerdown', (event) => {
         if (event.button !== 0) return
         block(event)
+        overlay.setPointerCapture(event.pointerId)
         start = { x: event.clientX, y: event.clientY }
         move(event)
       }, options)

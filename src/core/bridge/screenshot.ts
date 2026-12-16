@@ -7,7 +7,7 @@ type ScreenshotEvent = Extract<BridgeMessage, { type: `AXO_SCREENSHOT_${string}`
 let nextId = 0
 
 export function takeScreenshot(port: chrome.runtime.Port, mode: ScreenshotMode, selector: string,
-  signal: AbortSignal, onStatus: (message: string) => void) {
+  signal: AbortSignal, onStatus: (message: string) => void, options: { hideFixed?: boolean; countdown?: boolean } = {}) {
   const id = ++nextId
   return new Promise<{ file: Blob; width: number; height: number }>((resolve, reject) => {
     signal.throwIfAborted()
@@ -69,7 +69,7 @@ export function takeScreenshot(port: chrome.runtime.Port, mode: ScreenshotMode, 
     port.onDisconnect.addListener(disconnect)
     signal.addEventListener('abort', cancel, { once: true })
     try {
-      post(port, { type: 'AXO_SCREENSHOT', id, mode, selector })
+      post(port, { type: 'AXO_SCREENSHOT', id, mode, selector, ...options })
     } catch {
       disconnect()
     }

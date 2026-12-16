@@ -1415,12 +1415,13 @@ async function checkScreenshots() {
   const click = (name) => evaluate(app, `Array.from(document.querySelectorAll('button'))
     .find(button => button.textContent.trim() === ${JSON.stringify(name)} && button.getBoundingClientRect().width > 0).click()`)
   const activePanel = '[role=tabpanel]:not([hidden])'
-  const articles = () => evaluate(app, `document.querySelectorAll('${activePanel} article').length`)
-  const setMode = (mode) => evaluate(app, `(() => {
-    const select = document.querySelector('${activePanel} select')
-    select.value = ${JSON.stringify(mode)}
-    select.dispatchEvent(new Event('change', { bubbles: true }))
-  })()`)
+  const articles = () => evaluate(app, `Number(document.querySelector('[data-shot-count]').dataset.shotCount)`)
+  const setMode = async mode => {
+    if (!await evaluate(app, 'Boolean(document.querySelector("[data-mode]"))')) await click('Nový snímek')
+    await evaluate(app, `document.querySelector('[data-mode="${mode}"]').click()`)
+  }
+  const escape = () => call('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 }, subject)
+  const scan = () => evaluate(subject, 'document.querySelector("[data-axo-scan]")?.shadowRoot?.textContent')
   const setField = (selector, value) => evaluate(app, `(() => {
     const field = document.querySelector(${JSON.stringify(selector)})
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(field, ${JSON.stringify(value)})
@@ -1497,36 +1498,77 @@ async function checkScreenshots() {
   assert.deepEqual(await colorAt(60, 100), [34, 170, 68, 255])
   assert.equal(await badge(), '', 'badge cleared after the grant')
 
-  await evaluate(subject, 'scrollTo(0, 120)')
   await setMode('full')
+  await click('Obnovit náhled')
+  await until(() => evaluate(app, 'document.querySelector("[data-shot-preview] img")?.naturalWidth > 0'), 'real preview')
+  assert.equal(await articles(), 1, 'preview does not add a gallery entry')
+  await evaluate(subject, `scrollTo(0, 120)
+    document.body.insertAdjacentHTML('beforeend','<div id="bar" style="position:fixed;top:0;width:100%;height:64px;background:black;visibility:visible!important"></div>')`)
+  await evaluate(app, 'document.querySelector("[data-shot-count] input[type=checkbox]").click()')
+  await click('3 s')
   await click('Pořídit snímek')
+  await until(async () => (await scan())?.includes('Za 3 s'), 'live countdown')
+  await escape()
+  await until(() => evaluate(app, `Boolean(document.querySelector('${activePanel} [role=alert]'))`), 'countdown cancelled')
+  assert.equal(await articles(), 1)
+  assert.equal(await evaluate(subject, 'scrollY'), 120)
+  assert.equal(await evaluate(subject, 'getComputedStyle(document.querySelector("#bar")).visibility'), 'visible')
+  await click('Bez')
+  await click('Pořídit snímek')
+  await until(async () => (await scan())?.includes('1 / ') &&
+    await evaluate(subject, 'document.querySelector("[data-axo-scan]")?.shadowRoot?.firstChild.getAnimations().length > 0'), 'animated tile on live tab')
+  await until(async () => (await scan())?.includes('2 / '), 'real second tile progress')
   await waitResult(2, undefined, 1600)
+  assert(!await scan())
+  assert.equal(await evaluate(subject, 'document.querySelector("#bar").style.getPropertyPriority("visibility")'), 'important')
+  assert.equal(await evaluate(subject, 'getComputedStyle(document.querySelector("#bar")).visibility'), 'visible')
+  await evaluate(subject, 'document.querySelector("#bar").remove()')
+  await click('1:1')
+  await until(() => evaluate(app, `document.querySelector('${activePanel} article img').height === 1600`), 'full resolution tall preview')
+  await click('Přizpůsobit')
   assert.deepEqual(await colorAt(300, 30), [34, 68, 136, 255])
   assert.deepEqual(await colorAt(300, 1500), [136, 34, 68, 255])
   assert.equal(await evaluate(subject, 'scrollY'), 120)
 
   await evaluate(subject, 'scrollTo(0, 0)')
   await setMode('element')
+  await evaluate(app, 'document.querySelector("[data-shot-count] input[type=checkbox]").click()')
   await setField(`${activePanel} input[placeholder]`, '#target')
   await click('Pořídit snímek')
   await waitResult(3, 180, 120)
   assert.deepEqual(await colorAt(10, 10), [34, 170, 68, 255])
 
+  await setMode('element')
   await setField(`${activePanel} input[placeholder]`, '')
   await click('Pořídit snímek')
   await until(() => evaluate(subject, 'document.body.parentElement.textContent.includes("Klikněte na prvek")'), 'element picker')
   await mouse('mouseMoved', 60, 100)
+  assert(await evaluate(subject, 'document.documentElement.textContent.includes("180 × 120 px")'))
   await mouse('mousePressed', 60, 100, 'left')
   await mouse('mouseReleased', 60, 100, 'left')
   await waitResult(4, 180, 120)
 
   await setMode('area')
+  await settle(subject, `new Promise(resolve => {
+    const frame = document.createElement('iframe')
+    frame.style.cssText = 'position:fixed;left:45px;top:85px;width:120px;height:110px;border:0'
+    frame.onload = () => {
+      window.frameClick = false
+      frame.contentWindow.addEventListener('pointerdown', () => { window.frameClick = true })
+      resolve(true)
+    }
+    document.body.append(frame)
+  })`)
+  await evaluate(app, 'document.querySelector("[data-shot-count] input[type=checkbox]").click()')
   await click('Pořídit snímek')
   await until(() => evaluate(subject, 'document.body.parentElement.textContent.includes("Přetáhněte oblast")'), 'area picker')
   await mouse('mousePressed', 50, 90, 'left')
   await call('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 150, y: 170, buttons: 1 }, subject)
+  assert(await evaluate(subject, 'document.documentElement.textContent.includes("100 × 80 px")'))
   await mouse('mouseReleased', 150, 170, 'left')
   await waitResult(5, 100, 80)
+  assert.equal(await evaluate(subject, 'window.frameClick'), false, 'picker shields iframe content')
+  await evaluate(subject, 'document.querySelector("iframe").remove()')
   assert.deepEqual(await colorAt(10, 10), [34, 170, 68, 255])
 
   await setField(`${activePanel} article input`, 'vyrez')
@@ -1546,12 +1588,26 @@ async function checkScreenshots() {
   await until(() => evaluate(app, 'document.body.textContent.includes("Snímek zkopírován")'), 'PNG clipboard write')
   await evaluate(app, 'navigator.clipboard.read().then(items => {window.copiedPng = items.some(item => item.types.includes("image/png"))}); true')
   await until(() => evaluate(app, 'window.copiedPng === true'), 'clipboard PNG type')
+  await click('Oříznout')
+  await evaluate(app, `document.querySelector('[data-ratio="1"]').click()`)
+  await click('Použít ořez')
+  await waitResult(5, 80, 80)
+  await setField(`${activePanel} article input`, 'ctverec')
+  await click('Stáhnout PNG')
+  await until(async () => {
+    try { return (await readFile(join(downloads, 'ctverec.png'))).readUInt32BE(16) === 80 } catch { return false }
+  }, 'cropped PNG file')
+  await click('Oříznout')
+  await click('Obnovit originál')
+  await click('Použít ořez')
+  await waitResult(5, 100, 80)
   await click('Odeslat snímek do konvertoru')
   await click('Převést vše')
   await until(() => evaluate(app, `document.querySelector('${activePanel} article').textContent.includes('Převedeno')`), 'actual screenshot converted to WebP')
   await click('Screenshot')
   assert.equal(await articles(), 5)
   await setMode('area')
+  await evaluate(app, 'document.querySelector("[data-shot-count] input[type=checkbox]").click()')
   await click('Pořídit snímek')
   await until(() => evaluate(subject, 'document.body.parentElement.textContent.includes("Přetáhněte oblast")'), 'area picker ready to cancel')
   await call('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 }, subject)
@@ -1559,6 +1615,35 @@ async function checkScreenshots() {
   assert.equal(await articles(), 5)
   assert(!(await evaluate(subject, 'document.body.parentElement.textContent.includes("Přetáhněte oblast")')))
 
+  await setMode('viewport')
+  await click('WebP')
+  await click('Pořídit snímek')
+  await waitResult(6, viewportWidth, viewportHeight)
+  await setField(`${activePanel} article input`, 'web')
+  await click('Stáhnout WebP')
+  await until(async () => {
+    try { return (await readFile(join(downloads, 'web.webp'))).toString('ascii', 8, 12) === 'WEBP' } catch { return false }
+  }, 'WebP file')
+  await click('Galerie snímků (6)')
+  await click('Vybrat vše')
+  await click('Stáhnout ZIP (6)')
+  await until(async () => {
+    try {
+      const files = unzipSync(await readFile(join(downloads, 'screenshoty.zip')))
+      return Object.keys(files).length === 6 && files['web.webp'].length > 0 && files['ctverec.png'].length === png.length
+    } catch { return false }
+  }, 'mixed gallery archive')
+  await click('Smazat vybrané (6)')
+  await click('Zrušit')
+  assert.equal(await articles(), 6)
+  await click('Zrušit výběr')
+  await evaluate(app, `document.querySelector('${activePanel} article input[type=checkbox]').click()`)
+  await click('Smazat vybrané (1)')
+  await click('Smazat snímky')
+  assert.equal(await articles(), 5)
+  await click('Nový snímek')
+  await click('PNG')
+  console.log('Verified Screenshot Tool live scanner, cancellation, clean tiles, four modes, preview, original, crop, clipboard, WebP/PNG, gallery ZIP and deletion.')
   await evaluate(app, 'document.querySelector(".url-trigger").click()')
   const manual = fixture + '/screenshot-fixture?manual=1'
   await evaluate(app, `const input = document.querySelector('#manual-url')
@@ -1735,8 +1820,8 @@ async function checkScreenshotRaces() {
     const events = () => { const set = new Set(); return { addListener: f => set.add(f), removeListener: f => set.delete(f), fire: (...a) => set.forEach(f => f(...a)) } }
     const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
     const notice = () => Boolean(document.querySelector('[data-axo-screenshot-prompt]'))
-    window.race = { log: [], delays: {}, granted: false, notice }
-    const tab = () => ({ id: 5, windowId: 1, active: true, status: 'complete', url: location.href })
+    window.race = { log: [], delays: {}, granted: false, notice, windowId: 1 }
+    const tab = () => ({ id: 5, windowId: race.windowId, active: true, status: 'complete', url: location.href })
     Object.defineProperty(window, 'chrome', { configurable: true, value: {
       tabs: { get: async () => tab(), update: async () => {}, query: async () => [],
         onActivated: events(), onUpdated: events(), onRemoved: events(),
@@ -1798,6 +1883,20 @@ async function checkScreenshotRaces() {
   entries = await log()
   assert(!entries.includes('select'), 'no selection after a cancellation during the read: ' + entries)
   assert.equal(await layers(), baseLayers)
+
+  // A queued injection must not resurrect the picker after cancellation.
+  await evaluate(page, `race.start('area', true, { select: 300 })`)
+  await waitFor('select', 'picker queued')
+  await evaluate(page, 'race.cancel()')
+  await finished('cancelled queued selection')
+  assert.equal(await layers(), baseLayers)
+  await evaluate(page, `race.start('viewport', true, { inspect: 300 })`)
+  await waitFor('inspect', 'before tab move')
+  await evaluate(page, 'race.windowId = 2')
+  await finished('moved tab refused')
+  assert(!(await log()).includes('done'))
+  assert.equal((await log()).filter(entry => entry === 'capture').length, 1, 'only initial grant probe in original window')
+  await evaluate(page, 'race.windowId = 1')
 
   // A same-document URL change cancels the capture and removes the notice of the old address.
   await evaluate(page, `race.start('viewport')`)
