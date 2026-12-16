@@ -12,7 +12,10 @@ import { screenshotPage } from './screenshotPage.js'
  * and the tab is moved back to its place. The tab keeps its session (an authorized CMS preview stays signed in,
  * nothing is copied), its state and scroll position; it is re-laid out, not reloaded. This is desktop Chrome at a
  * narrower width, not device emulation (user agent, pixel ratio and touch stay those of the computer). The actual
- * viewport width is measured and reported; a width the operating system does not allow is reported as it is.
+ * viewport width is measured and reported. #86: when the screen cannot hold the window (desktop 1440 on a smaller
+ * display) or the browser's minimum window width is larger (mobile 390), this tab's zoom, scoped to the tab, brings the
+ * CSS viewport to the requested width; the factor is reported with the frame and the user's zoom is restored. A failure
+ * limited to one width (`AXO_RESPONSIVE_SKIP`) does not stop the other widths.
  */
 
 const gesture = 'Potvrďte náhledy kliknutím na ikonu AXO v liště prohlížeče nebo zkratkou rozšíření AXO (výchozí Alt + Shift + S).'
@@ -21,6 +24,9 @@ export const MAX_WIDTH = 1920
 
 /** @param {number} ms */
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+
+/** #86: a failure limited to one width; the remaining widths are still captured. */
+class WidthError extends Error {}
 
 /**
  * @param {chrome.runtime.Port} port
@@ -62,12 +68,12 @@ export function attachResponsive(port, getSource, temporaryTabs) {
       send({ type:'AXO_RESPONSIVE_STATUS', id, message:step })
     }
     let timedOut = false
-    const deadline = setTimeout(() => { timedOut = true; cancel() }, 120000)
+    const deadline = setTimeout(() => { timedOut = true; cancel() }, 300000)
     render(source.tabId, source.documentId, widths, controller, workspace, (payload) => send({ ...payload, id }), status).then(
       () => send({ type: 'AXO_RESPONSIVE_DONE', id }),
       (failure) => send({ type: 'AXO_RESPONSIVE_ERROR', id,
         error: phase + ' · ' + (failure instanceof Error && failure.name !== 'AbortError' ? failure.message :
-          timedOut ? 'Vypršel limit dvou minut.' : 'Náhledy byly zrušeny.') }),
+          timedOut ? 'Vypršel limit pěti minut.' : 'Náhledy byly zrušeny.') }),
     ).finally(() => {
       clearTimeout(deadline)
       active = undefined
@@ -148,6 +154,8 @@ async function render(tabId, documentId, widths, controller, workspace, send, st
   }
   /** @type {{x:number,y:number} | undefined} */
   let original
+  /** @type {{ factor:number, settings:chrome.tabs.ZoomSettings } | undefined} */
+  let zoomed
   const previous = (await chrome.tabs.query({ windowId: home.windowId, active: true }))[0]?.id
 
   chrome.tabs.onUpdated.addListener(onUpdated)
@@ -195,70 +203,103 @@ async function render(tabId, documentId, widths, controller, workspace, send, st
     if (popup === undefined) throw new Error('Okno náhledu se nepodařilo otevřít.')
     moved = true
     chrome.tabs.onActivated.addListener(onActivated)
+    // #86: a width the window cannot reach on this screen (too wide, or below the browser's minimum) is reached by
+    // this tab's own zoom, scoped to the tab and restored afterwards. The page then lays out at the requested CSS width.
+    const zoomSettings = await chrome.tabs.getZoomSettings(tabId)
+    zoomed = { factor: await chrome.tabs.getZoom(tabId), settings: zoomSettings }
     for (const requested of widths) {
       check()
       status('Příprava šířky ' + requested + ' px')
-      await chrome.windows.update(/** @type {number} */ (popup), { width: requested, height })
-      await delay(250)
-      // Window frames differ by system: correct the outer width once so the viewport gets the requested width.
-      let view = await page()
-      if (view.innerWidth !== requested) {
-        const outer = (await chrome.windows.get(/** @type {number} */ (popup))).width ?? requested
-        await chrome.windows.update(/** @type {number} */ (popup), { width: outer + requested - view.innerWidth })
-        await delay(250)
-        view = await page()
-      }
-      // Start each width at the top. Remeasure after layout and lazy images settle.
-      await verify(popup)
-      await page({ kind: 'scroll', x: 0, y: 0, fallback: original })
-      await delay(600)
-      await verify(popup)
-      view = await page()
-      const { pageWidth, pageHeight, innerWidth, innerHeight, scale } = view
-      if (view.width > innerWidth || view.height > innerHeight || view.quirks) {
-        throw new Error('Rozměry dokumentu nelze spolehlivě ověřit v tomto režimu stránky.')
-      }
-      const pixels = Math.round(pageWidth * scale) * Math.round(pageHeight * scale)
-      const tiles = screenshotTiles(view, pageWidth, pageHeight)
-      if (view.zoom !== 1 || pixels > 32_000_000 || Math.max(pageWidth, pageHeight) * scale > 16384) {
-        throw new Error('Stránka je příliš velká nebo přiblížená. Úplný náhled nelze sestavit.')
-      }
-      const capturedAt = Date.now()
-      for (const [index, tile] of tiles.entries()) {
-        const { x, y, clipWidth, clipHeight } = tile
-        status(innerWidth + ' px · část ' + (index + 1) + ' / ' + tiles.length)
-        await verify(popup)
-        await page({ kind:'scroll', x, y, hideFixed: index > 0, fallback: original })
-        await delay(160)
-        await captureState.pace()
-        await verify(popup)
-        const current = await page()
-        if (current.innerWidth !== innerWidth || current.innerHeight !== innerHeight || current.scale !== scale ||
-            current.zoom !== 1 || current.width !== view.width || current.height !== view.height ||
-            current.pageWidth !== pageWidth || current.pageHeight !== pageHeight ||
-            x < current.x || y < current.y || x + clipWidth > current.x + current.width + 0.5 ||
-            y + clipHeight > current.y + current.height + 0.5) {
-          throw new Error('Rozložení nebo posun se změnil. Po načtení celé stránky zkuste snímání znovu.')
+      try {
+        if (zoomed && await chrome.tabs.getZoom(tabId) !== zoomed.factor) {
+          await chrome.tabs.setZoom(tabId, zoomed.factor)
+          await delay(200)
         }
-        check()
-        const png = await chrome.tabs.captureVisibleTab(popup, { format:'png' })
+        await chrome.windows.update(/** @type {number} */ (popup), { width: requested, height })
+        await delay(250)
+        // Window frames differ by system: correct the outer width once so the viewport gets the requested width.
+        let view = await page()
+        if (view.innerWidth !== requested) {
+          const outer = (await chrome.windows.get(/** @type {number} */ (popup))).width ?? requested
+          await chrome.windows.update(/** @type {number} */ (popup), { width: outer + requested - view.innerWidth })
+          await delay(250)
+          view = await page()
+        }
+        let zoom = await chrome.tabs.getZoom(tabId)
+        for (let attempt = 0; attempt < 3 && view.innerWidth !== requested; attempt++) {
+          const factor = Math.min(5, Math.max(0.25, zoom * view.innerWidth / requested))
+          if (Math.abs(factor - zoom) < 0.0005) break
+          if (zoomSettings.scope !== 'per-tab') await chrome.tabs.setZoomSettings(tabId, { mode:'automatic', scope:'per-tab' })
+          await chrome.tabs.setZoom(tabId, factor)
+          zoom = factor
+          await delay(300)
+          view = await page()
+        }
+        // Start each width at the top. Remeasure after layout and lazy images settle.
         await verify(popup)
-        const after = await page()
-        if (JSON.stringify(current) !== JSON.stringify(after)) throw new Error('Rozložení se během snímání změnilo.')
+        await page({ kind: 'scroll', x: 0, y: 0, fallback: original })
+        await delay(600)
+        await verify(popup)
+        view = await page()
+        const { pageWidth, pageHeight, innerWidth, innerHeight, scale } = view
+        if (view.width > innerWidth || view.height > innerHeight || view.quirks) {
+          throw new WidthError('Rozměry dokumentu nelze spolehlivě ověřit v tomto režimu stránky.')
+        }
+        if (view.zoom !== 1) throw new WidthError('Stránka je přiblížená gestem. Vraťte přiblížení na 100 % a zkuste to znovu.')
+        // A long page is composed at a reduced resolution in AXO; only an unbounded one is refused.
+        let tiles
+        try { tiles = screenshotTiles(view, pageWidth, pageHeight, 0, 0, 120) } catch {
+          throw new WidthError('Stránka je v této šířce příliš dlouhá pro úplný náhled (' + pageWidth + ' × ' + pageHeight + ' CSS px).')
+        }
+        const capturedAt = Date.now()
+        for (const [index, tile] of tiles.entries()) {
+          const { x, y, clipWidth, clipHeight } = tile
+          status(innerWidth + ' px · část ' + (index + 1) + ' / ' + tiles.length)
+          await verify(popup)
+          await page({ kind:'scroll', x, y, hideFixed: index > 0, fallback: original })
+          await delay(160)
+          await captureState.pace()
+          await verify(popup)
+          const current = await page()
+          if (current.innerWidth !== innerWidth || current.innerHeight !== innerHeight || current.scale !== scale ||
+              current.zoom !== 1 || current.width !== view.width || current.height !== view.height ||
+              current.pageWidth !== pageWidth || current.pageHeight !== pageHeight ||
+              // A zoomed tab scrolls in fractions of a CSS pixel.
+              x < current.x - 0.5 || y < current.y - 0.5 || x + clipWidth > current.x + current.width + 0.5 ||
+              y + clipHeight > current.y + current.height + 0.5) {
+            throw new WidthError('Rozložení nebo posun se během snímání změnil (např. dočítaný obsah). Po načtení celé stránky zkuste snímání znovu.')
+          }
+          check()
+          const png = await chrome.tabs.captureVisibleTab(popup, { format:'png' })
+          await verify(popup)
+          const after = await page()
+          if (JSON.stringify(current) !== JSON.stringify(after)) throw new WidthError('Rozložení se během snímání změnilo.')
+          check()
+          send({ type:'AXO_RESPONSIVE_TILE', requested, png, region: { ...tile, width:pageWidth, height:pageHeight,
+            viewportWidth:innerWidth, viewportHeight:innerHeight, sourceX:Math.max(0, x-current.x), sourceY:Math.max(0, y-current.y) } })
+        }
+        await page({ kind:'restore', x:0, y:0, fallback:original, restoreDocument:true })
         check()
-        send({ type:'AXO_RESPONSIVE_TILE', requested, png, region: { ...tile, width:pageWidth, height:pageHeight,
-          viewportWidth:innerWidth, viewportHeight:innerHeight, sourceX:x-current.x, sourceY:y-current.y } })
+        send({ type:'AXO_RESPONSIVE_FRAME', requested, viewportWidth:innerWidth, viewportHeight:innerHeight,
+          layout: { width:view.width, content:pageWidth }, pageHeight, capturedAt, zoom: Math.round(zoom * 1000) / 1000 })
+      } catch (failure) {
+        // #86: a failure of this width alone is reported and the next width continues; anything else stops the run.
+        if (!(failure instanceof WidthError) || signal.aborted || stopped) throw failure
+        await page({ kind:'restore', x:0, y:0, fallback:original, restoreDocument:true }).catch(() => {})
+        send({ type:'AXO_RESPONSIVE_SKIP', requested, error: failure.message })
       }
-      await page({ kind:'restore', x:0, y:0, fallback:original, restoreDocument:true })
-      check()
-      send({ type:'AXO_RESPONSIVE_FRAME', requested, viewportWidth:innerWidth, viewportHeight:innerHeight,
-        layout: { width:view.width, content:pageWidth }, pageHeight, capturedAt })
     }
   } finally {
     chrome.tabs.onActivated.removeListener(onActivated)
     chrome.tabs.onUpdated.removeListener(onUpdated)
     chrome.tabs.onRemoved.removeListener(onRemoved)
     chrome.windows.onRemoved.removeListener(onWindowRemoved)
+    if (zoomed) {
+      // Back to the user's own zoom and its scope (per site by default), whatever happened above.
+      const { factor, settings } = zoomed
+      await chrome.tabs.setZoom(tabId, factor).catch(() => {})
+      if (settings.scope && settings.scope !== 'per-tab') await chrome.tabs.setZoomSettings(tabId, { mode:settings.mode, scope:settings.scope }).catch(() => {})
+    }
     const currentWindow = (await chrome.tabs.get(tabId).catch(() => undefined))?.windowId
     let restored = !moved || currentWindow === popup || currentWindow === home.windowId
     if (moved && currentWindow === popup) {

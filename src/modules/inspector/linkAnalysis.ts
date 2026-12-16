@@ -4,7 +4,7 @@ import { isPageContent } from '../../core/collector/relevance'
 
 export const places = { main: 'Tělo stránky', mega: 'Mega menu', header: 'Hlavička', footer: 'Patička', unknown: 'Nezařazeno' }
 export const localFindings = {
-  empty: 'Prázdný cíl', name: 'Možná chybí přístupný název', fragment: 'Kotva v zachycené stránce nenalezena',
+  empty: 'Prázdný cíl', placeholder: 'Kotva # bez doložené akce', name: 'Možná chybí přístupný název', fragment: 'Kotva v zachycené stránce nenalezena',
   http: 'Nešifrované HTTP',
 }
 export const findings = {
@@ -25,7 +25,8 @@ export function linkRows(data: LinkData, result?: (url: string, detail: Detail) 
     // A redacted variant can share its request key with a checked public page.
     const check = detail?.exact === true ? result?.(url, detail) : undefined
     const issues: (keyof typeof findings)[] = []
-    if (detail?.emptyTarget) issues.push('empty')
+    // #86 F5: `href="#"` without a declared action is a placeholder whose script AXO cannot verify, not an empty href.
+    if (detail?.emptyTarget) issues.push(url ? 'placeholder' : 'empty')
     if (detail?.missingName) issues.push('name')
     if (detail?.missingFragment) issues.push('fragment')
     if (url.startsWith('http:')) issues.push('http')

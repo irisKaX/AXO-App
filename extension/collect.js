@@ -6,6 +6,7 @@ import { privateText, altDiagnostics, canonicalOf, countLink, documentDiagnostic
 import { componentsOf } from '../src/core/domains/inspect'
 import { isGlobalElement, relevanceOf } from '../src/core/collector/relevance'
 import { adapterFor } from '../src/core/domains'
+import { socialImage } from '../src/core/data/identity'
 import { privateEvidence, concealment, controlOf, controlSelector, isCtaLink } from '../src/core/collector/controls'
 
 /** One DOM read for Bridge and X-Ray. Optional bindings never leave the isolated world.
@@ -385,7 +386,10 @@ export async function collectMetadata(expectedUrl, bindings, remember) {
     const title = card.querySelector('.d3-tariff__title')
     if (restricted) {
       offers.protected++
-      cuts++
+      // #86: the protected part (a script, style, template or form) is withheld on purpose. The offer evidence stays
+      // complete unless a price, its note or a parameter itself is protected.
+      if (Array.from(card.querySelectorAll('.d3-tariff__price-comparison__box, .d3-tariff__price-block, .d3-tariff__price-comparison__legal, .d3-tariff__feature__item'))
+        .some(privateEvidence)) cuts++
       if (!title || !visibleText(title) || !isVisible(title)) { offers.omitted++; return [] }
     }
     if (card.querySelectorAll('.d3-tariff__price-comparison__box, .d3-tariff__price-block').length > 12 ||
@@ -519,9 +523,12 @@ export async function collectMetadata(expectedUrl, bindings, remember) {
     imageVisibility: /** @type {const} */ (true),
     openGraph: measure('social', () => collect('head meta[property^="og:" i], head meta[name^="og:" i]', (element) => {
       const name = text(element.getAttribute('property') || element.getAttribute('name'))
-      const value = element.getAttribute('content') ?? ''
-      const content = /^https?:\/\//i.test(value) ? httpUrl(value) : text(value)
-      return { name, content, ...(name.toLowerCase() === 'og:image' && content === value && /^https?:\/\//i.test(value) ? { exact: /** @type {const} */ (true) } : {}) }
+      const value = (element.getAttribute('content') ?? '').trim()
+      if (/^og:image(?::url|:secure_url)?$/i.test(name)) {
+        if (value.length > 8192) { cuts++; return { name, content: '' } }
+        return socialImage(name, value, true)
+      }
+      return { name, content: /^https?:\/\//i.test(value) ? httpUrl(value) : text(value) }
     })),
     ...(!bindings && { metaEvidence: Array.from(document.querySelectorAll(
       'head title, head meta[name="description" i], head meta[name="title" i], head meta[name="robots" i], head meta[name="googlebot" i], head link[rel~="canonical" i]'

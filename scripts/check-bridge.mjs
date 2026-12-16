@@ -1568,8 +1568,17 @@ async function checkScreenshots() {
     assert.deepEqual(await position(), home, 'tab returned to its place')
     assert.deepEqual(await evaluate(subject, '[window.axoMark,scrollX,scrollY,document.querySelector("aside").style.visibility]'),
       ['kept',0,40,''], 'original document, scroll and fixed elements restored')
+    assert.deepEqual(await settle(app, `Promise.all([chrome.tabs.getZoom(${subjectTab}), chrome.tabs.getZoomSettings(${subjectTab}).then(z => z.scope)])`),
+      [1,'per-origin'], '#86 user zoom and its scope restored')
   }
   await evaluate(app, await bundle('scripts/preflight-scroll-check.tsx','scrollCheck'))
+  const ok = ['V pořádku',null,'Obsah / šířka zobrazení · 1440 / 1440 CSS px']
+  assert.deepEqual(await evaluate(app,'scrollCheck.partial()'),{
+    failed:[ok,['Neověřeno',null,'Rozložení se změnilo.'],['Neověřeno','notRun','Nespuštěno po selhání předchozí šířky.']],
+    stopped:[ok,['Neověřeno','notRun','Snímání nespuštěno.'],['Neověřeno','notRun','Snímání nespuštěno.']],
+    idle:Array(3).fill(['Neověřeno','notRun','Snímání nespuštěno.']),
+    isolated:[ok,['Neověřeno',null,'Stránka je v této šířce příliš dlouhá.'],['V pořádku',null,'Obsah / šířka zobrazení · 390 / 390 CSS px']],
+    zoomed:'Měřeno na skutečném vykreslení v této šířce. Šířka dosažena přiblížením karty na 80 %, protože okno nemohlo mít 1440 px.'}, '#86 F4 partial renders')
   const pixels = await settle(app, `(async () => {
     const port = window.renderPort = chrome.runtime.connect({ name:'AXO_DATA_V2' })
     await new Promise((resolve,reject) => {
@@ -1583,17 +1592,21 @@ async function checkScreenshots() {
     return pixels
   })()`)
   assert.deepEqual(pixels.map(f => f.requested),[1440,768,390])
+  console.log('Responsive zoom per width (window limits of this system): ' + pixels.map(f => f.requested + ':' + f.zoom).join(', '))
   for (const frame of pixels) {
-    if (frame.requested < 1440) assert.equal(frame.width, frame.requested)
+    // #86: the 1280 px screen cannot hold a 1440 px window; the tab's own zoom brings the viewport to 1440 CSS px.
+    assert.equal(frame.width, frame.requested)
     assert.equal(frame.fits,true)
     assert.equal(frame.height,1600)
-    assert.equal(frame.pngHeight,1600)
+    // A zoomed render has fewer device pixels per CSS pixel; the whole page is still there.
+    assert(Math.abs(frame.pngHeight - 1600 * frame.zoom) <= 1, 'full page height at the render scale')
     assert.deepEqual(frame.bottom,[136,34,68,255])
   }
   await restored()
   const regions = '#scroll-test [aria-label^="Posouvat stránku"]'
   await until(() => evaluate(app,`document.querySelectorAll('${regions} img').length===3 &&
-    [...document.querySelectorAll('${regions} img')].every(i => i.naturalHeight === 1600)`),'complete pages in mockups')
+    [...document.querySelectorAll('${regions} img')].every(i => i.naturalHeight > 0)`),'complete pages in mockups')
+  assert.deepEqual(await evaluate(app,`[...document.querySelectorAll('${regions} img')].map(i => i.naturalHeight)`),pixels.map(f => f.pngHeight))
   assert.deepEqual(await evaluate(app,`[...document.querySelectorAll('${regions}')].map(r => {
     r.scrollTop = r.scrollHeight
     return r.scrollTop > 0 && r.scrollTop + r.clientHeight >= r.scrollHeight - 1
@@ -1602,12 +1615,14 @@ async function checkScreenshots() {
   const interrupted = (id, cancel) => settle(app,`new Promise(resolve => {
     const port = window.renderPort
     let tiles = 0
+    const skips = []
     const listener = m => {
       if (m.id !== ${id}) return
       if (m.type === 'AXO_RESPONSIVE_TILE' && ++tiles === 2 && ${cancel}) port.postMessage({type:'AXO_RESPONSIVE_CANCEL'})
+      if (m.type === 'AXO_RESPONSIVE_SKIP') skips.push(m.requested)
       if (/^AXO_RESPONSIVE_(DONE|ERROR)$/.test(m.type)) {
         port.onMessage.removeListener(listener)
-        resolve([m.type,tiles])
+        resolve([m.type,tiles,...(skips.length ? [skips] : [])])
       }
     }
     port.onMessage.addListener(listener)
@@ -1615,8 +1630,30 @@ async function checkScreenshots() {
   })`)
   assert.deepEqual(await interrupted(97,true),['AXO_RESPONSIVE_ERROR',2], 'cancel after scrolling')
   await restored()
-  await evaluate(subject,'document.body.style.height="70000px"')
-  assert.deepEqual(await interrupted(98,false),['AXO_RESPONSIVE_ERROR',0], 'do not pass off a partial page as complete')
+  // #86: with the user's own zoom (or a window the screen cannot hold) the tab zoom brings the viewport to the width,
+  // and the user's zoom and its per-site scope come back afterwards.
+  await settle(app, `chrome.tabs.setZoom(${subjectTab}, 1.5)`)
+  const zoomed = await settle(app,`new Promise(resolve => {
+    const port = window.renderPort
+    const listener = m => {
+      if (m.id !== 96) return
+      if (m.type === 'AXO_RESPONSIVE_FRAME') port.frame = [m.requested, m.viewportWidth, m.zoom]
+      if (/^AXO_RESPONSIVE_(DONE|ERROR|SKIP)$/.test(m.type)) {
+        port.onMessage.removeListener(listener)
+        resolve([m.type, port.frame, m.error ?? null])
+      }
+    }
+    port.onMessage.addListener(listener)
+    port.postMessage({type:'AXO_RESPONSIVE',id:96,widths:[1024]})
+  })`)
+  assert.deepEqual([zoomed[0], zoomed[1]?.[0], zoomed[1]?.[1]], ['AXO_RESPONSIVE_DONE', 1024, 1024], 'zoomed tab reaches the requested width: ' + JSON.stringify(zoomed))
+  assert.deepEqual(await settle(app, `Promise.all([chrome.tabs.getZoom(${subjectTab}), chrome.tabs.getZoomSettings(${subjectTab}).then(z => z.scope)])`),
+    [1.5,'per-origin'], 'user zoom 150 % restored')
+  await settle(app, `chrome.tabs.setZoom(${subjectTab}, 1)`)
+  await restored()
+  // #86: a page too long for one width is reported per width; nothing partial is passed off as complete.
+  await evaluate(subject,'document.body.style.height="200000px"')
+  assert.deepEqual(await interrupted(98,false),['AXO_RESPONSIVE_DONE',0,[390,768]], 'do not pass off a partial page as complete')
   await restored()
   await evaluate(subject, 'document.body.style.height=""; scrollTo(0, 0)')
   await evaluate(app, 'window.renderPort.disconnect()')
@@ -1643,7 +1680,9 @@ async function checkScreenshots() {
   const previews = '#profile-responsive [aria-label^="Posouvat stránku"] img'
   await until(() => evaluate(app,`document.querySelectorAll('${previews}').length === 3 &&
     [...document.querySelectorAll('${previews}')].every(i => i.complete && i.naturalHeight === 1600 &&
-      i.parentElement.scrollHeight > i.parentElement.clientHeight)`),'first gesture completes all Preflight widths')
+      i.parentElement.scrollHeight > i.parentElement.clientHeight) &&
+    document.querySelector('#profile-responsive').textContent.includes('Snímání dokončeno')`),'first gesture completes all Preflight widths')
+  // #86: each width appears as soon as it is rendered; the tab is restored before the capture reports completion.
   assert.deepEqual(await evaluate(cold,`[!!${notice},scrollY]`),[false,55])
   await evaluate(app,`window.firstPreview = document.querySelector('${previews}')
     window.firstPreview.parentElement.scrollTop = 55`)
@@ -2570,6 +2609,17 @@ async function checkOccurrenceWrites(app) {
 }
 
 async function checkPreflightRules(app) {
+  const social = await newPage(fixture + '/empty')
+  await until(() => evaluate(social, 'document.readyState === "complete"'), 'social privacy fixture')
+  await evaluate(social, await bundle('scripts/social-privacy-check.ts', 'socialPrivacy'))
+  const base = 'https://cdn.example.test/photo.png'
+  assert.deepEqual(await settle(social, 'socialPrivacy.inspect()'), {
+    active: [[base + '?field=data', true], [base, false], [base, false], [base, false], [base, false],
+      [base + '?w=320&h=180', true], ['https://example.test/a', null], ['320', null]],
+    publicPrice: true, privateData: false, stored: false, history: false, transferred: false,
+  })
+  console.log('Verified public OG renditions, protected tariff fields, IndexedDB, history and transfer redaction.')
+
   await evaluate(app, await bundle('src/core/collector/html.ts', 'preflightHtml'))
   await evaluate(app, await bundle('src/modules/preflight/rules.ts', 'preflightRules'))
   const evidence = await evaluate(app, `preflightHtml.servedFields(preflightHtml.servedDocument(
@@ -2588,7 +2638,19 @@ async function checkPreflightRules(app) {
   for (const name of ['Syntaxe JSON-LD', 'Neplatné cíle']) assert.equal(preview[name], 'Chyba')
   for (const name of ['Prázdné cíle', 'Hierarchie H1–H6', 'Prázdné nadpisy', 'Chybějící atribut ALT', 'Chybějící zdroj']) assert.equal(preview[name], 'Varování')
   for (const name of ['H1','Typy JSON-LD','Jazyk dokumentu','Viewport']) assert.equal(preview[name], 'V pořádku')
-  for (const name of ['HTTP dostupnost odkazů','Prázdný alternativní text','Nedoložené rozměry','Vodorovný přesah']) assert.equal(preview[name], 'Neověřeno')
+  for (const name of ['HTTP dostupnost odkazů','Prázdný alternativní text','Nedoložené rozměry']) assert.equal(preview[name], 'Neověřeno')
+  // #86 F3: a snapshot without a mobile-width layout has no permanent unverified overflow row; renders measure it.
+  assert.equal(preview['Vodorovný přesah'], undefined)
+  // #86: manual checks and missing sources are typed so they are counted apart from Neověřeno.
+  const typed = await evaluate(app, `Object.fromEntries(preflightRules.checkPage(${JSON.stringify({ ...evidence, url:'https://preview.test/page' })},
+    true, 'Live Web', 'indexed').map(f => [f.title, preflightRules.outcome(f)]))`)
+  for (const name of ['HTTP dostupnost odkazů','Prázdný alternativní text','Klávesnice a fokus']) assert.equal(typed[name], 'Ruční ověření', name)
+  // #86 F1: a DOM snapshot has no X-Robots-Tag. Without a meta restriction the index result is not proven.
+  const dom = await evaluate(app, `preflightRules.checkPage(${JSON.stringify({ ...evidence, url:'https://preview.test/page', robots:[] })},
+    true, 'Live Web', 'indexed').find(f => f.title === 'Robots')`)
+  assert.deepEqual([dom.status, dom.basis, dom.subject], ['Neověřeno', 'sourceLacks', 'robots'])
+  for (const [profile, purpose] of [['CMS Preview','unknown'],['Live Web','private']]) assert.equal((await check(profile, purpose, true, {robots:[]})).Robots, 'Neověřeno')
+  assert.equal((await check('Live Web','indexed',true,{robots:[],robotsHeader:''})).Robots, 'V pořádku', 'read and absent header')
   assert.equal((await check('Live Web','indexed',true)).Robots, 'Chyba')
   assert.equal((await check('Live Web','private',true)).Robots, 'V pořádku')
   assert.equal((await check('Live Web','unknown',true)).Robots, 'Neověřeno')
@@ -2616,7 +2678,9 @@ async function checkPreflightRules(app) {
   const clipped = await htmlReport('<meta name="robots" content="' + 'follow,'.repeat(291) + 'ab, noindexable">')
   assert.equal(clipped.snapshot.Robots[0], 'Neověřeno', 'a clipped token cannot establish noindex')
   const big = await htmlReport('<html lang="cs"><title>T</title><link rel="canonical" href="?page=2&access_token=secret&api_key=private&X-Amz-Signature=signed&preview=canary24&opaque=canary24#section"><meta name="viewport" content="width=device-width"><meta property="og:title" content="T"><h2>Úvod</h2><h1><img alt="Produkt"></h1><p>body-only</p>' + '<a href="/ok">odkaz</a>'.repeat(300))
-  for (const name of ['H1','Hierarchie H1–H6','Prázdné nadpisy','Robots','Canonical','Viewport','Jazyk dokumentu','og:title']) assert.equal(big.snapshot[name][0], 'V pořádku', name)
+  for (const name of ['H1','Hierarchie H1–H6','Prázdné nadpisy','Canonical','Viewport','Jazyk dokumentu','og:title']) assert.equal(big.snapshot[name][0], 'V pořádku', name)
+  // #86 F1: this record has no X-Robots-Tag (as from a bridge before #74), so indexability stays unproven.
+  assert.equal(big.snapshot.Robots[0], 'Neověřeno', 'Robots without header')
   assert.equal(big.snapshot.Canonical[1], 'https://preview.test/page?page=2')
   assert.equal(big.snapshot.Description[0], 'Varování')
   assert.equal(big.snapshot['Neplatné cíle'][0], 'V pořádku')
@@ -2630,7 +2694,8 @@ async function checkPreflightRules(app) {
   assert.equal(big.indexed['Povinný text'][0], 'V pořádku')
   assert.equal((await htmlReport('<link rel="canonical" href="mailto:test@example.test"><h1></h1><h3>Skok</h3>')).snapshot.Canonical[0], 'Chyba')
   assert.equal((await htmlReport('<title>T</title>')).snapshot.Canonical[0], 'Varování')
-  assert.equal((await check('Live Web','indexed',true,{diagnostics:{ ...evidence.diagnostics,layout:{width:1280,content:1280} }}))['Vodorovný přesah'], 'Neověřeno')
+  // #86 F3: a desktop-wide snapshot leaves mobile overflow to the responsive renders instead of a permanent unverified row.
+  assert.equal((await check('Live Web','indexed',true,{diagnostics:{ ...evidence.diagnostics,layout:{width:1280,content:1280} }}))['Vodorovný přesah'], undefined)
   const terms = 'Akční cena měsíčně · samostatně'
   const card = { title:'Tarif A', subtitle:'', id:'tariff-a', visible:true, features:[], lines:[], priceNotes:[],
     prices:[{ current:'249 Kč', old:'499 Kč', label:terms,visible:true }] }
@@ -2695,13 +2760,22 @@ async function checkPreflightRules(app) {
   const tariffTexts = () => evaluate(app,`[...document.querySelectorAll('${tariff}')].map(t=>t.textContent)`)
   const selectPrice = name => evaluate(app,`[...document.querySelectorAll('#offers-test button')].find(b=>b.textContent===${JSON.stringify(name)}).click()`)
   await until(async () => (await tariffTexts()).length === 4, 'one tariff per product')
-  assert.equal((await tariffTexts()).join('').match(/Důkaz JSON-LD/g)?.length,14)
+  // #86: no „Vše“; the regular standalone price is the default and every offer stays reachable through the choices.
+  assert.deepEqual(await evaluate(app,`[...document.querySelectorAll('#offers-test [role=group] button')].map(b=>b.textContent)`),['Běžná','Akční','Samostatně','O2 Spolu'])
+  let declared = 0
+  for (const [role, plan] of [['Běžná','Samostatně'],['Akční','Samostatně'],['Akční','O2 Spolu'],['Běžná','O2 Spolu']]) {
+    await selectPrice(role)
+    await selectPrice(plan)
+    declared += (await tariffTexts()).join('').match(/Zdrojová data nabídky/g)?.length ?? 0
+  }
+  assert.equal(declared,14,'all 14 offers across the four choices')
+  assert(await evaluate(app,`document.querySelector('#offers-test [data-common]')?.textContent.includes('Ukončená platnost u všech karet')`),'shared campaign finding stated once')
   assert(await evaluate(app,`document.querySelector('${tariff}').parentElement.style.gridTemplateColumns.startsWith('repeat(4,')`))
   await selectPrice('Akční')
   await selectPrice('O2 Spolu')
   const selected = await tariffTexts()
-  assert(selected[0].includes('503 CZK') && !selected[0].includes('501 CZK') && selected[0].includes('Ukončená'))
-  assert(selected[2].includes('Vybraná varianta není doložena'))
+  assert(selected[0].includes('503 CZK') && !selected[0].includes('501 CZK'))
+  assert(selected[2].includes('Vybraná varianta není na kartě ani v JSON-LD doložena'))
   await selectPrice('Samostatně')
   assert((await tariffTexts())[0].includes('501 CZK'))
   await selectPrice('Běžná')
@@ -2709,8 +2783,9 @@ async function checkPreflightRules(app) {
   await evaluate(app,'window.disposeOffers()')
   await evaluate(app,'window.disposeOffers=offerUI.mount(true); void 0')
   await until(async () => (await tariffTexts()).length === 4,'four linked DOM and JSON-LD products')
-  assert((await tariffTexts()).every(t => t.includes('Vazba') && t.includes('Ukončená')))
-  assert.equal(await evaluate(app,`document.querySelectorAll('#offers-test [data-variant]').length`),16)
+  assert((await tariffTexts()).every(t => t.includes('Vazba')))
+  assert(await evaluate(app,`!!document.querySelector('#offers-test [data-common]')`))
+  assert.equal(await evaluate(app,`document.querySelectorAll('#offers-test [data-variant]').length`),4,'default Běžná + Samostatně')
   for (const [plan,role,amount] of [['Samostatně','Akční',399],['O2 Spolu','Akční',349],
     ['O2 Spolu','Běžná',549],['Samostatně','Běžná',599]]) {
     await selectPrice(plan)
@@ -2818,19 +2893,21 @@ async function checkRealTariffs() {
       const root = '#' + view + ' [data-tariffs]'
       const inspect = expr => evaluate(page,`[...document.querySelectorAll('${root} [data-tariff]')].map(t=>${expr})`)
       assert.deepEqual(await inspect('t.querySelector("h3").textContent'),visible.map(c=>c.title))
+      // #86: the default choice is the regular standalone price; undetermined variants stay visible.
       assert.deepEqual(await inspect('t.querySelectorAll("[data-comparison]").length'),
-        visible.map(c=>matrix.offers.filter(o=>o.card===c.title).length))
-      const features = await inspect('[...t.querySelectorAll("[data-feature]")].map(f=>f.innerText)')
+        visible.map(c=>matrix.offers.filter(o=>o.card===c.title && ['Běžná','?'].includes(o.role) && ['Samostatně','?'].includes(o.plan)).length))
+      const features = await inspect('[...t.querySelectorAll("[data-feature]")].map(f=>[...f.cells].map(c=>c.innerText))')
       for (const [i,card] of visible.entries()) {
         assert.equal(features[i].length,card.features.length)
-        for (const [n,feature] of card.features.entries()) assert(features[i][n].includes('DOM '+feature.split(' ')[0]))
-        assert(features[i][0].includes('JSON-LD · '+(hbo ? [69,110,106,156] : [66,107,104,154])[i]))
-        assert.equal(features[i][0].includes('Rozdíl mezi zdroji'),!hbo)
+        // #86: the page column holds the value only; its source is in the card evidence.
+        for (const [n,feature] of card.features.entries()) assert.equal(features[i][n][1],feature.split(' ')[0])
+        assert.equal(features[i][0][2],String((hbo ? [69,110,106,156] : [66,107,104,154])[i]))
+        assert.equal(features[i][0][3] === 'Rozdíl mezi zdroji',!hbo)
       }
-      const evidence = await inspect('t.querySelector("details").textContent')
+      const evidence = await inspect('[...t.querySelectorAll("details")].find(d=>d.querySelector("summary").textContent==="Důkaz z karty")?.textContent ?? ""')
       const buttons = `[...document.querySelectorAll('${root} [role=group] button')]`
       for (const role of ['Běžná','Akční']) for (const plan of ['Samostatně','O2 Spolu']) {
-        assert.deepEqual(await evaluate(page,`${buttons}.map(b=>b.textContent)`),['Vše','Běžná','Akční','Vše','Samostatně','O2 Spolu'])
+        assert.deepEqual(await evaluate(page,`${buttons}.map(b=>b.textContent)`),['Běžná','Akční','Samostatně','O2 Spolu'])
         for (const value of [role,plan]) await evaluate(page,`${buttons}.find(b=>b.textContent==='${value}').click()`)
         const cells = await inspect(`[...t.querySelectorAll('[data-variant]')].map(v=>[
           v.dataset.variant,v.querySelector('.bg-muted strong')?.textContent,
@@ -2838,27 +2915,53 @@ async function checkRealTariffs() {
           v.querySelector('[data-validity]')?.textContent,v.innerText,
           [...v.querySelectorAll('s')].map(s=>[s.textContent,s.parentElement.querySelector('strong')?.textContent,
             getComputedStyle(s).textDecorationLine])])`)
-        const missing = await inspect('t.innerText.includes("Vybraná varianta není doložena")')
+        const missing = await inspect('t.innerText.includes("Vybraná varianta není na kartě ani v JSON-LD doložena")')
         for (const [i,card] of visible.entries()) {
           const offer = matrix.offers.find(o=>o.card===card.title && o.role===role && o.plan===plan)
           assert.equal(missing[i],!offer)
-          if (!offer) { assert.deepEqual(cells[i],[]); continue }
-          assert.equal(cells[i].length,1)
-          const [[key,web,data,comparison,validity,text,references]] = cells[i]
+          // #86: a variant without documented role or plan stays visible beside the selected one.
+          const exact = cells[i].filter(c => c[0] === plan+'/'+role)
+          assert(cells[i].every(c => c[0] === plan+'/'+role || c[0].split('/').some(axis => !axis)), 'only the selected or an undetermined variant')
+          if (!offer) { assert.deepEqual(exact,[]); continue }
+          assert.equal(exact.length,1)
+          const [[key,web,data,comparison,validity,text,references]] = exact
           assert.deepEqual([key,web,data,comparison],[plan+'/'+role,offer.price.replace('CZK','Kč'),offer.price,'Částky se shodují'])
-          assert.equal(text.includes('Balíček v JSON-LD odvozen'),offer.inferred==='plan')
-          assert.equal(text.includes('Role ceny na kartě odvozena'),!hbo)
+          assert.equal(text.includes('Balíček v JSON-LD neuveden, určen podle'),offer.inferred==='plan')
+          assert.equal(text.includes('Role určena podle shodné částky'),!hbo)
           const regular = matrix.offers.find(o=>o.card===card.title && o.role==='Běžná' && o.plan===plan)
           assert.deepEqual(references,role==='Akční' && regular ? [[regular.price.replace('CZK','Kč'),web,'line-through']] : [],
             'only a promotional price has its own struck reference')
           assert(!text.includes('přeškrtnutá'),'the original markup belongs in the evidence')
           if (hbo && role==='Běžná') assert(evidence[i].includes('přeškrtnutá · '+web),'source strike retained in DOM evidence')
-          assert.equal(validity.includes('Ukončená') && validity.includes('2026-04-30'),offer.validity==='ended')
-          if (!offer.validity) assert(validity.includes('Neověřeno'))
+          assert.equal(!!validity && validity.includes('Ukončená') && validity.includes('2026-04-30'),offer.validity==='ended')
+          // #86: an offer without a time limit shows no validity line at all.
+          if (!offer.validity) assert.equal(validity,null)
         }
       }
     }
   }
+  // #86 (Iris, live Komfort + HBO Max): a changed promotion note on the card must not detach the struck regular price
+  // from its JSON-LD offer, and must not be guessed onto it either; the promotion itself then names its reason.
+  const noted = await newPage(`${fixture}/o2-real/oneplay-hbo-max`)
+  await until(() => evaluate(noted, 'document.readyState === "complete"'), 'O2 fixture with a changed note')
+  await evaluate(noted, `document.querySelector('.d3-tariff__price-comparison__legal').textContent = 'na první měsíc, platí do 31. 1. 2027 pro nové zákazníky'`)
+  await evaluate(noted, code)
+  const komfort = (await settle(noted, `axoRealTariffs.run(${JSON.stringify(o2Address('oneplay-hbo-max'))})`)).offers
+    .filter(o => o.card === 'Komfort + HBO Max').map(o => [o.price, o.role, o.plan, o.compared].join(' | '))
+  assert.deepEqual(komfort, ['399 CZK | Běžná | Samostatně | shoda 399 Kč (částka)', '199 CZK | Akční | ? | neověřeno'], 'changed note: regular price kept, promotion not guessed')
+  // #86 (Iris, live Extra Zábava + HBO Max 349 Kč): a script or form inside the card protects that part only;
+  // the public prices of the card are still compared, and nothing from the protected part is read.
+  const guarded = await newPage(`${fixture}/o2-real/oneplay-hbo-max`)
+  await until(() => evaluate(guarded, 'document.readyState === "complete"'), 'O2 fixture with protected card content')
+  await evaluate(guarded, `[...document.querySelectorAll('.d3-tariff')].find(c => c.textContent.includes('Extra Zábava'))
+    .insertAdjacentHTML('beforeend','<form><input value="secret-349"></form><script type="application/json">{"price":"1"}</script>')`)
+  await evaluate(guarded, code)
+  const guardedResult = await settle(guarded, `axoRealTariffs.run(${JSON.stringify(o2Address('oneplay-hbo-max'))})`)
+  assert.deepEqual(guardedResult.offers.filter(o => o.card === 'Extra Zábava + HBO Max').map(o => [o.price, o.role, o.plan, o.compared].join(' | ')),
+    expected['oneplay-hbo-max'].offers.filter(o => o.card === 'Extra Zábava + HBO Max').map(o => [o.price, o.role, o.plan, o.compared].join(' | ')),
+    'protected part of a card does not block its public prices')
+  assert(!JSON.stringify(guardedResult).includes('secret-349'), 'protected content not read')
+  assert.equal(await evaluate(guarded,'axoRealTariffs.truncated()'),false,'a protected part outside prices does not make the offer evidence incomplete')
   const protectedPage = await newPage(fixture + '/o2-real/oneplay')
   await until(() => evaluate(protectedPage,'document.readyState === "complete"'),'O2 protected counters')
   await evaluate(protectedPage,`document.querySelector('#tariff-a368929').insertAdjacentHTML('beforeend',
@@ -2876,8 +2979,10 @@ async function checkRealTariffs() {
     if (conflict) {
       await evaluate(page,'axoRealTariffs.mount()')
       await until(() => evaluate(page,'document.querySelectorAll("[data-tariff]").length===8'),'rendered amount conflict')
+      // #86: the conflicting offer is the regular O2 Spolu price; select it in both views.
+      await evaluate(page,`[...document.querySelectorAll('[data-tariffs] [role=group] button')].filter(b=>b.textContent==='O2 Spolu').forEach(b=>b.click())`)
       assert.deepEqual(await evaluate(page,`[...document.querySelectorAll('[data-comparison]')].filter(p=>p.innerText.includes('Rozpor'))
-        .map(p=>[p.innerText,p.parentElement.querySelector('strong').innerText])`),Array(2).fill(['Rozpor v ceně · DOM 349 Kč','359 CZK']))
+        .map(p=>[p.innerText,p.closest('[data-variant]').querySelector('[data-declared] strong').innerText])`),Array(2).fill(['Rozpor v ceně · na stránce 349 Kč','359 CZK']))
     }
     return result.offers.map(o => [o.product, o.price, o.role, o.plan, o.card, o.compared].join(' | '))
   }
@@ -4212,7 +4317,7 @@ async function checkXray(app, panelView) {
     '<link rel="canonical" href="?page=2&access_token=secret&api_key=private&X-Amz-Signature=signed&preview=canary24&opaque=canary24#section"><meta name="viewport" content="width=device-width"><meta property="og:title" content="Fixture">');
     document.body.insertAdjacentHTML('beforeend','<h1>Fixture</h1>'+'<a href="/valid">link</a>'.repeat(300))`)
   await recheck()
-  await until(async () => (await text()).includes('Neplatné cíle · V pořádku') && (await text()).includes('Robots · V pořádku'), 'complete robots on page with 300 links')
+  await until(async () => (await text()).includes('Neplatné cíle · V pořádku') && (await text()).includes('Robots · Neověřeno'), 'complete robots on page with 300 links; DOM has no X-Robots-Tag (#86 F1)')
   for (const name of ['Canonical','Viewport','Jazyk dokumentu','og:title','H1']) assert((await text()).includes(name+' · V pořádku'),name)
   assert(!(await text()).includes('částečný sběr'), '300 links no longer truncate the DOM capture')
   assert(!(await text()).includes('access_token'))
@@ -4329,7 +4434,7 @@ async function checkHeadingLocation(app, inspector, target, id, inspectButton) {
     text: section.textContent, progress: !!section.querySelector('progress')
   }))(document.querySelector('[aria-label="Analýza odkazů"]'))`)
   assert.equal(local.summaries, 4)
-  assert.deepEqual(local.filters, ['all', 'any', 'empty', 'name', 'fragment', 'http'])
+  assert.deepEqual(local.filters, ['all', 'any', 'empty', 'placeholder', 'name', 'fragment', 'http'])
   assert.match(local.text, /Skrýt detail/)
   assert.doesNotMatch(local.text, /Ověřit|Ověřování|Neověřeno|Přesměrování|Nefunkční cíl|Stav a nálezy|Anonymní HEAD|Zastavit/)
   assert.equal(local.progress, false)
