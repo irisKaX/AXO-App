@@ -338,6 +338,22 @@ export async function collectMetadata(expectedUrl, bindings, remember) {
     if (location.href !== expectedUrl) return null
   }
   const sourceCards = sourceDocument ? Array.from(sourceDocument.querySelectorAll('.d3-tariff, [id^="tariff-a"]')) : []
+  // #74: on www.o2.cz the served HTML is not readable (the request fails even in a normal browser tab). A counter that
+  // has finished on the rendered page is evidence too: a non-zero number that is the same in two reads 300 ms apart.
+  /** @type {Map<Element, string>} */
+  const settled = new Map()
+  if (!bindings && !sourceDocument) {
+    const counters = cardElements.flatMap((card) => Array.from(card.querySelectorAll('.d3-show--number')))
+    const read = () => counters.map((counter) => (counter.textContent ?? '').replace(/\s+/g, ' ').trim())
+    if (counters.length) {
+      const first = read()
+      await new Promise((done) => setTimeout(done, 300))
+      if (location.href !== expectedUrl) return null
+      read().forEach((value, i) => {
+        if (value === first[i] && /^\d[\d ]*$/.test(value) && !/^0+$/.test(value.replace(/ /g, '')) && isVisible(counters[i])) settled.set(counters[i], value)
+      })
+    }
+  }
 
   /** @param {Element | null | undefined} element */
   function visibleText(element) {
@@ -421,9 +437,9 @@ export async function collectMetadata(expectedUrl, bindings, remember) {
         const served = counter && label && label === visibleText(counter.closest('.d3-tariff__feature__item')
           ?.querySelector('.d3-tariff__feature__item__title, .d3-tariff__feature__item__label')) ? counter : undefined
         return {
-          value: animated ? (served ? text(visibleText(served), 100) : '') : visibleText(number),
+          value: animated ? (served ? text(visibleText(served), 100) : text(settled.get(/** @type {Element} */ (number)), 100)) : visibleText(number),
           label,
-          source: /** @type {'page' | 'html' | 'unavailable'} */ (animated ? (served ? 'html' : 'unavailable') : 'page'),
+          source: /** @type {'page' | 'html' | 'unavailable'} */ (animated ? (served ? 'html' : settled.has(/** @type {Element} */ (number)) ? 'page' : 'unavailable') : 'page'),
         }
       }).slice(0, 24),
       lines,

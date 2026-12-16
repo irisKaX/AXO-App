@@ -132,25 +132,64 @@ export function priceRows(cards: OfferCard[] = [], report: Schema, complete: boo
     }
     if (candidates.length === 1) links.set(product,candidates[0])
   }
+  // #74 (real O2 data): product identity is independent of any price. Without identifiers, a visible card and a
+  // product link only when their names agree after removing the brand prefix and exactly one of each has that name.
+  const anonymous = (o: { sku?: unknown; productID?: unknown }) => o.sku == null && o.productID == null
+  const named = (key: string) => key ? {
+    products:[...families.keys()].filter(p => productKey(scalar(p.name)) === key),
+    cards:web.filter(w => w.card.visible && productKey(w.card.title) === key),
+  } : undefined
+  for (const product of families.keys()) {
+    if (links.has(product) || !anonymous(product)) continue
+    const match = named(productKey(scalar(product.name)))
+    const only = match?.cards[0]
+    if (match?.products.length !== 1 || match.cards.length !== 1 || !only || used.has(only.card) || !anonymous(only.card)) continue
+    used.add(only.card)
+    links.set(product,{ ...only, proof:'jednoznačný název na stránce' })
+  }
   return rows.map(row => {
     const family = row.owner && families.get(row.owner)
     const link = row.owner && links.get(row.owner)
     const { card, proof, prices = [] } = link && !ambiguous.has(link.card) ? link : {}
     const v = row.variant
-    // A bare role can be the standalone counterpart only with corroborating standalone DOM evidence.
-    const corroborating = card && !v.plan && v.role ? prices.filter(p => p.visible && (!p.role || p.role === v.role) &&
-      p.money && p.money.value === row.value && p.money.currency === row.currency && p.period === v.period && basicLabels(card,row,p)) : []
-    const single = !v.plan && v.role && v.unqualified && !v.ambiguous &&
-      family?.filter(r => r.variant.role === v.role && !r.variant.plan).length === 1 &&
-      !family.some(r => r.variant.role === v.role && r.variant.plan === 'Samostatně') &&
-      corroborating.length === 1 && corroborating[0].plan === 'Samostatně'
-    const variant = single ? { ...v, plan:'Samostatně' } : v
-    const matches = card ? prices.filter(p => sameTerms(card,row,p)) : []
-    const entry = matches.length === 1 ? matches[0] : undefined
-    const compared = complete && !report.invalid && card && !card.partial && entry?.money && row.value !== undefined &&
-      entry.money.currency === row.currency && family?.filter(r => normalized(scalar(r.entity.name)) === normalized(entry.label)).length === 1
-      ? { same:entry.money.value === row.value, web:entry.text, terms:entry.label } : undefined
+    const period = (a: string, b: string) => a !== '?' && b !== '?' && (a === b || !a || !b)
+    const shown = card && !card.partial ? prices.filter(p => p.visible && p.money && p.money.currency === row.currency) : []
+    // A plan the declaration leaves open is completed only from the same visible card, when every visible price
+    // with the declared amount agrees on it. Qualified or conditional declarations are never completed.
+    const same = simpleOffer(row) && !v.ambiguous && row.value !== undefined ? shown.filter(p => p.money!.value === row.value &&
+      (!p.role || !v.role || p.role === v.role) && (!p.plan || !v.plan || p.plan === v.plan) && period(p.period,v.period)) : []
+    const only = (values: string[]) => new Set(values).size === 1 && values[0] ? values[0] : ''
+    // Only the plan is completed, and only for a declaration with its own price role.
+    const plan = v.plan || (v.role && v.unqualified && same.length && same.every(p => p.plan) ? only(same.map(p => p.plan)) : '')
+    const role = v.role
+    const variant = { ...v, plan, ...(plan !== v.plan && { inferred:{ plan:true } }) }
+    // The price shown for the same variant: the only visible price of that plan whose role agrees or is not stated.
+    const cell = plan && role ? shown.filter(p => p.plan === plan && (p.role === role || !p.role && !p.struck) && period(p.period,v.period)) : []
+    // Audience or commitment terms ("pro nové zákazníky", "se závazkem") must be the same on both sides.
+    const terms = (text: string) => [...new Set(normalized(text).match(/\bpro (?:nov|stávaj|student|senior|firm|rodin)\p{L}*(?: \p{L}+)?|\b(?:se závazkem|bez závazku)/gu) ?? [])].sort().join()
+    const entry = cell.length === 1 && terms(cell[0].label + ' ' + card!.priceNotes.join(' ')) ===
+      terms([row.entity.name, row.entity.description, row.spec?.name].map(scalar).join(' ')) ? cell[0] : undefined
+    const unique = family?.filter(r => r !== row && r.variant.plan === v.plan && r.variant.role === v.role &&
+      r.value !== undefined && simpleOffer(r)).length === 0
+    const compared = complete && !report.invalid && card && entry?.money && row.value !== undefined && !v.ambiguous && unique && simpleOffer(row) &&
+      // A struck reference price corroborates an equal declaration; it cannot prove a different one wrong.
+      (!entry.struck || entry.money.value === row.value)
+      ? { same:entry.money.value === row.value, web:entry.text, terms:entry.label,
+          basis:(variant.inferred ? 'částka' : 'podmínky') as 'částka' | 'podmínky' } : undefined
     return { ...row, variant, card, proof, compared }
   })
 }
 export type PriceRow = ReturnType<typeof priceRows>[number]
+
+// #74: the visible prices of a linked card, with a role or plan the card leaves open completed from the one linked
+// declaration that has the same plan or role, amount and currency. Present them instead of bare domPrices(card).
+export function cardPrices(card: OfferCard, rows: PriceRow[]) {
+  return domPrices(card).map(p => {
+    if ((p.role && p.plan) || !p.money || p.struck) return p
+    const same = rows.filter(r => r.card === card && r.compared?.same && r.value === p.money!.value && r.currency === p.money!.currency &&
+      (!p.plan || r.variant.plan === p.plan) && (!p.role || r.variant.role === p.role))
+    const role = new Set(same.map(r => r.variant.role)), plan = new Set(same.map(r => r.variant.plan))
+    if (role.size !== 1 || plan.size !== 1) return p
+    return { ...p, role:[...role][0], plan:[...plan][0], inferred:{ ...(!p.role && { role:true }), ...(!p.plan && { plan:true }) } }
+  })
+}
