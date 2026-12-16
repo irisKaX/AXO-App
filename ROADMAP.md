@@ -2,7 +2,7 @@
 
 Stav 16. 12. 2026. Skutečné dokončení pouze podle doložených výsledků.
 
-**Aktuální priorita:** po vydání [v0.6.7](https://github.com/irisKaX/AXO-App/releases/tag/v0.6.7) běží samostatně schválené [#86 Preflight UX](https://github.com/irisKaX/AXO-App/issues/86) (Claude, [PR #88](https://github.com/irisKaX/AXO-App/pull/88), nejnovější kandidát `ca40124` s CI PASS, převzetí čeká) a paralelně [#89 WebP Konvertor UX](https://github.com/irisKaX/AXO-App/issues/89) (Codex, [PR #90](https://github.com/irisKaX/AXO-App/pull/90), samostatný kandidát, nativní CI běží). Basic UI zachovat, finální vizuální identita a animace odloženy. Další Quick Tools pouze brainstorming. Živý stav a důkazy viz PROJECT_STATE.md. Bez autorizace merge/publikace; #47/#77 pozastaveny, #80 mimo rozsah; AXO 0.4 nezahajovat.
+**Aktuální priorita:** po vydání [v0.6.7](https://github.com/irisKaX/AXO-App/releases/tag/v0.6.7) běží samostatně schválené [#86 Preflight UX](https://github.com/irisKaX/AXO-App/issues/86) (Claude/Codex: #88 převzat, původní ZIP nevydávat po nálezu P1, opravený [#91](https://github.com/irisKaX/AXO-App/pull/91) `d5af73e`, CI a nezávislé re-review PASS, nové převzetí čeká) a paralelně [#89 WebP Konvertor UX](https://github.com/irisKaX/AXO-App/issues/89) (Codex, [#90](https://github.com/irisKaX/AXO-App/pull/90) `1812681`, samostatný kandidát, CI PASS, praktické převzetí čeká). Basic UI zachovat, finální vizuální identita a animace odloženy. Další Quick Tools pouze brainstorming. Živý stav a důkazy viz PROJECT_STATE.md. Bez autorizace merge/publikace; #47/#77 pozastaveny, #80 mimo rozsah; AXO 0.4 nezahajovat.
 
 | Verze | Milník | Rozsah |
 |---|---|---|
