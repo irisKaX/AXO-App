@@ -68,10 +68,12 @@ export function useSocial(data: SocialData | undefined, page: PageCaptureProps, 
   const tags = data?.openGraph ?? []
   const index = tags.findIndex(p => p.name.toLowerCase() === 'og:image')
   const image = tags[index]
-  const exact = !!image && 'exact' in image && image.exact === true
-  const source = live && exact ? previewSource(image.content, page.access) : undefined
-  const blocked = image?.content && !source ? !live || exact ? previewBlock(image.content, page.access, live) : 'Snímek pochází ze starší verze AXO, která adresu obrázku ukládala bez parametrů. Spusťte kontrolu znovu.' : undefined
-  const missing = live && exact ? missingOrigins(page.access, [image.content]) : []
+  const exact = image?.exact === true
+  const source = live && image && exact ? previewSource(image.content, page.access) : undefined
+  const blocked = image?.content && !source ? !live || exact ? previewBlock(image.content, page.access, live) : image.exact === false
+    ? 'Adresa obsahuje chráněné nebo neznámé údaje. Použijte veřejnou adresu obrázku.'
+    : 'Snímek pochází ze starší verze AXO, která adresu obrázku ukládala bez parametrů. Spusťte kontrolu znovu.' : undefined
+  const missing = live && image && exact ? missingOrigins(page.access, [image.content]) : []
   // Width/height belong to the preceding og:image only.
   const next = tags.findIndex((p,i) => i > index && p.name.toLowerCase() === 'og:image')
   const fields = index < 0 ? [] : tags.slice(index+1,next < 0 ? tags.length : next)

@@ -38,8 +38,8 @@ export const CAPABILITIES = Object.freeze(['metadata', 'tabs', 'images', 'screen
 
 // --- Data ------------------------------------------------------------------------------------------------
 
-/** @typedef {{ name: string, content: string, exact?: true }} Pair */
-/** #86 (0.6.8): `og:image` keeps its full public address like page images (`exact`); other Open Graph addresses lose query and fragment. */
+/** @typedef {{ name: string, content: string, exact?: boolean }} Pair */
+/** Only a live, public og:image rendition is exact. A masked address is not a request target. */
 /**
  * @typedef {{
  *   id: string, visible: boolean, title: string, subtitle: string, partial?: boolean, sku?: string, productID?: string,

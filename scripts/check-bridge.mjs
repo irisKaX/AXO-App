@@ -2609,6 +2609,17 @@ async function checkOccurrenceWrites(app) {
 }
 
 async function checkPreflightRules(app) {
+  const social = await newPage(fixture + '/empty')
+  await until(() => evaluate(social, 'document.readyState === "complete"'), 'social privacy fixture')
+  await evaluate(social, await bundle('scripts/social-privacy-check.ts', 'socialPrivacy'))
+  const base = 'https://cdn.example.test/photo.png'
+  assert.deepEqual(await settle(social, 'socialPrivacy.inspect()'), {
+    active: [[base + '?field=data', true], [base, false], [base, false], [base, false], [base, false],
+      [base + '?w=320&h=180', true], ['https://example.test/a', null], ['320', null]],
+    publicPrice: true, privateData: false, stored: false, history: false, transferred: false,
+  })
+  console.log('Verified public OG renditions, protected tariff fields, IndexedDB, history and transfer redaction.')
+
   await evaluate(app, await bundle('src/core/collector/html.ts', 'preflightHtml'))
   await evaluate(app, await bundle('src/modules/preflight/rules.ts', 'preflightRules'))
   const evidence = await evaluate(app, `preflightHtml.servedFields(preflightHtml.servedDocument(

@@ -24,17 +24,19 @@ export function InspectorSocial({ data, page }: { data: Pick<Collection, 'openGr
 
 export function SocialPreview({ data, page, preview }: { preview?: ReactNode; data: Pick<Collection, 'openGraph' | 'url'>; page: PageCaptureProps }) {
   const field = (name: string) => data.openGraph.find(p => p.name.toLowerCase() === 'og:' + name)?.content
-  const image = field('image')
+  const tag = data.openGraph.find(p => p.name.toLowerCase() === 'og:image')
+  const image = tag?.content
   const [failed, setFailed] = useState<string>()
   if (!data.openGraph.length) return <p>Náhled sdílení není dostupný.</p>
   const web = image && /^https?:\/\//i.test(image)
   // Only from origins the user already granted; no new access (#57).
-  const shown = web && covers(page.access, image) && failed !== image
+  const shown = web && tag?.exact !== false && covers(page.access, image) && failed !== image
   const host = (address: string) => { try { return new URL(address).host } catch { return address } }
   return <figure className="min-w-0 space-y-1" aria-label="Náhled sdílení">
     <div className="overflow-hidden rounded border">
       {preview ?? (shown ? <img loading="lazy" referrerPolicy="no-referrer" src={image} alt="" className="block w-full" onError={() => setFailed(image)} />
         : <p className="border-b p-3 text-sm">{!image ? 'og:image není uveden.' : !web ? 'og:image není platná webová adresa.'
+          : tag?.exact === false ? 'Pro náhled je nutná přesná veřejná adresa ze živé kontroly.'
           : failed === image ? 'Obrázek og:image se nepodařilo načíst.' : 'Obrázek z ' + host(image) + ' nelze zobrazit bez přístupu k webu.'}</p>)}
       <div className="space-y-1 p-3">
         <small>{host(field('url') || data.url)}</small>

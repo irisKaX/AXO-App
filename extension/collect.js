@@ -6,6 +6,7 @@ import { privateText, altDiagnostics, canonicalOf, countLink, documentDiagnostic
 import { componentsOf } from '../src/core/domains/inspect'
 import { isGlobalElement, relevanceOf } from '../src/core/collector/relevance'
 import { adapterFor } from '../src/core/domains'
+import { socialImage } from '../src/core/data/identity'
 import { privateEvidence, concealment, controlOf, controlSelector, isCtaLink } from '../src/core/collector/controls'
 
 /** One DOM read for Bridge and X-Ray. Optional bindings never leave the isolated world.
@@ -522,12 +523,12 @@ export async function collectMetadata(expectedUrl, bindings, remember) {
     imageVisibility: /** @type {const} */ (true),
     openGraph: measure('social', () => collect('head meta[property^="og:" i], head meta[name^="og:" i]', (element) => {
       const name = text(element.getAttribute('property') || element.getAttribute('name'))
-      const value = element.getAttribute('content') ?? ''
-      // #86: og:image names a public image like <img src>; it keeps its full address (with a rendition query such as
-      // O2 `?field=data`) under the same rule as page images. Other addresses (og:url…) stay without query and fragment.
-      const image = /^og:image(?::url|:secure_url)?$/i.test(name) && /^https?:\/\//i.test(value.trim()) ? imageUrl(value.trim()) : ''
-      const content = image || (/^https?:\/\//i.test(value) ? httpUrl(value) : text(value))
-      return { name, content, ...(image && name.toLowerCase() === 'og:image' ? { exact: /** @type {const} */ (true) } : {}) }
+      const value = (element.getAttribute('content') ?? '').trim()
+      if (/^og:image(?::url|:secure_url)?$/i.test(name)) {
+        if (value.length > 8192) { cuts++; return { name, content: '' } }
+        return socialImage(name, value, true)
+      }
+      return { name, content: /^https?:\/\//i.test(value) ? httpUrl(value) : text(value) }
     })),
     ...(!bindings && { metaEvidence: Array.from(document.querySelectorAll(
       'head title, head meta[name="description" i], head meta[name="title" i], head meta[name="robots" i], head meta[name="googlebot" i], head link[rel~="canonical" i]'
