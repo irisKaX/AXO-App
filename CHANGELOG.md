@@ -1,5 +1,12 @@
 # AXO Changelog
 
+## 0.3 – 16. 12. 2026 (nativní rozšíření 0.6.9, WebP Konvertor)
+- [#89](https://github.com/irisKaX/AXO-App/issues/89) – Obrázky můžete převádět jednotlivě i v dávce. Při zrušení zůstanou hotové výsledky k dispozici. Neúspěšný převod lze zopakovat samostatně.
+- U každého obrázku můžete upravit název výstupu, zkontrolovat změnu velikosti a porovnat originál s výsledným WebP. Dělicí čára, přiblížení i posun fungují přímo v náhledu. Soubory lze stáhnout jednotlivě nebo jako ZIP.
+- Vstup i výsledek můžete otevřít v AXO Editoru. Upravená kopie se vrátí do konvertoru vedle dosavadních výsledků.
+- Limit je 40 MB na soubor. U animací se převede první snímek, SVG se převádí na rastrový obrázek. Zachování EXIF z JPEG, PNG a WebP je volitelné a ve výchozím stavu vypnuté.
+- [v0.6.9](https://github.com/irisKaX/AXO-App/releases/tag/v0.6.9) · [SHA-256 instalačního ZIPu](scripts/release-pins/v0.6.9.sha256) · [Licence ikon](docs/lucide-react-LICENSE.txt). Oprávnění rozšíření se nezměnila.
+
 ## 0.3 – 16. 12. 2026 (nativní rozšíření 0.6.8, Preflight)
 - [#86](https://github.com/irisKaX/AXO-App/issues/86) – V osmi sekcích Preflightu najdete výsledek přímo u kontrolované hodnoty. Filtry rozlišují chyby, varování, ruční kontroly a dosud nespuštěné testy. Snímek DOM bez HTTP hlaviček sám o sobě nepotvrdí indexovatelnost.
 - U cen vidíte rozdíly mezi tarifní kartou a JSON-LD, podmínky, platnost a konkrétní důvod, proč nelze částku ověřit.
