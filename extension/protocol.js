@@ -117,7 +117,7 @@ export const CAPABILITIES = Object.freeze(['metadata', 'tabs', 'images', 'screen
  *   | { type: 'AXO_CANCEL' } | { type: 'AXO_SYNC' }
  *   | { type: 'AXO_IMAGE', id: number, capture: string, index: number, mode: 'metadata' | 'file' }
  *   | { type: 'AXO_SITE_FETCH', id: number, url: string } | { type: 'AXO_SITE_CANCEL' }
- *   | { type: 'AXO_SCREENSHOT', id: number, mode: ScreenshotMode, selector: string }
+ *   | { type: 'AXO_SCREENSHOT', id: number, mode: ScreenshotMode, selector: string, hideFixed?: boolean, countdown?: boolean }
  *   | { type: 'AXO_SCREENSHOT_CANCEL' } | { type: 'AXO_SCREENSHOT_PING' }
  *   | { type: 'AXO_RESPONSIVE', id: number, widths: number[] } | { type: 'AXO_RESPONSIVE_CANCEL' }
  *   | { type: 'AXO_COLOR_SYNC' } | { type: 'AXO_COLOR_ARM' } | { type: 'AXO_COLOR_CANCEL' }
@@ -269,10 +269,12 @@ export function parseAppMessage(message) {
     return { type, id: /** @type {number} */ (id), widths: /** @type {number[]} */ (widths) }
   }
   if (type === 'AXO_SCREENSHOT') {
-    const { id, mode, selector } = message
-    if (size !== 4 || !positiveId(id) || (mode !== 'viewport' && mode !== 'full' && mode !== 'element' && mode !== 'area') ||
+    const { id, mode, selector, hideFixed, countdown } = message
+    if (size !== 4 + Number('hideFixed' in message) + Number('countdown' in message) ||
+        ('hideFixed' in message && typeof hideFixed !== 'boolean') ||
+        ('countdown' in message && typeof countdown !== 'boolean') || !positiveId(id) || (mode !== 'viewport' && mode !== 'full' && mode !== 'element' && mode !== 'area') ||
         typeof selector !== 'string' || selector.length > 2000 || (selector && mode !== 'element')) return undefined
-    return { type, id: /** @type {number} */ (id), mode, selector }
+    return { type, id: /** @type {number} */ (id), mode, selector, hideFixed: hideFixed === true, countdown: countdown === true }
   }
   return undefined
 }

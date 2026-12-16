@@ -8,7 +8,8 @@ import type { SearchIndex } from '../tools/search/siteSearch'
 import { Search } from '../tools/search/Search'
 import { selectImageTab, type Route } from './routes'
 
-export function ToolScreens({ imageHost, route, page, url, port, colorAction, dashboardSearch, onIndexChange }: {
+export function ToolScreens({ sourceTab, imageHost, route, page, url, port, colorAction, dashboardSearch, onIndexChange }: {
+  sourceTab?: number
   imageHost: HTMLDivElement | null
   route: Route
   page: PageCaptureProps
@@ -22,7 +23,7 @@ export function ToolScreens({ imageHost, route, page, url, port, colorAction, da
 
   return (
     <>
-      <ImageWorkspace imageHost={imageHost} {...page} ref={imageWorkspace} url={url} port={port} hidden={route.tool !== '/tools/images'}
+      <ImageWorkspace sourceTab={sourceTab} imageHost={imageHost} {...page} ref={imageWorkspace} url={url} port={port} hidden={route.tool !== '/tools/images'}
         active={route.imageTab} onSelect={selectImageTab} />
       {route.tool === '/tools/pdf' && <Pdf page={page} />}
       <Qr url={url} hidden={route.tool !== '/tools/qr'} onEdit={(image) => imageWorkspace.current?.openEditor(image)} />
