@@ -283,7 +283,7 @@ function OtherCard({ other }: { other: OtherEntity }) {
 }
 
 export function StructuredData({ data, stored = false, complete = false }: { data: Pick<PageMetadata, 'structured' | 'offerCards' | 'url' | 'diagnostics'>; stored?: boolean; complete?: boolean }) {
-  const report = useMemo(() => analyze(data.structured, data.offerCards, data.url), [data])
+  const report = useMemo(() => analyze(data.structured, data.offerCards, data.url, new Date(), complete && !data.diagnostics?.invalidJson), [data, complete])
   const [onlyProblems, setOnlyProblems] = useState(false)
   const problems = report.counts.mismatch + report.counts.warning
   const products = onlyProblems

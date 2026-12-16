@@ -113,17 +113,19 @@ export function checkPage(data: Evidence, complete: boolean, profile: Profile, p
     'Zkontrolujte vlastnosti vyznačených entit, včetně odkazů na další uzly.')
 
   category = 'Ceny a platnost nabídek'; section = 'offers'
-  for (const { compared, product, price, currency, block } of prices) {
+  for (const { compared, product, price, currency, block, variant } of prices) {
     if (!compared) continue
     add('Cena · ' + product, compared.same ? ok : error,
-      compared.terms + ' · karta ' + compared.web + ' · JSON-LD (blok ' + (block + 1) + ') ' + price + ' ' + currency,
-      'Cena má odpovídat údajům pro stejný produkt a podmínky.', 'Ověřte cenu podle ceníku a sjednoťte zdroje.')
+      [variant.plan,variant.role,compared.terms].filter(Boolean).join(' · ') + (compared.struck ? ' · přeškrtnutá ' : ' · karta ') + compared.web + ' · JSON-LD (blok ' + (block + 1) + ') ' + price + ' ' + currency,
+      compared.basis === 'částka' ? 'Balíček je odvozen ze shodné částky na kartě.' : 'Porovnání částek pro stejnou variantu.',
+      'Ověřte cenu a platnost nabídky podle ceníku.')
   }
   if (!prices.length && !data.offerCards?.length) add('Ceny', complete && data.offerCards ? 'Nepoužije se' : unknown,
     'Nabídky nejsou doložené.', 'Bez údajů nelze ověřit ceny.', 'Ověřte, zda stránka uvádí nabídku.')
-  else if (prices.some(r => !r.compared) || data.offerCards?.some(c => !c.prices.length || c.prices.some(p => !prices.some(r => r.card === c && r.compared?.terms === p.label)))) {
-    add('Nespárované ceny', unknown, 'Ne všechny ceny jsou jednoznačně porovnatelné.',
-      'Chybí jistá vazba na produkt, variantu nebo podmínky.', 'Porovnejte obě deklarace a doložte podmínky.')
+  else if (prices.some(r => !r.compared) || data.offerCards?.some(c => c.visible && (!c.prices.length ||
+      c.prices.some((p,i) => p.visible !== false && !prices.some(r => r.card === c && r.compared?.index === i && !r.compared.struck))))) {
+    add('Nespárované ceny', unknown, 'U části cen nelze ověřit všechny podmínky.',
+      'Chybí jistá vazba na produkt, variantu nebo období.', 'Porovnejte obě deklarace a doložte podmínky.')
   }
 
   const d = data.diagnostics
