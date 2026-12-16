@@ -144,14 +144,18 @@ export function checkPage(data: Evidence, complete: boolean, profile: Profile, p
     add('Cena · ' + product, compared.same ? ok : error,
       [variant.plan,variant.role,compared.terms].filter(Boolean).join(' · ') + (compared.struck ? ' · přeškrtnutá ' : ' · karta ') + compared.web + ' · JSON-LD (blok ' + (block + 1) + ') ' + price + ' ' + currency,
       compared.basis === 'částka' ? 'Balíček je odvozen ze shodné částky na kartě.' : 'Porovnání částek pro stejnou variantu.',
-      'Ověřte cenu a platnost nabídky podle ceníku.')
+      'Ověřte cenu a platnost nabídky podle ceníku.', { subject: 'offers:price' })
   }
   if (!prices.length && !data.offerCards?.length) add('Ceny', complete && data.offerCards ? 'Nepoužije se' : unknown,
     'Nabídky nejsou doložené.', 'Bez údajů nelze ověřit ceny.', 'Ověřte, zda stránka uvádí nabídku.')
   else if (prices.some(r => !r.compared) || data.offerCards?.some(c => c.visible && (!c.prices.length ||
       c.prices.some((p,i) => p.visible !== false && !prices.some(r => r.card === c && r.compared?.index === i && !r.compared.struck))))) {
-    add('Nespárované ceny', unknown, 'U části cen nelze ověřit všechny podmínky.',
-      'Chybí jistá vazba na produkt, variantu nebo období.', 'Porovnejte obě deklarace a doložte podmínky.')
+    // #86: name what is missing instead of a generic unverified state.
+    const reasons = [...new Set(prices.filter(r => !r.compared).map(r => (r.product || 'Nabídka') + ' · ' + (r.variant.plan || '?') + ' · ' +
+      (r.variant.role || '?') + ': ' + ('why' in r && r.why ? r.why : 'termín na kartě a v JSON-LD nelze spárovat.')))]
+    add('Nespárované ceny', unknown, reasons.length ? reasons.slice(0,3).join(' / ') + (reasons.length > 3 ? ' / … a další ' + (reasons.length - 3) : '')
+      : 'Část cen na kartách nemá odpovídající nabídku v JSON-LD.',
+      'Bez jisté vazby na produkt, variantu a podmínky AXO částky nepovažuje za ověřené.', 'Doplňte chybějící údaj na kartě nebo v JSON-LD.')
   }
 
   const d = data.diagnostics

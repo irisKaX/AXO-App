@@ -110,7 +110,8 @@ export function ProfileGrid({ findings, children, tabId, source, at }: {
       {shown.map(({ section, status, rows, selected }) => {
         const detail: InspectorSection = section === 'offers' ? 'Structured Data' : section === 'responsive' ? 'Metadata' : section
         // Problems first, then the rest; each finding once (values carry their own Verdict).
-        const listed = (filter === 'Vše' ? rows.filter(f => !f.subject || !placed.has(f.subject)) : selected)
+        // Price and validity results are shown in the tariff cards themselves (subjects `offers:*`).
+        const listed = (filter === 'Vše' ? rows.filter(f => !f.subject || !(placed.has(f.subject) || f.subject.startsWith('offers:'))) : selected)
           .sort((a,b) => rank.indexOf(outcome(a)) - rank.indexOf(outcome(b)))
         return <article key={section} id={id(section)} tabIndex={-1} aria-labelledby={id(section) + '-title'}
           className={'widget min-w-0 scroll-mt-6 space-y-3 rounded-lg focus-visible:outline-2 ' + (section === 'offers' || section === 'responsive' ? 'lg:col-span-2' : '')}>

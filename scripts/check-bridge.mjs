@@ -2732,7 +2732,7 @@ async function checkPreflightRules(app) {
   await selectPrice('O2 Spolu')
   const selected = await tariffTexts()
   assert(selected[0].includes('503 CZK') && !selected[0].includes('501 CZK'))
-  assert(selected[2].includes('Vybraná varianta není doložena'))
+  assert(selected[2].includes('Vybraná varianta není na kartě ani v JSON-LD doložena'))
   await selectPrice('Samostatně')
   assert((await tariffTexts())[0].includes('501 CZK'))
   await selectPrice('Běžná')
@@ -2856,7 +2856,8 @@ async function checkRealTariffs() {
       const features = await inspect('[...t.querySelectorAll("[data-feature]")].map(f=>[...f.cells].map(c=>c.innerText))')
       for (const [i,card] of visible.entries()) {
         assert.equal(features[i].length,card.features.length)
-        for (const [n,feature] of card.features.entries()) assert(features[i][n][1].includes('DOM '+feature.split(' ')[0]))
+        // #86: the page column holds the value only; its source is in the card evidence.
+        for (const [n,feature] of card.features.entries()) assert.equal(features[i][n][1],feature.split(' ')[0])
         assert.equal(features[i][0][2],String((hbo ? [69,110,106,156] : [66,107,104,154])[i]))
         assert.equal(features[i][0][3] === 'Rozdíl mezi zdroji',!hbo)
       }
@@ -2871,7 +2872,7 @@ async function checkRealTariffs() {
           v.querySelector('[data-validity]')?.textContent,v.innerText,
           [...v.querySelectorAll('s')].map(s=>[s.textContent,s.parentElement.querySelector('strong')?.textContent,
             getComputedStyle(s).textDecorationLine])])`)
-        const missing = await inspect('t.innerText.includes("Vybraná varianta není doložena")')
+        const missing = await inspect('t.innerText.includes("Vybraná varianta není na kartě ani v JSON-LD doložena")')
         for (const [i,card] of visible.entries()) {
           const offer = matrix.offers.find(o=>o.card===card.title && o.role===role && o.plan===plan)
           assert.equal(missing[i],!offer)
@@ -2889,12 +2890,22 @@ async function checkRealTariffs() {
             'only a promotional price has its own struck reference')
           assert(!text.includes('přeškrtnutá'),'the original markup belongs in the evidence')
           if (hbo && role==='Běžná') assert(evidence[i].includes('přeškrtnutá · '+web),'source strike retained in DOM evidence')
-          assert.equal(validity.includes('Ukončená') && validity.includes('2026-04-30'),offer.validity==='ended')
-          if (!offer.validity) assert(validity.includes('Neověřeno'))
+          assert.equal(!!validity && validity.includes('Ukončená') && validity.includes('2026-04-30'),offer.validity==='ended')
+          // #86: an offer without a time limit shows no validity line at all.
+          if (!offer.validity) assert.equal(validity,null)
         }
       }
     }
   }
+  // #86 (Iris, live Komfort + HBO Max): a changed promotion note on the card must not detach the struck regular price
+  // from its JSON-LD offer, and must not be guessed onto it either; the promotion itself then names its reason.
+  const noted = await newPage(`${fixture}/o2-real/oneplay-hbo-max`)
+  await until(() => evaluate(noted, 'document.readyState === "complete"'), 'O2 fixture with a changed note')
+  await evaluate(noted, `document.querySelector('.d3-tariff__price-comparison__legal').textContent = 'na první měsíc, platí do 31. 1. 2027 pro nové zákazníky'`)
+  await evaluate(noted, code)
+  const komfort = (await settle(noted, `axoRealTariffs.run(${JSON.stringify(o2Address('oneplay-hbo-max'))})`)).offers
+    .filter(o => o.card === 'Komfort + HBO Max').map(o => [o.price, o.role, o.plan, o.compared].join(' | '))
+  assert.deepEqual(komfort, ['399 CZK | Běžná | Samostatně | shoda 399 Kč (částka)', '199 CZK | Akční | ? | neověřeno'], 'changed note: regular price kept, promotion not guessed')
   const protectedPage = await newPage(fixture + '/o2-real/oneplay')
   await until(() => evaluate(protectedPage,'document.readyState === "complete"'),'O2 protected counters')
   await evaluate(protectedPage,`document.querySelector('#tariff-a368929').insertAdjacentHTML('beforeend',
@@ -2915,7 +2926,7 @@ async function checkRealTariffs() {
       // #86: the conflicting offer is the regular O2 Spolu price; select it in both views.
       await evaluate(page,`[...document.querySelectorAll('[data-tariffs] [role=group] button')].filter(b=>b.textContent==='O2 Spolu').forEach(b=>b.click())`)
       assert.deepEqual(await evaluate(page,`[...document.querySelectorAll('[data-comparison]')].filter(p=>p.innerText.includes('Rozpor'))
-        .map(p=>[p.innerText,p.parentElement.querySelector('strong').innerText])`),Array(2).fill(['Rozpor v ceně · DOM 349 Kč','359 CZK']))
+        .map(p=>[p.innerText,p.parentElement.querySelector('strong').innerText])`),Array(2).fill(['Rozpor v ceně · na stránce 349 Kč','359 CZK']))
     }
     return result.offers.map(o => [o.product, o.price, o.role, o.plan, o.card, o.compared].join(' | '))
   }
