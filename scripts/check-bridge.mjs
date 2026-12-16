@@ -4351,6 +4351,12 @@ async function checkXray(app, panelView) {
   const recheck = () => evaluate(inspector, `document.querySelector('${module} header button').click()`)
   await until(async () => (await text()).includes('X-Ray fixture'), 'Preflight reuses the selected tab snapshot')
   assert(!await evaluate(inspector, `!!document.querySelector('${module} a[href*=xray]')`), 'no invented live binding')
+  // #94 P1/P2: the answer first, findings by severity; every finding links to its Inspector section.
+  assert(await evaluate(inspector, `['Chyba','Varování','Neověřeno'].includes(document.querySelector('${module} [data-verdict-summary]')?.dataset.verdictSummary)`))
+  assert(await evaluate(inspector, `document.querySelector('${module} [data-grouping=severity]') && !document.querySelector('${module} article > div > h2')`))
+  assert(await evaluate(inspector, `(cards => cards.length > 0 && cards.every(f => f.querySelector('a[href*="#/inspector?"][href*="detail="]')))([...document.querySelectorAll('${module} [data-grouping=severity] > section li[data-finding]')])`))
+  assert(await evaluate(inspector, `!!document.querySelector('${module} details[data-passed]')`), 'passed checks on demand')
+  await evaluate(inspector, `[...document.querySelectorAll('${module} [aria-label="Seskupení nálezů"] button')].find(b => b.textContent === 'Podle oblasti').click()`)
   assert.equal(await evaluate(inspector, `document.querySelectorAll('${module} article > div > h2').length`), 8)
   await evaluate(inspector, `[...document.querySelectorAll('${module} nav button')].find(b => b.textContent.startsWith('Obrázky')).click()`)
   assert.equal(await evaluate(inspector, 'document.activeElement.id'), 'profile-Images', 'summary moves keyboard focus to the card')
@@ -4389,10 +4395,14 @@ async function checkXray(app, panelView) {
   await recheck()
   await until(async () => (await text()).includes('Fresh Preflight title') && (await text()).includes('Syntaxe JSON-LD · Chyba'), 'explicit fresh DOM check')
   assert((await text()).includes('Robots · Chyba'), 'repeat uses Live Web indexing expectation')
+  // #94 P2: every area's Inspector link is in the area view.
+  const byArea = () => until(() => evaluate(inspector, `(b => (b?.click(), !!document.querySelector('${module} a[href*="detail=Headings"]')))([...document.querySelectorAll('${module} [aria-label="Seskupení nálezů"] button')].find(b => b.textContent === 'Podle oblasti'))`), 'Preflight by area')
+  await byArea()
   await evaluate(inspector, `document.querySelector('${module} a[href*="detail=Headings"]').click()`)
   await until(() => evaluate(inspector,`document.querySelector('[aria-label="Page Inspector"] article h2')?.textContent==='Nadpisy' && document.body.textContent.includes('Updated Preflight heading')`), 'finding opens matching Inspector detail')
   await evaluate(inspector, `document.querySelector('[aria-label="Page Inspector"] a[href*=preflight]').click()`)
   await until(async () => (await text()).includes('Fresh Preflight title'), 'Preflight reopened')
+  await byArea()
   await evaluate(inspector, `location.hash = document.querySelector('${module} a[href*="detail=Headings"]').hash.replace(/at=\\d+/, 'at=1')`)
   await until(() => evaluate(inspector, `document.body.innerText.includes('Původní snímek Preflightu') &&
     !document.body.innerText.includes('Updated Preflight heading')`), 'a stale deep link never silently substitutes another capture')

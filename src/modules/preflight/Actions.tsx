@@ -39,11 +39,12 @@ export function fromControl(control: Control): Item {
  * The main content is shown by default; global and hidden elements are one choice away. AXO never activates them.
  */
 export function Actions({ data, live }: { data: LinkData & Pick<PageMetadata,'controls'>; live?: LiveSource }) {
-  const [group, setGroup] = useState<keyof typeof groups>('all')
   const [everywhere, setEverywhere] = useState(false)
   const [query, setQuery] = useState('')
   const links = linkRows(data)
   const items = [...links.map(fromLink), ...(data.controls ?? []).map(fromControl)]
+  // #94 P5: problems first; the complete register of links and buttons is in Page Inspector.
+  const [group, setGroup] = useState<keyof typeof groups>(() => items.some(i => i.issues.length && !i.global && !i.hidden) ? 'problem' : 'all')
   const scoped = items.filter(i => everywhere || (!i.global && !i.hidden))
   const count = (g: keyof typeof groups) => scoped.filter(i => g === 'all' || (g === 'problem' ? i.issues.length > 0 : i.group === g)).length
   const q = query.trim().toLowerCase()

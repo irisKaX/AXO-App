@@ -10,11 +10,13 @@ export function Structured({ blocks, report }: { blocks: string[]; report: Schem
   const { counts, rows, missing } = report
   const types = [...counts.keys()]
   const untyped = rows.filter(r => !r.types.length)
+  // #94 P5: only types with a finding; every entity and its JSON-LD stays in Page Inspector.
   const groups = [...types.map(type => [type, rows.filter(r => r.types[0] === type)] as const), ['Bez @type', untyped] as const]
-    .filter(([,items]) => items.length)
+    .filter(([,items]) => items.some(r => missing.includes(r)))
   return <>
     <p>Čitelné bloky JSON-LD · {blocks.length - report.invalid}{report.invalid > 0 && ' · neplatné ' + report.invalid}</p>
-    {!rows.length ? <p>Snímek neobsahuje žádnou typovanou entitu JSON-LD.</p> : <ScrollList label="Entity JSON-LD podle typu">
+    {rows.length > 0 && <p>Typy · {types.map(t => t + ' ' + counts.get(t)).join(' · ')}</p>}
+    {!rows.length ? <p>Snímek neobsahuje žádnou typovanou entitu JSON-LD.</p> : !groups.length ? <p>Typované entity bez chybějících vlastností.</p> : <ScrollList label="Entity JSON-LD s nálezem">
       <ul className="divide-y divide-border">
         {groups.map(([type, items]) => {
           const incomplete = items.filter(r => missing.includes(r)).length

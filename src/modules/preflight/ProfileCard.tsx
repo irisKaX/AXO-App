@@ -1,4 +1,4 @@
-import { createContext, useContext, useState, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
 import { outcome, outcomes, type Finding, type InspectorSection, type Outcome } from './rules'
 
 export const sections = {
@@ -97,10 +97,43 @@ function List({ rows, label }: { rows: Finding[]; label: string }) {
   return rows.length > 6 ? <ScrollList label={label}>{list}</ScrollList> : list
 }
 
+const inspectorSection: Record<Section, string> = {
+  offers: 'Offers', Metadata: 'Metadata', Social: 'Social', 'Structured Data': 'Structured Data', Headings: 'Headings',
+  Images: 'Images', Links: 'Links', responsive: 'Display',
+}
+/** #94 P2: the order of the findings: what blocks publication first, then what still needs verification. */
+const priorities = ['Chyba', 'Varování', 'Neověřeno', 'Ruční ověření', 'Nespuštěno'] as const
+const passed = (f: Finding) => outcome(f) === 'V pořádku' || outcome(f) === 'Nepoužije se'
+
+/** #94 P1: one answer first. Ready only when nothing is left unverified or not run. */
+export function verdict(findings: Finding[]) {
+  const count = (o: Outcome) => findings.filter(f => outcome(f) === o).length
+  const errors = count('Chyba'), warnings = count('Varování')
+  const pending = count('Neověřeno') + count('Ruční ověření') + count('Nespuštěno')
+  const state = errors ? 'Chyba' : warnings ? 'Varování' : pending ? 'Neověřeno' : 'V pořádku'
+  const title = errors ? 'Před publikací opravte chyby' : warnings ? 'Bez chyb · varování k posouzení'
+    : pending ? 'Bez chyb v provedených kontrolách' : 'Připraveno k publikaci'
+  const parts = [errors && errors + ' ' + (errors === 1 ? 'chyba' : errors < 5 ? 'chyby' : 'chyb'),
+    warnings && warnings + ' ' + (warnings === 1 ? 'varování' : 'varování'), pending && pending + ' k ověření']
+    .filter(Boolean).join(' · ')
+  return { state, title, detail: parts || 'Všechny provedené kontroly prošly a žádná nezůstala neověřená.' }
+}
+
 export function ProfileGrid({ findings, children, tabId, source, at }: {
   findings: Finding[]; children: Record<Section, ReactNode>; tabId?: number; source: string; at: number
 }) {
+  const [grouping, setGrouping] = useState<'severity' | 'area'>('severity')
   const [filter, setFilter] = useState<'Vše' | Outcome>('Vše')
+  const [target, setTarget] = useState<Section>()
+  // A finding opens its section in the area view; focus moves there once it is rendered.
+  useEffect(() => {
+    if (grouping !== 'area' || !target) return
+    jump(target)
+    setTarget(undefined)
+  }, [grouping, target])
+  const link = (section: Section) => '#/inspector?' + new URLSearchParams({
+    ...(tabId === undefined ? {} : { tab: String(tabId) }), detail: inspectorSection[section], source, at: String(at),
+  })
   const cards = (Object.keys(sections) as Section[]).map(section => {
     const rows = findings.filter(f => (f.section ?? 'Metadata') === section)
     const selected = rows.filter(f => filter === 'Vše' || filter === outcome(f))
@@ -111,7 +144,38 @@ export function ProfileGrid({ findings, children, tabId, source, at }: {
     return { section, rows, problems: rows.filter(problem), selected, status }
   })
   const shown = cards.filter(c => filter === 'Vše' || c.selected.length)
+  const summary = verdict(findings)
+  const open = (section: Section) => { setFilter('Vše'); setGrouping('area'); setTarget(section) }
   return <Findings.Provider value={findings}>
+    <section aria-label="Výsledek kontroly" data-verdict-summary={summary.state} className="widget space-y-1">
+      <p className="flex items-center gap-2 text-lg font-semibold"><Dot status={summary.state} />{summary.title}</p>
+      <p className="text-sm">{summary.detail}</p>
+      {summary.state === 'Neověřeno' && <p className="text-xs text-muted-foreground">Připraveno AXO uvede, až žádná kontrola nezůstane neověřená, ruční nebo nespuštěná.</p>}
+    </section>
+    <div role="group" aria-label="Seskupení nálezů" className="flex flex-wrap items-center gap-2 text-sm">
+      <span>Seskupit</span>
+      {([['severity', 'Podle závažnosti'], ['area', 'Podle oblasti']] as const).map(([value, label]) =>
+        <button key={value} className="ui-button ui-button-sm" aria-pressed={grouping === value} onClick={() => setGrouping(value)}>{label}</button>)}
+    </div>
+    {grouping === 'severity' ? <div className="space-y-4" data-grouping="severity">
+      {priorities.map(o => {
+        const rows = findings.filter(f => outcome(f) === o)
+        if (!rows.length) return null
+        return <section key={o} aria-label={o + ' · ' + rows.length} className="space-y-2">
+          <h2 className="flex items-center gap-2 text-base font-semibold"><Dot status={o} />{o} · {rows.length}</h2>
+          <ul className="grid items-start gap-2 lg:grid-cols-2">{rows.map((f, i) => <FindingCard key={i} finding={f}
+            onOpen={() => open(f.section ?? 'Metadata')} href={link(f.section ?? 'Metadata')} />)}</ul>
+        </section>
+      })}
+      {!findings.some(f => !passed(f)) && <p>Žádný nález. Všechny provedené kontroly prošly.</p>}
+      {/* #94 P6: the responsive renders stay startable and visible in this view; their results are findings above. */}
+      <section id={id('responsive')} tabIndex={-1} aria-labelledby="profile-responsive-title" className="widget min-w-0 scroll-mt-6 space-y-3 focus-visible:outline-2">
+        <h2 className="text-lg font-semibold" id="profile-responsive-title">{sections.responsive}</h2>{children.responsive}</section>
+      <details className="widget" data-passed="">
+        <summary className="cursor-pointer font-medium">Úspěšné kontroly · {findings.filter(passed).length}</summary>
+        <List rows={findings.filter(passed)} label="Úspěšné kontroly" />
+      </details>
+    </div> : <>
     <nav aria-label="Souhrn kontrol" className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
         {(['Vše', ...outcomes] as const).map(s => {
@@ -138,11 +202,11 @@ export function ProfileGrid({ findings, children, tabId, source, at }: {
     </nav>
     <div className="grid items-start gap-4 lg:grid-cols-2">
       {shown.map(({ section, status, rows, selected }) => {
-        const detail: InspectorSection = section === 'offers' ? 'Structured Data' : section === 'responsive' ? 'Metadata' : section
         // Problems first, then the rest; each finding once (values carry their own Verdict).
         // Price and validity results are shown in the tariff cards themselves (subjects `offers:*`).
         const listed = (filter === 'Vše' ? rows.filter(f => !f.subject || !(placed.has(f.subject) || f.subject.startsWith('offers:'))) : selected)
           .sort((a,b) => rank.indexOf(outcome(a)) - rank.indexOf(outcome(b)))
+        const open = listed.filter(f => !passed(f)), ok = listed.filter(passed)
         return <article key={section} id={id(section)} tabIndex={-1} aria-labelledby={id(section) + '-title'}
           className={'widget min-w-0 scroll-mt-6 space-y-3 rounded-lg focus-visible:outline-2 ' + (section === 'offers' || section === 'responsive' ? 'lg:col-span-2' : '')}>
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -153,13 +217,35 @@ export function ProfileGrid({ findings, children, tabId, source, at }: {
           {children[section]}
           {filter === 'Vše' && listed.length > 0 && <section aria-label={'Kontroly · ' + sections[section]} className="space-y-1">
             <h3 className="font-medium">Kontroly · {listed.length}</h3>
-            <List rows={listed} label={'Kontroly · ' + sections[section]} />
+            {open.length > 0 && <List rows={open} label={'Kontroly · ' + sections[section]} />}
+            {/* #94 P4: passed checks on demand. */}
+            {ok.length > 0 && <details><summary className="cursor-pointer text-sm">Úspěšné kontroly · {ok.length}</summary>
+              <List rows={ok} label={'Úspěšné kontroly · ' + sections[section]} /></details>}
           </section>}
-          {section !== 'responsive' && <a className="inline-block underline underline-offset-2" href={'#/inspector?' + new URLSearchParams({
-            ...(tabId === undefined ? {} : { tab: String(tabId) }), detail, source, at: String(at),
-          })}>Page Inspector · {section === 'Images' ? 'Galerie' : detail}</a>}
+          <a className="inline-block underline underline-offset-2" href={link(section)}>Detail v Inspectoru · {sectionLabel[section]}</a>
         </article>
       })}
     </div>
+    </>}
   </Findings.Provider>
+}
+
+const sectionLabel: Record<Section, string> = {
+  offers: 'Ceny a nabídky', Metadata: 'Metadata', Social: 'Social (OG)', 'Structured Data': 'Strukturovaná data', Headings: 'Nadpisy',
+  Images: 'Obrázky', Links: 'Odkazy a CTA', responsive: 'Zobrazení',
+}
+
+/** #94 P3: one finding: why it matters, what to do, its evidence, and where to see it. */
+function FindingCard({ finding, href, onOpen }: { finding: Finding; href: string; onOpen: () => void }) {
+  const section = finding.section ?? 'Metadata'
+  return <li className="widget min-w-0 space-y-1 text-sm" data-finding={finding.title}>
+    <p className="flex items-center gap-2 font-medium"><Dot status={finding.status} /><span>{finding.title} · {outcome(finding)}</span></p>
+    <p className="text-xs text-muted-foreground">{sections[section]}</p>
+    {finding.evidence && <p className="[overflow-wrap:anywhere]"><span className="text-muted-foreground">Doklad · </span>{finding.evidence}</p>}
+    <p className="text-muted-foreground">{finding.reason} {finding.advice}</p>
+    <p className="flex flex-wrap gap-x-3 text-xs">
+      <button className="underline" onClick={onOpen}>Zobrazit v sekci</button>
+      <a className="underline" href={href}>Detail v Inspectoru · {sectionLabel[section]}</a>
+    </p>
+  </li>
 }

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { liveQuery } from 'dexie'
 import { AccessNotice } from '../../components/AccessNotice'
+import { PageContext } from '../../components/PageContext'
 import type { PageCaptureProps } from '../../components/PageCapture'
 import { covers, missingOrigins } from '../../core/bridge/siteAccess'
 import { captureOccurrences, readPage, type PageEvidence } from '../../core/collector/collector'
@@ -107,21 +108,23 @@ function Report({ port, page, url, hasQuery, tabId, analyze, controls, profile, 
   const locate = (locator?: string) => !stale && nativeApp && tabId !== undefined && live && locator
     ? { tabId, url: live.data.url, locator } : undefined
   return <section aria-label="Preflight" className="min-w-0 space-y-4 text-sm [overflow-wrap:anywhere]">
-    <header className="flex flex-wrap items-center justify-between gap-3"><h1 className="text-xl font-semibold">Preflight</h1>
-      <button className="ui-button ui-button-primary" disabled={!allowed || page.reading || responsive.busy}
-        onClick={() => { setSource('snapshot'); analyze() }}>{page.reading ? 'Probíhá kontrola…' : data ? 'Zkontrolovat znovu' : 'Spustit kontrolu'}</button></header>
-    {/* #86: the page address only; the internal tab ID is not shown. */}
-    {address ? <p>{address}{hasQuery && ' · varianta URL'}</p> : <p>Vyberte webovou kartu nebo adresu v horní URL liště.</p>}
-    {page.connection.label !== 'Connected' || !page.access.managed ? <p role="status">Vyžaduje AXO Data Bridge s přístupem na vyžádání · {page.connection.label}</p>
-      : <AccessNotice access={page.access} origins={requiredOrigins}>Pro kontrolu povolte přístup k webu</AccessNotice>}
-    {failure && <p role="alert">{failure.error}</p>}
-    <div className="widget flex flex-wrap items-center gap-3">
-      {controls}
-      {allowed && <label className="min-w-0">Zdroj <select className="ui-field max-w-full" value={source} disabled={responsive.busy} onChange={e => setSource(e.target.value)}>
-        <option value="snapshot">Živá stránka · aktuální snímek DOM</option>
-        {source !== 'snapshot' && !saved && <option value={source}>Evidence nedostupná</option>}
-        {records.map(r => <option key={r.method} value={r.method}>{r.method === 'served-html' ? 'Uložené HTML ze serveru' : 'Uložený snímek DOM'}</option>)}</select></label>}
-    </div>
+    {/* #94 I1: the same context bar as Page Inspector: page, action, evaluation settings and source. */}
+    <PageContext module="Preflight" title={allowed ? data?.title : undefined} address={address && address + (hasQuery ? ' · varianta URL' : '')}
+      action={<button className="ui-button ui-button-primary" disabled={!allowed || page.reading || responsive.busy}
+        onClick={() => { setSource('snapshot'); analyze() }}>{page.reading ? 'Probíhá kontrola…' : data ? 'Zkontrolovat znovu' : 'Spustit kontrolu'}</button>}
+      links={<a className="underline" href={'#/inspector' + (tabId === undefined ? '' : '?tab=' + tabId)}>Page Inspector</a>}
+      settings={<>
+        {controls}
+        {allowed && <label className="min-w-0">Zdroj <select className="ui-field max-w-full" value={source} disabled={responsive.busy} onChange={e => setSource(e.target.value)}>
+          <option value="snapshot">Živá stránka · aktuální snímek DOM</option>
+          {source !== 'snapshot' && !saved && <option value={source}>Evidence nedostupná</option>}
+          {records.map(r => <option key={r.method} value={r.method}>{r.method === 'served-html' ? 'Uložené HTML ze serveru' : 'Uložený snímek DOM'}</option>)}</select></label>}
+      </>}
+      notice={<>
+        {page.connection.label !== 'Connected' || !page.access.managed ? <p role="status">Vyžaduje AXO Data Bridge s přístupem na vyžádání · {page.connection.label}</p>
+          : <AccessNotice access={page.access} origins={requiredOrigins}>Pro kontrolu povolte přístup k webu</AccessNotice>}
+        {failure && <p role="alert">{failure.error}</p>}
+      </>} />
     {allowed && <>
       {storageError && <p role="alert">Uloženou evidenci nelze načíst.</p>}
       {page.reading ? <p role="status">Načítání snímku…</p> : (!data || at === undefined)
