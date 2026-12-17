@@ -96,6 +96,14 @@ const server = createServer((request, response) => {
     }</style>`)
     return
   }
+  // #94 I11: an image whose response comes only after `ms` (a slow CDN or a stalled request).
+  if (page === '/slow-red.svg') {
+    setTimeout(() => {
+      response.writeHead(200, { 'Content-Type': 'image/svg+xml', 'Cache-Control': 'no-store' })
+      response.end('<svg xmlns="http://www.w3.org/2000/svg" width="280" height="95"><rect width="280" height="95" fill="#ff0000"/></svg>')
+    }, Number(address.searchParams.get('ms')) || 0).unref()
+    return
+  }
   if (page === '/screenshot-fixture') {
     response.writeHead(200, { 'Content-Type': 'text/html' })
     response.end(`<!doctype html><title>Screenshot fixture</title><style>
@@ -1833,6 +1841,8 @@ async function checkScreenshots() {
   await restored()
   await evaluate(subject, 'document.body.style.height=""; scrollTo(0, 0)')
   await checkResponsiveDynamic(app, subject)
+  await evaluate(subject, 'scrollTo(0, 40)')
+  await checkResponsiveStalls(app, subject, restored)
   await evaluate(app, 'window.renderPort.disconnect()')
   console.log('Verified complete scrollable Preflight renders, bottom pixels, cancellation, size limit and tab restoration.')
 
@@ -1899,7 +1909,7 @@ async function checkScreenshots() {
  * compared with the page's own layout from the banner to the footer.
  */
 async function checkResponsiveDynamic(app, subject) {
-  const grows = 3, fades = 8, sticks = 11
+  const grows = 3, fades = 8, sticks = 11, slow = 13
   const color = (i) => [30 + 9 * i, 200 - 7 * i, (i % 2) * 120 + 40]
   await evaluate(subject, `(() => {
     window.axoSaved = [document.body.innerHTML, document.body.getAttribute('style')]
@@ -1920,6 +1930,15 @@ async function checkResponsiveDynamic(app, subject) {
       fade.style.transition = entry.isIntersecting ? 'opacity 1.2s linear' : 'none'
       fade.style.opacity = entry.isIntersecting ? '1' : '0.08'
     }).observe(fade)
+    // At 768 px: an image of fixed size inserted when its block first comes into view, answered only after 6 s.
+    const late = document.querySelector('[data-block="${slow}"]')
+    late.style.position = 'relative'
+    new IntersectionObserver(([entry], observer) => {
+      if (!entry.isIntersecting || innerWidth !== 768) return
+      observer.disconnect()
+      late.insertAdjacentHTML('beforeend', '<img width="280" height="95" style="position:absolute;left:0;top:0" src="/slow-red.svg?ms=6000&r=' + Math.random() + '">')
+    }).observe(late)
+    addEventListener('resize', () => { if (innerWidth !== 768) late.querySelector('img')?.remove() }, { signal: listeners.signal })
     // At 390 px: the second pass below 700 px makes one block 160 px taller, 60 ms later (late content).
     const grow = document.querySelector('[data-block="${grows}"]')
     let crossings = 0, below = true
@@ -1935,7 +1954,8 @@ async function checkResponsiveDynamic(app, subject) {
     let top = 96
     for (let i = 0; i < 16; i++) {
       const height = i === grows && width === 390 ? 260 : 100
-      parts.push(['block ' + i, top, top + height, color(i)])
+      if (i === slow && width === 768) parts.push(['slow image', top, top + 95, [255, 0, 0]])
+      else parts.push(['block ' + i, top, top + height, color(i)])
       top += height
     }
     parts.push(['footer', top, top + 41, [0, 170, 0]])
@@ -1958,7 +1978,47 @@ async function checkResponsiveDynamic(app, subject) {
     document.body.setAttribute('style', window.axoSaved[1] ?? '')
     if (window.axoSaved[1] === null) document.body.removeAttribute('style')
     scrollTo(0, 0)`)
-  console.log('Verified responsive renders of a page still rendering at 1440, 768 and 390 px: sticky banner once, finished reveal, one new measurement after late growth, banner to footer as laid out.')
+  console.log('Verified responsive renders of a page still rendering at 1440, 768 and 390 px: sticky banner once, finished reveal, an image answered after 6 s, one new measurement after late growth, banner to footer as laid out.')
+}
+
+/**
+ * #94 I11 review: a visible image that never finishes fails its width with the reason (the other width stays), and a
+ * stop during the walk down the page halts the scrolling at once and returns the tab, confirmed before "zastaveno".
+ */
+async function checkResponsiveStalls(app, subject, restored) {
+  await evaluate(subject, `window.axoStall = new AbortController()
+    window.axoStallImage = (fixed) => { document.querySelector('[data-axo-stall]')?.remove()
+      document.body.insertAdjacentHTML('beforeend', '<img data-axo-stall width="280" height="95" style="position:' + fixed +
+        ';left:0;top:0;z-index:5" src="/slow-red.svg?ms=12000&r=' + Math.random() + '">') }
+    addEventListener('resize', () => innerWidth === 390 ? axoStallImage('absolute') : document.querySelector('[data-axo-stall]')?.remove(),
+      { signal: axoStall.signal })`)
+  const stalled = await settle(app, `new Promise(resolve => {
+    const port = window.renderPort, seen = []
+    const listener = m => {
+      if (m.id !== 95) return
+      if (m.type === 'AXO_RESPONSIVE_SKIP') seen.push(['skip', m.requested, m.error])
+      if (m.type === 'AXO_RESPONSIVE_FRAME') seen.push(['frame', m.requested])
+      if (/^AXO_RESPONSIVE_(DONE|ERROR)$/.test(m.type)) { port.onMessage.removeListener(listener); resolve([m.type, seen]) }
+    }
+    port.onMessage.addListener(listener)
+    port.postMessage({ type:'AXO_RESPONSIVE', id:95, widths:[390, 768] })
+  })`)
+  assert.equal(stalled[0], 'AXO_RESPONSIVE_DONE', 'a stalled width does not stop the run')
+  assert.deepEqual(stalled[1].map(([kind, width]) => [kind, width]), [['skip', 390], ['frame', 768]], 'stalled 390 px fails, 768 px is kept')
+  assert.match(stalled[1][0][2], /^Obsah se v této šířce neustálil do 7,5 s.*část 1 \/ \d+.*požadováno 390 px/, 'the reason of the stalled width')
+  await evaluate(subject, 'axoStall.abort(); document.querySelector("[data-axo-stall]")?.remove()')
+  await restored()
+
+  // A stop during the walk of a long page whose visible fixed image never loads (each step waits its whole budget).
+  await evaluate(subject, 'document.body.style.height = "15000px"; axoStallImage("fixed")')
+  const stop = await settle(app, 'scrollCheck.stop(window.renderPort, 1500)')
+  const right = await evaluate(subject, '[scrollX, scrollY]')
+  await new Promise(resolve => setTimeout(resolve, 3000))
+  assert.deepEqual([stop.name, await evaluate(subject, '[scrollX, scrollY]')], ['AbortError', right], 'no scrolling after the stop')
+  assert(stop.elapsed < 6000, 'the stop returned the tab in ' + stop.elapsed + ' ms')
+  await evaluate(subject, 'document.querySelector("[data-axo-stall]").remove(); document.body.style.height = ""')
+  await restored()
+  console.log('Verified a width whose visible image never loads fails with the reason while the next width is kept, and a stop during the walk halts scrolling and returns the tab in ' + stop.elapsed + ' ms.')
 }
 
 /**

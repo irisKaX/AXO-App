@@ -4,11 +4,12 @@
  * Runs in the selected tab's isolated world. The expected address protects
  * against navigation between a tabs API check and script execution.
  * @param {string} expectedUrl
- * @param {{kind: 'inspect' | 'scroll' | 'restore' | 'select' | 'cancel' | 'prompt' | 'scan' | 'check' | 'prepass', watch?: boolean, countdown?: boolean, includeSticky?: boolean, message?: string, selector?: string, mode?: string, x?: number, y?: number, hideFixed?: boolean, fallback?: {x:number,y:number}, restoreDocument?:boolean, settle?: number, stuck?: boolean}} command
+ * @param {{kind: 'inspect' | 'scroll' | 'restore' | 'select' | 'cancel' | 'prompt' | 'scan' | 'check', watch?: boolean, countdown?: boolean, includeSticky?: boolean, message?: string, selector?: string, mode?: string, x?: number, y?: number, hideFixed?: boolean, fallback?: {x:number,y:number}, restoreDocument?:boolean, settle?: number, stuck?: boolean}} command
  * #94 I11 (responsive renders): `settle` waits up to that many ms for a stable render of the viewport (position,
  * document size, visible images, fonts and short animations); `stuck` shows sticky elements that are actually stuck
- * at their own place in the flow instead, so they neither repeat over content nor disappear before they are captured;
- * `prepass` walks the document once (bounded) so lazy content loads, then returns to the top and settles.
+ * at their own place in the flow instead, so they neither repeat over content nor disappear before they are captured.
+ * The result's `settled` says whether that render settled in time; the worker never accepts a part that did not.
+ * Each command is short (at most `settle` ms), so a stop in AXO takes effect between commands.
  */
 export async function screenshotPage(expectedUrl, command) {
   const root = document.documentElement
@@ -197,7 +198,8 @@ export async function screenshotPage(expectedUrl, command) {
     state.axoPick = remove
     return null
   }
-  if (command.kind === 'restore' || command.kind === 'scroll' || command.kind === 'prepass') {
+  let settled = true
+  if (command.kind === 'restore' || command.kind === 'scroll') {
     const show = () => {
       showStuck()
       if (!state.axoHidden) return
@@ -220,7 +222,7 @@ export async function screenshotPage(expectedUrl, command) {
         show()
         window.scrollTo({ left: fallback.x, top: fallback.y, behavior: 'instant' })
         delete state.axoRestore
-      }, command.kind === 'prepass' ? 30000 : 8000)
+      }, 8000)
     }
     if (command.hideFixed && !state.axoHidden) {
       state.axoHidden = new Map()
@@ -233,27 +235,12 @@ export async function screenshotPage(expectedUrl, command) {
         }
       }
     }
-    if (command.kind === 'prepass') {
-      // Lazy content loads as it comes into view: walk down once (bounded), then measure from the top.
-      showStuck()
-      const end = performance.now() + 15000
-      for (let step = 0, y = 0; step < 40 && performance.now() < end; step++) {
-        window.scrollTo({ left: 0, top: y, behavior: 'instant' })
-        await settle(Math.min(800, end - performance.now()))
-        if (location.href !== expectedUrl) return null
-        if (scrollY + innerHeight >= root.scrollHeight - 1 || scrollY < y - 1) break
-        y = scrollY + innerHeight
-      }
-      window.scrollTo({ left: 0, top: 0, behavior: 'instant' })
-      await settle(command.settle ?? 2500)
-    } else {
-      if (command.stuck) showStuck()
-      window.scrollTo({ left: command.x, top: command.y, behavior: 'instant' })
-      if (command.settle) await settle(command.settle)
-      if (command.stuck) {
-        hideStuck()
-        await frames()
-      }
+    if (command.stuck) showStuck()
+    window.scrollTo({ left: command.x, top: command.y, behavior: 'instant' })
+    if (command.settle) settled = await settle(command.settle)
+    if (command.stuck) {
+      hideStuck()
+      await frames()
     }
     if (location.href !== expectedUrl && !(command.kind === 'restore' && command.restoreDocument)) return null
   }
@@ -367,6 +354,6 @@ export async function screenshotPage(expectedUrl, command) {
     width: root.clientWidth, height: root.clientHeight,
     pageWidth: Math.max(root.scrollWidth, root.clientWidth),
     pageHeight: Math.max(root.scrollHeight, root.clientHeight),
-    rect,
+    rect, settled,
   }
 }

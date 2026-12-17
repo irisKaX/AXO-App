@@ -231,7 +231,17 @@ async function render(tabId, documentId, widths, controller, workspace, send, st
       const tooLong = { requested, viewport: first.innerWidth, zoom, before: size(first), retried,
         phase: 'Stránka je v této šířce příliš dlouhá pro úplný náhled (limit 120 částí a 32 milionů CSS px)' }
       try { screenshotTiles(first, first.pageWidth, first.pageHeight, 0, 0, 120) } catch { throw new WidthError(evidence(tooLong)) }
-      const view = await page({ kind: 'prepass', fallback: original, settle: 2500 })
+      // Lazy content loads as it comes into view: walk down once (bounded) in short steps, each a separate command,
+      // so a stop in AXO halts the walk at the next step; then measure a settled render from the top.
+      const walkEnd = Date.now() + 15000
+      for (let step = 0, y = 0; step < 40 && Date.now() < walkEnd; step++) {
+        await verify(/** @type {number} */ (popup))
+        const at = await page({ kind:'scroll', x:0, y, settle: Math.max(50, Math.min(800, walkEnd - Date.now())), fallback: original })
+        if (at.y + at.innerHeight >= at.pageHeight - 1 || at.y < y - 1) break
+        y = at.y + at.innerHeight
+      }
+      await verify(/** @type {number} */ (popup))
+      const view = await page({ kind:'scroll', x:0, y:0, settle: 2500, fallback: original })
       await verify(/** @type {number} */ (popup))
       const { pageWidth, pageHeight, innerWidth, innerHeight, scale } = view
       const base = { requested, viewport: innerWidth, zoom, before: size(view), retried }
@@ -251,7 +261,17 @@ async function render(tabId, documentId, widths, controller, workspace, send, st
         status(innerWidth + ' px · ' + part)
         await verify(/** @type {number} */ (popup))
         // Fixed elements show in the first part only; sticky ones are hidden only where they are stuck (#94 I11).
-        await page({ kind:'scroll', x, y, hideFixed: index > 0, stuck: true, settle: 2500, fallback: original })
+        // #94 I11 review: a part is captured only from a settled render (visible images loaded, short animations
+        // finished). The settle is tried three times (7.5 s at most); then this width fails with the reason.
+        let ready = false
+        for (let attempt = 0; attempt < 3 && !ready; attempt++) {
+          if (attempt) await verify(/** @type {number} */ (popup))
+          ready = (await page({ kind:'scroll', x, y, hideFixed: index > 0, stuck: true, settle: 2500, fallback: original })).settled
+        }
+        if (!ready) {
+          throw new WidthError(evidence({ ...base, phase: 'Obsah se v této šířce neustálil do 7,5 s: viditelný obrázek, písmo nebo ' +
+            'animace se nedokončily (' + part + ')' }))
+        }
         await captureState.pace()
         await verify(/** @type {number} */ (popup))
         const current = await page()

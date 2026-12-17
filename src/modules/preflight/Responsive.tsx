@@ -58,9 +58,12 @@ export function useResponsive(port?: BridgePort, capture?: string): State {
     }, error => {
       // A stop by the user is not a failure: the widths not captured stay not started.
       const stopped = controller.signal.aborted
+      // #94 I11 review: a return of the tab that was not confirmed after the stop is said, never covered by "zastaveno".
+      const warning = stopped && !(error instanceof DOMException && error.name === 'AbortError') && error instanceof Error ? ' ' + error.message : ''
       if (active()) setResult({ capture, frames:[...done], failures, busy:false, at:done.at(-1)?.capturedAt,
         ...(stopped ? {} : { failed:defaultWidths[done.length + failures.length] }),
-        message:stopped ? 'Snímání zastaveno' + (done.length ? ', dokončené šířky zůstávají.' : '.') : error instanceof Error ? error.message : 'Snímání se nezdařilo.' })
+        message:stopped ? 'Snímání zastaveno' + (done.length ? ', dokončené šířky zůstávají.' : '.') + warning :
+          error instanceof Error ? error.message : 'Snímání se nezdařilo.' })
     }).finally(() => { if (active()) operation.current = null })
   }
   return { ...state, start, cancel:() => operation.current?.abort() }

@@ -65,3 +65,20 @@ export async function bands(port: chrome.runtime.Port) {
   }
   return { frames: result, restarts: statuses.filter(message => message.includes('snímám znovu')) }
 }
+
+/** #94 I11 review: stops the run `after` ms into the first width, through the same bridge and abort as Preflight. */
+export async function stop(port: chrome.runtime.Port, after: number) {
+  const controller = new AbortController()
+  let stoppedAt = 0
+  try {
+    await renderWidths(port, [1440], controller.signal, message => {
+      if (!stoppedAt && message.startsWith('Příprava šířky')) {
+        stoppedAt = -1
+        setTimeout(() => { stoppedAt = performance.now(); controller.abort() }, after)
+      }
+    })
+    return { name: 'completed', message: '', elapsed: 0 }
+  } catch (error) {
+    return { name: (error as Error).name, message: (error as Error).message, elapsed: Math.round(performance.now() - stoppedAt) }
+  }
+}
