@@ -48,10 +48,13 @@ export async function checkQr({ appUrl, profile, newPage, evaluate, call, until,
     const pixels = new Uint8ClampedArray(Buffer.from(data, 'base64'))
     assert.equal(jsQR(pixels, width, height)?.data, expected)
     if (expectBlueLogo) {
-      const center = Math.floor(height / 2) * width + Math.floor(width / 2)
-      const row = pixels.subarray((center - 30) * 4, (center + 30) * 4)
-      assert(row.some((value, index) => index % 4 === 2 && value > 200 && row[index - 1] < 130 && row[index - 2] < 70),
-        'O2 blue pixels rendered in the center while the QR modules are dark gray')
+      // Some QR versions require an alignment pattern in the exact center.
+      const blue = pixels.filter((value, i) => {
+        const x = (i >> 2) % width, y = Math.floor((i >> 2) / width)
+        return i % 4 === 2 && value > 200 && pixels[i - 1] < 130 && pixels[i - 2] < 70 &&
+          Math.abs(x - width / 2) < width / 8 && Math.abs(y - height / 2) < height / 4
+      })
+      assert(blue.length > 50, 'blue O₂ paths are visible against dark gray QR modules')
     }
     return alpha
   }
@@ -70,6 +73,26 @@ export async function checkQr({ appUrl, profile, newPage, evaluate, call, until,
   }
   assert.equal(await evaluate(app, `${button('Použít URL z lišty')}.disabled`), true)
 
+  assert.equal(await source(), undefined)
+  assert.equal(await evaluate(app, `${button('Stáhnout PNG')}.disabled`), true)
+  assert.equal(await evaluate(app, `!!document.querySelector('[aria-label="QR generátor"] input[type=file]')`), false)
+  const layout = async () => assert(await evaluate(app, `(() => {
+    const qr = document.querySelector('[aria-label="QR generátor"]')
+    const [left, right] = [...qr.querySelectorAll('.widget')].map(card => card.getBoundingClientRect())
+    const title = qr.querySelector('h2')
+    const gutter = parseFloat(getComputedStyle(document.querySelector('main')).paddingLeft)
+    const dock = document.querySelector('nav.dock').getBoundingClientRect()
+    return title.textContent === 'QR generátor' && title.getBoundingClientRect().left === left.left &&
+      Math.abs(left.left - gutter) < 1 && Math.abs(document.documentElement.clientWidth - right.right - gutter) < 1 &&
+      left.top === right.top && left.bottom === right.bottom && right.bottom <= dock.top
+  })()`), 'QR title and equal panels follow AXO gutters and stay above the dock')
+  for (const [width, height] of [[1865, 1000], [1366, 768]]) {
+    await call('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false }, app)
+    await layout()
+  }
+  await evaluate(app, `document.querySelector('[aria-label="Další styl"]').click()`)
+  assert.equal(await evaluate(app, `${button('Jemně zaoblený')}.getAttribute('aria-pressed')`), 'true')
+  await click('Obnovit')
   const fixtures = [
     { type: 'URL', field: 'URL', value: 'example.com/qr?ok=1', expected: 'https://example.com/qr?ok=1' },
     { type: 'Text', field: 'Text', value: 'Příliš žluťoučký kůň\n🦊', expected: 'Příliš žluťoučký kůň\n🦊' },
@@ -79,11 +102,15 @@ export async function checkQr({ appUrl, profile, newPage, evaluate, call, until,
     { type: 'E-mail', field: 'E-mailová adresa', value: 'axo+qr@example.com', subject: 'QR & test', message: 'Příloha?',
       expected: 'mailto:axo%2Bqr@example.com?subject=QR%20%26%20test&body=P%C5%99%C3%ADloha%3F' },
   ]
-  const styles = ['Klasický', 'Zaoblený', 'Tečkovaný', 'Elegantní', 'O2 Brand']
+  const styles = ['Klasický černý', 'Jemně zaoblený', 'Kruhové body', 'Tekutý propojený',
+    'Geometrický', 'Minimální pixel', 'Organický', 'O₂ Signature']
   for (const fixture of fixtures) {
     await click(fixture.type)
     assert.equal(await selectedTab(), fixture.type)
+    assert.equal(await evaluate(app, `${field(fixture.field)}.value`), '')
+    assert(await evaluate(app, `${field(fixture.field)}.placeholder`))
     await setField(fixture.field, fixture.value)
+    await layout()
     if (fixture.subject) await setField('Předmět', fixture.subject)
     if (fixture.message) await setField('Zpráva', fixture.message)
     const sources = new Set()
@@ -91,7 +118,13 @@ export async function checkQr({ appUrl, profile, newPage, evaluate, call, until,
       await click(style)
       assert.equal(await evaluate(app, `${button(style)}.getAttribute('aria-pressed')`), 'true')
       const svg = decodeURIComponent((await source()).split(',')[1])
-      if (style === 'O2 Brand') assert(svg.includes('href="data:image/svg+xml;base64,'))
+      if (style === 'O₂ Signature') {
+        assert(svg.includes('clip0_73_1730') && svg.includes('viewBox="0 0 200 197"'))
+        await click('Bílé na modré')
+        assert(decodeURIComponent(await source()).includes('clip0_73_1752'))
+        await decode(fixture.expected)
+        await click('Modré na bílé')
+      }
       sources.add(svg)
       await decode(fixture.expected)
     }
@@ -116,11 +149,12 @@ export async function checkQr({ appUrl, profile, newPage, evaluate, call, until,
   const expected = 'https://example.org/from-header'
   await decode(expected)
 
-  await click('Klasický')
+  await click('Klasický černý')
   await setField('Barva kódu', '#eeeeee')
   assert((await evaluate(app, 'document.querySelector("main").textContent')).includes('Nízký kontrast'))
   await setField('Barva kódu', '#13273a')
   await setField('Barva pozadí', '#fafafa')
+  await evaluate(app, `document.querySelector('[aria-controls="qr-advanced"]').click()`)
   await setField('Okraj (moduly)', '0')
   assert((await evaluate(app, 'document.querySelector("main").textContent')).includes('zvětšen na 4 moduly'))
   const minimum = await source()
@@ -130,54 +164,57 @@ export async function checkQr({ appUrl, profile, newPage, evaluate, call, until,
   assert.equal(await source(), minimum)
   await evaluate(app, `${field('Průhledné pozadí')}.click()`)
   await setField('Šířka', '640')
+  assert.equal(await evaluate(app, `${field('Výška')}.value`), '640')
+  await evaluate(app, `document.querySelector('[aria-label="Propojit rozměry 1 : 1"]').click()`)
   await setField('Výška', '480')
-  await setField('Název souboru', 'qr-ověření')
-  await evaluate(app, `(() => {
-    const field = ${field('Vlastní logo')}
-    const files = new DataTransfer()
-    const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><circle cx="16" cy="16" r="15" fill="red"/></svg>'
-    files.items.add(new File([svg], 'logo.svg', { type: 'image/svg+xml' }))
-    field.files = files.files
-    field.dispatchEvent(new Event('change', { bubbles: true }))
-  })()`)
-  await until(async () => decodeURIComponent((await source()).split(',')[1]).includes('href="data:image/png;base64,'), 'custom logo rendered')
-  await setField('Velikost loga', '32')
-  assert((await evaluate(app, 'document.querySelector("main").textContent')).includes('omezena na 20 %'))
   assert.equal(await decode(expected, undefined, [640, 480]), 0)
 
   const downloads = join(profile, 'qr-downloads')
   await mkdir(downloads)
   await call('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: downloads })
-  for (const [format, mime] of [['png', 'image/png'], ['svg', 'image/svg+xml'], ['webp', 'image/webp']]) {
-    await click(`Stáhnout ${format.toUpperCase()}`)
-    let file
-    await until(async () => {
-      file = await readFile(join(downloads, `qr-ověření.${format}`)).catch(() => undefined)
-      return file?.length > 0
-    }, `QR ${format} downloaded`)
-    if (format === 'svg') assert.equal(file.toString(), decodeURIComponent((await source()).split(',')[1]))
-    if (format === 'png') assert.equal(file.subarray(1, 4).toString(), 'PNG')
-    if (format === 'webp') assert.equal(file.subarray(8, 12).toString(), 'WEBP')
-    assert.equal(await decode(expected, JSON.stringify(`data:${mime};base64,${file.toString('base64')}`), [640, 480]), 0)
-    console.log(`Verified downloaded qr-ověření.${format}, ${file.length} bytes, decoded 640 × 480.`)
+  for (const [index, style] of [...styles, 'Bílé na modré'].entries()) {
+    await click(style)
+    const name = 'qr-ověření-' + index
+    await setField('Název souboru', name)
+    const svg = decodeURIComponent((await source()).split(',')[1])
+    if (index >= 7) {
+      assert(svg.includes(index === 7 ? 'fill="#FFFFFF"/><g transform' : 'fill="#0050FF"/><g transform'))
+      assert(svg.includes(index === 7 ? 'clip0_73_1730' : 'clip0_73_1752'))
+    }
+    for (const [format, label] of [['png', 'PNG'], ['svg', 'SVG'], ['webp', 'WebP']]) {
+      await click(label)
+      assert.equal(await evaluate(app, `${field('Název souboru')}.closest('label').querySelector('span.font-mono').textContent`), '.' + format)
+      await click('Stáhnout ' + label)
+      let file
+      await until(async () => {
+        file = await readFile(join(downloads, name + '.' + format)).catch(() => undefined)
+        return file?.length > 0
+      }, 'QR ' + label + ' downloaded')
+      if (format === 'svg') assert.equal(file.toString(), svg)
+      if (format === 'png') assert.equal(file.subarray(1, 4).toString(), 'PNG')
+      if (format === 'webp') assert.equal(file.subarray(8, 12).toString(), 'WEBP')
+      const mime = format === 'svg' ? 'image/svg+xml' : 'image/' + format
+      assert.equal(await decode(expected, JSON.stringify(`data:${mime};base64,${file.toString('base64')}`), [640, 480]), 0)
+    }
   }
 
   await call('Page.bringToFront', {}, app)
   await call('Browser.grantPermissions', { origin: await evaluate(app, 'location.origin'), permissions: ['clipboardReadWrite', 'clipboardSanitizedWrite'] })
-  await evaluate(app, `${button('Kopírovat obrázek')}.scrollIntoView()`)
-  await trustedClick(app, button('Kopírovat obrázek'))
+  await evaluate(app, `${button('Kopírovat')}.scrollIntoView()`)
+  await trustedClick(app, button('Kopírovat'))
   await until(() => evaluate(app, `document.querySelector('[aria-label="QR generátor"] [role=status]')?.textContent.includes("zkopírován")`),
     'real QR clipboard write')
   const clipboard = `URL.createObjectURL(await (await navigator.clipboard.read())[0].getType('image/png'))`
   assert.equal(await decode(expected, clipboard, [640, 480]), 0)
 
   assert.equal(await evaluate(app, `Boolean(${button('Otevřít v konvertoru')})`), false)
-  await click('Otevřít v editoru')
-  await until(() => evaluate(app, 'document.querySelector("[role=tabpanel]:not([hidden])")?.textContent.includes("qr-ověření.png · 640 × 480 px")'), 'QR delivered to editor')
+  await click('AXO Editor')
+  await until(() => evaluate(app, 'document.querySelector("[role=tabpanel]:not([hidden])")?.textContent.includes("qr-ověření-8.png · 640 × 480 px")'), 'QR delivered to editor')
+  assert.equal(await decode(expected, `document.querySelector('canvas[aria-label="Náhled upravovaného obrázku"]').toDataURL()`, [640, 480]), 0)
   await openTool(app, 'QR')
-  await click('Obnovit výchozí nastavení')
+  await click('Obnovit')
   assert.equal(await evaluate(app, `${field('Šířka')}.value`), '1024')
-  assert.equal(await evaluate(app, `${button('Klasický')}.getAttribute('aria-pressed')`), 'true')
+  assert.equal(await evaluate(app, `${button('Klasický černý')}.getAttribute('aria-pressed')`), 'true')
   await decode(expected, undefined, [1024, 1024])
   await call('Emulation.setDeviceMetricsOverride', {
     width: 360, height: 800, deviceScaleFactor: 1, mobile: false,
@@ -191,5 +228,5 @@ export async function checkQr({ appUrl, profile, newPage, evaluate, call, until,
   })`)
   assert.deepEqual(tabs.map(({ label }) => label), fixtures.map(({ type }) => type))
   assert(tabs.every(({ top, width, icon }) => top === tabs[0].top && Math.abs(width - tabs[0].width) < 1 && icon))
-  console.log('Decoded all 25 QR combinations and exports. Verified type tabs, retained fields, clipboard PNG and editor transfer.')
+  console.log('Decoded 45 QR previews and 27 downloads. Verified type tabs, retained fields, clipboard PNG and editor transfer.')
 }
