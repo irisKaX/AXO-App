@@ -10,7 +10,8 @@ import {
 
 const field = 'ui-field min-w-0 w-full'
 const heading = 'text-sm font-semibold'
-const group = 'space-y-2 border-t border-border pt-2'
+const panel = 'widget flex min-w-0 flex-col lg:[@media(max-height:820px)]:py-3'
+const group = 'space-y-2 border-t border-border pt-2 lg:[@media(max-height:820px)]:space-y-1.5 lg:[@media(max-height:820px)]:pt-1.5'
 const formats = { png: 'PNG', svg: 'SVG', webp: 'WebP' }
 type Format = keyof typeof formats
 const defaults = { foreground: '#171717', background: '#FFFFFF', transparent: false, margin: 4, trim: false,
@@ -198,12 +199,13 @@ export function Qr({ hidden, url, onEdit }: {
   }
 
   return (
-    <section hidden={hidden} aria-label="QR generátor" className="mx-auto w-full max-w-[1180px] min-w-0 self-start">
-      <div className="grid gap-5 lg:grid-cols-[55fr_45fr] lg:min-h-[min(680px,calc(100dvh-184px))]">
-        <div className={`widget flex min-w-0 flex-col justify-between gap-2 ${advanced ? 'xl:gap-1.5 xl:py-3' : ''}`}>
+    <section hidden={hidden} aria-label="QR generátor" className="min-w-0 self-start space-y-3">
+      <h2 className="text-xl font-semibold tracking-tight">QR generátor</h2>
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,55fr)_minmax(0,45fr)] lg:min-h-[min(680px,calc(100dvh-224px))]">
+        <div className={`${panel} justify-between gap-2 lg:[@media(max-height:820px)]:gap-1.5`}>
           <div className="space-y-2">
             <div className="flex items-center justify-between gap-2">
-              <h2 id="qr-type-label" className={heading}>Typ QR kódu</h2>
+              <h3 id="qr-type-label" className={heading}>Typ QR kódu</h3>
               <span className="text-xs text-muted-foreground">Vyberte formát obsahu</span>
             </div>
             <div role="tablist" aria-labelledby="qr-type-label" className="grid grid-cols-5 gap-1">
@@ -212,7 +214,7 @@ export function Qr({ hidden, url, onEdit }: {
                 return <button key={option} type="button" ref={element => { typeTabs.current[index] = element }}
                   id={`qr-type-tab-${index}`} role="tab" aria-selected={type === option}
                   aria-controls={`qr-type-panel-${index}`} tabIndex={type === option ? 0 : -1}
-                  className="grid min-w-0 cursor-pointer place-items-center gap-1 rounded-lg border border-border py-2 text-xs font-medium whitespace-nowrap text-muted-foreground hover:bg-muted aria-selected:border-primary aria-selected:bg-muted aria-selected:text-foreground aria-selected:ring-1 aria-selected:ring-inset"
+                  className="grid min-w-0 cursor-pointer place-items-center gap-1 rounded-lg border border-border py-2 text-xs font-medium whitespace-nowrap lg:[@media(max-height:820px)]:py-1 text-muted-foreground hover:bg-muted aria-selected:border-primary aria-selected:bg-muted aria-selected:text-foreground aria-selected:ring-1 aria-selected:ring-inset"
                   onClick={() => chooseType(option)} onKeyDown={event => navigateTypes(event, index)}>
                   <Icon size={18} aria-hidden />{option}
                 </button>
@@ -223,7 +225,7 @@ export function Qr({ hidden, url, onEdit }: {
             <div key={option} id={`qr-type-panel-${index}`} role="tabpanel"
               aria-labelledby={`qr-type-tab-${index}`} hidden={type !== option} className={group}>
               {type === option && <>
-                <div className={type === 'E-mail' ? 'grid items-end gap-2 sm:grid-cols-2' : ''}>
+                <div className={type === 'E-mail' ? 'grid max-w-3xl items-end gap-2 sm:grid-cols-2' : 'max-w-3xl'}>
                   <div className="min-w-0 space-y-1">
                     <div className="flex flex-wrap items-center justify-between gap-1">
                       <label className={heading} htmlFor="qr-input">{label}</label>
@@ -235,7 +237,7 @@ export function Qr({ hidden, url, onEdit }: {
                       ? <textarea id="qr-input" rows={3} className={field} value={value} placeholder={placeholder}
                           onChange={event => updateValue(event.target.value)} />
                       : <div className="flex flex-wrap gap-2">
-                        <input id="qr-input" className={`${field} flex-1 basis-44`} type={type === 'E-mail' ? 'email' : type === 'URL' ? 'text' : 'tel'}
+                        <input id="qr-input" className={`${field} flex-1 basis-44 ${type === 'SMS' || type === 'Telefon' ? 'max-w-xs' : ''}`} type={type === 'E-mail' ? 'email' : type === 'URL' ? 'text' : 'tel'}
                           inputMode={type === 'URL' ? 'url' : undefined} value={value} placeholder={placeholder}
                           aria-invalid={Boolean(encoded.error)} onChange={event => updateValue(event.target.value)} />
                         {type === 'URL' && <button className="ui-button" type="button" disabled={!url} onClick={() => updateValue(url)}>
@@ -251,9 +253,9 @@ export function Qr({ hidden, url, onEdit }: {
                   )}
                 </div>
                 {(type === 'SMS' || type === 'E-mail') && (
-                  <label className="block space-y-1 text-xs">
+                  <label className="block max-w-3xl space-y-1 text-xs">
                     <span>Zpráva (volitelné)</span>
-                    <textarea className={field} rows={2} value={type === 'SMS' ? sms : message}
+                    <textarea className={`${field} block`} rows={2} value={type === 'SMS' ? sms : message}
                       placeholder={type === 'SMS' ? 'Mám zájem o nabídku.' : 'Dobrý den, rád bych se zeptal na podrobnosti…'}
                       onChange={event => { (type === 'SMS' ? setSms : setMessage)(event.target.value); setStatus('') }} />
                   </label>
@@ -263,7 +265,7 @@ export function Qr({ hidden, url, onEdit }: {
           ))}
           <div className={group}>
             <div className="flex items-center gap-3">
-              <h2 className={heading} id="qr-styles">Styl QR kódu</h2>
+              <h3 className={heading} id="qr-styles">Styl QR kódu</h3>
               <span className="mr-auto text-xs text-muted-foreground tabular-nums" aria-live="polite">{position + 1} / {qrStyles.length}</span>
               <div className="flex gap-1">
                 <button className="ui-button ui-button-sm" aria-label="Předchozí styl" disabled={!position}
@@ -277,8 +279,8 @@ export function Qr({ hidden, url, onEdit }: {
               {qrStyles.map((preset, index) => (
                 <button key={preset} type="button" aria-pressed={preset === style} onClick={() => chooseStyle(preset)}
                   className="relative flex min-w-0 shrink-0 basis-[calc((100%-16px)/3)] cursor-pointer snap-start flex-col items-center justify-center gap-1 rounded-lg border border-input p-1 text-xs leading-tight hover:bg-muted focus-visible:-outline-offset-4 aria-pressed:border-primary aria-pressed:bg-muted aria-pressed:ring-1 aria-pressed:ring-inset sm:basis-[calc((100%-32px)/5)] lg:basis-[calc((100%-24px)/4)] xl:basis-[calc((100%-32px)/5)]">
-                  <img className="size-16 rounded-sm" src={whiteLogo && preset === 'O₂ Signature' ? inverse : samples[index]} alt="" />
-                  <span className="grid min-h-8 place-items-center [overflow-wrap:anywhere] xl:min-h-5">{preset}</span>
+                  <img className="size-16 rounded-sm lg:[@media(max-height:820px)]:size-14" src={whiteLogo && preset === 'O₂ Signature' ? inverse : samples[index]} alt="" />
+                  <span className="grid min-h-8 place-items-center [overflow-wrap:anywhere] xl:min-h-4">{preset}</span>
                   {style === preset && <Check size={15} aria-hidden className="absolute top-1 right-1 rounded-full bg-primary p-0.5 text-primary-foreground" />}
                 </button>
               ))}
@@ -296,7 +298,7 @@ export function Qr({ hidden, url, onEdit }: {
           </div>
           <div className={group}>
             <div className="flex flex-wrap items-center justify-between gap-1">
-              <h2 className={heading}>Vzhled a barvy</h2>
+              <h3 className={heading}>Vzhled a barvy</h3>
               {colorsValid && <span className="text-xs text-muted-foreground">
                 Kontrast{transparent && ' na bílé'} {ratio.toFixed(1).replace('.', ',')}:1 · {contrast < 1 ? 'Obrácený' : contrast < 4.5 ? 'Nízký' : contrast < 7 ? 'Dobrý' : 'Výborný'}
               </span>}
@@ -335,14 +337,14 @@ export function Qr({ hidden, url, onEdit }: {
             </div>
           </div>
         </div>
-        <div className="widget flex min-w-0 flex-col gap-3">
+        <div className={`${panel} gap-3`}>
           <div className="flex flex-wrap items-center justify-between gap-1">
-            <h2 className={heading}>Náhled QR kódu</h2>
+            <h3 className={heading}>Náhled QR kódu</h3>
             <span role="status" className="text-xs text-muted-foreground">
               {status || (svg ? style + ' · ' + formats[format] : problem ? 'Zkontrolujte zadání' : 'Čeká na zadání')}
             </span>
           </div>
-          <div className={`relative grid min-h-60 flex-1 lg:max-h-[calc(100dvh-444px)] place-items-center rounded-lg border border-border p-3 ${svg && transparent ? 'qr-transparent' : 'bg-muted'}`}>
+          <div className={`relative grid min-h-60 flex-1 lg:max-h-[min(26rem,calc(100dvh-464px))] place-items-center rounded-lg border border-border p-3 ${svg && transparent ? 'qr-transparent' : 'bg-muted'}`}>
             {svg ? <img className="absolute inset-3 h-[calc(100%-24px)] w-[calc(100%-24px)] object-contain" src={qrPreview(svg)} alt="Vygenerovaný QR kód" />
               : <div className="max-w-72 space-y-2 text-center">
                 <QrCode className="mx-auto text-subtle-foreground" strokeWidth={1.4} size={40} aria-hidden />
@@ -355,7 +357,7 @@ export function Qr({ hidden, url, onEdit }: {
           {warnings.length > 0 && <ul aria-live="polite" className="space-y-1 text-xs text-muted-foreground">
             {warnings.map(warning => <li key={String(warning)}>{warning}</li>)}
           </ul>}
-          <div className="flex flex-wrap justify-between gap-2 border-t border-border pt-3">
+          <div className="mx-auto flex w-full max-w-lg flex-wrap justify-between gap-2 border-t border-border pt-3">
             <fieldset className="min-w-0">
               <legend className="mb-1 text-xs">Rozměry (px)</legend>
               <div className="flex items-center gap-1">
@@ -377,7 +379,7 @@ export function Qr({ hidden, url, onEdit }: {
               </div>
             </fieldset>
           </div>
-          <label className="block space-y-1 text-xs">
+          <label className="mx-auto block w-full max-w-lg space-y-1 text-xs">
             <span>Název souboru</span>
             <span className="flex">
               <input className={`${field} rounded-r-none`} value={filename} onChange={event => update('filename', event.target.value)}
@@ -385,7 +387,7 @@ export function Qr({ hidden, url, onEdit }: {
               <span className="grid min-w-16 place-items-center rounded-r-lg border border-l-0 border-input bg-muted font-mono">.{format}</span>
             </span>
           </label>
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-[1fr_auto_auto]">
+          <div className="mx-auto grid w-full max-w-lg grid-cols-2 gap-2 sm:grid-cols-[1fr_auto_auto]">
             <button type="button" className="ui-button ui-button-primary col-span-2 min-h-10 sm:col-span-1" disabled={!svg} onClick={() => void save()}>
               <Download size={16} />Stáhnout {formats[format]}</button>
             <button type="button" className="ui-button" disabled={!svg} aria-label="Kopírovat obrázek" onClick={() => void copy()}>

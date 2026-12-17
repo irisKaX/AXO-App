@@ -76,15 +76,20 @@ export async function checkQr({ appUrl, profile, newPage, evaluate, call, until,
   assert.equal(await source(), undefined)
   assert.equal(await evaluate(app, `${button('Stáhnout PNG')}.disabled`), true)
   assert.equal(await evaluate(app, `!!document.querySelector('[aria-label="QR generátor"] input[type=file]')`), false)
-  await call('Emulation.setDeviceMetricsOverride', {
-    width: 1366, height: 768, deviceScaleFactor: 1, mobile: false,
-  }, app)
   const layout = async () => assert(await evaluate(app, `(() => {
-    const [left, right] = document.querySelectorAll('[aria-label="QR generátor"] .widget')
+    const qr = document.querySelector('[aria-label="QR generátor"]')
+    const [left, right] = [...qr.querySelectorAll('.widget')].map(card => card.getBoundingClientRect())
+    const title = qr.querySelector('h2')
+    const gutter = parseFloat(getComputedStyle(document.querySelector('main')).paddingLeft)
     const dock = document.querySelector('nav.dock').getBoundingClientRect()
-    return left.offsetHeight === right.offsetHeight && right.getBoundingClientRect().bottom <= dock.top
-  })()`), 'both panels above the dock')
-  await layout()
+    return title.textContent === 'QR generátor' && title.getBoundingClientRect().left === left.left &&
+      Math.abs(left.left - gutter) < 1 && Math.abs(document.documentElement.clientWidth - right.right - gutter) < 1 &&
+      left.top === right.top && left.bottom === right.bottom && right.bottom <= dock.top
+  })()`), 'QR title and equal panels follow AXO gutters and stay above the dock')
+  for (const [width, height] of [[1865, 1000], [1366, 768]]) {
+    await call('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false }, app)
+    await layout()
+  }
   await evaluate(app, `document.querySelector('[aria-label="Další styl"]').click()`)
   assert.equal(await evaluate(app, `${button('Jemně zaoblený')}.getAttribute('aria-pressed')`), 'true')
   await click('Obnovit')
