@@ -42,7 +42,7 @@ const server = createServer((request, response) => {
     response.end(ok ? fixturePng : undefined)
     return
   }
-  if (page === '/long') {
+  if (page === '/long' || page.startsWith('/long/')) {
     // #103 review: long lists for the Inspector scroll checks (104 headings, 106 links, 98 images).
     const rows = Array.from({ length: 103 }, (_, i) => `<h${i % 3 ? 3 : 2}>Long heading ${i + 1}</h${i % 3 ? 3 : 2}>` +
       `<p><a href="/long-link-${i + 1}">Long link ${i + 1}</a>` +
@@ -2502,6 +2502,7 @@ async function checkInspectorScroll(app, click, navigate) {
     input.value = ${JSON.stringify(fixture + '/long')}; input.form.requestSubmit() })()`)
   await until(() => evaluate(app, `document.querySelectorAll('${scroller} [data-heading-index]').length >= 100`), 'long headings listed')
   const open = async (name, title) => {
+    await until(() => evaluate(app, `!!document.querySelector('section[aria-label="Page Inspector"] nav button[data-section="${name}"]')`), 'Inspector sections')
     await evaluate(app, `document.querySelector('section[aria-label="Page Inspector"] nav button[data-section="${name}"]').click()`)
     await until(() => evaluate(app, `document.querySelector('section[aria-label="Page Inspector"] article h2')?.textContent === '${title}'`), 'Inspector section ' + title)
   }
@@ -2518,18 +2519,24 @@ async function checkInspectorScroll(app, click, navigate) {
     const dock = document.querySelector('nav.dock').getBoundingClientRect()
     const filters = list.querySelector('.inspector-filters')?.getBoundingClientRect()
     // Every row that shows inside the scroll area is itself under its centre: no filters or dock on top.
+    const edge = Math.max(area.top, filters?.bottom ?? area.top)
     const shown = [...list.querySelectorAll(${JSON.stringify(rows)})].filter(row => {
-      const r = row.getBoundingClientRect(); return r.bottom > (filters?.bottom ?? area.top) + 2 && r.top < area.bottom - 2 })
-    const covered = shown.filter(row => {
+      const r = row.getBoundingClientRect(); return r.bottom > edge + 2 && r.top < area.bottom - 2 })
+    const free = (row) => {
       const r = row.getBoundingClientRect()
-      const top = Math.max(r.top, filters?.bottom ?? area.top), bottom = Math.min(r.bottom, area.bottom)
-      const hit = document.elementFromPoint(r.left + Math.min(r.width / 2, 40), (top + bottom) / 2)
-      return !row.contains(hit)
-    }).length
+      const top = Math.max(r.top, edge), bottom = Math.min(r.bottom, area.bottom)
+      return row.contains(document.elementFromPoint(r.left + Math.min(r.width / 2, 40), (top + bottom) / 2))
+    }
+    const covered = shown.filter(row => !free(row)).length
+    // #103 re-review: at least one row must be readable, whole or (taller than the free space) filling all of it.
+    const readable = shown.filter(row => { const r = row.getBoundingClientRect()
+      const seen = Math.min(r.bottom, area.bottom) - Math.max(r.top, edge)
+      return seen >= Math.min(r.height, area.bottom - edge) - 1 && free(row) }).length
     return { page: document.scrollingElement.scrollTop, list: Math.round(list.scrollTop), max: list.scrollHeight - list.clientHeight,
       context: box('section[aria-label="Page Inspector"] [data-page-context]'), evidence: box('section[aria-label="Page Inspector"] [data-evidence-line]'),
       title: box('section[aria-label="Page Inspector"] article h2'), filters: filters && [Math.round(filters.top), Math.round(filters.bottom)],
-      area: [Math.round(area.top), Math.round(area.bottom)], dockTop: Math.round(dock.top), shown: shown.length, covered,
+      area: [Math.round(area.top), Math.round(area.bottom)], dockTop: Math.round(dock.top), shown: shown.length, covered, readable,
+      sticky: list.hasAttribute('data-sticky-filters'),
       last: shown.includes(list.querySelectorAll(${JSON.stringify(rows)})[list.querySelectorAll(${JSON.stringify(rows)}).length - 1]) }
   })()`)
   for (const [width, height] of [[1366, 768], [1440, 900], [1920, 1080]]) {
@@ -2552,7 +2559,8 @@ async function checkInspectorScroll(app, click, navigate) {
       // The filters scroll up with the summary above them and then stay at the top edge of the list.
       assert(start.filters[0] >= start.area[0] && start.filters[1] <= start.area[1], 'filters start in view')
       assert.equal(now.filters[0], now.area[0], `filters stay at the top of the list at ${label} (${width} × ${height})`)
-      assert(now.shown > 0 && now.covered === 0, `visible headings are not covered at ${label} (${width} × ${height})`)
+      assert(now.readable > 0 && now.covered === 0, `whole headings are readable and none covered at ${label} (${width} × ${height})`)
+      assert(now.sticky, `with enough room the heading filters stick (${width} × ${height})`)
       assert(now.area[1] <= now.dockTop, 'the scroll area ends above the dock')
     }
     assert(end.last, `the last heading is reachable at ${width} × ${height}`)
@@ -2564,15 +2572,65 @@ async function checkInspectorScroll(app, click, navigate) {
     assert.deepEqual(links.title, start.title, 'the Links title is in view')
     for (let step = 0; step < 80 && !(await state('tbody tr')).last; step++) await wheel(scroller, 480)
     const linksEnd = await state('tbody tr')
-    assert(linksEnd.list > 0 && linksEnd.covered === 0 && linksEnd.page === 0, 'Links scroll on their own')
+    assert(linksEnd.list > 0 && linksEnd.readable > 0 && linksEnd.covered === 0 && linksEnd.page === 0, 'Links scroll on their own')
     await evaluate(app, `document.querySelector('section[aria-label="Page Inspector"] nav button[data-section="Images"]').click()`)
     await until(() => evaluate(app, `document.querySelectorAll('${scroller} [data-web-images] article').length >= 90`), 'long images listed')
     const images = await state('[data-web-images] article')
     assert.equal(images.list, 0, 'Images do not inherit the position of Links')
     for (let step = 0; step < 120 && !(await state('[data-web-images] article')).last; step++) await wheel(scroller, 600)
     const imagesEnd = await state('[data-web-images] article')
-    assert(imagesEnd.last && imagesEnd.covered === 0 && imagesEnd.page === 0, `the last image is reachable at ${width} × ${height}`)
+    assert(imagesEnd.last && imagesEnd.readable > 0 && imagesEnd.covered === 0 && imagesEnd.page === 0, `the last image is reachable at ${width} × ${height}`)
   }
+  // #103 re-review: just above the 584 px limit wrapped filters would fill the list. They then scroll away with the
+  // content; whole rows stay readable and every control reached with Tab is the element under its own centre.
+  const roomy = async (label) => {
+    for (const [name, title, rows] of [['Headings', 'Nadpisy', '[data-heading-index]'], ['Links', 'Odkazy a CTA', 'tbody tr'],
+      ['Images', 'Obrázky', '[data-web-images] article'], ['Components', 'Komponenty', '[data-component]']]) {
+      await open(name, title)
+      if (name === 'Images') await until(() => evaluate(app, `document.querySelectorAll('${scroller} [data-web-images] article').length >= 90`), 'images listed')
+      if (!(await evaluate(app, `!!document.querySelector('${scroller} .inspector-filters') && document.querySelectorAll('${scroller} ${rows}').length > 0`))) {
+        assert.equal(name, 'Components', `${title} has filters and rows (${label})`)
+        continue
+      }
+      for (let moved = 0; moved < 1900; moved += 380) await wheel(scroller, 380)
+      const after = await state(rows)
+      assert(after.list > 0 && after.page === 0, `${title} scrolled inside its list (${label})`)
+      assert(after.readable > 0 && after.covered === 0, `${title}: whole rows stay readable after scrolling (${label}, sticky ${after.sticky})`)
+      const free = after.area[1] - Math.max(after.area[0], after.filters[1])
+      assert(free >= (after.area[1] - after.area[0]) / 2 - 1, `${title}: at least half of the list shows rows (${label}, free ${free} px)`)
+      if (after.sticky) assert(free >= 159, `${title}: sticky filters leave room (${label})`)
+      // Keyboard from the last filter control into the rows.
+      await evaluate(app, `[...document.querySelectorAll('${scroller} .inspector-filters :is(button, select, input)')].at(-1).focus()`)
+      let reached = false
+      for (let step = 0; step < 8 && !reached; step++) {
+        await call('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 }, app)
+        await call('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 }, app)
+        const focus = await evaluate(app, `(() => { const e = document.activeElement, r = e.getBoundingClientRect()
+          const row = e.closest(${JSON.stringify(rows)}), inFilters = !!e.closest('.inspector-filters')
+          return { row: !!row, inFilters, own: e.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)) } })()`)
+        if (focus.inFilters) continue
+        if (!focus.row) break
+        reached = true
+        assert(focus.own, `${title}: the focused row control is not covered (${label})`)
+      }
+      if (name === 'Links' || name === 'Images') assert(reached, `${title}: Tab reaches a row control (${label})`)
+    }
+  }
+  for (const [width, height] of [[1024, 600], [1024, 590]]) {
+    await setViewport(app, { width, height })
+    await roomy(`${width} × ${height}`)
+  }
+  // The same with a page address that wraps to two lines in the page context.
+  await click('b.classList.contains("url-trigger")')
+  await evaluate(app, `(() => { const input = document.querySelector('#manual-url')
+    input.value = ${JSON.stringify(fixture + '/long/' + 'axo-layout-review-'.repeat(6))}; input.form.requestSubmit() })()`)
+  await until(() => evaluate(app, `!!document.querySelector('section[aria-label="Page Inspector"] [data-page-context]')?.textContent.includes('axo-layout-review-axo')`), 'long address selected')
+  await open('Headings', 'Nadpisy')
+  await until(() => evaluate(app, `document.querySelectorAll('${scroller} [data-heading-index]').length >= 100`), 'long address analysed')
+  await setViewport(app, { width: 1093, height: 614 })
+  assert(await evaluate(app, `(() => { const p = [...document.querySelectorAll('section[aria-label="Page Inspector"] [data-page-context] p')].find(e => e.textContent.includes('axo-layout-review-axo'))
+    return p.getBoundingClientRect().height > parseFloat(getComputedStyle(p).lineHeight) * 1.5 })()`), 'the page address wraps')
+  await roomy('1093 × 614, two-line address')
   // Short window (200 % zoom of 1366 × 768): the area between header and dock scrolls; the dock never lies over it.
   await setViewport(app, { width: 683, height: 384 })
   await open('Headings', 'Nadpisy')

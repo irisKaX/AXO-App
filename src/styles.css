@@ -330,17 +330,21 @@
     min-height: 0;
     overflow: auto;
     overscroll-behavior: contain;
-    /* Keyboard focus and in-page jumps land below the sticky filters. */
-    scroll-padding-block: 9rem 1rem;
+    /* Keyboard focus and in-page jumps land below the filters while they stick. */
+    scroll-padding-block: calc(var(--filters-h, 0px) + 1rem) 1rem;
   }
 
   .inspector-filters {
-    position: sticky;
-    inset-block-start: 0;
-    z-index: 1;
     padding-block: 8px;
     border-block-end: 1px solid var(--border);
     background: var(--card);
+  }
+
+  /* Set by Page Inspector only while the rows keep enough room below the filters (#103 review). */
+  .inspector-scroll[data-sticky-filters] .inspector-filters {
+    position: sticky;
+    inset-block-start: 0;
+    z-index: 1;
   }
 
   /* Template D navigation (Page Inspector): a list in the 240 px column, a scrolling strip when the column collapses. */
@@ -367,11 +371,6 @@
 
     .inspector-content, .inspector-scroll {
       overflow: visible;
-    }
-
-    /* One area scrolls here; filters stay in the flow so they never cover rows. */
-    .inspector-filters {
-      position: static;
     }
   }
 
@@ -401,11 +400,6 @@
 
     .inspector-content, .inspector-scroll {
       overflow: visible;
-    }
-
-    /* One area scrolls here; filters stay in the flow so they never cover rows. */
-    .inspector-filters {
-      position: static;
     }
   }
 

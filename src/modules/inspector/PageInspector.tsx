@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { liveQuery } from 'dexie'
 import { AccessNotice } from '../../components/AccessNotice'
 import { PageContext } from '../../components/PageContext'
@@ -174,6 +174,29 @@ function Profile({ collected, currentLive, saved, stored, record, at, source, se
     aria-label={labels[target] + ' · otevřít sekci'} onClick={() => select(target)}>
     <span className="block font-semibold">{labels[target]}</span>{body}</button></li>
   const fact = (label: string, value: ReactNode) => <span className="block text-sm"><span className="text-muted-foreground">{label} · </span>{value}</span>
+  // #103 review: the filters stick to the top of the list only while the rows keep enough room below them.
+  // In a small or zoomed window they scroll away with the content, so rows and focused controls stay readable.
+  const scrollArea = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const area = scrollArea.current
+    if (!area) return
+    const filtersOf = () => area.querySelector<HTMLElement>('.inspector-filters')
+    const update = () => {
+      const filters = filtersOf()
+      const room = area.clientHeight, height = filters?.offsetHeight ?? 0
+      const fits = !!filters && getComputedStyle(area).overflowY !== 'visible' && room - height >= Math.max(160, room / 2)
+      area.toggleAttribute('data-sticky-filters', fits)
+      area.style.setProperty('--filters-h', (fits ? height : 0) + 'px')
+    }
+    const resize = new ResizeObserver(update)
+    const follow = () => { const filters = filtersOf(); if (filters) resize.observe(filters); update() }
+    // Images arrive later through a portal; the filters may appear after the first render.
+    const changes = new MutationObserver(follow)
+    resize.observe(area)
+    changes.observe(area, { childList: true, subtree: true })
+    follow()
+    return () => { resize.disconnect(); changes.disconnect() }
+  }, [section])
   // #94 P3: move to the linked occurrence once its section has rendered it (images arrive through a portal).
   useEffect(() => {
     if (!item) return
@@ -206,7 +229,7 @@ function Profile({ collected, currentLive, saved, stored, record, at, source, se
       <article className="inspector-section min-w-0 border-t border-border pt-4 break-words" data-inspector-section={section}>
         <h2 className="text-lg font-semibold">{labels[section]}</h2>
         {/* Each section keeps its own scroll: a new section opens at its start, a Preflight link then moves to its item. */}
-        <div key={section} className="inspector-scroll space-y-3" data-inspector-scroll="">
+        <div key={section} ref={scrollArea} className="inspector-scroll space-y-3" data-inspector-scroll="">
         {section === 'Overview' && <>
           <p className="text-sm">Fakta o stránce z vybrané evidence. Hodnocení připravenosti k publikaci dělá Preflight.</p>
           <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3" data-overview="">
