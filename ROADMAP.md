@@ -2,7 +2,7 @@
 
 Stav 16. 12. 2026. Skutečné dokončení pouze podle doložených výsledků.
 
-**Aktuální priorita (17. 12. 2026):** [v0.6.17](https://github.com/irisKaX/AXO-App/releases/tag/v0.6.17) prakticky převzato, autorizováno, [#111](https://github.com/irisKaX/AXO-App/pull/111) sloučeno do main a publikováno; čeká závěrečné ověření Pages a handoff. [Nový Basic UI balík schválen](https://github.com/irisKaX/AXO-App/issues/94#issuecomment-7819551808): Claude #94 Inspector → Preflight může začít na samostatné větvi z `f15b967`; Codex #105 Dashboard (6×4, 11 widgetů, tři pevné, přizpůsobení) až po ověření vydání. Společná koordinace widgetů, průběžné ZIPy, jedno finální praktické převzetí. Nový balík bez autorizace merge/publikace. #107 testový dluh mimo release; #47/#77 pozastaveny, #80 mimo rozsah. Důkazy a blokery v PROJECT_STATE.md.
+**Aktuální priorita (17. 12. 2026):** [v0.6.17](https://github.com/irisKaX/AXO-App/releases/tag/v0.6.17) prakticky převzato, autorizováno, [#111](https://github.com/irisKaX/AXO-App/pull/111) sloučeno do main a publikováno; [Pages PASS a závěrečný report](https://github.com/irisKaX/AXO-App/issues/94#issuecomment-7819717827), #101/#103 uzavřeny. [Nový Basic UI balík schválen](https://github.com/irisKaX/AXO-App/issues/94#issuecomment-7819551808): Claude #94 Inspector → Preflight může začít na samostatné větvi z `f15b967`; Codex #105 Dashboard (6×4, 11 widgetů, tři pevné, přizpůsobení) podmínka ověření vydání splněna, čeká na převzetí Codexem. Společná koordinace widgetů, průběžné ZIPy, jedno finální praktické převzetí. Nový balík bez autorizace merge/publikace. #107 testový dluh mimo release; #47/#77 pozastaveny, #80 mimo rozsah. Důkazy a blokery v PROJECT_STATE.md.
 
 | Verze | Milník | Rozsah |
 |---|---|---|
