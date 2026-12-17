@@ -39,3 +39,29 @@ export function partial() {
       failures:[{ requested:768, message:'Stránka je v této šířce příliš dlouhá.' }] }),
     zoomed: renderFindings({ frames:[{ ...frame, zoom:0.8 }], busy:false })[0].reason }
 }
+
+/**
+ * #94 I11: renders all three widths of the dynamic fixture and samples the composed PNG every 10 CSS px down the
+ * whole page at x = 5, so repeated banners, faded content or missing parts show wherever they are.
+ */
+export async function bands(port: chrome.runtime.Port) {
+  const statuses: string[] = []
+  const frames = await renderWidths(port, defaultWidths, new AbortController().signal, message => statuses.push(message))
+  const result = []
+  for (const frame of frames) {
+    const bitmap = await createImageBitmap(frame.file)
+    const canvas = document.createElement('canvas')
+    canvas.width = bitmap.width
+    canvas.height = bitmap.height
+    const ctx = canvas.getContext('2d', { willReadFrequently: true })!
+    ctx.drawImage(bitmap, 0, 0)
+    const ratio = bitmap.height / frame.pageHeight
+    const samples = []
+    for (let y = 0; y < frame.pageHeight; y += 10) {
+      samples.push([y, ...ctx.getImageData(Math.floor(5 * ratio), Math.min(bitmap.height - 1, Math.floor(y * ratio)), 1, 1).data.slice(0, 3)])
+    }
+    bitmap.close()
+    result.push({ requested: frame.requested, pageHeight: frame.pageHeight, samples })
+  }
+  return { frames: result, restarts: statuses.filter(message => message.includes('snímám znovu')) }
+}

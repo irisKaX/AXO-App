@@ -27,6 +27,22 @@ const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
 /** #86: a failure limited to one width; the remaining widths are still captured. */
 class WidthError extends Error {}
+/** #94 I11: the document changed its size or position while this width was captured; it is captured once more. */
+class LayoutChange extends WidthError {}
+
+/**
+ * #94 I11: the evidence of a failed width, the same in Page Inspector and Preflight. Geometry only: no page content,
+ * address or personal data.
+ * @param {{ phase: string, requested: number, viewport?: number, zoom?: number, before?: string, after?: string, retried?: boolean }} detail
+ */
+function evidence({ phase, requested, viewport, zoom, before, after, retried }) {
+  return [phase, 'požadováno ' + requested + ' px' + (viewport !== undefined ? ', zobrazení ' + viewport + ' CSS px' : ''),
+    zoom !== undefined ? 'přiblížení karty ' + Math.round(zoom * 100) + ' %' : '',
+    before ? 'stránka ' + before + (after && after !== before ? ' → ' + after : '') + ' CSS px' : '',
+    retried ? 'po novém změření a opakování' : ''].filter(Boolean).join(' · ')
+}
+/** @param {{ pageWidth: number, pageHeight: number }} view */
+const size = (view) => view.pageWidth + ' × ' + view.pageHeight
 
 /**
  * @param {chrome.runtime.Port} port
@@ -207,6 +223,63 @@ async function render(tabId, documentId, widths, controller, workspace, send, st
     // this tab's own zoom, scoped to the tab and restored afterwards. The page then lays out at the requested CSS width.
     const zoomSettings = await chrome.tabs.getZoomSettings(tabId)
     zoomed = { factor: await chrome.tabs.getZoom(tabId), settings: zoomSettings }
+    /** @param {number} requested @param {number} zoom @param {boolean} retried */
+    async function captureWidth(requested, zoom, retried) {
+      await verify(/** @type {number} */ (popup))
+      // Late content only makes a page longer: one already beyond the limits is refused before the walk.
+      const first = await page()
+      const tooLong = { requested, viewport: first.innerWidth, zoom, before: size(first), retried,
+        phase: 'Stránka je v této šířce příliš dlouhá pro úplný náhled (limit 120 částí a 32 milionů CSS px)' }
+      try { screenshotTiles(first, first.pageWidth, first.pageHeight, 0, 0, 120) } catch { throw new WidthError(evidence(tooLong)) }
+      const view = await page({ kind: 'prepass', fallback: original, settle: 2500 })
+      await verify(/** @type {number} */ (popup))
+      const { pageWidth, pageHeight, innerWidth, innerHeight, scale } = view
+      const base = { requested, viewport: innerWidth, zoom, before: size(view), retried }
+      if (view.width > innerWidth || view.height > innerHeight || view.quirks) {
+        throw new WidthError(evidence({ ...base, phase: 'Rozměry dokumentu nelze spolehlivě ověřit v tomto režimu stránky' }))
+      }
+      if (view.zoom !== 1) throw new WidthError('Stránka je přiblížená gestem. Vraťte přiblížení na 100 % a zkuste to znovu.')
+      // A long page is composed at a reduced resolution in AXO; only an unbounded one is refused.
+      let tiles
+      try { tiles = screenshotTiles(view, pageWidth, pageHeight, 0, 0, 120) } catch {
+        throw new WidthError(evidence({ ...tooLong, ...base }))
+      }
+      const capturedAt = Date.now()
+      for (const [index, tile] of tiles.entries()) {
+        const { x, y, clipWidth, clipHeight } = tile
+        const part = 'část ' + (index + 1) + ' / ' + tiles.length
+        status(innerWidth + ' px · ' + part)
+        await verify(/** @type {number} */ (popup))
+        // Fixed elements show in the first part only; sticky ones are hidden only where they are stuck (#94 I11).
+        await page({ kind:'scroll', x, y, hideFixed: index > 0, stuck: true, settle: 2500, fallback: original })
+        await captureState.pace()
+        await verify(/** @type {number} */ (popup))
+        const current = await page()
+        if (current.innerWidth !== innerWidth || current.innerHeight !== innerHeight || current.scale !== scale ||
+            current.zoom !== 1 || current.width !== view.width || current.height !== view.height ||
+            current.pageWidth !== pageWidth || current.pageHeight !== pageHeight ||
+            // A zoomed tab scrolls in fractions of a CSS pixel.
+            x < current.x - 0.5 || y < current.y - 0.5 || x + clipWidth > current.x + current.width + 0.5 ||
+            y + clipHeight > current.y + current.height + 0.5) {
+          throw new LayoutChange(evidence({ ...base, after: size(current), viewport: current.innerWidth,
+            phase: 'Rozložení nebo posun se během snímání změnil (' + part + ')' }))
+        }
+        check()
+        const png = await chrome.tabs.captureVisibleTab(/** @type {number} */ (popup), { format:'png' })
+        await verify(/** @type {number} */ (popup))
+        const after = await page()
+        if (JSON.stringify(current) !== JSON.stringify(after)) {
+          throw new LayoutChange(evidence({ ...base, after: size(after), phase: 'Rozložení se změnilo během pořízení (' + part + ')' }))
+        }
+        check()
+        send({ type:'AXO_RESPONSIVE_TILE', requested, png, region: { ...tile, width:pageWidth, height:pageHeight,
+          viewportWidth:innerWidth, viewportHeight:innerHeight, sourceX:Math.max(0, x-current.x), sourceY:Math.max(0, y-current.y) } })
+      }
+      await page({ kind:'restore', x:0, y:0, fallback:original, restoreDocument:true })
+      check()
+      send({ type:'AXO_RESPONSIVE_FRAME', requested, viewportWidth:innerWidth, viewportHeight:innerHeight,
+        layout: { width:view.width, content:pageWidth }, pageHeight, capturedAt, zoom: Math.round(zoom * 1000) / 1000 })
+    }
     for (const requested of widths) {
       check()
       status('Příprava šířky ' + requested + ' px')
@@ -235,53 +308,20 @@ async function render(tabId, documentId, widths, controller, workspace, send, st
           await delay(300)
           view = await page()
         }
-        // Start each width at the top. Remeasure after layout and lazy images settle.
-        await verify(popup)
-        await page({ kind: 'scroll', x: 0, y: 0, fallback: original })
-        await delay(600)
-        await verify(popup)
-        view = await page()
-        const { pageWidth, pageHeight, innerWidth, innerHeight, scale } = view
-        if (view.width > innerWidth || view.height > innerHeight || view.quirks) {
-          throw new WidthError('Rozměry dokumentu nelze spolehlivě ověřit v tomto režimu stránky.')
-        }
-        if (view.zoom !== 1) throw new WidthError('Stránka je přiblížená gestem. Vraťte přiblížení na 100 % a zkuste to znovu.')
-        // A long page is composed at a reduced resolution in AXO; only an unbounded one is refused.
-        let tiles
-        try { tiles = screenshotTiles(view, pageWidth, pageHeight, 0, 0, 120) } catch {
-          throw new WidthError('Stránka je v této šířce příliš dlouhá pro úplný náhled (' + pageWidth + ' × ' + pageHeight + ' CSS px).')
-        }
-        const capturedAt = Date.now()
-        for (const [index, tile] of tiles.entries()) {
-          const { x, y, clipWidth, clipHeight } = tile
-          status(innerWidth + ' px · část ' + (index + 1) + ' / ' + tiles.length)
-          await verify(popup)
-          await page({ kind:'scroll', x, y, hideFixed: index > 0, fallback: original })
-          await delay(160)
-          await captureState.pace()
-          await verify(popup)
-          const current = await page()
-          if (current.innerWidth !== innerWidth || current.innerHeight !== innerHeight || current.scale !== scale ||
-              current.zoom !== 1 || current.width !== view.width || current.height !== view.height ||
-              current.pageWidth !== pageWidth || current.pageHeight !== pageHeight ||
-              // A zoomed tab scrolls in fractions of a CSS pixel.
-              x < current.x - 0.5 || y < current.y - 0.5 || x + clipWidth > current.x + current.width + 0.5 ||
-              y + clipHeight > current.y + current.height + 0.5) {
-            throw new WidthError('Rozložení nebo posun se během snímání změnil (např. dočítaný obsah). Po načtení celé stránky zkuste snímání znovu.')
+        // #94 I11: let lazy content load (one bounded walk down the page), then measure a settled render from the top.
+        // A width whose layout changes while it is captured is discarded, measured again and captured once more.
+        for (let attempt = 0; ; attempt++) {
+          try {
+            await captureWidth(requested, zoom, attempt > 0)
+            break
+          } catch (failure) {
+            if (!(failure instanceof LayoutChange) || attempt > 0 || signal.aborted || stopped) throw failure
+            await page({ kind:'restore', x:0, y:0, fallback:original, restoreDocument:true }).catch(() => {})
+            check()
+            send({ type:'AXO_RESPONSIVE_RESTART', requested, reason: failure.message })
+            status('Rozložení se změnilo, šířku ' + requested + ' px snímám znovu')
           }
-          check()
-          const png = await chrome.tabs.captureVisibleTab(popup, { format:'png' })
-          await verify(popup)
-          const after = await page()
-          if (JSON.stringify(current) !== JSON.stringify(after)) throw new WidthError('Rozložení se během snímání změnilo.')
-          check()
-          send({ type:'AXO_RESPONSIVE_TILE', requested, png, region: { ...tile, width:pageWidth, height:pageHeight,
-            viewportWidth:innerWidth, viewportHeight:innerHeight, sourceX:Math.max(0, x-current.x), sourceY:Math.max(0, y-current.y) } })
         }
-        await page({ kind:'restore', x:0, y:0, fallback:original, restoreDocument:true })
-        check()
-        send({ type:'AXO_RESPONSIVE_FRAME', requested, viewportWidth:innerWidth, viewportHeight:innerHeight,
-          layout: { width:view.width, content:pageWidth }, pageHeight, capturedAt, zoom: Math.round(zoom * 1000) / 1000 })
       } catch (failure) {
         // #86: a failure of this width alone is reported and the next width continues; anything else stops the run.
         if (!(failure instanceof WidthError) || signal.aborted || stopped) throw failure

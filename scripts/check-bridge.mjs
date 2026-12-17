@@ -1832,6 +1832,7 @@ async function checkScreenshots() {
   assert.deepEqual(await interrupted(98,false),['AXO_RESPONSIVE_DONE',0,[390,768]], 'do not pass off a partial page as complete')
   await restored()
   await evaluate(subject, 'document.body.style.height=""; scrollTo(0, 0)')
+  await checkResponsiveDynamic(app, subject)
   await evaluate(app, 'window.renderPort.disconnect()')
   console.log('Verified complete scrollable Preflight renders, bottom pixels, cancellation, size limit and tab restoration.')
 
@@ -1888,6 +1889,76 @@ async function checkScreenshots() {
   await call('Target.closeTarget', { targetId:(await call('Target.getTargetInfo', {}, caller)).targetInfo.targetId })
   await evaluate(app, `location.hash = '#/dashboard'`)
   console.log('Verified actual Viewport, Full Page, CSS and pointer Element, and Area PNG captures, clipboard, converter, cancellation, and manual URL cleanup.')
+}
+
+/**
+ * #94 I11 (Codex diagnosis): a page that is still rendering while it is captured. Its sticky banner must not repeat
+ * over content, a block revealed by a transition (1.2 s, longer than the former fixed wait and capture pacing of up to 760 ms) must be captured finished,
+ * and a block that grows while the 390 px width is captured must lead to one new measurement and a complete render,
+ * not a lost width. Every width is
+ * compared with the page's own layout from the banner to the footer.
+ */
+async function checkResponsiveDynamic(app, subject) {
+  const grows = 3, fades = 8, sticks = 11
+  const color = (i) => [30 + 9 * i, 200 - 7 * i, (i % 2) * 120 + 40]
+  await evaluate(subject, `(() => {
+    window.axoSaved = [document.body.innerHTML, document.body.getAttribute('style')]
+    const listeners = window.axoDynamic = new AbortController()
+    document.body.setAttribute('style', 'margin:0;height:auto;background:#fff')
+    document.body.innerHTML = '<header style="position:sticky;top:0;z-index:2;height:96px;background:#cc0000"></header>' +
+      Array.from({ length: 16 }, (_, i) => '<div data-block="' + i + '"></div>').join('') +
+      '<footer style="height:41px;background:#00aa00"></footer>'
+    document.querySelectorAll('[data-block]').forEach((node, i) => {
+      node.style.cssText = 'height:100px;background:rgb(' + [30 + 9 * i, 200 - 7 * i, (i % 2) * 120 + 40] + ')'
+    })
+    const sticky = document.querySelector('[data-block="${sticks}"]')
+    Object.assign(sticky.style, { position: 'sticky', top: '0px', zIndex: '1' })
+    // Revealed on every entry into the viewport, hidden again when it leaves (a common scroll animation).
+    const fade = document.querySelector('[data-block="${fades}"]')
+    fade.style.opacity = '0.08'
+    new IntersectionObserver(([entry]) => {
+      fade.style.transition = entry.isIntersecting ? 'opacity 1.2s linear' : 'none'
+      fade.style.opacity = entry.isIntersecting ? '1' : '0.08'
+    }).observe(fade)
+    // At 390 px: the second pass below 700 px makes one block 160 px taller, 60 ms later (late content).
+    const grow = document.querySelector('[data-block="${grows}"]')
+    let crossings = 0, below = true
+    addEventListener('resize', () => { crossings = 0; below = scrollY < 700; grow.style.height = '100px' }, { signal: listeners.signal })
+    addEventListener('scroll', () => {
+      if (below && scrollY >= 700 && ++crossings === 2 && innerWidth === 390) setTimeout(() => { grow.style.height = '260px' }, 60)
+      below = scrollY < 700
+    }, { signal: listeners.signal })
+  })()`)
+  const { frames, restarts } = await settle(app, 'scrollCheck.bands(window.renderPort)')
+  const layout = (width) => {
+    const parts = [['banner', 0, 96, [204, 0, 0]]]
+    let top = 96
+    for (let i = 0; i < 16; i++) {
+      const height = i === grows && width === 390 ? 260 : 100
+      parts.push(['block ' + i, top, top + height, color(i)])
+      top += height
+    }
+    parts.push(['footer', top, top + 41, [0, 170, 0]])
+    return parts
+  }
+  assert.deepEqual(frames.map(f => f.requested), [1440, 768, 390], 'all three widths rendered')
+  assert.equal(restarts.length, 1, 'the 390 px width measured once more after its layout changed')
+  for (const frame of frames) {
+    const expected = layout(frame.requested)
+    assert.equal(frame.pageHeight, expected.at(-1)[2], `the whole page at ${frame.requested} px`)
+    for (const [y, ...rgb] of frame.samples) {
+      const part = expected.find(([, from, to]) => y >= from + 3 && y < to - 3)
+      if (!part) continue
+      assert(part[3].every((value, i) => Math.abs(value - rgb[i]) <= 6),
+        `${frame.requested} px at y = ${y}: ${part[0]} expected rgb(${part[3]}), got rgb(${rgb})`)
+    }
+  }
+  await evaluate(subject, `window.axoDynamic.abort()
+    document.body.innerHTML = window.axoSaved[0]
+    document.body.setAttribute('style', window.axoSaved[1] ?? '')
+    if (window.axoSaved[1] === null) document.body.removeAttribute('style')
+    scrollTo(0, 0)`)
+  console.log('Verified responsive renders of a page still rendering at 1440, 768 and 390 px: sticky banner once, finished reveal, one new measurement after late growth, banner to footer as laid out.')
 }
 
 /**
@@ -5322,7 +5393,10 @@ async function checkSidePanel() {
 
 let cutoff
 const deadline = new Promise((_, reject) => {
-  cutoff = setTimeout(() => reject(new Error(`Native Chrome check exceeded its 120s deadline (last checkpoint: ${lastCheckpoint})`)), 120000)
+  // A guard against a hung browser, not a time budget for the checks. #94 I11: the screenshot suite also renders a page
+  // that is still settling at three widths, which took it from about 103 s to 115 s; it gets room above that.
+  const limit = process.env.AXO_SCREENSHOT_ONLY ? 180 : 120
+  cutoff = setTimeout(() => reject(new Error(`Native Chrome check exceeded its ${limit}s deadline (last checkpoint: ${lastCheckpoint})`)), limit * 1000)
 })
 try {
   const checks = async () => {

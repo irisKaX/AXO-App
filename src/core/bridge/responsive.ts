@@ -104,6 +104,15 @@ export function renderWidths(port: chrome.runtime.Port, widths: readonly number[
           renders.push(render)
           onRender?.(render)
         }).catch(stop)
+      } else if (message.type === 'AXO_RESPONSIVE_RESTART') {
+        // #94 I11: the layout of this width changed during capture; its parts are discarded and it starts again.
+        queue = queue.then(() => {
+          if (settled || signal.aborted) return
+          if (message.requested !== next()) throw incomplete
+          image.dispose()
+          image = screenshotImage({ fit: true })
+          x = y = width = height = 0
+        }).catch(stop)
       } else if (message.type === 'AXO_RESPONSIVE_SKIP') {
         queue = queue.then(() => {
           if (settled || signal.aborted) return
