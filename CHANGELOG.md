@@ -1,5 +1,11 @@
 # AXO Changelog
 
+## 0.3 – 17. 12. 2026 (nativní rozšíření 0.6.17, Inspector, Preflight a PDF)
+- [#94](https://github.com/irisKaX/AXO-App/issues/94) – Inspector a Preflight sdílejí výsledky analýzy. V responzivních náhledech si můžete projít celou stránku při šířkách 1440, 768 a 390 px. Snímání počítá i s později načteným obsahem a můžete ho zastavit.
+- [#103](https://github.com/irisKaX/AXO-App/issues/103) – Obrazovky mají sjednocené okraje, navigaci a prostor pro dock. Dlouhé seznamy v Inspectoru můžete posouvat uvnitř sekcí.
+- [#101](https://github.com/irisKaX/AXO-App/issues/101) – PDF dokumenty přebírají názvy ze stránky. V seznamu můžete vyhledávat, vybírat dokumenty a stáhnout jednotlivé soubory nebo ZIP.
+- [v0.6.17](https://github.com/irisKaX/AXO-App/releases/tag/v0.6.17) · [SHA-256 instalačního ZIPu](scripts/release-pins/v0.6.17.sha256). Oprávnění rozšíření se nezměnila.
+
 ## 0.3 – 17. 12. 2026 (nativní rozšíření 0.6.13, QR Generátor)
 - [#99](https://github.com/irisKaX/AXO-App/issues/99) – Vytvoříte QR kód pro adresu URL, text, volání, SMS nebo e-mail. Vedle nastavení vidíte náhled a údaj o kontrastu.
 - Na výběr je osm stylů. O₂ Signature nabízí modré a bílé logo O₂ s pevným podkladem. Nahrávání vlastního loga už není součástí nástroje.
