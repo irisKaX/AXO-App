@@ -211,11 +211,19 @@ const pending = (p?: { validity: { state: string; problems: unknown[]; daysLeft?
  */
 export function Offers({ data, timing, neutral, affected, item }: { data: Data; timing: Timing; neutral?: boolean; affected?: boolean; item?: string }) {
   const [, itemPlan = '', itemRole = '', itemProduct] = item?.match(/^offer:([^/]*)\/([^/]*)\/(.*)$/) ?? []
-  // #86: fixed choices without „Vše“; regular standalone price first.
-  const [chosenRole, setRole] = useState(itemRole || 'Běžná')
-  const [chosenPlan, setPlan] = useState(itemPlan || 'Samostatně')
   const all = products(data.offerCards ?? [], timing.amounts).map(group => ({ ...group, buckets: variants(group) }))
   const index = itemProduct ? all.findIndex(g => g.title === itemProduct || g.card?.title === itemProduct) : -1
+  // #94 re-review P3: the term of a card (offer://title) belongs to its variant only when the card shows exactly one
+  // current price; then that variant opens. With more prices the card evidence stays without a guessed variant.
+  const cardTerm = !!item?.startsWith('offer://')
+  const [single] = (() => {
+    if (!cardTerm || index < 0) return []
+    const current = all[index].buckets.flatMap(v => v.prices.filter(p => p.visible && !p.struck).map(() => v))
+    return current.length === 1 ? current : []
+  })()
+  // #86: fixed choices without „Vše“; regular standalone price first.
+  const [chosenRole, setRole] = useState(itemRole || single?.role || 'Běžná')
+  const [chosenPlan, setPlan] = useState(itemPlan || single?.plan || 'Samostatně')
   const [expanded, expand] = useState(index >= 4)
   // #94 P5: a card price without its own JSON-LD offer, an unpaired offer, a difference or a validity to check.
   const unpaired = (group: typeof all[number], p: ReturnType<typeof cardPrices>[number]) => p.visible !== false && !p.struck &&
@@ -308,7 +316,10 @@ export function Offers({ data, timing, neutral, affected, item }: { data: Data; 
               {rows.map((row,i) => <Declaration key={i} row={row} timing={timing} neutral={neutral} notes={notes.filter(n => said(row,n))} />)}
             </section>)}
             {loose.length > 0 && <p className="text-xs">Poznámka u ceny · {loose.join(' · ')} · ke které nabídce patří, nelze z JSON-LD doložit.</p>}
-            {period && !offers.some(r => timing.results.get(r) || timing.pricePeriods.get(r)) && <p className={period.validity.state === 'ended' ? 'font-medium' : 'text-xs'}>Termín uvedený na kartě · {periodText(period)}</p>}
+            {period && (target && cardTerm || !offers.some(r => timing.results.get(r) || timing.pricePeriods.get(r))) && <p data-card-term=""
+              className={period.validity.state === 'ended' ? 'font-medium' : 'text-xs'}>Termín uvedený na kartě · {periodText(period)}
+              {target && cardTerm && (single ? ' · varianta ' + (single.plan || 'balíček neurčen') + ' · ' + (single.role || 'role neurčena')
+                : ' · karta uvádí více cen, ke které variantě termín patří, nelze z karty doložit')}</p>}
             <Properties row={offers[0]} card={card} neutral={neutral} />
             {card ? <CardEvidence card={card} proof={offers[0]?.proof} title={title} prices={prices} />
               : <p className="text-xs text-muted-foreground">Karta na stránce k této nabídce nebyla nalezena.</p>}

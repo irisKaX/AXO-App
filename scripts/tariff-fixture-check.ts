@@ -47,6 +47,7 @@ export function report(now = Date.UTC(2026, 11, 16)) {
 export function linked(title: string, now = Date.UTC(2026, 11, 16)) {
   const timing = periods(snapshot.offerCards, priceRows(snapshot.offerCards, schema(snapshot.structured), !snapshot.truncated), snapshot.url, 'Live Web', now)
   const item = timing.findings.find(f => f.title.startsWith(title))?.item
+  document.getElementById('linked')?.remove()
   const box = document.body.appendChild(document.createElement('div'))
   box.id = 'linked'
   createRoot(box).render(createElement(function View() {

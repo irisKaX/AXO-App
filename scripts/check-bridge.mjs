@@ -3193,6 +3193,21 @@ async function checkRealTariffs() {
     assert.deepEqual(komfort, today ? ['Samostatně/Akční · true'] : [], today ? 'promotion ending today is listed' : 'current matching promotion is not listed')
     await evaluate(single, 'window.disposeAt()')
   }
+  // #94 re-review P3 (Codex's case): on 1 May both findings of the same capture open the ended 199 Kč promotion; the
+  // card's own term is shown with it, because the card shows that one current price only.
+  const may = Date.UTC(2026, 4, 1, 10)
+  for (const [title, item] of [['Platnost nabídky · Oneplay tarif Komfort s HBO Max', 'offer:Samostatně/Akční/Oneplay tarif Komfort s HBO Max'],
+    ['Platnost karty · Komfort + HBO Max', 'offer://Komfort + HBO Max']]) {
+    assert.equal(await evaluate(single, `axoRealTariffs.linked(${JSON.stringify(title)}, ${may})`), item, title + ' item')
+    await until(() => evaluate(single, `!!document.querySelector('#linked [data-item] [data-variant]')`), title + ' opened')
+    assert.deepEqual(await evaluate(single, `[...document.querySelectorAll('#linked [role=group] button[aria-pressed=true]')].map(b=>b.textContent)`), ['Akční','Samostatně'], title + ' variant')
+    assert.deepEqual(await evaluate(single, `[...document.querySelectorAll('#linked [data-item] [data-variant]')].map(v=>[v.dataset.variant,v.querySelector('.bg-muted strong')?.textContent])`),
+      [['Samostatně/Akční','199 Kč']], title + ' shows the ended promotion, not the regular 399 Kč')
+    const term = await evaluate(single, `document.querySelector('#linked [data-item]').innerText`)
+    assert.ok(/Ukončená/.test(term) && /30\. ?4\. ?2026|2026-04-30/.test(term), title + ' shows the ended term: ' + term)
+  }
+  assert.match(await evaluate(single, `document.querySelector('#linked [data-card-term]')?.textContent ?? ''`),
+    /^Termín uvedený na kartě · .*30\. ?4\. ?2026.*Ukončená.* · varianta Samostatně · Akční$/, 'card term with its variant')
   // #86 (Iris, live Komfort + HBO Max): a changed promotion note on the card must not detach the struck regular price
   // from its JSON-LD offer, and must not be guessed onto it either; the promotion itself then names its reason.
   const noted = await newPage(`${fixture}/o2-real/oneplay-hbo-max`)
@@ -4582,7 +4597,8 @@ async function checkXray(app, panelView) {
   assert.deepEqual(await settings(), configured, 'same-tab reload preserves profile, purpose and O2 configuration')
   await evaluate(target, `document.documentElement.lang='cs';document.head.insertAdjacentHTML('beforeend',
     '<link rel="canonical" href="?page=2&access_token=secret&api_key=private&X-Amz-Signature=signed&preview=canary24&opaque=canary24#section"><meta name="viewport" content="width=device-width"><meta property="og:title" content="Fixture"><meta property="OG:IMAGE" content="/share.png">');
-    document.body.insertAdjacentHTML('beforeend','<h1>Fixture</h1><h4>Skok úrovně</h4><img src="/-a9999"><img src="/-a9999"><a href="#chybi">Kotva bez cíle</a><img src="/rozbity.png" alt="Rozbitý" style="display:none">'+'<a href="/valid">link</a>'.repeat(300))`)
+    document.body.insertAdjacentHTML('beforeend','<h1>Fixture</h1><h4>Skok úrovně</h4><img src="/-a9999"><img src="/-a9999"><a href="#chybi">Kotva bez cíle</a><img src="/rozbity.png" alt="Rozbitý" style="display:none">'+'<a href="/valid">link</a>'.repeat(300)+
+      '<nav aria-label="Navigace fixture"><img src="/navigace-rozbita.png" alt="Navigace" style="display:inline-block;width:24px;height:24px"><button type="button" style="width:32px;height:24px"></button></nav>')`)
   await recheck()
   await until(async () => (await text()).includes('Neplatné cíle · V pořádku') && (await text()).includes('Robots · Neověřeno'), 'complete robots on page with 300 links; DOM has no X-Robots-Tag (#86 F1)')
   const finding = name => `document.querySelector('${module} [data-grouping=severity] li[data-finding="' + ${JSON.stringify(name)} + '"]')`
@@ -4641,6 +4657,28 @@ async function checkXray(app, panelView) {
   await evaluate(inspector, `location.hash = ${finding('Nenačtené obrázky')}.querySelector('a[href*="item=filter%3Afailed"]').hash`)
   await until(() => evaluate(inspector, `document.querySelector('[data-web-images] select')?.value === 'failed' && document.querySelector('[data-web-images]').innerText.includes('rozbity.png')`),
     'Inspector lists the hidden failed image')
+  // #94 re-review P3 (Codex's case): the failed image in a global navigation is reachable from its finding too; ordinary
+  // browsing keeps the page content only (#32).
+  await until(() => evaluate(inspector, `document.querySelector('[data-web-images]').innerText.includes('navigace-rozbita.png')
+    && /globální výskyty · [1-9]/.test(document.querySelector('[data-image-scope]')?.textContent ?? '')`), 'Inspector lists the failed global image with its scope')
+  await evaluate(inspector, `document.querySelector('[aria-label="Page Inspector"] button[data-section=Overview]').click()`)
+  await evaluate(inspector, `document.querySelector('[aria-label="Page Inspector"] button[data-section=Images]').click()`)
+  await until(() => evaluate(inspector, `!!document.querySelector('[data-image-summary]') && !document.querySelector('[data-image-scope]')
+    && !document.querySelector('[data-web-images]').innerText.includes('navigace-rozbita.png')`), 'ordinary browsing lists page content only')
+  await back()
+  await until(() => evaluate(inspector, `!!${finding('Nedoložené rozměry')}?.querySelector('a[href*="item=filter%3AnoSize"]')`), 'size finding link')
+  await evaluate(inspector, `location.hash = ${finding('Nedoložené rozměry')}.querySelector('a[href*="item=filter%3AnoSize"]').hash`)
+  await until(() => evaluate(inspector, `document.querySelector('[data-web-images] select')?.value === 'noSize' && document.querySelector('[data-web-images]').innerText.includes('navigace-rozbita.png')`),
+    'Inspector lists the global image without documented size')
+  await back()
+  // #94 re-review P3 (Codex's case): the visible unnamed button in the navigation opens with the global elements shown.
+  await until(() => evaluate(inspector, `!!${finding('Tlačítka bez doloženého názvu')}?.querySelector('a[href*="item=control%3Aunnamed"]')`), 'unnamed button finding link')
+  assert.match(await evaluate(inspector, `${finding('Tlačítka bez doloženého názvu')}.querySelector('[data-finding-context]').textContent`), /^Výskyty · \d+ · první · Tlačítko/)
+  await evaluate(inspector, `location.hash = ${finding('Tlačítka bez doloženého názvu')}.querySelector('a[href*="item=control%3Aunnamed"]').hash`)
+  await until(() => evaluate(inspector, `!!document.querySelector('[aria-label="Ostatní tlačítka"] [data-linked]')`), 'Inspector opens the unnamed buttons')
+  assert(await evaluate(inspector, `(s => s.querySelector('[role=status]').textContent.includes('celá stránka · jen bez doloženého názvu')
+    && [...s.querySelectorAll('[data-control]')].length > 0 && [...s.querySelectorAll('[data-control]')].every(c => c.textContent.includes('Bez doloženého názvu'))
+    && [...s.querySelectorAll('[data-control]')].some(c => c.textContent.includes('Globální prvek')))(document.querySelector('[aria-label="Ostatní tlačítka"]'))`), 'only unnamed buttons, the global one included')
   await back()
   // #94 P2: every area's Inspector link is in the area view.
   const byArea = () => until(() => evaluate(inspector, `(b => (b?.click(), !!document.querySelector('${module} a[href*="detail=Headings"]')))([...document.querySelectorAll('${module} [aria-label="Seskupení nálezů"] button')].find(b => b.textContent === 'Podle oblasti'))`), 'Preflight by area')

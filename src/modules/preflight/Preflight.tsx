@@ -23,7 +23,7 @@ import { Structured } from './Structured'
 import { Responsive, renderFindings, idle, type State as RenderState } from './Responsive'
 import type { BrowserTab } from '../../core/bridge/bridge'
 import { Outline } from './Outline'
-import { Actions } from './Actions'
+import { Actions, fromControl } from './Actions'
 import { ProfileGrid } from './ProfileCard'
 
 type Props = { port?: BridgePort; page: PageCaptureProps; url: string; hasQuery?: boolean; tabId?: number; analyze: () => void
@@ -130,6 +130,11 @@ function Report({ port, page, url, hasQuery, tabId, analyze, controls, profile, 
       const target = source && first.url && first.detail ? linkTarget(data.linkDetails, first.index, source.locator) : undefined
       return <p>Výskyty · {rows.length} · první · {first.detail?.anchor || 'bez textu'} · {first.display || 'cíl nedoložen'}
         {source && target && <> · <ShowOnPage live={source} target={target} label={first.detail?.anchor || first.display} /></>}</p>
+    }
+    if (item === 'control:unnamed' && data.controls) {
+      const hits = data.controls.map(fromControl).filter(c => c.issues.length > 0)
+      if (!hits.length) return null
+      return <p>Výskyty · {hits.length} · první · {hits[0].type} · {hits[0].place}{hits[0].hidden ? ' · skryté' : ''}</p>
     }
     if (item.startsWith('filter:') && Array.isArray(data.images)) {
       type Image = PageMetadata['images'][number]

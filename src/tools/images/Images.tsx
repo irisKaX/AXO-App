@@ -132,6 +132,7 @@ function WebImageRow({ image, filter, checked, onCheck, name, onRename, request,
         {/* #94 I7: the facts most used for review in one compact grid; the rest one click away. */}
         <dl className="grid gap-x-4 gap-y-0.5 break-all text-sm sm:grid-cols-[auto_minmax(0,1fr)_auto_minmax(0,1fr)]">
           {kind === 'background' && <><dt>Typ</dt><dd>Pozadí CSS</dd></>}
+          {occurrence.global && <><dt>Umístění</dt><dd>Globální prvek</dd></>}
           <dt>ALT</dt><dd>{kind === 'background' ? 'Nepoužívá se' : altLabel(alt)}</dd>
           <dt>Viditelnost</dt><dd>{visibility(visible)}</dd>
           <dt>Formát</dt><dd>{fileInfo.format ?? 'Neznámý'}</dd>
@@ -288,7 +289,8 @@ export function Images({ host, images, visibilityAvailable, request, onImport, o
     <section className="space-y-3">
       <h2 className="font-semibold">Obrázky{(visibilityAvailable || filter === 'all' || filter in occurrenceFilters) && ` (${listed.length})`}</h2>
       {/* #94 B2: every number says what it counts; the same numbers as the Inspector overview. */}
-      <p className="text-sm" data-image-summary="">Unikátní obrázky v obsahu stránky · {images.length} · výskyty · {occurrences}
+      {host.dataset.scope === 'all' && <p className="text-sm font-medium" data-image-scope="">Přechod z nálezu Preflightu · včetně globálních prvků celé stránky · globální výskyty · {images.flatMap(i => i.occurrences).filter(o => o.global).length}</p>}
+      <p className="text-sm" data-image-summary="">Unikátní obrázky v {host.dataset.scope === 'all' ? 'celé stránce' : 'obsahu stránky'} · {images.length} · výskyty · {occurrences}
         {visibilityAvailable && ' · viditelné · ' + matching('visible').length + ' · skryté · ' + matching('hidden').length}
         {' · unikátní bez ALT · '}{both('noAlt')}{' · s prázdným ALT · '}{both('emptyAlt')}{' · pozadí CSS · '}{both('background')}</p>
       <label className="flex items-center gap-2 text-sm">

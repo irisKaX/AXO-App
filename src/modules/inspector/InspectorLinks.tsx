@@ -20,26 +20,29 @@ export function InspectorLinks({ data, live, item }: { data: LinkData & Pick<Pag
         <HtmlEvidence key={live?.locator} live={live} target={target} />
       </>
     }} />
-    <Controls controls={data.controls} />
+    <Controls controls={data.controls} unnamed={item === 'control:unnamed'} />
   </div>
 }
 
-function Controls({ controls }: { controls?: PageMetadata['controls'] }) {
-  const [everywhere, setEverywhere] = useState(false)
+/** `unnamed` (#94 P3): from the Preflight finding, only buttons without a name, global and hidden ones included. */
+function Controls({ controls, unnamed: requested }: { controls?: PageMetadata['controls']; unnamed?: boolean }) {
+  const [everywhere, setEverywhere] = useState(!!requested)
+  const [unnamed, setUnnamed] = useState(!!requested)
   const [query, setQuery] = useState('')
   if (!controls) return <section aria-label="Ostatní tlačítka" className="space-y-1 text-sm">
     <h3 className="font-semibold">Ostatní tlačítka</h3><p>Tlačítka nejsou v této evidenci dostupná. Spusťte analýzu otevřené stránky.</p></section>
   const items = controls.map(fromControl)
   const q = query.trim().toLowerCase()
-  const shown = items.filter(i => (everywhere || (!i.global && !i.hidden)) && (!q || i.search.includes(q)))
+  const shown = items.filter(i => (everywhere || (!i.global && !i.hidden)) && (!unnamed || i.issues.length > 0) && (!q || i.search.includes(q)))
   return <section aria-label="Ostatní tlačítka" className="space-y-2 text-sm">
     <h3 className="font-semibold">Ostatní tlačítka · {items.length}</h3>
     <div className="flex flex-wrap items-end gap-3">
       <label className="grid min-w-0 grow gap-1">Hledat v tlačítkách
         <input type="search" className="ui-field" placeholder="Název, CMS ID" value={query} onChange={e => setQuery(e.target.value)} /></label>
       <label><input type="checkbox" checked={everywhere} onChange={e => setEverywhere(e.target.checked)} /> Včetně globálních a skrytých</label>
+      <label><input type="checkbox" checked={unnamed} onChange={e => setUnnamed(e.target.checked)} /> Jen bez doloženého názvu</label>
     </div>
-    <p role="status" className="text-xs">Zobrazeno {shown.length} z {items.length} · {everywhere ? 'celá stránka' : 'obsah stránky, viditelné'}</p>
+    <p role="status" className="text-xs" {...(requested && unnamed ? { 'data-item': 'control:unnamed', tabIndex: -1 } : {})}>Zobrazeno {shown.length} z {items.length} · {everywhere ? 'celá stránka' : 'obsah stránky, viditelné'}{unnamed ? ' · jen bez doloženého názvu' : ''}</p>
     {!shown.length ? <p>Filtru neodpovídá žádné tlačítko.</p> : <ul className="divide-y divide-border">
       {shown.map((item, i) => <li key={i} className="py-1.5" data-control="">
         <p><b>{item.name}</b> · {item.type}</p>

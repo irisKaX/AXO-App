@@ -248,7 +248,7 @@ function Profile({ collected, currentLive, saved, stored, record, at, source, se
           locate={locate(currentLive?.headingLocator)} />}
         {section === 'Links' && <InspectorLinks key={JSON.stringify([source,at])} data={collected} live={locate(currentLive?.linkLocator)} item={item} />}
         {section === 'Images' && <>
-          {currentLive ? <div data-web-images="" {...(item?.startsWith('filter:') ? { 'data-filter': item.slice(7), 'data-item': item } : {})} ref={onImageHost} /> : <>
+          {currentLive ? <div data-web-images="" {...(item?.startsWith('filter:') ? { 'data-filter': item.slice(7), 'data-item': item, 'data-scope': 'all' } : {})} ref={onImageHost} /> : <>
             <p>Unikátní obrázky v obsahu stránky · {images.unique ?? 'nedostupné'}</p>
             {saved?.alts ? <ul>{saved.alts.map((alt,i) => <li key={i}>ALT · {alt || 'prázdný'}</li>)}</ul>
               : occurrences ? <ul>{occurrences.map(o => <li key={o.position}>{assets?.find(a => a.id === o.assetId)?.url} · ALT {o.alt ?? 'chybí'} · {o.width ?? '?'} × {o.height ?? '?'} px</li>)}</ul>

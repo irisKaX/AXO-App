@@ -275,7 +275,7 @@ export function checkPage(data: Evidence, complete: boolean, profile: Profile, p
     'Skryté nadpisy': 'visibility:hidden',
     'Prázdné nadpisy': at(blank[0]),
     'Prázdné cíle': 'issue:empty', 'Zástupné kotvy': 'issue:placeholder', 'Nenalezená kotva': 'issue:fragment',
-    'Odkazy bez doloženého názvu': 'issue:name',
+    'Odkazy bez doloženého názvu': 'issue:name', 'Tlačítka bez doloženého názvu': 'control:unnamed',
     'Chybějící atribut ALT': 'filter:noAlt', 'Prázdný alternativní text': 'filter:emptyAlt',
     'Nenačtené obrázky': 'filter:failed', 'Nedoložené rozměry': 'filter:noSize',
     'Chybějící zdroj': 'filter:noSource', 'Nedoložený zdroj': 'filter:noSource',

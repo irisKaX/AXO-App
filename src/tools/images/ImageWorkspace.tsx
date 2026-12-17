@@ -33,7 +33,9 @@ export function ImageWorkspace({ sourceTab, imageHost, hidden, port, url, ref, a
   ref?: Ref<ImageWorkspaceHandle>
 }) {
   const data = page.capture && 'data' in page.capture ? page.capture.data : undefined
-  const images = useMemo(() => data ? webWorkspaceImages(data) : [], [data])
+  // #94 P3: a finding in Page Inspector asks for global occurrences too (data-scope on the host).
+  const everywhere = imageHost?.dataset.scope === 'all'
+  const images = useMemo(() => data ? webWorkspaceImages(data, everywhere) : [], [data, everywhere])
   // Image files are read by Data Bridge; without access to their site they load only if the site allows it.
   const blocked = useMemo(() => missingOrigins(page.access, data?.images.map(({ url }) => url) ?? []), [page.access, data])
 
