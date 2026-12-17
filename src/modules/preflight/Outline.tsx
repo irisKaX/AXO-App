@@ -21,8 +21,10 @@ export function Outline({ headings, complete, live }: { headings: PageMetadata['
     <p>Obsah · {headings.filter(h => !h.global).length} · Globální · {headings.filter(h => h.global).length}{!complete && ' · částečná evidence'}</p>
     {headings.some(h => h.hidden || h.srOnly) && <p>Skryté · {headings.filter(h => h.hidden && !h.srOnly).length}
       {' · '}Jen pro čtečky · {headings.filter(h => h.srOnly).length}</p>}
-    <ScrollList label="Hierarchie nadpisů · posuvný seznam"><ol aria-label="Hierarchie nadpisů" className="divide-y divide-border">
-      {rows.map(({ heading, issues },i) => {
+    {/* #94 P5: only headings with a finding; the complete hierarchy is in Page Inspector. */}
+    <p className="text-xs text-muted-foreground">Nadpisy s nálezem · {rows.filter(r => r.issues.length).length}. Úplná hierarchie je v Inspectoru.</p>
+    {rows.some(r => r.issues.length) && <ScrollList label="Nadpisy s nálezem · posuvný seznam"><ol aria-label="Nadpisy s nálezem" className="divide-y divide-border">
+      {rows.filter(r => r.issues.length).map(({ heading, issues },i) => {
         const target = live && headingTarget(headings, heading, live.locator)
         return <li className="space-y-1 py-2" key={i} style={{ paddingInlineStart: (heading.level - 1) * 10 }}>
           <p><b>H{heading.level}</b> {heading.text || (heading.textUnavailable ? 'Text nedostupný' : 'Prázdný nadpis')}</p>
@@ -36,6 +38,6 @@ export function Outline({ headings, complete, live }: { headings: PageMetadata['
           </div>}
         </li>
       })}
-    </ol></ScrollList>
+    </ol></ScrollList>}
   </>
 }

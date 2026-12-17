@@ -6,10 +6,10 @@ import { linkTarget, type LiveSource } from '../xray/locate'
 import { ScrollList } from './ProfileCard'
 
 type Control = NonNullable<PageMetadata['controls']>[number]
-type Item = { group: 'cta' | 'link' | 'control'; name: string; type: string; place: string; target: string; issues: string[]; global: boolean;
+export type Item = { group: 'cta' | 'link' | 'control'; name: string; type: string; place: string; target: string; issues: string[]; global: boolean;
   hidden: boolean; link?: LinkRow; search: string }
 
-const groups = { all: 'Vše', cta: 'Obchodní CTA', link: 'Odkazy', control: 'Ostatní tlačítka', problem: 'Problémy' } as const
+const groups = { all: 'Vše s nálezem', cta: 'Obchodní CTA', link: 'Odkazy', control: 'Ostatní tlačítka' } as const
 const actions = { submit: 'Odeslání formuláře', popup: 'Dialog / nabídka', toggle: 'Přepnutí obsahu', unknown: 'Akce neověřena' }
 const linkActions = { popup: 'Dialog / nabídka (skript)', toggle: 'Přepnutí obsahu (skript)' }
 
@@ -24,7 +24,7 @@ function fromLink(row: LinkRow): Item {
     search: [name, display, detail?.cmsId].filter(Boolean).join(' ').toLowerCase() }
 }
 
-function fromControl(control: Control): Item {
+export function fromControl(control: Control): Item {
   const name = control.name || 'Bez doloženého názvu'
   const issues = !control.name && control.nameSource !== 'withheld' && !control.disabled && control.visible ? ['Bez doloženého názvu'] : []
   return { group: 'control', name, global: !!control.global, hidden: !control.visible, issues,
@@ -35,34 +35,38 @@ function fromControl(control: Control): Item {
 }
 
 /**
- * #86: one register of business CTA, links and other buttons with search and statistics as filters.
- * The main content is shown by default; global and hidden elements are one choice away. AXO never activates them.
+ * #86: CTA, links and other buttons with search and statistics as filters. #94 P5: Preflight lists only the elements
+ * with a finding; the complete register is in Page Inspector. The main content is shown by default; global and hidden
+ * elements are one choice away. AXO never activates them.
  */
 export function Actions({ data, live }: { data: LinkData & Pick<PageMetadata,'controls'>; live?: LiveSource }) {
-  const [group, setGroup] = useState<keyof typeof groups>('all')
   const [everywhere, setEverywhere] = useState(false)
   const [query, setQuery] = useState('')
+  const [group, setGroup] = useState<keyof typeof groups>('all')
   const links = linkRows(data)
   const items = [...links.map(fromLink), ...(data.controls ?? []).map(fromControl)]
-  const scoped = items.filter(i => everywhere || (!i.global && !i.hidden))
-  const count = (g: keyof typeof groups) => scoped.filter(i => g === 'all' || (g === 'problem' ? i.issues.length > 0 : i.group === g)).length
+  const affected = items.filter(i => i.issues.length > 0)
+  const scoped = affected.filter(i => everywhere || (!i.global && !i.hidden))
+  const count = (g: keyof typeof groups) => scoped.filter(i => g === 'all' || i.group === g).length
   const q = query.trim().toLowerCase()
-  const shown = scoped.filter(i => (group === 'all' || (group === 'problem' ? i.issues.length > 0 : i.group === group)) && (!q || i.search.includes(q)))
-    .sort((a,b) => Number(b.issues.length > 0) - Number(a.issues.length > 0))
+  const shown = scoped.filter(i => (group === 'all' || i.group === group) && (!q || i.search.includes(q)))
   return <>
-    <div role="group" aria-label="Statistiky a filtr prvků" className="flex flex-wrap gap-1">
-      {(Object.keys(groups) as (keyof typeof groups)[]).map(g => <button key={g} type="button" className="ui-button ui-button-sm"
-        aria-pressed={group === g} onClick={() => setGroup(g)}>{groups[g]} · {g === 'control' && !data.controls ? 'Neověřeno' : count(g)}</button>)}
-    </div>
-    <div className="flex flex-wrap items-end gap-3">
-      <label className="grid min-w-0 grow gap-1">Hledat
-        <input type="search" className="ui-field" placeholder="Text, cíl, CMS ID" value={query} onChange={e => setQuery(e.target.value)} />
-      </label>
-      <label><input type="checkbox" checked={everywhere} onChange={e => setEverywhere(e.target.checked)} /> Včetně globálních a skrytých prvků</label>
-    </div>
-    <p role="status" className="text-xs">Zobrazeno {shown.length} z {items.length} · {everywhere ? 'celá stránka' : 'hlavní obsah'}
-      {' · '}Odkazy interní {links.filter(r => r.kind === 'internal').length} · externí {links.filter(r => r.kind === 'external').length} · ostatní {data.otherLinks?.length ?? 0}</p>
-    {!shown.length ? <p>Filtru neodpovídá žádný prvek.</p> : <ScrollList label="Evidence CTA, odkazů a tlačítek">
+    <p data-affected-items={affected.length}>Prvky s nálezem · {affected.length} z {items.length}
+      <span className="text-muted-foreground"> · prvky bez nálezu se nezobrazují; úplný seznam odkazů a tlačítek je v Page Inspectoru.</span></p>
+    {affected.length > 0 && <>
+      <div role="group" aria-label="Prvky s nálezem · filtr" className="flex flex-wrap gap-1">
+        {(Object.keys(groups) as (keyof typeof groups)[]).map(g => <button key={g} type="button" className="ui-button ui-button-sm"
+          aria-pressed={group === g} onClick={() => setGroup(g)}>{groups[g]} · {g === 'control' && !data.controls ? 'Neověřeno' : count(g)}</button>)}
+      </div>
+      <div className="flex flex-wrap items-end gap-3">
+        <label className="grid min-w-0 grow gap-1">Hledat
+          <input type="search" className="ui-field" placeholder="Text, cíl, CMS ID" value={query} onChange={e => setQuery(e.target.value)} />
+        </label>
+        <label><input type="checkbox" checked={everywhere} onChange={e => setEverywhere(e.target.checked)} /> Včetně globálních a skrytých prvků</label>
+      </div>
+      <p role="status" className="text-xs">Zobrazeno {shown.length} z {affected.length} · {everywhere ? 'celá stránka' : 'hlavní obsah'}</p>
+    </>}
+    {!affected.length ? <p>Žádný odkaz ani tlačítko nemá nález.</p> : !shown.length ? <p>Filtru neodpovídá žádný prvek.</p> : <ScrollList label="CTA, odkazy a tlačítka s nálezem">
       <ul className="divide-y divide-border">
         {shown.map((item,i) => {
           const row = item.link
@@ -70,7 +74,7 @@ export function Actions({ data, live }: { data: LinkData & Pick<PageMetadata,'co
           return <li key={i} className="space-y-0.5 py-2" data-item={item.group}>
             <p><b>{item.name}</b> · {item.type}</p>
             <p className="text-muted-foreground">{item.place} · {item.target}</p>
-            <p className={item.issues.length ? 'font-medium' : 'text-xs'}>{item.issues.length ? item.issues.join(' · ') : 'Bez nálezu'}</p>
+            <p className="font-medium">{item.issues.join(' · ')}</p>
             {target && <div className="flex flex-wrap gap-3 text-xs">
               <ShowOnPage live={live} target={target} label={row?.detail?.anchor || row?.display || item.name} />
               <HtmlEvidence live={live} target={target} />

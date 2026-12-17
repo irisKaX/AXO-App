@@ -1,12 +1,16 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { liveQuery } from 'dexie'
 import { AccessNotice } from '../../components/AccessNotice'
+import { PageContext } from '../../components/PageContext'
 import type { PageCaptureProps } from '../../components/PageCapture'
 import { covers, missingOrigins } from '../../core/bridge/siteAccess'
 import { captureOccurrences, readPage, type PageEvidence } from '../../core/collector/collector'
 import { database, type StoredPage } from '../../core/data/database'
 import { pageAddress } from '../../core/data/identity'
-import { checkPage, indexedText, type Profile, type Purpose, type O2Rules } from './rules'
+import { checkPage, indexedText, type Finding, type Profile, type Purpose, type O2Rules } from './rules'
+import { linkRows } from '../inspector/linkAnalysis'
+import { ShowOnPage } from '../inspector/HtmlEvidence'
+import { headingTarget, linkTarget } from '../xray/locate'
 
 import { supports } from '../../core/bridge/capabilities'
 import { nativeApp, post, type BridgePort, type PageMetadata } from '../../core/bridge/bridge'
@@ -16,12 +20,14 @@ import { Images } from './Images'
 import { Offers, useOfferReport } from './Offers'
 import { schema } from './schema'
 import { Structured } from './Structured'
-import { Responsive, renderFindings, useResponsive } from './Responsive'
+import { Responsive, renderFindings, idle, type State as RenderState } from './Responsive'
+import type { BrowserTab } from '../../core/bridge/bridge'
 import { Outline } from './Outline'
-import { Actions } from './Actions'
+import { Actions, fromControl } from './Actions'
 import { ProfileGrid } from './ProfileCard'
 
-type Props = { port?: BridgePort; page: PageCaptureProps; url: string; hasQuery?: boolean; tabId?: number; analyze: () => void }
+type Props = { port?: BridgePort; page: PageCaptureProps; url: string; hasQuery?: boolean; tabId?: number; analyze: () => void
+  responsive: RenderState; tab?: BrowserTab }
 
 export function Preflight(props: Props) {
   const [profile, setProfile] = useState<Profile>('CMS Preview')
@@ -46,7 +52,7 @@ export function Preflight(props: Props) {
     profile={profile} purpose={purpose} rules={enabled ? o2 : undefined} controls={controls} />
 }
 
-function Report({ port, page, url, hasQuery, tabId, analyze, controls, profile, purpose, rules }: Props & {
+function Report({ port, page, url, hasQuery, tabId, analyze, controls, profile, purpose, rules, responsive: shared }: Props & {
   controls: ReactNode; profile: Profile; purpose: Purpose; rules?: O2Rules
 }) {
   const [source, setSource] = useState('snapshot')
@@ -96,29 +102,75 @@ function Report({ port, page, url, hasQuery, tabId, analyze, controls, profile, 
   const requiredOrigins = missingOrigins(page.access, failure?.access ? [url, failure.access] : [url])
   const newer = live && records.some(r => r.method === 'rendered-dom' && r.attempt.at > live.capturedAt)
   const stale = newer || saved?.current === false
-  const responsive = useResponsive(port, allowed && !stale && nativeApp && tabId !== undefined && supports(page.connection,'responsive')
-    ? live?.imageCapture : undefined)
+  // #94 I11: the renders are shared with Page Inspector; they belong to the current live capture only.
+  const responsive = allowed && !stale && nativeApp && tabId !== undefined && supports(page.connection,'responsive') && live?.imageCapture
+    ? shared : idle
   const social = useSocial(allowed ? data : undefined,page,!!live && !stale)
   const findings = data && allowed ? checkPage(data, complete, profile, purpose, rules, indexedText(saved?.data, stored?.indexed), report, timing.verified)
     .filter(f => f.title !== 'HTTP dostupnost odkazů').concat(timing.findings,renderFindings(responsive),social.findings) : []
   const locate = (locator?: string) => !stale && nativeApp && tabId !== undefined && live && locator
     ? { tabId, url: live.data.url, locator } : undefined
+  // #94 P3: the occurrence a finding refers to, in its context, with Ukázat when the live element can be located.
+  function context(f: Finding): ReactNode {
+    const item = f.item
+    if (!data || !item) return null
+    if (item.startsWith('heading:')) {
+      const heading = data.headings[Number(item.slice(8))]
+      if (!heading) return null
+      const source = locate(live?.data.headingLocator)
+      return <p>První výskyt · H{heading.level} · {heading.text ? '„' + heading.text + '“' : heading.textUnavailable ? 'text nedostupný' : 'prázdný nadpis'}
+        {heading.global ? ' · globální prvek' : ' · obsah stránky'}{source && <> · <ShowOnPage live={source}
+          target={headingTarget(data.headings, heading, source.locator)} label={'H' + heading.level + ' ' + heading.text} /></>}</p>
+    }
+    if (item.startsWith('issue:')) {
+      const rows = linkRows(data).filter(r => r.issues.includes(item.slice(6) as never))
+      const first = rows[0]
+      if (!first) return null
+      const source = locate(live?.data.linkLocator)
+      const target = source && first.url && first.detail ? linkTarget(data.linkDetails, first.index, source.locator) : undefined
+      return <p>Výskyty · {rows.length} · první · {first.detail?.anchor || 'bez textu'} · {first.display || 'cíl nedoložen'}
+        {source && target && <> · <ShowOnPage live={source} target={target} label={first.detail?.anchor || first.display} /></>}</p>
+    }
+    if (item === 'control:unnamed' && data.controls) {
+      const hits = data.controls.map(fromControl).filter(c => c.issues.length > 0)
+      if (!hits.length) return null
+      return <p>Výskyty · {hits.length} · první · {hits[0].type} · {hits[0].place}{hits[0].hidden ? ' · skryté' : ''}</p>
+    }
+    if (item.startsWith('filter:') && Array.isArray(data.images)) {
+      type Image = PageMetadata['images'][number]
+      const tests: Record<string, (i: Image) => boolean> = {
+        noAlt: i => i.kind !== 'background' && i.alt === null,
+        emptyAlt: i => i.kind !== 'background' && i.alt !== null && !i.alt.trim(),
+        failed: i => !!i.failed, noSize: i => i.kind !== 'background' && (!i.width || !i.height), noSource: i => !i.url,
+      }
+      const test = tests[item.slice(7)]
+      if (!test) return null
+      const hits = data.images.filter(test)
+      if (!hits.length) return null
+      const hidden = hits.filter(i => i.visible === false).length
+      if (hidden) return <p>Výskyty · {hits.length} · z toho skryté · {hidden} · unikátní obrázky · {new Set(hits.map(i => i.url)).size}</p>
+      return <p>Výskyty · {hits.length} · unikátní obrázky · {new Set(hits.map(i => i.url)).size}</p>
+    }
+    return null
+  }
   return <section aria-label="Preflight" className="min-w-0 space-y-4 text-sm [overflow-wrap:anywhere]">
-    <header className="flex flex-wrap items-center justify-between gap-3"><h1 className="text-xl font-semibold">Preflight</h1>
-      <button className="ui-button ui-button-primary" disabled={!allowed || page.reading || responsive.busy}
-        onClick={() => { setSource('snapshot'); analyze() }}>{page.reading ? 'Probíhá kontrola…' : data ? 'Zkontrolovat znovu' : 'Spustit kontrolu'}</button></header>
-    {/* #86: the page address only; the internal tab ID is not shown. */}
-    {address ? <p>{address}{hasQuery && ' · varianta URL'}</p> : <p>Vyberte webovou kartu nebo adresu v horní URL liště.</p>}
-    {page.connection.label !== 'Connected' || !page.access.managed ? <p role="status">Vyžaduje AXO Data Bridge s přístupem na vyžádání · {page.connection.label}</p>
-      : <AccessNotice access={page.access} origins={requiredOrigins}>Pro kontrolu povolte přístup k webu</AccessNotice>}
-    {failure && <p role="alert">{failure.error}</p>}
-    <div className="widget flex flex-wrap items-center gap-3">
-      {controls}
-      {allowed && <label className="min-w-0">Zdroj <select className="ui-field max-w-full" value={source} disabled={responsive.busy} onChange={e => setSource(e.target.value)}>
-        <option value="snapshot">Živá stránka · aktuální snímek DOM</option>
-        {source !== 'snapshot' && !saved && <option value={source}>Evidence nedostupná</option>}
-        {records.map(r => <option key={r.method} value={r.method}>{r.method === 'served-html' ? 'Uložené HTML ze serveru' : 'Uložený snímek DOM'}</option>)}</select></label>}
-    </div>
+    {/* #94 I1: the same context bar as Page Inspector: page, action, evaluation settings and source. */}
+    <PageContext module="Preflight" title={allowed ? data?.title : undefined} address={address && address + (hasQuery ? ' · varianta URL' : '')}
+      action={<button className="ui-button ui-button-primary" disabled={!allowed || page.reading || responsive.busy}
+        onClick={() => { setSource('snapshot'); analyze() }}>{page.reading ? 'Probíhá kontrola…' : data ? 'Zkontrolovat znovu' : 'Spustit kontrolu'}</button>}
+      links={<a className="underline" href={'#/inspector' + (tabId === undefined ? '' : '?tab=' + tabId)}>Page Inspector</a>}
+      settings={<>
+        {controls}
+        {allowed && <label className="min-w-0">Zdroj <select className="ui-field max-w-full" value={source} disabled={responsive.busy} onChange={e => setSource(e.target.value)}>
+          <option value="snapshot">Živá stránka · aktuální snímek DOM</option>
+          {source !== 'snapshot' && !saved && <option value={source}>Evidence nedostupná</option>}
+          {records.map(r => <option key={r.method} value={r.method}>{r.method === 'served-html' ? 'Uložené HTML ze serveru' : 'Uložený snímek DOM'}</option>)}</select></label>}
+      </>}
+      notice={<>
+        {page.connection.label !== 'Connected' || !page.access.managed ? <p role="status">Vyžaduje AXO Data Bridge s přístupem na vyžádání · {page.connection.label}</p>
+          : <AccessNotice access={page.access} origins={requiredOrigins}>Pro kontrolu povolte přístup k webu</AccessNotice>}
+        {failure && <p role="alert">{failure.error}</p>}
+      </>} />
     {allowed && <>
       {storageError && <p role="alert">Uloženou evidenci nelze načíst.</p>}
       {page.reading ? <p role="status">Načítání snímku…</p> : (!data || at === undefined)
@@ -127,9 +179,9 @@ function Report({ port, page, url, hasQuery, tabId, analyze, controls, profile, 
           <p role="status">{data.url !== address && data.url + ' · '}{live ? 'Živá stránka · snímek DOM' : source === 'served-html' ? 'Uložené HTML ze serveru' : 'Uložený snímek DOM'}
             {' · '}kontrola {new Date(at).toLocaleString('cs')} · {complete ? 'úplný sběr' : 'částečný sběr'}
             {stale && <strong> · Zastaralá evidence, po snímku proběhl další pokus o sběr.</strong>}</p>
-          <ProfileGrid key={JSON.stringify([source,at,live?.imageCapture])} {...{ findings, source, tabId, at }}>
+          <ProfileGrid key={JSON.stringify([source,at,live?.imageCapture])} {...{ findings, source, tabId, at, context }}>
             {{
-              offers: <Offers data={data} timing={timing} />,
+              offers: <Offers data={data} timing={timing} affected />,
               Metadata: <Metadata data={data} complete={complete} evidence={live?.data.metaEvidence} />,
               Social: social.content,
               'Structured Data': <Structured blocks={data.structured} report={report} />,

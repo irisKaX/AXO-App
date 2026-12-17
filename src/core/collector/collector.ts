@@ -44,7 +44,7 @@ import { isPageContent } from './relevance'
 export type { CollectionMethod, CollectionRecord }
 
 export type Field = 'metadata' | 'headings' | 'links' | 'openGraph' | 'structured' | 'images' | 'alts' | 'components' | 'controls' | 'offers'
-type Pair = { name: string; content: string; exact?: boolean }
+type Pair = { name: string; content: string; exact?: boolean; invalid?: true }
 
 export type Collection = {
   /** Page address without query and fragment. */

@@ -15,10 +15,13 @@ const devices = [
 type Render = ResponsiveRender
 /** `failed` (#86 F4): the width at which the whole run stopped; widths captured before it are kept in `frames`.
  * `failures` (#86): widths that failed on their own while the run continued with the next width. */
-type State = { frames: Render[]; failures?: ResponsiveFailure[]; at?: number; busy: boolean; message?: string; failed?: number; start?: () => void; cancel?: () => void }
+export type State = { frames: Render[]; failures?: ResponsiveFailure[]; at?: number; busy: boolean; message?: string; failed?: number; start?: () => void; cancel?: () => void }
 
-// Keep screenshots in this view only. Losing the port, document, grant or current
-// selection cancels the service and removes its evidence even on same-URL reload.
+export const idle: State = { frames:[], busy:false, message:'Náhledy vyžadují aktuální analýzu otevřené karty v nativním AXO.' }
+
+// #94 I11: one session state for Preflight and Page Inspector, held by the app in memory only, never stored.
+// Losing the port, document, grant or current selection (a new `capture` key) cancels the service and removes its
+// evidence even on same-URL reload.
 export function useResponsive(port?: BridgePort, capture?: string): State {
   const [result, setResult] = useState<State & { capture: string }>()
   const operation = useRef<AbortController | null>(null)
@@ -27,7 +30,7 @@ export function useResponsive(port?: BridgePort, capture?: string): State {
     operation.current = null
     setResult(undefined)
   }, [port,capture])
-  if (!port || !capture) return { frames:[], busy:false, message:'Náhledy vyžadují aktuální analýzu otevřené karty v nativním AXO.' }
+  if (!port || !capture) return idle
   const state = result?.capture === capture ? result : { frames:[], busy:false }
   const start = () => {
     if (operation.current) return
