@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { liveQuery } from 'dexie'
 import { AccessNotice } from '../../components/AccessNotice'
 import { PageContext } from '../../components/PageContext'
+import { Screen } from '../../components/shell/Screen'
 import type { PageCaptureProps } from '../../components/PageCapture'
 import { nativeApp, type BrowserTab, type PageMetadata } from '../../core/bridge/bridge'
 import { covers, missingOrigins } from '../../core/bridge/siteAccess'
@@ -37,26 +38,33 @@ export function PageInspector(props: Props) {
   const allowed = url && page.connection.label === 'Connected' && covers(page.access, url)
   const live = page.capture && 'data' in page.capture ? page.capture.data : undefined
   // #94 I1: one context bar; the Data Bridge status stays quiet while connected.
-  return <section aria-label="Page Inspector" data-detail={props.detail} className="min-w-0 space-y-4">
-    <PageContext module="Page Inspector" title={allowed ? live?.title : undefined} address={pageAddress(url)?.href ?? url}
-      action={<button className="ui-button ui-button-primary" disabled={!allowed || page.reading}
-        onClick={() => { setRefresh(true); props.analyze() }}>{page.reading ? 'Probíhá analýza…' : 'Analyzovat'}</button>}
-      links={<>
-        <a className="underline" href={'#/preflight' + (props.tabId === undefined ? '' : '?tab=' + props.tabId)}>Preflight</a>
-        {props.tab && <XRayLauncher tab={props.tab} />}
-      </>}
-      notice={<>
-        <p role="status" className={'text-xs' + (page.connection.label === 'Connected' ? ' text-muted-foreground' : ' font-medium')}>AXO Data Bridge · {page.connection.label}
-          {'version' in page.connection && ' · v' + page.connection.version}</p>
-        {url && <AccessNotice access={page.access} origins={requiredOrigins}>Pro analýzu povolte přístup k webu</AccessNotice>}
-        {failure && <p role="alert">{failure.error}</p>}
-      </>} />
-    {allowed && <InspectorEvidence key={JSON.stringify([props.tabId,url,props.hasQuery,props.detail,props.item,props.source,props.revision,refresh])} {...props}
-      revision={refresh ? null : props.revision} source={refresh ? null : props.source} />}
-  </section>
+  // #103: template D. The title band carries the module and its actions; the page context opens the content panel.
+  const context = <PageContext title={allowed ? live?.title : undefined} address={pageAddress(url)?.href ?? url}
+    notice={<>
+      <p role="status" className={'text-xs' + (page.connection.label === 'Connected' ? ' text-muted-foreground' : ' font-medium')}>AXO Data Bridge · {page.connection.label}
+        {'version' in page.connection && ' · v' + page.connection.version}</p>
+      {url && <AccessNotice access={page.access} origins={requiredOrigins}>Pro analýzu povolte přístup k webu</AccessNotice>}
+      {failure && <p role="alert">{failure.error}</p>}
+    </>} />
+  return <Screen title="Page Inspector" description="Fakta o vybrané stránce: metadata, struktura, odkazy, obrázky a nabídky" data-detail={props.detail}
+    actions={<>
+      <button className="ui-button ui-button-primary" disabled={!allowed || page.reading}
+        onClick={() => { setRefresh(true); props.analyze() }}>{page.reading ? 'Probíhá analýza…' : 'Analyzovat'}</button>
+      <a className="ui-button" href={'#/preflight' + (props.tabId === undefined ? '' : '?tab=' + props.tabId)}>Preflight</a>
+      {props.tab && <XRayLauncher tab={props.tab} />}
+    </>}>
+    {allowed ? <InspectorEvidence key={JSON.stringify([props.tabId,url,props.hasQuery,props.detail,props.item,props.source,props.revision,refresh])} {...props}
+      context={context} revision={refresh ? null : props.revision} source={refresh ? null : props.source} />
+      : <Single>{context}</Single>}
+  </Screen>
 }
 
-function InspectorEvidence({ url, hasQuery, page, onImageHost, detail, item, source: initialSource, revision, analyze, tabId, responsive }: Props) {
+/** #103 template A for the states before a section list exists: one panel with the page context on top. */
+function Single({ children }: { children: ReactNode }) {
+  return <div className="layout-single"><div className="panel space-y-4">{children}</div></div>
+}
+
+function InspectorEvidence({ url, hasQuery, page, onImageHost, detail, item, source: initialSource, revision, analyze, tabId, responsive, context }: Props & { context: ReactNode }) {
   const [section, choose] = useState<Section>(sectionOf(detail))
   const [linked, unlink] = useState(item ?? undefined)
   const select = (next: Section) => { unlink(undefined); choose(next) }
@@ -90,21 +98,21 @@ function InspectorEvidence({ url, hasQuery, page, onImageHost, detail, item, sou
   const at = currentLive ? result!.capturedAt : saved?.collectedAt
   // A Preflight deep link refers to one capture, even if a newer record arrived between screens.
   if (pinned && (String(at) !== revision || (source === 'snapshot' ? !currentLive : saved?.method !== source || !!currentLive))) {
-    if (source !== 'snapshot' && !stored && !error) return <p role="status">Načítání uložené evidence…</p>
-    return <div className="widget space-y-3">
+    if (source !== 'snapshot' && !stored && !error) return <Single>{context}<p role="status">Načítání uložené evidence…</p></Single>
+    return <Single>{context}<div className="space-y-3">
       <p role="status">Původní snímek Preflightu už není dostupný.</p>
       <button className="ui-button" onClick={() => pin(false)}>Přejít na dostupnou evidenci</button>
-    </div>
+    </div></Single>
   }
   // #54: categories only once evidence exists; until then one clear state and the analysis action.
-  if (!collected || at === undefined) return <div className="widget max-w-xl space-y-3" data-inspector-state={error ? 'error' : !stored ? 'loading' : page.reading ? 'reading' : 'empty'}>
+  if (!collected || at === undefined) return <Single>{context}<div className="max-w-xl space-y-3" data-inspector-state={error ? 'error' : !stored ? 'loading' : page.reading ? 'reading' : 'empty'}>
     {error ? <p role="alert">Uloženou evidenci nelze načíst. Novou analýzou ji můžete získat znovu.</p>
       : !stored ? <p role="status">Načítání uložené evidence…</p>
       : page.reading ? <p role="status">Probíhá analýza stránky…</p>
       : <><h2 className="text-lg font-semibold">Stránka zatím nebyla analyzována</h2>
         <p role="status">Pro tuto stránku není uložená evidence. Analýza přečte aktuální stav stránky a zpřístupní Přehled a další sekce.</p></>}
     {(error || stored) && !page.reading && <button className="ui-button" onClick={analyze}>Analyzovat stránku</button>}
-  </div>
+  </div></Single>
   const evidence = <>
     {choices.length + Number(Boolean(live)) > 1 && <label className="mr-3">Evidence <select className="ui-field" value={currentLive ? 'latest' : record?.method}
       onChange={event => { pin(false); setSource(event.target.value) }}>
@@ -115,14 +123,14 @@ function InspectorEvidence({ url, hasQuery, page, onImageHost, detail, item, sou
     {record && !record.current && <span> · poslední pokus · {record.attempt.outcome === 'failed' ? 'sběr selhal' : 'částečná data'}</span>}
   </>
   // #94 P3: the item of a Preflight finding belongs to the section it was linked from and to the pinned capture only.
-  return <Profile {...{ collected, currentLive, saved, stored, record, at, source, section, select, evidence, error, tabId, page, onImageHost }}
+  return <Profile {...{ collected, currentLive, saved, stored, record, at, source, section, select, evidence, error, tabId, page, onImageHost, context }}
     item={pinned ? linked : undefined}
     responsive={currentLive && nativeApp ? responsive : idle} />
 }
 
 type StoredRecord = PageEvidence['collections'][number]
-function Profile({ collected, currentLive, saved, stored, record, at, source, section, select, evidence, error, tabId, page, onImageHost, responsive, item }: {
-  item?: string; collected: Collection | PageMetadata; currentLive?: PageMetadata; saved?: Collection
+function Profile({ collected, currentLive, saved, stored, record, at, source, section, select, evidence, error, tabId, page, onImageHost, responsive, item, context }: {
+  item?: string; context: ReactNode; collected: Collection | PageMetadata; currentLive?: PageMetadata; saved?: Collection
   stored?: PageEvidence; record?: StoredRecord; at: number; source: string; section: Section; select: (s: Section) => void; evidence: ReactNode
   error: boolean; tabId?: number; page: PageCaptureProps; onImageHost: (host: HTMLDivElement | null) => void; responsive: RenderState
 }) {
@@ -166,6 +174,29 @@ function Profile({ collected, currentLive, saved, stored, record, at, source, se
     aria-label={labels[target] + ' · otevřít sekci'} onClick={() => select(target)}>
     <span className="block font-semibold">{labels[target]}</span>{body}</button></li>
   const fact = (label: string, value: ReactNode) => <span className="block text-sm"><span className="text-muted-foreground">{label} · </span>{value}</span>
+  // #103 review: the filters stick to the top of the list only while the rows keep enough room below them.
+  // In a small or zoomed window they scroll away with the content, so rows and focused controls stay readable.
+  const scrollArea = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const area = scrollArea.current
+    if (!area) return
+    const filtersOf = () => area.querySelector<HTMLElement>('.inspector-filters')
+    const update = () => {
+      const filters = filtersOf()
+      const room = area.clientHeight, height = filters?.offsetHeight ?? 0
+      const fits = !!filters && getComputedStyle(area).overflowY !== 'visible' && room - height >= Math.max(160, room / 2)
+      area.toggleAttribute('data-sticky-filters', fits)
+      area.style.setProperty('--filters-h', (fits ? height : 0) + 'px')
+    }
+    const resize = new ResizeObserver(update)
+    const follow = () => { const filters = filtersOf(); if (filters) resize.observe(filters); update() }
+    // Images arrive later through a portal; the filters may appear after the first render.
+    const changes = new MutationObserver(follow)
+    resize.observe(area)
+    changes.observe(area, { childList: true, subtree: true })
+    follow()
+    return () => { resize.disconnect(); changes.disconnect() }
+  }, [section])
   // #94 P3: move to the linked occurrence once its section has rendered it (images arrive through a portal).
   useEffect(() => {
     if (!item) return
@@ -183,17 +214,22 @@ function Profile({ collected, currentLive, saved, stored, record, at, source, se
     find()
     return () => cancelAnimationFrame(frame)
   }, [item])
-  return <>
-    <div className="widget text-sm" data-evidence-line="">{evidence}{error && <p role="alert">Uloženou evidenci nelze načíst.</p>}</div>
-    <div className="grid min-w-0 items-start gap-4 lg:grid-cols-[12rem_minmax(0,1fr)]">
-      {/* #94 I2: on narrow screens a horizontal strip, from lg a side column. */}
-      <nav aria-label="Sekce Page Inspectoru" className="flex min-w-0 gap-1 overflow-x-auto pb-1 lg:flex-col lg:overflow-visible">
+  // #103 template D: the 240 px section navigation and one content panel that scrolls on its own.
+  return <div className="layout-nav">
+      {/* #94 I2: on narrow screens a horizontal strip, in the 240 px column a list. */}
+      <nav aria-label="Sekce Page Inspectoru" className="panel inspector-nav flex min-w-0 gap-1">
         {sections.map(name => <button key={name} data-section={name} className="nav-item flex shrink-0 items-center justify-between gap-2 whitespace-nowrap text-left"
           aria-current={section === name ? 'page' : undefined} onClick={() => select(name)}>
           {labels[name]}{counts[name] !== undefined && <span className="text-xs text-muted-foreground">{counts[name]}</span>}</button>)}
       </nav>
-      <article className="widget min-w-0 space-y-3 break-words" data-inspector-section={section}>
+      {/* #103: page context, evidence and the section title stay; only the section's own content scrolls. */}
+      <div className="panel inspector-content" data-inspector-content="">
+      {context}
+      <div className="text-sm" data-evidence-line="">{evidence}{error && <p role="alert">Uloženou evidenci nelze načíst.</p>}</div>
+      <article className="inspector-section min-w-0 border-t border-border pt-4 break-words" data-inspector-section={section}>
         <h2 className="text-lg font-semibold">{labels[section]}</h2>
+        {/* Each section keeps its own scroll: a new section opens at its start, a Preflight link then moves to its item. */}
+        <div key={section} ref={scrollArea} className="inspector-scroll space-y-3" data-inspector-scroll="">
         {section === 'Overview' && <>
           <p className="text-sm">Fakta o stránce z vybrané evidence. Hodnocení připravenosti k publikaci dělá Preflight.</p>
           <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3" data-overview="">
@@ -266,7 +302,8 @@ function Profile({ collected, currentLive, saved, stored, record, at, source, se
         </>}
         {section === 'Assets' && <InspectorAssets assets={assets} occurrences={occurrences} components={data.components} ids={componentIds} />}
         {section === 'Components' && <InspectorComponents components={data.components} complete={complete} />}
+        </div>
       </article>
-    </div>
-  </>
+      </div>
+  </div>
 }

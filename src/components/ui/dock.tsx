@@ -11,7 +11,7 @@ export interface DockItem {
 
 // Magnification follows the floating-dock principle (icons grow with pointer proximity, springy
 // easing, tooltip); implementation and styling are AXO's own. Tune the feel with these two values.
-const maxScale = 1.5
+const maxScale = 1.2
 const range = 120
 
 const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches

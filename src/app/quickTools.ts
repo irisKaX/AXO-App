@@ -1,4 +1,4 @@
-import { Camera, FileDown, FileImage, PencilLine, Pipette, QrCode, type LucideIcon } from 'lucide-react'
+import { Camera, FileDown, FileImage, PencilLine, QrCode, type LucideIcon } from 'lucide-react'
 import type { AppPath, ToolPath } from './routes'
 
 export interface QuickTool {
@@ -12,14 +12,14 @@ export interface QuickTool {
 }
 
 /**
- * The single list of Quick Tools in the bottom dock (#68), in Iris's order.
+ * The single list of Quick Tools in the bottom dock (#68, #103), in Iris's order. The colour picker lives in the
+ * header only; its route keeps working for saved bookmarks.
  * Add a tool by appending one entry; only list tools whose route already works.
  */
 export const quickTools: readonly QuickTool[] = [
-  { id: 'converter', label: 'Konvertor WebP', path: '/tools/images/converter', tool: '/tools/images', icon: FileImage },
+  { id: 'converter', label: 'WebP Konvertor', path: '/tools/images/converter', tool: '/tools/images', icon: FileImage },
   { id: 'screenshot', label: 'Screenshot', path: '/tools/images/screenshot', tool: '/tools/images', icon: Camera },
-  { id: 'editor', label: 'Edit', path: '/tools/images/editor', tool: '/tools/images', icon: PencilLine },
-  { id: 'qr', label: 'QR generátor', path: '/tools/qr', tool: '/tools/qr', icon: QrCode },
-  { id: 'color', label: 'Kapátko', path: '/tools/color-picker', tool: '/tools/color-picker', icon: Pipette },
-  { id: 'pdf', label: 'PDF', path: '/tools/pdf', tool: '/tools/pdf', icon: FileDown },
+  { id: 'editor', label: 'Editor', path: '/tools/images/editor', tool: '/tools/images', icon: PencilLine },
+  { id: 'qr', label: 'QR Generátor', path: '/tools/qr', tool: '/tools/qr', icon: QrCode },
+  { id: 'pdf', label: 'PDF dokumenty', path: '/tools/pdf', tool: '/tools/pdf', icon: FileDown },
 ]

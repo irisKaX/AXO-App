@@ -51,7 +51,7 @@ export function InspectorHeadings({ headings, complete, locate, item }: Props) {
     <p className="text-sm">Celá stránka · {headings.length} · v obsahu · {headings.filter(h => !h.global).length} · globální · {headings.filter(h => h.global).length}
       {headings.some(h => h.hidden || h.srOnly) && ' · skryté · ' + headings.filter(h => h.hidden && !h.srOnly).length + ' · jen pro čtečky · ' + headings.filter(h => h.srOnly).length}
       {!complete && ' · částečná data'}</p>
-    <div className="flex flex-wrap items-end gap-2 text-sm">
+    <div className="inspector-filters flex flex-wrap items-end gap-2 text-sm">
       <label className="grid gap-1">Umístění
         <select className="ui-field" value={place} onChange={e => setPlace(e.target.value as keyof typeof places)}>
           {Object.entries(places).map(([key, label]) => <option key={key} value={key}>{label}</option>)}

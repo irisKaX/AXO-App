@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { liveQuery } from 'dexie'
 import { AccessNotice } from '../../components/AccessNotice'
 import { PageContext } from '../../components/PageContext'
+import { Screen } from '../../components/shell/Screen'
 import type { PageCaptureProps } from '../../components/PageCapture'
 import { covers, missingOrigins } from '../../core/bridge/siteAccess'
 import { captureOccurrences, readPage, type PageEvidence } from '../../core/collector/collector'
@@ -153,12 +154,16 @@ function Report({ port, page, url, hasQuery, tabId, analyze, controls, profile, 
     }
     return null
   }
-  return <section aria-label="Preflight" className="min-w-0 space-y-4 text-sm [overflow-wrap:anywhere]">
-    {/* #94 I1: the same context bar as Page Inspector: page, action, evaluation settings and source. */}
-    <PageContext module="Preflight" title={allowed ? data?.title : undefined} address={address && address + (hasQuery ? ' · varianta URL' : '')}
-      action={<button className="ui-button ui-button-primary" disabled={!allowed || page.reading || responsive.busy}
-        onClick={() => { setSource('snapshot'); analyze() }}>{page.reading ? 'Probíhá kontrola…' : data ? 'Zkontrolovat znovu' : 'Spustit kontrolu'}</button>}
-      links={<a className="underline" href={'#/inspector' + (tabId === undefined ? '' : '?tab=' + tabId)}>Page Inspector</a>}
+  // #103 template A: the title band carries Preflight and its actions; one panel holds context, verdict and findings.
+  return <Screen title="Preflight" description="Připravenost stránky k publikaci: verdikt a nálezy podle priority"
+    actions={<>
+      <button className="ui-button ui-button-primary" disabled={!allowed || page.reading || responsive.busy}
+        onClick={() => { setSource('snapshot'); analyze() }}>{page.reading ? 'Probíhá kontrola…' : data ? 'Zkontrolovat znovu' : 'Spustit kontrolu'}</button>
+      <a className="ui-button" href={'#/inspector' + (tabId === undefined ? '' : '?tab=' + tabId)}>Page Inspector</a>
+    </>}>
+    <div className="layout-single"><div className="panel space-y-4 text-sm [overflow-wrap:anywhere]">
+    {/* #94 I1: the same page context as Page Inspector: page, evaluation settings and source. */}
+    <PageContext title={allowed ? data?.title : undefined} address={address && address + (hasQuery ? ' · varianta URL' : '')}
       settings={<>
         {controls}
         {allowed && <label className="min-w-0">Zdroj <select className="ui-field max-w-full" value={source} disabled={responsive.busy} onChange={e => setSource(e.target.value)}>
@@ -195,7 +200,8 @@ function Report({ port, page, url, hasQuery, tabId, analyze, controls, profile, 
           </ProfileGrid>
         </>}
     </>}
-  </section>
+    </div></div>
+  </Screen>
 }
 
 function storedImages(stored?: PageEvidence, saved?: PageEvidence['collections'][number]): PageMetadata['images'] {

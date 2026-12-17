@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type PointerEvent } from 'react'
+import { Screen } from '../../components/shell/Screen'
 import { paintEdits, selection, type ImageEdit, type Point } from './imageEdits'
 import type { WorkspaceImage } from '../../core/data/imageWorkspace'
 import { decodeImage, downloadImage, safeFilename, webpName } from '../../core/services/webp'
@@ -14,7 +15,8 @@ type Tool = keyof typeof tools
 type History = { edits: ImageEdit[]; cursor: number }
 const emptyHistory: History = { edits: [], cursor: 0 }
 
-export function Editor({ images, image, onOpen, onSelect, onRemove, onConvert }: {
+export function Editor({ images, image, onOpen, onSelect, onRemove, onConvert, hidden }: {
+  hidden?: boolean
   images: WorkspaceImage[]
   image?: WorkspaceImage
   onOpen: (image: WorkspaceImage) => void
@@ -164,8 +166,10 @@ export function Editor({ images, image, onOpen, onSelect, onRemove, onConvert }:
 
   const region = drag && selection(drag.start, drag.end)
 
+  // #103 template C: the image on the left, the editing tools in the 320 px sidebar.
   return (
-    <div className="space-y-3"
+    <Screen hidden={hidden} title="Editor" label="Úpravy" data-image-tool="Úpravy" description="Ořez, otočení, popisky, tvary a rozmazání s historií kroků">
+    <div className="flex min-h-full flex-col gap-3"
       onDragOver={(event) => { if (event.dataTransfer.types.includes('Files')) event.preventDefault() }}
       onDrop={(event) => { event.preventDefault(); open(event.dataTransfer.files[0]) }}>
       <div className="widget flex flex-wrap items-center gap-2">
@@ -194,7 +198,39 @@ export function Editor({ images, image, onOpen, onSelect, onRemove, onConvert }:
       </div>}
       {image && (
         <>
-          <div className="widget space-y-3">
+          <div className="layout-sidebar min-h-0 flex-1 [block-size:auto]">
+            <div className="flex min-h-0 min-w-0 flex-col gap-3">
+          {error && <p role="alert" className="text-sm">{error}</p>}
+          {!error && !size && <p role="status" className="text-sm">Otevírání obrázku…</p>}
+          {size && <p className="text-sm">{image.original.name ?? 'Obrázek'} · {size.width} × {size.height} px</p>}
+          <div className="widget grid min-h-48 place-items-center overflow-hidden bg-muted">
+            <div hidden={!size} className="relative max-w-full">
+              <canvas ref={canvasRef} aria-label="Náhled upravovaného obrázku"
+                className={`block h-auto max-h-[58dvh] max-w-full touch-none ${pointerTool ? 'cursor-crosshair' : ''}`}
+                onPointerDown={(event) => {
+                  if (!drawable || !pointerTool || event.button !== 0 || !event.isPrimary) return
+                  const start = point(event)
+                  if (tool === 'text') {
+                    if (text.trim()) record({ kind: 'text', point: start, text, color, size: font })
+                    return
+                  }
+                  event.currentTarget.setPointerCapture(event.pointerId)
+                  setDrag({ start, end: start })
+                }}
+                onPointerMove={(event) => { if (drag && event.isPrimary) setDrag({ ...drag, end: point(event) }) }}
+                onPointerUp={finish} onPointerCancel={() => setDrag(undefined)}
+                onLostPointerCapture={() => setDrag(undefined)} />
+              {region && size && (
+                <div className="pointer-events-none absolute border border-dashed border-white outline outline-primary"
+                  style={{
+                    left: `${region.x / size.width * 100}%`, top: `${region.y / size.height * 100}%`,
+                    width: `${region.width / size.width * 100}%`, height: `${region.height / size.height * 100}%`,
+                  }} />
+              )}
+            </div>
+          </div>
+            </div>
+          <div className="widget min-h-0 space-y-3 overflow-auto">
             <div className="flex flex-wrap gap-2" role="group" aria-label="Nástroje pro úpravy">
               {(Object.entries(tools) as [Tool, string][]).map(([key, title]) => (
                 <button key={key} type="button" className={action}
@@ -250,37 +286,10 @@ export function Editor({ images, image, onOpen, onSelect, onRemove, onConvert }:
               <button type="button" className={action} disabled={!drawable} onClick={() => void exportImage(true)}>Výsledek do konvertoru</button>
             </div>
           </div>
-          {error && <p role="alert" className="text-sm">{error}</p>}
-          {!error && !size && <p role="status" className="text-sm">Otevírání obrázku…</p>}
-          {size && <p className="text-sm">{image.original.name ?? 'Obrázek'} · {size.width} × {size.height} px</p>}
-          <div className="widget grid min-h-48 place-items-center overflow-hidden bg-muted">
-            <div hidden={!size} className="relative max-w-full">
-              <canvas ref={canvasRef} aria-label="Náhled upravovaného obrázku"
-                className={`block h-auto max-h-[58dvh] max-w-full touch-none ${pointerTool ? 'cursor-crosshair' : ''}`}
-                onPointerDown={(event) => {
-                  if (!drawable || !pointerTool || event.button !== 0 || !event.isPrimary) return
-                  const start = point(event)
-                  if (tool === 'text') {
-                    if (text.trim()) record({ kind: 'text', point: start, text, color, size: font })
-                    return
-                  }
-                  event.currentTarget.setPointerCapture(event.pointerId)
-                  setDrag({ start, end: start })
-                }}
-                onPointerMove={(event) => { if (drag && event.isPrimary) setDrag({ ...drag, end: point(event) }) }}
-                onPointerUp={finish} onPointerCancel={() => setDrag(undefined)}
-                onLostPointerCapture={() => setDrag(undefined)} />
-              {region && size && (
-                <div className="pointer-events-none absolute border border-dashed border-white outline outline-primary"
-                  style={{
-                    left: `${region.x / size.width * 100}%`, top: `${region.y / size.height * 100}%`,
-                    width: `${region.width / size.width * 100}%`, height: `${region.height / size.height * 100}%`,
-                  }} />
-              )}
-            </div>
           </div>
         </>
       )}
     </div>
+    </Screen>
   )
 }

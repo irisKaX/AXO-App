@@ -6,26 +6,33 @@
   color: var(--foreground);
   background: var(--canvas);
   accent-color: var(--primary);
-  --gutter: clamp(16px, 3vw, 48px);
   --gap: clamp(12px, 2vh, 20px);
 }
 
 /* Components sit in one layer, so Tailwind utilities on an element refine them without overrides. */
 @layer components {
+  /*
+   * AXO Layout System (#103): four fixed bands, header 64 px, screen title 72 px, workspace and footer 88 px.
+   * The workspace keeps the same edges and start (y = 136) on every screen; long content scrolls inside it.
+   */
   .app-shell {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr);
-    grid-template-rows: auto 1fr;
-    min-height: 100dvh;
+    grid-template-rows: var(--header-h) minmax(0, 1fr) var(--footer-h);
+    block-size: 100dvh;
   }
 
-  /* App Shell (Finexy layout): logo left, floating main navigation, system actions right. */
   .app-header {
     grid-column: 1 / -1;
-    min-height: 60px;
+    display: flex;
+    align-items: center;
     min-width: 0;
+    height: var(--header-h);
     padding-inline: var(--gutter);
-    gap: clamp(12px, 3vw, 40px);
+    gap: clamp(8px, 1.6vw, 24px);
+    border-block-end: 1px solid var(--border);
+    background: var(--card);
+    white-space: nowrap;
   }
 
   /* Left rail reserved for the future Workspace/Notebook; hidden while it has no content. */
@@ -34,11 +41,11 @@
     flex-direction: column;
     gap: 4px;
     width: 56px;
-    margin-block: 0 var(--dock-reserve);
+    margin-block: 16px;
     margin-inline-start: var(--gutter);
     padding: 8px;
     border: 1px solid var(--border);
-    border-radius: calc(var(--radius) + 8px);
+    border-radius: var(--radius-panel);
     background: var(--card);
   }
 
@@ -47,24 +54,29 @@
   }
 
   .brand {
+    flex: none;
     font-size: 19px;
     font-weight: 750;
     letter-spacing: -0.04em;
   }
 
   .main-nav {
+    flex: none;
     gap: 2px;
+    max-width: 100%;
     padding: 2px;
+    overflow-x: auto;
+    scrollbar-width: none;
     border: 1px solid var(--border);
-    border-radius: 999px;
-    background: var(--card);
-    box-shadow: 0 1px 2px rgb(0 0 0 / 4%);
+    border-radius: var(--radius-control);
+    background: var(--muted);
   }
 
   .main-nav .nav-item {
     min-height: 30px;
-    padding-inline: 14px;
-    border-radius: 999px;
+    padding-inline: 12px;
+    border-radius: calc(var(--radius-control) - 2px);
+    font-size: 13px;
   }
 
   .main-nav .nav-item[aria-current="page"] {
@@ -100,31 +112,74 @@
   .header-actions {
     position: relative;
     display: flex;
-    gap: 4px;
+    flex: none;
+    align-items: center;
+    gap: 2px;
     margin-inline-start: auto;
   }
 
   .header-icon-button {
-    min-width: 36px;
+    position: relative;
+    min-width: 32px;
+    min-height: 32px;
     padding-inline: 0;
-    border-radius: 999px;
+    border-radius: var(--radius-control);
+  }
+
+  .header-icon-button svg {
+    width: 18px;
+    height: 18px;
+  }
+
+  /* Not yet available actions: recognisable, named, explained, never pretending to work. */
+  .header-icon-button[aria-disabled="true"] {
+    color: var(--subtle-foreground);
+    cursor: default;
+  }
+
+  .header-icon-button[aria-disabled="true"]:hover {
+    background: transparent;
+    color: var(--subtle-foreground);
+  }
+
+  .header-tip {
+    position: absolute;
+    z-index: 30;
+    inset-block-start: calc(100% + 6px);
+    inset-inline-end: 0;
+    padding: 3px 8px;
+    border-radius: calc(var(--radius) - 4px);
+    background: var(--foreground);
+    color: var(--background);
+    font-size: 12px;
+    font-weight: 500;
+    white-space: nowrap;
+    pointer-events: none;
+    visibility: hidden;
+  }
+
+  .header-icon-button:hover .header-tip, .header-icon-button:focus-visible .header-tip {
+    visibility: visible;
   }
 
   .header-clock {
     display: grid;
     align-content: center;
-    flex: 0 0 88px;
-    padding-inline-start: 4px;
+    flex: none;
+    margin-inline-start: 6px;
+    padding-inline-start: 10px;
+    border-inline-start: 1px solid var(--border);
     font-variant-numeric: tabular-nums;
     font-size: 15px;
     font-weight: 650;
     line-height: 18px;
+    text-align: end;
     white-space: nowrap;
   }
 
   .header-clock span:last-child {
     color: var(--muted-foreground);
-    font-size: 10px;
+    font-size: 11px;
     font-weight: 400;
     line-height: 14px;
   }
@@ -140,24 +195,212 @@
   .main-content {
     grid-column: -2 / -1;
     display: grid;
+    grid-auto-rows: minmax(0, 1fr);
     min-width: 0;
-    padding: clamp(16px, 3vh, 36px) var(--gutter);
-    /* Keep the floating Quick Tools Dock from covering the end of any screen. */
-    padding-block-end: calc(clamp(16px, 3vh, 36px) + var(--dock-reserve));
+    min-height: 0;
+    overflow: auto;
+    padding-inline: var(--gutter);
   }
 
-  .main-content:has(> .tools-navigation) {
+  /* Screens not yet on the layout system keep their content flow, scrolling inside the workspace. */
+  .main-content:not(:has(> .screen:not([hidden]))) {
+    grid-auto-rows: auto;
     align-content: start;
-    row-gap: 12px;
+    padding-block: 16px;
   }
 
-  .app-shell:has(> .main-content > .dashboard) {
-    block-size: 100dvh;
-    grid-template-rows: auto minmax(0, 1fr);
+  .main-content:has(> .screen:not([hidden])) {
+    overflow: hidden;
   }
 
-  .main-content:has(> .dashboard) {
+  /* Screen = title band 72 px + workspace; templates A–E arrange the panels (#103). */
+  .screen {
+    display: grid;
+    grid-template-rows: var(--title-h) minmax(0, 1fr);
+    min-width: 0;
+    min-height: 0;
+  }
+
+  .screen-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    min-width: 0;
+  }
+
+  .screen-header h1 {
+    font-size: 20px;
+    font-weight: 600;
+    line-height: 26px;
+    letter-spacing: -0.01em;
+  }
+
+  .screen-header p {
+    overflow: hidden;
+    color: var(--muted-foreground);
+    font-size: 13px;
+    line-height: 18px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .screen-actions {
+    display: flex;
+    flex: none;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 8px;
+  }
+
+  .screen-body {
+    min-width: 0;
+    min-height: 0;
+    overflow: auto;
+    overscroll-behavior: contain;
+  }
+
+  .panel {
+    min-width: 0;
+    min-height: 0;
+    padding: var(--panel-pad);
+    overflow: auto;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-panel);
+    background: var(--card);
+  }
+
+  .layout-single, .layout-split, .layout-sidebar, .layout-nav, .layout-grid {
+    display: grid;
+    gap: var(--panel-gap);
+    min-height: 100%;
+  }
+
+  .layout-single {
     grid-template-rows: minmax(0, 1fr);
+  }
+
+  .layout-split {
+    grid-template-columns: minmax(0, 55fr) minmax(0, 45fr);
+  }
+
+  .layout-sidebar {
+    grid-template-columns: minmax(0, 1fr) 320px;
+  }
+
+  .layout-nav {
+    grid-template-columns: 240px minmax(0, 1fr);
+  }
+
+  .layout-grid {
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+    align-content: start;
+  }
+
+  /* Panels side by side are as tall as the workspace and scroll on their own. */
+  .layout-split, .layout-sidebar, .layout-nav, .layout-single {
+    block-size: 100%;
+  }
+
+  /*
+   * Page Inspector content panel (#103): page context, evidence and the section title stay in place;
+   * only the section's own content scrolls. Section filters stick to its top edge above the data.
+   */
+  .inspector-content {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    overflow: hidden;
+  }
+
+  .inspector-content > * {
+    flex: none;
+  }
+
+  .inspector-content > .inspector-section {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    gap: 12px;
+    min-height: 0;
+  }
+
+  .inspector-scroll {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: auto;
+    overscroll-behavior: contain;
+    /* Keyboard focus and in-page jumps land below the filters while they stick. */
+    scroll-padding-block: calc(var(--filters-h, 0px) + 1rem) 1rem;
+  }
+
+  .inspector-filters {
+    padding-block: 8px;
+    border-block-end: 1px solid var(--border);
+    background: var(--card);
+  }
+
+  /* Set by Page Inspector only while the rows keep enough room below the filters (#103 review). */
+  .inspector-scroll[data-sticky-filters] .inspector-filters {
+    position: sticky;
+    inset-block-start: 0;
+    z-index: 1;
+  }
+
+  /* Template D navigation (Page Inspector): a list in the 240 px column, a scrolling strip when the column collapses. */
+  .inspector-nav {
+    flex-direction: column;
+    align-self: start;
+    max-block-size: 100%;
+  }
+
+  @media (max-width: 900px) {
+    .layout-split, .layout-sidebar, .layout-nav {
+      grid-template-columns: minmax(0, 1fr);
+      block-size: auto;
+    }
+
+    .layout-split > .panel, .layout-sidebar > .panel, .layout-nav > .panel {
+      overflow: visible;
+    }
+
+    .layout-nav > .inspector-nav {
+      flex-direction: row;
+      overflow-x: auto;
+    }
+
+    .inspector-content, .inspector-scroll {
+      overflow: visible;
+    }
+  }
+
+  /*
+   * Too little height for a usable workspace (small window or zoom): header and dock keep their rows and the area
+   * between them scrolls as one, title band included. Nothing can lie or take focus beneath the dock.
+   */
+  @media (max-height: 584px) {
+    .main-content, .main-content:has(> .screen:not([hidden])) {
+      grid-auto-rows: auto;
+      align-content: start;
+      overflow: auto;
+      overscroll-behavior: contain;
+    }
+
+    .screen {
+      grid-template-rows: var(--title-h) auto;
+    }
+
+    .screen-body, .panel {
+      overflow: visible;
+    }
+
+    .layout-split, .layout-sidebar, .layout-nav, .layout-single {
+      block-size: auto;
+    }
+
+    .inspector-content, .inspector-scroll {
+      overflow: visible;
+    }
   }
 
   .dashboard {
@@ -188,8 +431,17 @@
     color: var(--muted-foreground);
   }
 
+  /* The Dashboard edit controls sit at the right of its title band (#103). */
   .dashboard-edit-control {
-    inset-block-start: calc(-1 * clamp(16px, 3vh, 36px));
+    inset-block-start: calc(-1 * (var(--title-h) + 28px) / 2);
+  }
+
+  .screen-body:has(> .dashboard) {
+    overflow: visible;
+  }
+
+  .screen-body > .dashboard {
+    block-size: 100%;
   }
 
   .widget-grid > .widget[data-move-source] {
@@ -211,8 +463,8 @@
   }
 
   @media (max-width: 720px), (max-height: 520px) {
-    .app-shell:has(> .main-content > .dashboard) {
-      block-size: auto;
+    .screen-body:has(> .dashboard) {
+      overflow: auto;
     }
 
     .dashboard {
@@ -252,24 +504,34 @@
     background: repeating-conic-gradient(var(--accent) 0% 25%, var(--card) 0% 50%) 0 0 / 16px 16px;
   }
 
+  /* The URL panel (#103): flexible, at most 420 px, the full address in its title and dialog. */
   .url-navigation {
     position: relative;
     display: flex;
     align-items: center;
-    min-width: 0;
-    max-width: 36rem;
-    flex: 1;
+    flex: 1 1 420px;
+    min-width: 160px;
+    max-width: 420px;
+    height: 36px;
+    margin-inline: auto;
+    padding-inline-end: 10px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-control);
+    background: var(--muted);
+  }
+
+  .url-navigation:hover {
+    background: var(--accent);
   }
 
   .url-trigger {
     display: flex;
+    flex: 1;
     align-items: center;
     min-width: 0;
-    min-height: 36px;
+    height: 100%;
     padding-inline: 10px;
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    background: var(--card);
+    border-radius: var(--radius-control);
     font-size: 13px;
     text-align: left;
     cursor: pointer;
@@ -289,10 +551,6 @@
 
   .index-dot[data-index-status^="index/"] {
     background: var(--success);
-  }
-
-  .url-trigger:hover {
-    background: var(--accent);
   }
 
   .url-label {
@@ -344,78 +602,69 @@
     border: 1px solid var(--border);
   }
 
-  @media (max-width: 860px) {
-    /* The AXO logo opens the Dashboard, so narrow headers leave room for the other sections. */
-    .app-header .main-nav .nav-dashboard {
+  /* One header row at every width (#103): gaps shrink first, then the URL, then the date; the module
+     navigation scrolls inside itself as the last resort. The page never scrolls sideways. */
+  @media (max-width: 1280px) {
+    .url-navigation {
+      min-width: 120px;
+    }
+  }
+
+  @media (max-width: 1100px) {
+    .header-clock span:last-child {
       display: none;
     }
   }
 
-  @media (max-width: 540px) {
-    .app-header {
-      flex-wrap: wrap;
-      gap: 8px 12px;
-      padding-block: 8px;
+  @media (max-width: 900px) {
+    .main-nav {
+      flex: 0 1 auto;
+      min-width: 96px;
+    }
+
+    .main-nav .nav-item {
+      padding-inline: 8px;
+    }
+  }
+
+  /* Phone-width windows keep one 64 px row: the not-yet-available actions step aside first. */
+  @media (max-width: 640px) {
+    .header-optional {
+      display: none;
+    }
+
+    .main-nav {
+      min-width: 64px;
     }
 
     .url-navigation {
-      order: 1;
-      flex-basis: 100%;
+      min-width: 56px;
     }
   }
 
-  @media (min-width: 470px) and (max-width: 540px) {
-    .app-header {
-      display: grid;
-      grid-template-columns: auto minmax(0, 1fr) auto;
-      column-gap: 4px;
-    }
-
-    .app-header nav {
-      gap: 2px;
-    }
-
-    .app-header nav .nav-item {
-      padding-inline: clamp(1px, calc(10vw - 46px), 7px);
-      font-size: clamp(12px, calc(3vw - 2px), 14px);
-    }
-
-    .url-navigation {
-      grid-column: 1 / -1;
-    }
+  /* Quick Tools Dock (#68, #103): five tools in the 88 px footer, 56 px dock, 40 px buttons, 20 px icons. */
+  .app-footer {
+    grid-column: 1 / -1;
+    display: grid;
+    place-items: center;
+    height: var(--footer-h);
+    padding-inline: var(--gutter);
   }
 
-  @media (min-width: 541px) and (max-width: 760px) {
-    .app-header {
-      column-gap: clamp(4px, calc(10vw - 50px), 24px);
-    }
-
-    .app-header nav .nav-item {
-      padding-inline: clamp(1px, calc(5.5vw - 30px), 10px);
-    }
-  }
-
-  /* Quick Tools Dock (#68): floating, icon-only, magnifies icons near the pointer. */
   .dock {
-    position: fixed;
-    z-index: 20;
-    inset-block-end: 12px;
-    inset-inline-start: 50%;
-    translate: -50% 0;
-    max-width: calc(100vw - 16px);
+    max-width: 100%;
   }
 
   .dock-list {
     display: flex;
-    align-items: flex-end;
-    gap: 8px;
-    height: calc(var(--dock-size) + 16px);
-    padding: 8px 10px;
+    align-items: center;
+    gap: 6px;
+    height: var(--dock-h);
+    padding-inline: 8px;
     border: 1px solid var(--border);
-    border-radius: calc(var(--radius) + 10px);
-    background: color-mix(in oklab, var(--card) 88%, transparent);
-    box-shadow: 0 8px 24px rgb(0 0 0 / 8%), 0 1px 2px rgb(0 0 0 / 6%);
-    backdrop-filter: blur(12px);
+    border-radius: 999px;
+    background: var(--card);
+    box-shadow: 0 4px 16px rgb(0 0 0 / 6%), 0 1px 2px rgb(0 0 0 / 5%);
   }
 
   .dock-item {
@@ -433,8 +682,8 @@
   }
 
   .dock-item svg {
-    width: 46%;
-    height: 46%;
+    width: 50%;
+    height: 50%;
   }
 
   .dock-item:hover {
@@ -442,7 +691,7 @@
   }
 
   .dock-item:focus-visible {
-    --dock-scale: 1.15;
+    --dock-scale: 1.1;
     outline-offset: 2px;
   }
 
@@ -473,17 +722,6 @@
     visibility: visible;
     opacity: 1;
     translate: -50% 0;
-  }
-
-  @media (max-width: 480px), (max-height: 520px) {
-    :root {
-      /* Leave room for all six tools and their magnified neighbours. */
-      --dock-size: clamp(30px, 12vw - 5px, 38px);
-    }
-
-    .dock-list {
-      gap: 6px;
-    }
   }
 
   @media (max-width: 420px) {

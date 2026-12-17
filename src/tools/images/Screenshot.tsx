@@ -1,4 +1,5 @@
 import { nativeApp, type BridgePort } from '../../core/bridge/bridge'
+import { Screen } from '../../components/shell/Screen'
 import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react'
 import { Archive, Camera, Check, Copy, Crop, Download, FileImage, GalleryHorizontalEnd, Monitor, MousePointer2,
   PanelsTopLeft, Pencil, Plus, RefreshCw, Scan, Trash2 } from 'lucide-react'
@@ -13,12 +14,14 @@ import { ScreenshotCrop } from './ScreenshotCrop'
 import { encode, filename, modes, transfer, type Shot } from './screenshotFiles'
 
 const icons = { full: PanelsTopLeft, viewport: Monitor, element: MousePointer2, area: Scan }
-const panels = 'grid min-w-0 gap-4 @[46rem]:grid-cols-[minmax(0,1fr)_20rem]'
-const headings = { start: 'Screenshot Tool', gallery: 'Galerie snímků', result: 'Výsledek snímání', crop: 'Ořez screenshotu' }
+// #103 template C: preview and recent shots, the capture settings in the 320 px sidebar.
+const panels = 'layout-sidebar min-h-0 flex-1 [block-size:auto]'
+const headings = { start: 'Snímek celé stránky, viditelné oblasti, prvku nebo vlastního výřezu', gallery: 'Galerie snímků', result: 'Výsledek snímání', crop: 'Ořez screenshotu' }
 type View = keyof typeof headings
 type Preview = { key: string; port: BridgePort; file: Blob; width: number; height: number; at: Date }
 
-export function Screenshot({ port, selected, sourceTab, sourceUrl, images, setImages, onImport, onEdit }: {
+export function Screenshot({ port, selected, sourceTab, sourceUrl, images, setImages, onImport, onEdit, hidden }: {
+  hidden?: boolean
   port?: BridgePort
   selected: boolean
   sourceTab?: number
@@ -42,7 +45,7 @@ export function Screenshot({ port, selected, sourceTab, sourceUrl, images, setIm
   const [checked, setChecked] = useState<Set<string>>(new Set())
   const [deleting, setDeleting] = useState<ReadonlySet<string>>(new Set())
   const confirmation = useRef<HTMLDialogElement>(null)
-  const heading = useRef<HTMLHeadingElement>(null)
+  const heading = useRef<HTMLSpanElement>(null)
   const operation = useRef<AbortController | null>(null)
   const shot = images.find(image => image.id === active)
   const address = selected && sourceUrl ? pageAddress(sourceUrl)?.href : undefined
@@ -66,7 +69,7 @@ export function Screenshot({ port, selected, sourceTab, sourceUrl, images, setIm
     setError('')
     setMessage('')
     requestAnimationFrame(() => {
-      heading.current?.closest('[role=tabpanel]')?.scrollTo(0, 0)
+      heading.current?.closest('.screen')?.querySelector('.screen-body')?.scrollTo(0, 0)
       heading.current?.focus({ preventScroll: true })
     })
   }
@@ -161,20 +164,20 @@ export function Screenshot({ port, selected, sourceTab, sourceUrl, images, setIm
     </div>
   }
 
-  return <div className="@container space-y-3 text-sm" data-shot-count={images.length}>
-    <div className="flex flex-wrap items-center justify-between gap-2">
-      <h2 className="text-lg font-semibold outline-none" ref={heading} tabIndex={-1}>{headings[view]}</h2>
-      <div className="flex flex-wrap gap-2">
-        {view !== 'gallery' && view !== 'crop' && <button className="ui-button" disabled={busy} onClick={() => show('gallery')}>
-          <GalleryHorizontalEnd size={16} />Galerie snímků ({images.length})</button>}
-        {view !== 'start' && view !== 'crop' && <button className="ui-button" disabled={busy} onClick={() => show('start')}>
-          <Plus size={16} />Nový snímek</button>}
-      </div>
-    </div>
+  // The current view is named in the title band and receives focus when it changes.
+  return <Screen hidden={hidden} title="Screenshot" label="Screenshot Tool" data-image-tool="Screenshot" data-shot-count={images.length}
+    description={<span className="outline-none" ref={heading} tabIndex={-1} data-shot-view={view}>{headings[view]}</span>}
+    actions={<>
+      {view !== 'gallery' && view !== 'crop' && <button className="ui-button" disabled={busy} onClick={() => show('gallery')}>
+        <GalleryHorizontalEnd size={16} />Galerie snímků ({images.length})</button>}
+      {view !== 'start' && view !== 'crop' && <button className="ui-button" disabled={busy} onClick={() => show('start')}>
+        <Plus size={16} />Nový snímek</button>}
+    </>}>
+  <div className="@container flex min-h-full flex-col gap-3 text-sm">
     {message && <div className="flex flex-wrap items-center gap-2"><p role="status">{message}</p>
       {busy && view === 'start' && <button className="ui-button" onClick={() => operation.current?.abort()}>Zrušit snímání</button>}</div>}
     {error && <p className="rounded border border-border p-3" role="alert">{error}</p>}
-    <fieldset disabled={busy} className="min-w-0">
+    <fieldset disabled={busy} className="contents">
       {view === 'start' && <div className={panels}>
         <div className="flex min-w-0 flex-col gap-3">
           <div className="widget flex min-w-0 flex-1 flex-col gap-3">
@@ -280,4 +283,5 @@ export function Screenshot({ port, selected, sourceTab, sourceUrl, images, setIm
       </div>
     </dialog>
   </div>
+  </Screen>
 }

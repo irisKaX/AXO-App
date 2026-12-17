@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import { originPattern } from '../../../extension/protocol.js'
 import { PageCapture, type PageCaptureProps } from '../../components/PageCapture'
+import { Screen } from '../../components/shell/Screen'
 import { nativeApp } from '../../core/bridge/bridge'
 import type { SiteAccess } from '../../core/bridge/siteAccess'
 import { presentTarget } from '../../core/collector/linkContext'
@@ -9,12 +10,14 @@ import { allowed, archiveLimit, pdfName, readPdf } from './documents'
 
 export function Pdf({ page }: { page: PageCaptureProps }) {
   const capture = page.capture && 'data' in page.capture ? page.capture : undefined
-  return <section className="min-w-0 space-y-4" aria-label="PDF">
-    <h1 className="text-xl font-semibold">PDF dokumenty</h1>
-    {!nativeApp ? <p>Stahování PDF je dostupné v nativním rozšíření AXO.</p> :
-      <PageCapture {...page}>{data => <PdfList key={capture?.imageCapture ?? capture?.capturedAt}
-        source={data.url} targets={capture?.pdfs ?? []} access={page.access} />}</PageCapture>}
-  </section>
+  // #103 template A: one panel; the list scrolls inside it.
+  return <Screen title="PDF dokumenty" label="PDF" description="Odkazy na PDF ve vybrané stránce, připravené k výběru a stažení">
+    <div className="layout-single"><div className="panel space-y-4">
+      {!nativeApp ? <p>Stahování PDF je dostupné v nativním rozšíření AXO.</p> :
+        <PageCapture {...page}>{data => <PdfList key={capture?.imageCapture ?? capture?.capturedAt}
+          source={data.url} targets={capture?.pdfs ?? []} access={page.access} />}</PageCapture>}
+    </div></div>
+  </Screen>
 }
 
 export function PdfList({ source, targets, access }: { source: string; targets: string[]; access: SiteAccess }) {

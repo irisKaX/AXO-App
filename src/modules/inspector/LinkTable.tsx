@@ -42,7 +42,7 @@ export function LinkTable({ rows, data, actions, issue: requested }: {
       Maskování se týká adresy, text odkazu může obsahovat kontaktní údaje. CTA označuje odkaz s rolí nebo třídou tlačítka podle značek stránky, ne obchodní význam.</p>
     {!data.otherLinks && !!empty && <p className="border-l-2 pl-2">Prázdné href mimo tabulku · {empty}</p>}
     {!data.linkDetails && <p>Text a atributy odkazů nejsou v této evidenci dostupné.</p>}
-    <div className="flex flex-wrap items-end gap-2">
+    <div className="inspector-filters flex flex-wrap items-end gap-2">
       <label className="grid grow gap-1">Hledat v odkazech
         <input type="search" className="min-w-0 rounded border p-2" placeholder="Text, URL, CMS ID, rel, target" value={query}
           onChange={event => change({ query: event.target.value })} />
