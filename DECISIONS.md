@@ -120,13 +120,15 @@ Iris požaduje jednotné vnější rozložení všech pracovních obrazovek AXO.
 [Jednořádkový header](https://github.com/irisKaX/AXO-App/issues/103#issuecomment-7804235760) je závazný pro všechny obrazovky plné karty AXO. Značka, navigace, URL panel, pravé akce a blok hodin zůstávají v jedné vodorovné řadě. Blok hodin je výškově vystředěný vůči ikonám a zachovává dnešní dva řádky – výraznější čas nahoře a menší datum pod ním.
 
 ## 17. 12. 2026 – Přizpůsobení Dashboardu
-[Produktová příprava](https://github.com/irisKaX/AXO-App/issues/105) mimo #103. Axolotl Office a Hodiny a datum jsou dva pevné widgety. Nelze je upravit, přesunout, změnit jejich velikost, nahradit, skrýt ani odstranit. Ostatní widgety lze vybrat, přidat, přesouvat a odebrat, včetně widgetů jednotlivých Quick Tools. Velikosti se mohou lišit. Konkrétní katalog a výchozí rozložení jsou k rozhodnutí. Bez zahájení implementace.
+[Produktová příprava](https://github.com/irisKaX/AXO-App/issues/105) mimo #103. Axolotl Office, Čas a Datum jsou tři pevné widgety. Nelze je upravit, přesunout, změnit jejich velikost, nahradit, skrýt ani odstranit. Ostatní widgety lze vybrat, přidat, přesouvat a odebrat, včetně widgetů jednotlivých Quick Tools. Velikosti se mohou lišit. Konkrétní katalog a výchozí rozložení jsou k rozhodnutí. Bez zahájení implementace.
 
 Přizpůsobení Dashboardu se otevře přes tři tečky v rohu animovaného okna Axolotl Office nebo pravým kliknutím na volnou plochu Dashboardu. Tlačítko nahradí samostatnou tužku pod headerem. Scéna kanceláře zůstane volná, bez trvalé lišty pro úpravy.
 
-Axolotl Office a widget Hodiny a datum budou vizuálně propojené denní dobou. Barvy pozadí hodin budou sledovat proměny oblohy za okny kanceláře. Čas a datum zůstanou dobře čitelné po celý den.
+Původní widget 2 × 1 vpravo nahoře se rozdělí na dvě samostatná pole 1 × 1 vedle sebe. Čas zobrazí výrazné digitální hodiny. Datum bude mít podobu trhacího kalendáře s velkým číslem dne, názvem měsíce a dnem v týdnu. Hodiny s datem v headeru zůstávají beze změny.
 
-První verze Dashboardu se soustředí na stabilní rozložení, přizpůsobení a widgety modulů a Quick Tools vedle dvou pevných widgetů. Osobní pracovní widgety doplníme až v další aktualizaci. Jejich konkrétní výběr zůstává otevřený.
+Axolotl Office a widget Čas budou vizuálně propojené denní dobou. Barvy pozadí hodin budou sledovat proměny oblohy za okny kanceláře. Čas a datum zůstanou dobře čitelné po celý den.
+
+První verze Dashboardu se soustředí na stabilní rozložení, přizpůsobení a widgety modulů a Quick Tools vedle tří pevných widgetů. Osobní pracovní widgety doplníme až v další aktualizaci. Jejich konkrétní výběr zůstává otevřený.
 
 Když není vybraná URL, widget Page Inspector nabídne vedle výběru stránky také návrat k posledním analyzovaným stránkám. Uložený výsledek odliší od nové analýzy. Při prvním použití bez dat nabídne výběr URL.
 
