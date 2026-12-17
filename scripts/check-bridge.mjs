@@ -3881,6 +3881,33 @@ async function checkExtensionFoundation(app, extensionId) {
   await until(() => evaluate(native, pdf + '.textContent.includes("Předáno ke stažení: 1 z 1")'), 'direct PDF download')
   assert.deepEqual(pdfRequests.splice(0), ['2'])
   assert.equal(new TextDecoder().decode(Uint8Array.from(await settle(native, 'window.pdfArchive'))), '%PDF-1.7\n2\n%%EOF')
+  // #101 review: "Stáhnout zobrazené (ZIP)" gives a ZIP even for one shown document.
+  const pdfButton = (text) => `Array.from(${pdf}.querySelectorAll('button')).find(b => b.textContent.startsWith(${JSON.stringify(text)}))`
+  await evaluate(native, `window.pdfArchive = null; {
+    const field = ${pdf}.querySelector('input[type="search"]')
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(field, 'navod')
+    field.dispatchEvent(new Event('input', { bubbles: true })) }`)
+  await until(() => evaluate(native, `${pdfButton('Stáhnout zobrazené (ZIP)')}?.disabled === false`), 'shown documents offered as ZIP')
+  await evaluate(native, `${pdfButton('Stáhnout zobrazené (ZIP)')}.click()`)
+  await until(() => evaluate(native, '!!window.pdfArchive'), 'ZIP of one shown document')
+  assert.deepEqual(Object.keys(unzipSync(Uint8Array.from(await settle(native, 'window.pdfArchive')))), ['Návod k obsluze.pdf'])
+  assert.deepEqual(pdfRequests.splice(0), ['2'])
+  // A cancelled batch hands over nothing; documents already read say so instead of "Staženo".
+  await evaluate(native, `window.pdfArchive = null
+    ${pdf}.querySelector('.pdf-search-clear').click()
+    { const realFetch = window.fetch
+      window.fetch = (input, init) => String(input).includes('sampleKey=3')
+        ? new Promise((_, reject) => init.signal.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError'))))
+        : realFetch(input, init) }`)
+  await until(() => evaluate(native, `${pdfButton('Stáhnout vybrané (3)')}?.disabled === false`), 'three PDF selected again')
+  await evaluate(native, `${pdfButton('Stáhnout vybrané (3)')}.click()`)
+  const pdfStates = () => evaluate(native, `Array.from(${pdf}.querySelectorAll('tbody .pdf-col-state'), cell => cell.textContent)`)
+  await until(async () => JSON.stringify(await pdfStates()) === JSON.stringify(['Načteno', 'Načteno', 'Stahuje se…']), 'read but not yet handed over')
+  await evaluate(native, `${pdfButton('Zrušit stahování')}.click()`)
+  await until(() => evaluate(native, pdf + '.textContent.includes("Stahování zrušeno")'), 'batch cancelled')
+  assert.deepEqual(await pdfStates(), Array(3).fill('Zrušeno, nepředáno'))
+  assert.equal(await evaluate(native, 'window.pdfArchive'), null, 'nothing handed to the browser after cancelling')
+  assert.deepEqual(pdfRequests.splice(0), ['1', '2'])
   await call('Target.closeTarget', { targetId: (await call('Target.getTargetInfo', {}, native)).targetInfo.targetId })
   console.log('Typed protocol: capabilities, strict validation and closed foreign ports; native AXO page connected, read a tab and stored evidence locally.')
 }

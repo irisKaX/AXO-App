@@ -25,7 +25,8 @@ export function Pdf({ page, refresh }: { page: PageCaptureProps; refresh?: () =>
 }
 
 type Batch = 'selected' | 'shown' | 'all' | 'single'
-type RowState = { state: 'queued' | 'loading' | 'done' | 'error' | 'cancelled'; text?: string; percent?: number }
+// `loaded`: read into memory only; `done`: handed to the browser as a file or inside the ZIP (#101 review).
+type RowState = { state: 'queued' | 'loading' | 'loaded' | 'done' | 'error' | 'cancelled'; text?: string; percent?: number }
 
 const fold = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
 const documents = (n: number) => n === 1 ? 'dokument' : n >= 2 && n <= 4 ? 'dokumenty' : 'dokumentů'
@@ -101,7 +102,6 @@ export function PdfList({ source, targets, capturedAt, access, reading = false, 
     const { signal } = controller
     const update = (url: string, row: RowState) => setRows(current => ({ ...current, [url]: row }))
     const files: { name: string; blob: Blob; url: string }[] = []
-    const finished = new Set<string>()
     setRows(Object.fromEntries(batch.map(target => [target.url, { state: 'queued' }])))
     setProgress({ batch: kind, done: 0, total: batch.length, percent: 0 })
     say('')
@@ -122,25 +122,27 @@ export function PdfList({ source, targets, capturedAt, access, reading = false, 
           setProgress({ batch: kind, done: position, total: batch.length, percent: Math.floor((position + fraction) / batch.length * 100) })
         }) : 'Chybí přístup'
         signal.throwIfAborted()
-        finished.add(target.url)
         if (typeof result === 'string') update(target.url, { state: 'error', text: result })
         else {
           files.push({ name: pdfName(target.url, target.title), blob: result, url: target.url })
           remaining -= result.size
-          update(target.url, { state: 'done' })
+          update(target.url, { state: 'loaded' })
         }
         setProgress({ batch: kind, done: position + 1, total: batch.length, percent: Math.floor((position + 1) / batch.length * 100) })
       }
       const origins = [...new Set([source, ...files.map(file => file.url)].map(originPattern))]
       if (files.length && !await chrome.permissions.contains({ origins })) throw new Error()
       signal.throwIfAborted()
-      if (batch.length === 1 && files.length) downloadImage(files[0].blob, files[0].name)
+      // "Stáhnout vše / zobrazené (ZIP)" always gives a ZIP; a row or a single selected document comes as the file.
+      if (files.length === 1 && batch.length === 1 && (kind === 'single' || kind === 'selected')) downloadImage(files[0].blob, files[0].name)
       else if (files.length) await downloadZip(files, 'axo-pdf.zip', signal)
+      setRows(current => Object.fromEntries(Object.entries(current).map(([url, row]) =>
+        [url, row.state === 'loaded' ? { state: 'done' } : row])))
       say('Předáno ke stažení: ' + files.length + ' z ' + batch.length)
     } catch {
       setRows(current => Object.fromEntries(Object.entries(current).map(([url, row]) =>
-        [url, signal.aborted && !finished.has(url) ? { state: 'cancelled' } :
-          row.state === 'done' && !signal.aborted ? { state: 'error', text: 'Nepředáno ke stažení' } : row])))
+        [url, row.state === 'queued' || row.state === 'loading' || (signal.aborted && row.state === 'loaded') ? { state: 'cancelled' } :
+          row.state === 'loaded' ? { state: 'error', text: 'Nepředáno ke stažení' } : row])))
       say(signal.aborted ? 'Stahování zrušeno. Stažené soubory nebyly předány.' :
         'Stažení se nezdařilo. Zkontrolujte přístup a zkuste menší výběr.')
     } finally {
@@ -202,7 +204,7 @@ export function PdfList({ source, targets, capturedAt, access, reading = false, 
       <button type="button" className="ui-button" disabled={!shownEligible.length}
         onClick={() => download(shownEligible, filtered ? 'shown' : 'all')}>
         <Archive className="size-3.5" aria-hidden />{filtered ? 'Stáhnout zobrazené' : 'Stáhnout vše'}
-        {shownEligible.length > 1 && ' (ZIP)'}</button>
+        {' (ZIP)'}</button>
       <button type="button" className={chosen.length ? 'ui-button ui-button-primary' : 'ui-button'} disabled={!chosen.length}
         onClick={() => download(chosen, 'selected')}>
         <Download className="size-3.5" aria-hidden />Stáhnout vybrané{chosen.length > 0 && ` (${chosen.length})`}</button>
@@ -263,8 +265,9 @@ function RowStatus({ row, enabled }: { row?: RowState; enabled: boolean }) {
     case 'queued': return <span className="pdf-badge">Ve frontě</span>
     case 'loading': return <span className="pdf-badge" data-tone="active">
       <LoaderCircle className="size-3 animate-spin" aria-hidden />Stahuje se…{row.percent !== undefined && ` ${row.percent} %`}</span>
+    case 'loaded': return <span className="pdf-badge">Načteno</span>
     case 'done': return <span className="pdf-badge" data-tone="success"><Check className="size-3" aria-hidden />Staženo</span>
     case 'error': return <span className="pdf-badge" data-tone="error">{row.text}</span>
-    case 'cancelled': return <span className="pdf-muted">Zrušeno</span>
+    case 'cancelled': return <span className="pdf-muted">Zrušeno, nepředáno</span>
   }
 }

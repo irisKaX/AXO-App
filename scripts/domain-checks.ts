@@ -314,6 +314,23 @@ export async function linkChecks(): Promise<Case[]> {
   cases.push(['PDF names and sizes stated on a general page', pdfTargets(generic).map(({ title, size }) => [title, size]), [
     ['Výroční zpráva 2025', '2,4 MB'], ['Přihláška ke studiu', undefined], ['Přehled poplatků', undefined], ['Řád knihovny', '320 KiB'],
     [undefined, undefined], [undefined, undefined], ['Ceník služeb', undefined], ['PDF průvodce pro rodiče', undefined]]])
+  // #101 review: an address is never a name, and a row describes only its own document.
+  const bound = new DOMParser().parseFromString(`<base href="https://docs.test/">
+    <a href="https://docs.test/t.pdf?token=TEST123">https://docs.test/t.pdf?token=TEST123</a>
+    <a href="/u.pdf?token=TEST456" title="docs.test/u.pdf?token=TEST456">www.docs.test/u.pdf</a>
+    <table><tr><td><a href="/a.pdf">Ceník A (PDF, 1 MB)</a></td><td><a href="/b.pdf">Stáhnout</a></td></tr>
+      <tr><td><a href="/smlouva.pdf">Smlouva</a></td><td>1 MB</td><td><a href="/priloha.pdf">Příloha (PDF, 2 MB)</a></td></tr>
+      <tr><td>1.</td><td>Řád školy</td><td><a href="/rad.pdf">Stáhnout</a></td></tr>
+      <tr><td>Obchodní podmínky</td><td>1 MB</td><td>2 MB</td><td><a href="/op.pdf">Stáhnout</a></td></tr>
+      <tr><td>Leták</td><td><a href="/letak.pdf">PDF</a> <a href="/letak.pdf">Stáhnout</a></td><td>3 MB</td></tr>
+      <tr><td>https://docs.test/x.pdf?sig=SECRET</td><td><a href="/x.pdf?sig=SECRET">Stáhnout</a></td></tr></table>`, 'text/html')
+  cases.push(['PDF names stay bound to their own document', pdfTargets(bound).map(({ url, title, size }) =>
+    [new URL(url).pathname, title, size]), [
+    ['/t.pdf', undefined, undefined], ['/u.pdf', undefined, undefined], ['/a.pdf', 'Ceník A', '1 MB'], ['/b.pdf', undefined, undefined],
+    ['/smlouva.pdf', 'Smlouva', undefined], ['/priloha.pdf', 'Příloha', '2 MB'], ['/rad.pdf', 'Řád školy', undefined],
+    ['/op.pdf', 'Obchodní podmínky', undefined], ['/letak.pdf', 'Leták', '3 MB'], ['/x.pdf', undefined, undefined]]])
+  cases.push(['PDF file names never carry the query', ['https://docs.test/t.pdf?token=TEST123', 'https://docs.test/-a5?token=T']
+    .map(address => pdfName(address)), ['t.pdf', '-a5.pdf']])
   cases.push(['PDF stated sizes in bytes', ['1019 kB', '1 MB', '2,4 MB', '320 KiB', '1 019 kB', '—', undefined].map(sizeBytes),
     [1019000, 1000000, 2400000, 327680, 1019000, undefined, undefined]])
   cases.push(['PDF filename from the page name', pdfName('https://www.o2.cz/osobni/-a127706?field=data', 'Ceník O2: hlasové služby'),

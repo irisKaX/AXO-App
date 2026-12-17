@@ -20,6 +20,8 @@ const wholeSize = new RegExp('^' + sizePattern.source + '$')
 // A label made only of these words names the action ("Stáhnout soubor"), not the document.
 const generic = /^(stáhnout|stahnout|stažení|ke|download|pdf|soubor|souboru|dokument|file|zde|here|click|klikněte|více|open|otevřít|zobrazit|view|zdarma|formát|format)$/i
 const clean = (text?: string | null) => (text ?? '').replace(/\s+/g, ' ').trim()
+// #101 review: an address is never a name; its query or fragment may carry an access token.
+const addressLike = /[a-z][\w+.-]*:\/\/|\bwww\.|[?&#][^\s=]*=|^[\w-]+(\.[\w-]+)*\.[a-z]{2,}\/\S/i
 
 /** Splits a stated size such as "(PDF, 245 kB)" off a label; never invents either part. */
 function parseLabel(raw?: string | null) {
@@ -33,34 +35,36 @@ function parseLabel(raw?: string | null) {
   }
   // A leading action ("Stáhnout soubor …") is dropped; a label of nothing else names no document.
   text = text.replace(/^(stáhnout|stahnout|download|otevřít|open|zobrazit|view)(\s+(soubor|dokument|file|pdf))?\s*[:–-]?\s+/i, '')
-  if (!text || text.split(' ').every(word => generic.test(word)) || wholeSize.test(text)) text = ''
+  // Only words name a document: not an address, a bare number ("1."), a size or the action alone.
+  if (!text || addressLike.test(text) || !/\p{L}/u.test(text) || text.split(' ').every(word => generic.test(word)) ||
+      wholeSize.test(text)) text = ''
   return { title: text.slice(0, 200) || undefined, size }
 }
 
-function rowCells(element: Element) {
-  const row = element.closest('tr')
-  return row ? Array.from(row.cells).filter(cell => !cell.contains(element)) : []
-}
-
-/** The document's name and size exactly as the page shows them next to its link. */
-function describe(element: Element): Omit<PdfTarget, 'url'> {
-  const row = element.closest('tr')
-  // O2 file tables (#42): title and size have their own cells; the link only says "Stáhnout".
-  const o2Title = row?.querySelector(':scope > td.d3-file-tables__title')
-  const o2Size = row?.querySelector(':scope > td.d3-file-tables__size')
+/**
+ * The document's name and size exactly as the page shows them next to its link. Its own label comes first; the
+ * cells of its table row count only when the row holds no other PDF, and only when they are unambiguous.
+ */
+function describe(element: Element, ownRow: boolean): Omit<PdfTarget, 'url'> {
+  const row = ownRow ? element.closest('tr') : null
   const own = [element.getAttribute('aria-label'), element.matches('a, area') ? element.textContent : null,
     element.getAttribute('title'), element.matches('area') ? element.getAttribute('alt') : null,
     ...Array.from(element.querySelectorAll('img[alt]'), image => image.getAttribute('alt'))].map(parseLabel)
-  const cells = rowCells(element).map(cell => clean(cell.textContent))
+  // O2 file tables (#42): title and size have their own cells; the link only says "Stáhnout".
+  const o2Title = row?.querySelector(':scope > td.d3-file-tables__title')
+  const o2Size = clean(row?.querySelector(':scope > td.d3-file-tables__size')?.textContent)
+  const cells = row ? Array.from(row.cells).filter(cell => !cell.contains(element)).map(cell => clean(cell.textContent)) : []
+  const sizes = cells.filter(text => wholeSize.test(text))
   const title = (o2Title && parseLabel(o2Title.textContent).title) || own.find(label => label.title)?.title ||
     cells.map(text => parseLabel(text).title).find(Boolean)
-  const size = [clean(o2Size?.textContent), ...cells].find(text => wholeSize.test(text)) ?? own.find(label => label.size)?.size
+  const size = (wholeSize.test(o2Size) ? o2Size : undefined) ?? own.find(label => label.size)?.size ??
+    (sizes.length === 1 ? sizes[0] : undefined)
   return { ...title && { title }, ...size && { size: size.slice(0, 24) } }
 }
 
 // Only the native capture holds these request addresses. Never persist them in PageMetadata.
 export function pdfTargets(doc: Document, pageUrl = doc.URL): PdfTarget[] {
-  const targets = new Map<string, PdfTarget>()
+  const found: { element: Element; url: string }[] = []
   for (const element of doc.querySelectorAll('a[href], area[href], embed[src], iframe[src]:not([srcdoc]), object[data], link[type][href]')) {
     const attribute = element.matches('object') ? 'data' : element.matches('embed, iframe') ? 'src' : 'href'
     const raw = element.getAttribute(attribute)
@@ -72,11 +76,22 @@ export function pdfTargets(doc: Document, pageUrl = doc.URL): PdfTarget[] {
       if (!/\.pdf$/i.test(url.pathname) && type !== 'application/pdf' &&
           !/\.pdf$/i.test(element.getAttribute('download') ?? '') && !isPdfAsset(element, url, pageUrl)) continue
       url.hash = ''
-      const found = describe(element)
-      const known = targets.get(url.href)
-      // A repeated link keeps the first name and size the page gives it.
-      targets.set(url.href, { url: url.href, ...found, ...known })
+      found.push({ element, url: url.href })
     } catch { /* Invalid document address. */ }
+  }
+  // A row describes its document only when every PDF link in it leads to the same file.
+  const rows = new Map<Element, Set<string>>()
+  for (const { element, url } of found) {
+    const row = element.closest('tr')
+    if (row) rows.set(row, (rows.get(row) ?? new Set()).add(url))
+  }
+  const targets = new Map<string, PdfTarget>()
+  for (const { element, url } of found) {
+    const row = element.closest('tr')
+    const target = { url, ...describe(element, !row || rows.get(row)!.size === 1) }
+    const known = targets.get(url)
+    // A repeated link keeps one occurrence whole: the first with a name, otherwise the first with a size.
+    if (!known || (!known.title && (target.title || (!known.size && target.size)))) targets.set(url, target)
   }
   return [...targets.values()]
 }
