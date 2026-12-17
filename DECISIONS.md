@@ -129,3 +129,6 @@ Axolotl Office a widget Hodiny a datum budou vizuálně propojené denní dobou.
 První verze Dashboardu se soustředí na stabilní rozložení, přizpůsobení a widgety modulů a Quick Tools vedle dvou pevných widgetů. Osobní pracovní widgety doplníme až v další aktualizaci. Jejich konkrétní výběr zůstává otevřený.
 
 Když není vybraná URL, widget Page Inspector nabídne vedle výběru stránky také návrat k posledním analyzovaným stránkám. Uložený výsledek odliší od nové analýzy. Při prvním použití bez dat nabídne výběr URL.
+
+## 17. 12. 2026 – Schválení realizace AXO Layout System (#103)
+Podle [schválení Iris zaznamenaného Claudem](https://github.com/irisKaX/AXO-App/issues/103#issuecomment-7808277998) platí návrh #103: header 64 px, záhlaví nástroje 72 px, pružná pracovní plocha, footer 88 px a dock 56 px; X-Ray v headeru otevře jednoduchou obrazovku se stávající akcí spuštění, Dashboard má záhlaví pouze s názvem, zvětšení ikon docku 1,2×. Basic UI, funkční parita a vnitřní Dashboard beze změny. [Novější rozhodnutí Q4](https://github.com/irisKaX/AXO-App/issues/103#issuecomment-7808344474) povoluje paralelní implementaci kostry, headeru, docku a Quick Tools na samostatné větvi; Inspector a Preflight až po PASS a integraci #100. Podmíněná integrace #103 po kritériích a cíleném review Codexu, kandidát v0.6.15. Bez autorizace main merge/publikace.
