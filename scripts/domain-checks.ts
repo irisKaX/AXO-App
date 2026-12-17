@@ -1,4 +1,4 @@
-import { pdfTargets, pdfName, allowed } from '../src/tools/pdf/documents'
+import { pdfTargets, pdfName, allowed, sizeBytes } from '../src/tools/pdf/documents'
 import { servedFields } from '../src/core/collector/html'
 import { filterRows, initial, linkRows } from '../src/modules/inspector/linkAnalysis'
 // Checks of the domain adapters with synthetic identifiers, bundled by check-bridge.mjs and run in Chrome.
@@ -269,7 +269,7 @@ export async function linkChecks(): Promise<Case[]> {
     <iframe srcdoc="" src="ignored.pdf"></iframe><embed src="embedded.PDF" href="wrong.pdf">
     <a type="application/pdf" href="file?id=1"></a><area href="file?id=2" download="guide.pdf">
     <a href="javascript:bad.pdf"></a><a href="https://user@docs.test/book.pdf"></a>`, 'text/html')
-  cases.push(['PDF sources and distinct requests', pdfTargets(pdfDoc),
+  cases.push(['PDF sources and distinct requests', pdfTargets(pdfDoc).map(target => target.url),
     ['real.pdf', 'embedded.PDF', 'file?id=1', 'file?id=2'].map(path => 'https://docs.test/files/' + path)])
   // #42: one visible price list and three more document sections, including collapsed rows.
   const sections = [6, 15, 24, 7].map((length, section) => Array.from({ length }, (_, i) =>
@@ -285,10 +285,39 @@ export async function linkChecks(): Promise<Case[]> {
     ${table([sections[1][0] + '#page=2', '/login', '/data.zip', 'https://other.test/osobni/-a123?field=data',
       'https://user@www.o2.cz/osobni/-a124?field=data', 'javascript:void(0)'])}
     <a href="/osobni/-a125?field=data">Stáhnout</a>`, 'text/html')
-  cases.push(['all four PDF sections without unrelated actions', pdfTargets(files, 'https://www.o2.cz/osobni/'),
+  cases.push(['all four PDF sections without unrelated actions', pdfTargets(files, 'https://www.o2.cz/osobni/').map(target => target.url),
     sections.flat().filter(path => path !== video).map(path => 'https://www.o2.cz' + path)])
   cases.push(['a foreign document cannot opt in via base href', pdfTargets(files, 'https://other.test/').length, 6])
   cases.push(['PDF filename', pdfName('https://docs.test/a%2Fb.pdf?secret'), 'a_b.pdf'])
+  // #101: name and size exactly as the page states them next to the link; nothing invented.
+  const o2Rows = new DOMParser().parseFromString(`<base href="https://www.o2.cz/osobni/"><table><tbody>
+    <tr><td class="d3-file-tables__title"><span><svg><use href="#o3-file-pdf" /></svg> Ceník základních služeb</span></td>
+      <td class="d3-file-tables__descrition"><span>Platnost od 1.12.2026</span></td><td class="d3-file-tables__size"> 1019 kB </td>
+      <td class="d3-file-tables__download"><a href="/osobni/podpora/Cenik_zakladnich_sluzeb_01_12_2026.pdf?_linka=a1625587"
+        aria-label="Stáhnout soubor "><svg><use xlink:href="#o3-download"></use></svg><span>Stáhnout</span></a></td></tr>
+    <tr><td class="d3-file-tables__title"><span><svg><use href="#o3-file-pdf" /></svg> Ceník O2 Hlasových služeb (vnitrostátní i mezinárodní)</span></td>
+      <td class="d3-file-tables__size"> 1 MB </td><td class="d3-file-tables__download"><a href="/osobni/-a127706?field=data&amp;_linka=a453788"
+        aria-label="Stáhnout soubor Ceník O2 Hlasových služeb (vnitrostátní i mezinárodní)">Stáhnout</a></td></tr>
+    <tr><td class="d3-file-tables__title"><span><svg><use href="#o3-file-pdf" /></svg> Informace o paušálních náhradách</span></td>
+      <td class="d3-file-tables__size"></td><td class="d3-file-tables__download"><a href="/osobni/-a127645?field=data">Stáhnout</a></td></tr>
+  </tbody></table>`, 'text/html')
+  cases.push(['PDF names and sizes from O2 file rows', pdfTargets(o2Rows, 'https://www.o2.cz/osobni/').map(({ title, size }) => [title, size]), [
+    ['Ceník základních služeb', '1019 kB'], ['Ceník O2 Hlasových služeb (vnitrostátní i mezinárodní)', '1 MB'],
+    ['Informace o paušálních náhradách', undefined]]])
+  const generic = new DOMParser().parseFromString(`<base href="https://docs.test/">
+    <a href="/report.pdf">Výroční zpráva 2025 (PDF, 2,4 MB)</a><a href="/report.pdf">Stáhnout</a>
+    <a href="/form.pdf" title="Přihláška ke studiu">Stáhnout PDF</a>
+    <a href="/tables.pdf">Stáhnout soubor Přehled poplatků [pdf]</a>
+    <table><tr><th>Řád knihovny</th><td>320 KiB</td><td><a href="/rules.pdf">Download</a></td></tr></table>
+    <a href="/files/navod%20k%20obsluze.pdf">Stáhnout</a><a href="/doc?id=7" type="application/pdf">PDF</a>
+    <iframe src="/embedded.pdf" title="Ceník služeb"></iframe><a href="/pdf-guide.pdf">PDF průvodce pro rodiče</a>`, 'text/html')
+  cases.push(['PDF names and sizes stated on a general page', pdfTargets(generic).map(({ title, size }) => [title, size]), [
+    ['Výroční zpráva 2025', '2,4 MB'], ['Přihláška ke studiu', undefined], ['Přehled poplatků', undefined], ['Řád knihovny', '320 KiB'],
+    [undefined, undefined], [undefined, undefined], ['Ceník služeb', undefined], ['PDF průvodce pro rodiče', undefined]]])
+  cases.push(['PDF stated sizes in bytes', ['1019 kB', '1 MB', '2,4 MB', '320 KiB', '1 019 kB', '—', undefined].map(sizeBytes),
+    [1019000, 1000000, 2400000, 327680, 1019000, undefined, undefined]])
+  cases.push(['PDF filename from the page name', pdfName('https://www.o2.cz/osobni/-a127706?field=data', 'Ceník O2: hlasové služby'),
+    'Ceník O2_ hlasové služby.pdf'])
   const access = { managed: true, grants: [{ pattern: 'https://*/*', persistent: true }], request: async () => false, revoke() {} }
   cases.push(['wildcard cannot authorize external PDFs', allowed(access, 'https://docs.test/', 'https://other.test/x.pdf'), false])
   const base = 'https://www.o2.cz/osobni'

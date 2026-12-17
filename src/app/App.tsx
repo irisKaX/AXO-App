@@ -59,7 +59,7 @@ export function App() {
       {route.section === '/workspace' && <Workspace />}
       {route.section === '/settings' && <Screen title="Nastavení" description="Přístup k webům a přenos dat AXO" label="Nastavení AXO">
         <div className="panel"><Settings connection={page.connection} access={page.access} /></div></Screen>}
-      <ToolScreens sourceTab={tabId} imageHost={imageHost} route={route} page={page} url={url} port={port} colorAction={setColorAction}
+      <ToolScreens sourceTab={tabId} imageHost={imageHost} route={route} page={page} url={url} port={port} analyze={analyze} colorAction={setColorAction}
         dashboardSearch={dashboardSearch} onIndexChange={setSearchIndex} />
     </AppShell>
   )
