@@ -1,3 +1,4 @@
+import { Screen } from '../../components/shell/Screen'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import type { BridgePort, BridgeStatus } from '../../core/bridge/bridge'
 import { supports } from '../../core/bridge/capabilities'
@@ -271,7 +272,8 @@ export function Search({ hidden, port, connection, access, dashboardSearch, onIn
   const incomplete = result && (result.skipped > 0 || !state.sitemapsReadAt)
 
   return (
-    <section hidden={hidden} aria-label="Hledání" className="min-w-0 self-start space-y-4">
+    <Screen hidden={hidden} title="Hledání" description="Vyhledávání slov a frází v uložených stránkách webu">
+      <div className="panel space-y-4">
       <div className={box}>
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <p role="status">AXO Data Bridge · {connection.label}{'version' in connection && ` · v${connection.version}`}
@@ -402,6 +404,7 @@ export function Search({ hidden, port, connection, access, dashboardSearch, onIn
           </ul>
         </details>
       )}
-    </section>
+      </div>
+    </Screen>
   )
 }

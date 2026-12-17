@@ -1,8 +1,12 @@
 import { useSyncExternalStore } from 'react'
 import type { ImageTab } from '../tools/images/ImageWorkspace'
 
+/** The main navigation of the header in Iris's order (#103). */
 export const sections = [
   { path: '/dashboard', label: 'Dashboard' },
+  { path: '/inspector', label: 'Inspector' },
+  { path: '/preflight', label: 'Preflight' },
+  { path: '/xray', label: 'X-Ray' },
   { path: '/workspace', label: 'Workspace' },
 ] as const
 
@@ -31,12 +35,12 @@ const imagePaths = {
   Úpravy: '/tools/images/editor',
 } as const satisfies Record<ImageTab, string>
 
-type SectionPath = '/settings' | '/tools' | '/preflight' | '/inspector' | (typeof sections)[number]['path']
+type SectionPath = '/settings' | '/tools' | (typeof sections)[number]['path']
 export type ToolPath = (typeof tools)[number]['path']
 export type AppPath = SectionPath | ToolPath | keyof typeof legacySections | (typeof imagePaths)[ImageTab]
 
 const paths = new Set<string>([
-  '/inspector', '/preflight', '/settings',
+  '/settings',
   ...sections.map(({ path }) => path),
   ...tools.map(({ path }) => path),
 

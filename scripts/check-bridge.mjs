@@ -425,10 +425,10 @@ async function checkDashboard(app) {
     assert(!layout.cards[5].unavailable && layout.cards[5].links === 1)
     assert.deepEqual(layout.quickLinks, [
       '#/tools/images/converter', '#/tools/images/screenshot',
-      '#/tools/images/editor', '#/tools/qr', '#/tools/color-picker', '#/tools/pdf',
+      '#/tools/images/editor', '#/tools/qr', '#/tools/pdf',
     ])
     assert.equal(layout.quickPanels, 1, 'The dock is the only Quick Tools navigation')
-    assert.deepEqual(layout.dockLabels.map(([label]) => label), ['Konvertor WebP', 'Screenshot', 'Edit', 'QR generátor', 'Kapátko', 'PDF'])
+    assert.deepEqual(layout.dockLabels.map(([label]) => label), ['WebP Konvertor', 'Screenshot', 'Editor', 'QR Generátor', 'PDF dokumenty'])
     assert(layout.dockLabels.every(([, text]) => !text), 'The dock shows icons without permanent labels')
     assert(layout.dockBottom <= height, 'The dock is inside the viewport')
     assert(layout.cards.every(card => card.height > 70))
@@ -445,7 +445,7 @@ async function checkDashboard(app) {
   await evaluate(app, `document.querySelector('nav.dock a[href="#/tools/qr"]').click()`)
   await until(() => evaluate(app, `Boolean(document.querySelector('main section[aria-label="QR generátor"]:not([hidden])'))`), 'Quick Tools opens QR')
   await evaluate(app, `document.querySelector('header a[href="#/dashboard"]').click()`)
-  await until(() => evaluate(app, 'Boolean(document.querySelector("main > .dashboard"))'), 'return from Quick Tools')
+  await until(() => evaluate(app, 'Boolean(document.querySelector("main .dashboard"))'), 'return from Quick Tools')
   console.log('Verified Dashboard Core availability, Quick Tools route and no vertical scroll at all four reference desktop sizes.')
 }
 
@@ -457,7 +457,7 @@ async function checkDashboardPersonalization(app) {
     document.documentElement.scrollHeight,
     ...Array.from(document.querySelectorAll('.widget-grid > .widget'), widget => {
       const { x, y, width, height } = widget.getBoundingClientRect()
-      return [x, y, width, height]
+      return [x, y + scrollY, width, height]
     })
   ]`)
   async function reload(expected) {
@@ -488,6 +488,8 @@ async function checkDashboardPersonalization(app) {
     return { x: box.x + box.width / 2, y: box.y + box.height / 2 }
   })()`)
   const handle = '[data-position="Widget 02"] button[aria-label^="Přesunout "]'
+  // #103: in a short window the page scrolls under the fixed dock; bring the dragged rows into view first.
+  await evaluate(app, `document.querySelector('.widget-grid').scrollIntoView({ block: 'start' })`)
   const from = await center(handle)
   const to = await center('[data-position="Widget 04"]')
   // Headless Chrome occasionally drops the pointer capture between emulated mouse events, which ends the
@@ -546,33 +548,87 @@ async function openTool(app, label) {
     'Hledání': '/tools/search', 'Color Picker': '/tools/color-picker' }[label]
   assert(path, label)
   await evaluate(app, `location.hash = '#${path}'`)
-  const screen = label === 'QR' ? 'QR generátor' : label === 'Obrázky z webu' ? 'Page Inspector' : label
+  const screen = label === 'QR' ? 'QR generátor' : label === 'Obrázky z webu' ? 'Page Inspector' : label === 'Obrázky' ? 'WebP Konvertor' : label
   await until(() => evaluate(app, `location.hash === '#${path}' &&
     !!document.querySelector('main > section:not([hidden])[aria-label="${screen}"]')`), 'open ' + label)
+}
+
+/** #103: the dock chooses the image tool; there is no second tab bar. */
+async function imageTool(app, label) {
+  const path = { Konvertor: 'converter', Screenshot: 'screenshot', 'Úpravy': 'editor' }[label]
+  await evaluate(app, `document.querySelector('nav.dock a[href="#/tools/images/${path}"]').click()`)
+  await until(() => evaluate(app, `document.querySelector('main > .screen:not([hidden])')?.dataset.imageTool === ${JSON.stringify(label)}`), 'image tool ' + label)
+}
+
+/** #103: one shell for every screen — fixed bands, a workspace that starts at y = 136 and keeps the same edges. */
+async function checkLayout() {
+  const app = await newPage(appUrl, true)
+  await until(() => evaluate(app, 'Boolean(document.querySelector("main .dashboard"))'), 'layout app load')
+  const screens = ['/dashboard', '/tools/images/converter', '/tools/images/screenshot', '/tools/images/editor',
+    '/tools/qr', '/tools/pdf', '/xray', '/workspace', '/settings', '/tools/search']
+  const measure = () => evaluate(app, `(() => {
+    const screen = document.querySelector('main > .screen:not([hidden])')
+    const body = screen?.querySelector(':scope > .screen-body').getBoundingClientRect()
+    const footer = document.querySelector('.app-footer').getBoundingClientRect()
+    return {
+      header: document.querySelector('.app-header').getBoundingClientRect().height,
+      title: screen?.querySelector(':scope > .screen-header').getBoundingClientRect().height,
+      top: body?.top, height: body?.height, left: body?.left, right: body?.right,
+      footerTop: footer.top, footerBottom: footer.bottom,
+      scroll: document.documentElement.scrollHeight, width: document.documentElement.scrollWidth,
+    }
+  })()`)
+  for (const [width, height] of [[1366, 768], [1440, 900], [1920, 1080]]) {
+    await setViewport(app, { width, height })
+    let edges
+    for (const path of screens) {
+      await evaluate(app, `location.hash = '#${path}'`)
+      await until(() => evaluate(app, `location.hash === '#${path}' && !!document.querySelector('main > .screen:not([hidden]) > .screen-body')`), 'screen ' + path)
+      const box = await measure()
+      assert.equal(box.header, 64, `header height ${path} ${width}`)
+      assert.equal(box.title, 72, `title band ${path} ${width}`)
+      assert.equal(box.top, 136, `workspace starts at y = 136 on ${path} at ${width} × ${height}`)
+      assert.equal(box.height, height - 224, `workspace height on ${path} at ${width} × ${height}`)
+      assert.equal(box.footerBottom, height, `footer stays at the bottom on ${path}`)
+      assert.equal(box.scroll, height, `the page itself does not scroll on ${path} at ${width} × ${height}`)
+      assert.equal(box.width, width, `no horizontal scroll on ${path} at ${width}`)
+      edges ??= [box.left, box.right]
+      assert.deepEqual([box.left, box.right], edges, `workspace edges match on ${path} at ${width}`)
+    }
+  }
+  // Below 584 px of height the page scrolls and the dock stays reachable.
+  await setViewport(app, { width: 1280, height: 520 })
+  await evaluate(app, `location.hash = '#/tools/qr'`)
+  await until(() => evaluate(app, `!!document.querySelector('main > .screen[aria-label="QR generátor"]:not([hidden])')`), 'short window QR')
+  const short = await measure()
+  assert(short.scroll > 520, 'a short window scrolls the page instead of squeezing the workspace')
+  assert(short.footerBottom <= 520 + 0.5, 'the dock stays visible in a short window')
+  await setViewport(app)
+  console.log('Verified the #103 shell: 64 / 72 / workspace / 88 bands, y = 136, equal edges and the short-window fallback.')
 }
 
 async function checkRoutes() {
   const path = '/tools/seo/og'
   const app = await newPage(appUrl + '#' + path, true)
   const active = (label) => until(() => evaluate(app,
-    `document.querySelector('main > section:not([hidden]) [role=tab][aria-selected=true]')?.textContent.trim() === ${JSON.stringify(label)}`),
+    `document.querySelector('main > .screen:not([hidden])')?.dataset.imageTool === ${JSON.stringify(label)}`),
   `active route for ${label}`)
   await until(() => evaluate(app, `Boolean(document.querySelector('section[aria-label="Page Inspector"][data-detail="Social"]'))`), 'OG bookmark opens Inspector Social')
   await call('Page.reload', {}, app)
   await until(() => evaluate(app, `Boolean(document.querySelector('section[aria-label="Page Inspector"][data-detail="Social"]'))`), 'OG bookmark opens Inspector Social')
   await openTool(app, 'Obrázky')
-  await evaluate(app, `[...document.querySelectorAll('main > section[aria-label="Obrázky"] [role=tab]')]
-    .find(tab => tab.textContent === 'Konvertor').click()`)
-  await active('Konvertor')
-  assert.equal(await evaluate(app, 'location.hash'), '#/tools/images/converter')
+  await imageTool(app, 'Screenshot')
+  assert.equal(await evaluate(app, 'location.hash'), '#/tools/images/screenshot')
   await evaluate(app, 'history.back()')
-  await until(() => evaluate(app, 'location.hash === "#/tools/images" && !document.querySelector("main > section:not([hidden]) [aria-selected=true]")'), 'Back to neutral Images')
-  await evaluate(app, 'history.forward()')
+  // #103: the bare images route has no tab bar to leave unselected; it opens the converter.
+  await until(() => evaluate(app, 'location.hash === "#/tools/images"'), 'Back to Images')
   await active('Konvertor')
+  await evaluate(app, 'history.forward()')
+  await active('Screenshot')
   await openTool(app, 'Color Picker')
   assert(await evaluate(app, `Boolean(document.querySelector('main section[aria-label="Color Picker"] button[aria-controls]'))`))
   await evaluate(app, 'location.hash = "#/missing"')
-  await until(() => evaluate(app, 'Boolean(document.querySelector("main > .dashboard"))'), 'unknown route fallback')
+  await until(() => evaluate(app, 'Boolean(document.querySelector("main .dashboard"))'), 'unknown route fallback')
   console.log('Routes opened on direct load and reload, Back and Forward restored tabs, and Tools and unknown paths resolved.')
 }
 
@@ -608,7 +664,7 @@ async function checkHeaderClock() {
   assert.deepEqual(await clockBox(), before)
 
   for (const screen of ['Page Inspector', 'Obrázky', 'QR', 'Hledání', 'Workspace', 'Settings', 'Dashboard']) {
-    const section = screen === 'QR' ? 'QR generátor' : screen
+    const section = { QR: 'QR generátor', 'Obrázky': 'WebP Konvertor', Settings: 'Nastavení AXO', Dashboard: 'Přehled AXO' }[screen] ?? screen
     if (['Workspace', 'Settings', 'Dashboard'].includes(screen)) {
       await evaluate(app, `Array.from(document.querySelectorAll('.app-header a.nav-item'))
         .find(link => link.textContent.trim() === ${JSON.stringify(screen)}).click()`)
@@ -616,13 +672,15 @@ async function checkHeaderClock() {
     await until(() => evaluate(app, `document.querySelector('main > section:not([hidden])')?.getAttribute('aria-label') === ${JSON.stringify(section)}`),
       `visible ${screen}`)
     assert.deepEqual(await parts(), ['00:00', 'Út, 8. 12. 2026'])
-    assert.equal(await evaluate(app, 'Boolean(document.querySelector("main h1"))'), screen === 'Page Inspector')
+    // #103: every screen names itself in the 72 px title band.
+    assert.equal(await evaluate(app, 'Boolean(document.querySelector("main > section:not([hidden]) h1"))'), true)
   }
-  for (const [width, heightLimit] of [[360, 178], [480, 97], [540, 97], [541, 60], [1280, 60]]) {
+  // #103: the header is one 64 px row at every width; narrow windows scroll the navigation instead of wrapping.
+  for (const [width, heightLimit] of [[360, 64], [480, 64], [540, 64], [541, 64], [1280, 64]]) {
     await call('Emulation.setDeviceMetricsOverride', { width, height: 800, deviceScaleFactor: 1, mobile: false }, app)
     const [height, right, overlap] = await evaluate(app, `(() => {
       const actions = document.querySelector('.header-actions').getBoundingClientRect()
-      const lastTab = document.querySelector('header nav a:last-child').getBoundingClientRect()
+      const lastTab = document.querySelector('header nav.main-nav, header nav').getBoundingClientRect()
       return [
         document.querySelector('.app-header').getBoundingClientRect().height,
         document.querySelector('${clock}').getBoundingClientRect().right,
@@ -641,11 +699,11 @@ async function checkConverter(url = appUrl) {
   const click = (name, within = 'body') => evaluate(app,
     `Array.from(document.querySelector(${JSON.stringify(within)}).querySelectorAll('button'))
       .find(button => button.textContent.trim() === ${JSON.stringify(name)} || button.ariaLabel === ${JSON.stringify(name)}).click()`)
-  await until(() => evaluate(app, 'Boolean(document.querySelector("main > .dashboard"))'), 'converter app load')
+  await until(() => evaluate(app, 'Boolean(document.querySelector("main .dashboard"))'), 'converter app load')
   await checkDashboard(app)
   await checkDashboardPersonalization(app)
   await openTool(app, 'Obrázky')
-  await click('Konvertor')
+  await imageTool(app, 'Konvertor')
   assert.equal(await evaluate(app, 'document.querySelector("input[type=range]").value'), '85')
   assert.equal(await evaluate(app, 'document.querySelector(".url-trigger").textContent.trim()'), 'Choose URL')
 
@@ -684,7 +742,7 @@ async function checkConverter(url = appUrl) {
 
   await openTool(app, 'Obrázky z webu')
   await openTool(app, 'Obrázky')
-  await click('Konvertor')
+  await imageTool(app, 'Konvertor')
   assert.equal(await evaluate(app, 'document.querySelectorAll("article").length'), 4)
   await evaluate(app, `Array.from(document.querySelectorAll('label'))
     .find(label => label.textContent.trim() === 'Změnit rozměry').querySelector('input').click()`)
@@ -694,10 +752,10 @@ async function checkConverter(url = appUrl) {
     input.dispatchEvent(new InputEvent('input', { bubbles: true }))
   })()`)
   await openTool(app, 'Obrázky')
-  assert.equal(await evaluate(app, 'document.querySelector("main section:not([hidden]) [role=tabpanel]:not([hidden])")'), null)
+  assert.equal(await evaluate(app, 'document.querySelector("main > .screen:not([hidden])").dataset.imageTool'), 'Konvertor')
   await openTool(app, 'Page Inspector')
   await openTool(app, 'Obrázky')
-  await click('Konvertor')
+  await imageTool(app, 'Konvertor')
   assert.equal(await evaluate(app, 'document.querySelector("[data-webp] input[name=width]").value'), '6')
   assert.equal(await evaluate(app, 'document.querySelectorAll("article").length'), 4)
   await click('Převést vše')
@@ -799,7 +857,7 @@ async function checkEditor(url = appUrl) {
   const app = await newPage(url, url === appUrl)
   const click = (name) => evaluate(app, `Array.from(document.querySelectorAll('button'))
     .find(button => button.textContent.trim() === ${JSON.stringify(name)} && button.getBoundingClientRect().width > 0).click()`)
-  const panel = '[role=tabpanel]:not([hidden])'
+  const panel = '.screen[data-image-tool]:not([hidden])'
   const canvas = `${panel} canvas`
   const dimensions = () => evaluate(app, `(() => {
     const canvas = document.querySelector('${canvas}')
@@ -820,9 +878,9 @@ async function checkEditor(url = appUrl) {
     await call('Input.dispatchMouseEvent', { type: 'mouseMoved', x: left + x2 * sx, y: top + y2 * sy, buttons: 1 }, app)
     await call('Input.dispatchMouseEvent', { type: 'mouseReleased', x: left + x2 * sx, y: top + y2 * sy, button: 'left', clickCount: 1 }, app)
   }
-  await until(() => evaluate(app, 'Boolean(document.querySelector("main > .dashboard"))'), 'editor app load')
+  await until(() => evaluate(app, 'Boolean(document.querySelector("main .dashboard"))'), 'editor app load')
   await openTool(app, 'Obrázky')
-  await click('Úpravy')
+  await imageTool(app, 'Úpravy')
   const png = await evaluate(app, `(() => {
     const canvas = document.createElement('canvas')
     canvas.width = 120
@@ -850,8 +908,8 @@ async function checkEditor(url = appUrl) {
   await click('Převrátit svisle')
   assert.deepEqual(await colorAt(10, 10), [255, 255, 255, 255])
   await openTool(app, 'Obrázky')
-  assert.equal(await evaluate(app, 'document.querySelector("main section:not([hidden]) [role=tabpanel]:not([hidden])")'), null)
-  await click('Úpravy')
+  assert.equal(await evaluate(app, 'document.querySelector("main > .screen:not([hidden])").dataset.imageTool'), 'Konvertor')
+  await imageTool(app, 'Úpravy')
   assert.deepEqual(await colorAt(10, 10), [255, 255, 255, 255])
   await click('Zpět')
   assert.deepEqual(await colorAt(10, 10), [0, 255, 0, 255])
@@ -891,8 +949,8 @@ async function checkEditor(url = appUrl) {
   await click('Ořez')
   await pointer(20, 10, 100, 70)
   await until(sizeIs(80, 60), 'crop')
-  await click('Screenshot')
-  await click('Úpravy')
+  await imageTool(app, 'Screenshot')
+  await imageTool(app, 'Úpravy')
   assert(await sizeIs(80, 60)())
   await click('Zpět')
   assert(await sizeIs(120, 80)())
@@ -972,14 +1030,14 @@ async function checkColorPicker() {
   const app = await newPage(appUrl, true)
   const { targetInfo: { targetId: appTarget } } = await call('Target.getTargetInfo', {}, app)
   const { windowId: appWindow } = await call('Browser.getWindowForTarget', { targetId: appTarget })
-  await until(() => evaluate(app, 'Boolean(document.querySelector("main > .dashboard"))'), 'color picker app')
+  await until(() => evaluate(app, 'Boolean(document.querySelector("main .dashboard"))'), 'color picker app')
   const historyKey = 'axo.color-picker.history'
   const seed = Array.from({ length: 10 }, (_, index) => '#' + String(index + 11).repeat(3))
   await evaluate(app, `localStorage.setItem(${JSON.stringify(historyKey)}, ${JSON.stringify(JSON.stringify(seed))})`)
   await call('Page.reload', {}, app)
-  await until(() => evaluate(app, 'Boolean(document.querySelector("main > .dashboard"))'), 'color history restored')
+  await until(() => evaluate(app, 'Boolean(document.querySelector("main .dashboard"))'), 'color history restored')
   await evaluate(app, `document.querySelector('header a[href="#/settings"]').click()`)
-  await until(() => evaluate(app, 'document.querySelector("main > section:not([hidden])")?.getAttribute("aria-label") === "Settings"'), 'Settings')
+  await until(() => evaluate(app, 'document.querySelector("main > section:not([hidden])")?.getAttribute("aria-label") === "Nastavení AXO"'), 'Settings')
   assert.equal(await evaluate(app, 'document.querySelector(".url-trigger").textContent.trim()'), 'Choose URL')
 
   await call('Browser.setWindowBounds', { windowId: appWindow, bounds: { left: 0, top: 0, width: 650, height: 700 } })
@@ -1203,7 +1261,7 @@ async function checkColorPickerOnTab() {
   assert.deepEqual(await history(), before)
   assert.equal(await clipboard(), '#447711')
   await call('Page.reload', {}, app)
-  await until(() => evaluate(app, 'Boolean(document.querySelector("main > .dashboard"))'), 'AXO reload')
+  await until(() => evaluate(app, 'Boolean(document.querySelector("main .dashboard"))'), 'AXO reload')
   assert.deepEqual(await history(), before)
   console.log('Verified actual pixels on another tab in the same window, native shortcut, clipboard, history and Escape.')
 }
@@ -1244,7 +1302,7 @@ async function checkSiteAccess() {
   const subject = await newPage(fixture + '/open')
   await until(() => evaluate(subject, 'document.title.includes("Fixture /open")'), 'fixture without access')
   const app = await newAccessCaller(appUrl)
-  const panel = ':is(section[aria-label="Page Inspector"], [role=tabpanel]:not([hidden]))'
+  const panel = ':is(section[aria-label="Page Inspector"], .screen[data-image-tool]:not([hidden]))'
   const notice = (origin) => `document.querySelector('${panel} [data-access=${JSON.stringify(origin)}]')`
   const panelText = () => evaluate(app, `document.querySelector('${panel}')?.textContent ?? ''`)
   await until(() => evaluate(app, 'document.querySelector(".url-trigger")?.textContent.trim() === "Choose URL"'), 'app ready')
@@ -1414,7 +1472,7 @@ async function checkScreenshots() {
   await call('Target.closeTarget', { targetId: (await call('Target.getTargetInfo', {}, preview)).targetInfo.targetId })
   const click = (name) => evaluate(app, `Array.from(document.querySelectorAll('button'))
     .find(button => button.textContent.trim() === ${JSON.stringify(name)} && button.getBoundingClientRect().width > 0).click()`)
-  const activePanel = '[role=tabpanel]:not([hidden])'
+  const activePanel = '.screen[data-image-tool]:not([hidden])'
   const articles = () => evaluate(app, `Number(document.querySelector('[data-shot-count]').dataset.shotCount)`)
   const setMode = async mode => {
     if (!await evaluate(app, 'Boolean(document.querySelector("[data-mode]"))')) await click('Nový snímek')
@@ -1469,7 +1527,7 @@ async function checkScreenshots() {
   await evaluate(app, `Array.from(document.querySelectorAll('.url-dialog button'))
     .find(button => button.textContent.includes('Screenshot fixture')).click()`)
   await openTool(app, 'Obrázky')
-  await click('Screenshot')
+  await imageTool(app, 'Screenshot')
   assert.equal(await articles(), 0)
   assert(await evaluate(app, `[...document.querySelectorAll('${activePanel} button:enabled')].some(b => b.textContent === 'Pořídit snímek')`),
     'header selection enables screenshots before analysis')
@@ -1604,7 +1662,7 @@ async function checkScreenshots() {
   await click('Odeslat snímek do konvertoru')
   await click('Převést vše')
   await until(() => evaluate(app, `document.querySelector('${activePanel} article').textContent.includes('Převedeno')`), 'actual screenshot converted to WebP')
-  await click('Screenshot')
+  await imageTool(app, 'Screenshot')
   assert.equal(await articles(), 5)
   await setMode('area')
   await evaluate(app, 'document.querySelector("[data-shot-count] input[type=checkbox]").click()')
@@ -2106,7 +2164,7 @@ async function run() {
   const captured = () => evaluate(app, `document.querySelector('[data-captured]')?.dataset.captured`)
   const indicator = () => evaluate(app, 'document.querySelector(".index-dot")?.title')
   const indicatorColor = () => evaluate(app, 'getComputedStyle(document.querySelector(".index-dot")).backgroundColor')
-  await until(() => evaluate(app, 'Boolean(document.querySelector("main > .dashboard"))'), 'dashboard')
+  await until(() => evaluate(app, 'Boolean(document.querySelector("main .dashboard"))'), 'dashboard')
   assert.equal(await indicator(), 'Neznámý stav')
   assert.equal(await indicatorColor(), 'rgb(115, 115, 115)')
   assert(await evaluate(app, `(() => {
@@ -2118,9 +2176,9 @@ async function run() {
   await until(() => hasText('Fixture /open'), 'automatic tab list')
   await click('b.textContent.includes("Fixture /open")')
   await until(() => evaluate(app, `document.querySelector('.url-trigger')?.title === ${JSON.stringify(fixture + '/open')}`), 'header selects the fixture')
-  assert(await evaluate(app, 'Boolean(document.querySelector("main > .dashboard"))'), 'native Dashboard retains its route')
+  assert(await evaluate(app, 'Boolean(document.querySelector("main .dashboard"))'), 'native Dashboard retains its route')
   await header('Page Inspector')
-  assert.equal(await evaluate(app, `Array.from(document.querySelectorAll('.app-header nav a'), link => link.textContent.trim()).join('|')`), 'Dashboard|Workspace')
+  assert.equal(await evaluate(app, `Array.from(document.querySelectorAll('.app-header nav a'), link => link.textContent.trim()).join('|')`), 'Dashboard|Inspector|Preflight|X-Ray|Workspace')
   assert.equal(await evaluate(app, `document.querySelector('.header-actions a[href="#/settings"]').textContent`), 'Settings')
   assert.equal(await evaluate(app, `document.querySelector('[data-captured]')`), null)
   const analyze = `document.querySelector('section[aria-label="Page Inspector"] header button:enabled')`
@@ -2198,6 +2256,8 @@ async function run() {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, ${JSON.stringify(value)})
     input.dispatchEvent(new InputEvent('input', { bubbles: true }))
   })()`)
+  // File details load once a card is on screen (#103: the workspace, not the page, scrolls).
+  await evaluate(app, `document.querySelector('${firstCard}')?.scrollIntoView({ block: 'center' })`)
   await until(() => hasText('image/png'), 'file metadata via Data Bridge')
   const setFilter = (value) => evaluate(app, `(() => {
     const select = document.querySelector('${webPanel} select')
@@ -2252,19 +2312,16 @@ async function run() {
   assert.deepEqual(Object.keys(webZip), ['davka-1.png', 'davka-2.png', 'davka-3.png'])
   for (const blob of Object.values(webZip)) assert.deepEqual(Buffer.from(blob), fixturePng)
   await click('b.textContent.trim() === "Odeslat do konvertoru"')
-  await until(() => evaluate(app, `document.querySelector('[role=tab][aria-selected=true]').textContent.trim() === 'Konvertor'`), 'web images entered converter')
-  assert.equal(await evaluate(app, 'document.querySelectorAll("[role=tabpanel]:not([hidden]) article").length'), 3)
+  await until(() => evaluate(app, `document.querySelector('main > .screen:not([hidden])')?.dataset.imageTool === 'Konvertor'`), 'web images entered converter')
+  assert.equal(await evaluate(app, 'document.querySelectorAll(".screen[data-image-tool]:not([hidden]) article").length'), 3)
   await click('b.textContent.trim() === "Převést vše" && b.getBoundingClientRect().width > 0')
-  await until(() => evaluate(app, 'document.querySelectorAll("[role=tabpanel]:not([hidden]) article input").length === 3'), 'actual conversion of imported image bytes')
-  await evaluate(app, `document.querySelector('[role=tab][aria-selected=true]')
-    .dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true }))`)
+  await until(() => evaluate(app, 'document.querySelectorAll(".screen[data-image-tool]:not([hidden]) article input").length === 3'), 'actual conversion of imported image bytes')
+  // #103: the dock switches image tools; the Inspector's web images stay out of every tool.
   for (const label of ['Konvertor', 'Screenshot', 'Úpravy']) {
-    await click(`b.getAttribute('role') === 'tab' && b.textContent.trim() === ${JSON.stringify(label)}`)
-    assert.equal(await evaluate(app, 'document.querySelector("[role=tab][aria-selected=true]").textContent.trim()'), label)
+    await imageTool(app, label)
     assert(!(await hasText('Obrázky (3)')))
   }
-  await evaluate(app, `document.querySelector('[role=tab][aria-selected=true]')
-    .dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true }))`)
+  await imageTool(app, 'Konvertor')
   await navigateToImages()
   assert.equal(await evaluate(app, `document.querySelector('[data-web-images] article input:not([type])')?.value`), 'davka-1')
   assert(await hasText('Obrázky (3)'))
@@ -2272,8 +2329,8 @@ async function run() {
   assert(await hasText(fixture + '/empty'))
   assert(await hasText(fixture + '/missing'))
   await click('b.closest("article") && b.textContent.trim() === "Upravit obrázek"')
-  await until(() => evaluate(app, 'document.querySelector("[role=tabpanel]:not([hidden]) canvas")?.width === 12'), 'web image opened in editor')
-  assert.equal(await evaluate(app, 'document.querySelector("[role=tabpanel]:not([hidden]) canvas").height'), 8)
+  await until(() => evaluate(app, 'document.querySelector(".screen[data-image-tool]:not([hidden]) canvas")?.width === 12'), 'web image opened in editor')
+  assert.equal(await evaluate(app, 'document.querySelector(".screen[data-image-tool]:not([hidden]) canvas").height'), 8)
   await navigateToImages()
   await navigate('Metadata')
   assert.equal(await captured(), initialCapture)
@@ -3975,7 +4032,7 @@ async function checkDataOnly() {
   await until(() => evaluate(existing, 'document.title.includes("Fixture /open")'), 'open fixture')
   const app = await newAccessCaller(appUrl)
   const click = (predicate) => evaluate(app, `Array.from(document.querySelectorAll('button')).find(b => ${predicate}).click()`)
-  await until(() => evaluate(app, 'Boolean(document.querySelector("main > .dashboard"))'), 'dashboard')
+  await until(() => evaluate(app, 'Boolean(document.querySelector("main .dashboard"))'), 'dashboard')
   await click('b.textContent.trim() === "Choose URL"')
   await until(() => evaluate(app, 'document.body.textContent.includes("Fixture /open")'), 'tab list')
   await click('b.textContent.includes("Fixture /open")')
@@ -4865,6 +4922,7 @@ try {
     if (!process.env.AXO_CONVERTER_ONLY) {
       await checkHeaderClock()
       await checkRoutes()
+      await checkLayout()
       await checkQr({ appUrl, profile, newPage, evaluate, call, until, trustedClick, openTool })
       await checkEditor()
       await run()

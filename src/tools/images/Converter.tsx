@@ -1,4 +1,5 @@
 import { useRef, useState, type Dispatch, type SetStateAction } from 'react'
+import { Screen } from '../../components/shell/Screen'
 import { ArrowRight, FileArchive, ImagePlus, Plus, Trash2 } from 'lucide-react'
 import type { WorkspaceImage } from '../../core/data/imageWorkspace'
 import { convertWebp, downloadWebpZip, inspectImage, webpName } from '../../core/services/webp'
@@ -16,7 +17,8 @@ function total(images: WorkspaceImage[]) {
   return images.reduce((sum, image) => sum + ((image.input ?? image.original).file?.size ?? 0), 0)
 }
 
-export function Converter({ images, setImages, onEdit }: {
+export function Converter({ images, setImages, onEdit, hidden }: {
+  hidden?: boolean
   images: WorkspaceImage[]
   setImages: Dispatch<SetStateAction<WorkspaceImage[]>>
   onEdit: (image: WorkspaceImage) => void
@@ -108,13 +110,10 @@ export function Converter({ images, setImages, onEdit }: {
       status: output ? 'complete' : 'ready' })
   }
 
-  return <div data-webp="" className="@container space-y-3">
-    <header className="flex flex-wrap items-center justify-between gap-2">
-      <div>
-        <h2 className="text-xl font-semibold tracking-tight">WebP Konvertor</h2>
-        <p className="text-sm text-muted-foreground">Hromadný převod formátů JPG, PNG, GIF, SVG, ICO, BMP a AVIF do WebP</p>
-      </div>
-      {images.length > 0 && <div className="flex flex-wrap items-center gap-2">
+  // #103 template C: files on the left, output settings in the 320 px sidebar; actions in the title band.
+  return <Screen hidden={hidden} title="WebP Konvertor" data-webp="" data-image-tool="Konvertor"
+    description="Hromadný převod formátů JPG, PNG, GIF, SVG, ICO, BMP a AVIF do WebP"
+    actions={images.length > 0 && <>
         <button type="button" className="ui-button" disabled={busy} onClick={() => inputRef.current?.click()}><Plus size={15}/>Přidat další</button>
         <button type="button" className="ui-button" disabled={busy} onClick={() => remove()}><Trash2 size={15}/>Odstranit vše</button>
         <button type="button" className="ui-button" disabled={busy || !results.length}
@@ -126,10 +125,9 @@ export function Converter({ images, setImages, onEdit }: {
           }}>Zrušit převod</button> :
           <button type="button" className="ui-button ui-button-primary" disabled={busy || !valid}
             onClick={() => void process('converting', images)}>Převést vše<ArrowRight size={15}/></button>}
-      </div>}
-    </header>
-    <div className="grid gap-3 @[48rem]:grid-cols-[minmax(0,1fr)_18.5rem]">
-      <div className="flex min-w-0 flex-col gap-3"
+      </>}>
+    <div className="layout-sidebar">
+      <div className="flex min-h-0 min-w-0 flex-col gap-3 p-0.5"
         onDragOver={event => { event.preventDefault(); event.dataTransfer.dropEffect = busy ? 'none' : 'copy' }}
         onDrop={event => { event.preventDefault(); add(event.dataTransfer.files) }}>
         <input type="file" accept="image/*,.ico,.avif,.svg" multiple hidden ref={inputRef}
@@ -161,7 +159,7 @@ export function Converter({ images, setImages, onEdit }: {
             <span className="text-sm text-muted-foreground">Maximální velikost souboru je 40 MB</span>
             <span className="ui-button ui-button-primary mt-3">Vybrat obrázky</span>
           </button> :
-          <div data-webp-grid="" className="@container max-h-[max(25.5rem,calc(70dvh-9.5rem))] min-w-0 overflow-y-auto">
+          <div data-webp-grid="" className="@container min-h-0 min-w-0 flex-1 overflow-y-auto">
             <div className="grid auto-rows-fr grid-cols-1 gap-3 p-0.5 @[30rem]:grid-cols-2 @[45rem]:grid-cols-3 @[61rem]:grid-cols-4">
               {images.map(image => {
                 const index = job?.kind === 'converting' ? (job.ids.get(image.id) ?? -1) : -1
@@ -173,8 +171,8 @@ export function Converter({ images, setImages, onEdit }: {
             </div>
           </div>}
       </div>
-      <WebpSettings settings={settings} setSettings={setSettings} busy={busy}/>
+      <div className="min-h-0 overflow-auto p-0.5"><WebpSettings settings={settings} setSettings={setSettings} busy={busy}/></div>
     </div>
     {compare && <WebpComparison image={compare} onClose={() => setCompare(undefined)} onEdit={() => edit(compare)}/>}
-  </div>
+  </Screen>
 }

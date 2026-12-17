@@ -4,7 +4,6 @@ import { supports } from '../../core/bridge/capabilities'
 import { missingOrigins } from '../../core/bridge/siteAccess'
 import { AccessNotice } from '../../components/AccessNotice'
 import { useImperativeHandle, useMemo, useState, type Ref } from 'react'
-import { CategoryTabs } from '../../components/CategoryTabs'
 import type { PageCaptureProps } from '../../components/PageCapture'
 import { webWorkspaceImages, type WorkspaceImage } from '../../core/data/imageWorkspace'
 import { Converter } from './Converter'
@@ -33,6 +32,7 @@ export function ImageWorkspace({ sourceTab, imageHost, hidden, port, url, ref, a
   ref?: Ref<ImageWorkspaceHandle>
 }) {
   const data = page.capture && 'data' in page.capture ? page.capture.data : undefined
+  const shown = active ?? 'Konvertor'
   const images = useMemo(() => data ? webWorkspaceImages(data) : [], [data])
   // Image files are read by Data Bridge; without access to their site they load only if the site allows it.
   const blocked = useMemo(() => missingOrigins(page.access, data?.images.map(({ url }) => url) ?? []), [page.access, data])
@@ -79,18 +79,11 @@ export function ImageWorkspace({ sourceTab, imageHost, hidden, port, url, ref, a
       key={JSON.stringify([imageCapture, data?.url, page.capture && 'capturedAt' in page.capture && page.capture.capturedAt, blocked])}
       images={images} visibilityAvailable={imageVisibility}
       request={request} onImport={importImages} onEdit={openEditor} />
-    <CategoryTabs title="Obrázky" tabs={tabs} active={active} onSelect={onSelect} hidden={hidden}
-      renderPanel={(tab) => {
-        switch (tab) {
-          case 'Konvertor':
-            return <Converter images={converterImages} setImages={setConverterImages} onEdit={openEditor} />
-          case 'Screenshot':
-            return <Screenshot sourceTab={sourceTab} port={screenshotPort} selected={nativeApp ? Boolean(url) : page.selected} sourceUrl={url || undefined}
-              images={screenshots} setImages={setScreenshots} onImport={(image) => importImages([image], true)} onEdit={openEditor} />
-          case 'Úpravy':
-            return <Editor images={editorImages} image={editorImages.find(({ id }) => id === editorId)}
-              onOpen={openEditor} onSelect={setEditorId} onRemove={removeDraft} onConvert={(image) => importImages([image], true)} />
-        }
-      }} />
+    {/* #103: the dock chooses the image tool; no second tab bar. All three stay mounted, so work survives a switch. */}
+    <Converter hidden={hidden || shown !== 'Konvertor'} images={converterImages} setImages={setConverterImages} onEdit={openEditor} />
+    <Screenshot hidden={hidden || shown !== 'Screenshot'} sourceTab={sourceTab} port={screenshotPort} selected={nativeApp ? Boolean(url) : page.selected} sourceUrl={url || undefined}
+      images={screenshots} setImages={setScreenshots} onImport={(image) => importImages([image], true)} onEdit={openEditor} />
+    <Editor hidden={hidden || shown !== 'Úpravy'} images={editorImages} image={editorImages.find(({ id }) => id === editorId)}
+      onOpen={openEditor} onSelect={setEditorId} onRemove={removeDraft} onConvert={(image) => importImages([image], true)} />
   </>
 }

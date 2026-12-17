@@ -28,9 +28,17 @@
   --success: #15803d;
   --warning: #f97316;
 
-  /* Bottom dock size and the space reserved for it at the end of every screen. */
-  --dock-size: 44px;
-  --dock-reserve: calc(var(--dock-size) + 28px);
+  /* AXO Layout System (#103): bands, edges, gaps and radii shared by every screen. */
+  --header-h: 64px;
+  --title-h: 72px;
+  --footer-h: 88px;
+  --dock-h: 56px;
+  --dock-size: 40px;
+  --gutter: clamp(16px, 3vw, 48px);
+  --panel-gap: 16px;
+  --panel-pad: 20px;
+  --radius-panel: 12px;
+  --radius-control: 8px;
 }
 
 @theme inline {

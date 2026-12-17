@@ -1,5 +1,5 @@
-import type { ReactNode } from 'react'
-import { Settings as SettingsIcon } from 'lucide-react'
+import { useEffect, useRef, type ReactNode } from 'react'
+import { Bell, CircleUserRound, Settings as SettingsIcon, SunMoon, type LucideIcon } from 'lucide-react'
 import { linkTo, sections, type Route } from './routes'
 import type { BrowserTab, PageSelection } from '../core/bridge/bridge'
 import type { ColorBridge } from '../core/bridge/colorBridge'
@@ -23,6 +23,14 @@ interface AppShellProps {
 
 export function AppShell({ colorBridge, colorAction, route, url, indexStatus, tabs, onSelectPage, rail, children }: AppShellProps) {
   const { section } = route
+  // #103: after a switch of screens the title of the new one takes focus, so the change is announced.
+  const first = useRef(true)
+  useEffect(() => {
+    if (first.current) { first.current = false; return }
+    const frame = requestAnimationFrame(() => document.querySelector<HTMLElement>('.main-content > .screen:not([hidden]) h1')
+      ?.focus({ preventScroll: true }))
+    return () => cancelAnimationFrame(frame)
+  }, [section, route.tool, route.imageTab])
   return (
     <div className="app-shell">
       <header className="app-header flex items-center">
@@ -35,19 +43,33 @@ export function AppShell({ colorBridge, colorAction, route, url, indexStatus, ta
         </nav>
         <UrlNavigation url={url} indexStatus={indexStatus} tabs={tabs} onSelectPage={onSelectPage} />
         <div className="header-actions">
+          <ColorPicker bridge={colorBridge} actionHost={colorAction} />
+          <Unavailable icon={SunMoon} label="Světlý a tmavý režim" />
+          <Unavailable icon={Bell} label="Upozornění" />
           <a className="nav-item header-icon-button" href={linkTo('/settings')} title="Settings"
             aria-current={section === '/settings' ? 'page' : undefined}>
-            <SettingsIcon size={20} strokeWidth={1.5} aria-hidden="true" />
+            <SettingsIcon strokeWidth={1.5} aria-hidden="true" />
             <span className="sr-only">Settings</span>
           </a>
-          <ColorPicker bridge={colorBridge} actionHost={colorAction} />
+          <Unavailable icon={CircleUserRound} label="Profil" />
           <HeaderClock />
-          {/* Profile area reserved; it stays empty until AXO has real profile functions. */}
         </div>
       </header>
       <aside className="app-rail" aria-label="Workspace">{rail}</aside>
       <main className="main-content">{children}</main>
-      <QuickToolsDock route={route} />
+      <footer className="app-footer"><QuickToolsDock route={route} /></footer>
     </div>
   )
+}
+
+/**
+ * A header action AXO does not offer yet (#103): a recognisable icon with its name and an explanation on hover and
+ * focus. No counts, identity, dialog or theme change until the function exists.
+ */
+function Unavailable({ icon: Icon, label }: { icon: LucideIcon; label: string }) {
+  return <button type="button" className="nav-item header-icon-button header-optional" aria-disabled="true"
+    aria-label={label + ' · Zatím není dostupné'} onClick={(event) => event.preventDefault()}>
+    <Icon strokeWidth={1.5} aria-hidden="true" />
+    <span className="header-tip" aria-hidden="true">{label} · Zatím není dostupné</span>
+  </button>
 }

@@ -59,7 +59,7 @@ export async function checkQr({ appUrl, profile, newPage, evaluate, call, until,
     return alpha
   }
 
-  await until(() => evaluate(app, 'Boolean(document.querySelector("main > .dashboard"))'), 'QR app loaded')
+  await until(() => evaluate(app, 'Boolean(document.querySelector("main .dashboard"))'), 'QR app loaded')
   await openTool(app, 'QR')
   assert.equal(await evaluate(app, 'location.hash'), '#/tools/qr')
   const selectedTab = () => evaluate(app, 'document.querySelector(\'[aria-labelledby="qr-type-label"] [aria-selected="true"]\')?.textContent.trim()')
@@ -209,7 +209,7 @@ export async function checkQr({ appUrl, profile, newPage, evaluate, call, until,
 
   assert.equal(await evaluate(app, `Boolean(${button('Otevřít v konvertoru')})`), false)
   await click('AXO Editor')
-  await until(() => evaluate(app, 'document.querySelector("[role=tabpanel]:not([hidden])")?.textContent.includes("qr-ověření-8.png · 640 × 480 px")'), 'QR delivered to editor')
+  await until(() => evaluate(app, 'document.querySelector(".screen[data-image-tool]:not([hidden])")?.textContent.includes("qr-ověření-8.png · 640 × 480 px")'), 'QR delivered to editor')
   assert.equal(await decode(expected, `document.querySelector('canvas[aria-label="Náhled upravovaného obrázku"]').toDataURL()`, [640, 480]), 0)
   await openTool(app, 'QR')
   await click('Obnovit')

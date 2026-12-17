@@ -7,6 +7,8 @@ import { Preflight } from '../modules/preflight/Preflight'
 import { PageInspector } from '../modules/inspector/PageInspector'
 import { Settings } from '../modules/settings/Settings'
 import { Workspace } from '../modules/workspace/Workspace'
+import { XRayScreen } from '../modules/xray/XRayScreen'
+import { Screen } from '../components/shell/Screen'
 import type { SearchIndex } from '../tools/search/siteSearch'
 import { AppShell } from './AppShell'
 import { ToolScreens } from './ToolScreens'
@@ -39,11 +41,14 @@ export function App() {
   return (
     <AppShell colorBridge={colorBridge} colorAction={colorAction} route={route} url={url} tabs={tabs}
       onSelectPage={onSelectPage} indexStatus={indexStatus}>
-      {route.section === '/dashboard' && <Dashboard selectedTab={selectedTab} connection={page.connection} searchIndex={searchIndex} onSearch={searchFromDashboard} />}
+      {route.section === '/dashboard' && <Screen title="Dashboard" label="Přehled AXO">
+        <Dashboard selectedTab={selectedTab} connection={page.connection} searchIndex={searchIndex} onSearch={searchFromDashboard} /></Screen>}
       {route.section === '/preflight' && <Preflight key={configurationKey} {...{url,hasQuery,tabId,page,analyze,port}} />}
       {route.section === '/inspector' && <PageInspector key={route.revision} detail={route.detail} source={route.source} revision={route.revision} tabId={tabId} onImageHost={setImageHost} url={url} hasQuery={hasQuery} page={page} analyze={analyze} />}
+      {route.section === '/xray' && <XRayScreen tab={selectedTab} />}
       {route.section === '/workspace' && <Workspace />}
-      {route.section === '/settings' && <Settings connection={page.connection} access={page.access} />}
+      {route.section === '/settings' && <Screen title="Nastavení" description="Přístup k webům a přenos dat AXO" label="Nastavení AXO">
+        <div className="panel"><Settings connection={page.connection} access={page.access} /></div></Screen>}
       <ToolScreens sourceTab={tabId} imageHost={imageHost} route={route} page={page} url={url} port={port} colorAction={setColorAction}
         dashboardSearch={dashboardSearch} onIndexChange={setSearchIndex} />
     </AppShell>
