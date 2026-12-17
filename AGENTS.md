@@ -12,6 +12,14 @@ Před prací čti PROJECT_STATE.md na main, AGENTS.md a příslušné živé Git
 - Nevkládej neveřejná data, přístupové údaje nebo interní obsah do veřejného repozitáře.
 - Claude a Codex nepřebírají práci druhého bez koordinace. Nezačínej další etapu automaticky.
 
+- U obrazovek AXO zachovej společné vnější okraje, zarovnání nadpisu a prostor pro dock podle WebP Konvertoru a Screenshot Toolu. Ověř při stejné šířce okna i u návrhů ze Stitch. Viz DECISIONS.md, 17. 12. 2026.
+
+## Kompetence a předávání zadání (schváleno Iris 16. 12. 2026)
+
+- Iris je Product Owner. ChatGPT jako Product Manager rozvíjí a formuluje její produktové a UX požadavky, očekávané chování, kritéria převzetí a hranice rozsahu; eviduje je v existujících GitHub Issues. Nepředepisuje vývojářům soubory, komponenty, architekturu, datové kontrakty, algoritmy ani technický postup. Vlastní návrhy nových funkcí odlišuje od schválených požadavků Iris.
+- Claude a Codex jsou samostatní vývojáři a vlastní technické řešení, implementaci a její ověření. Mají prostor pro vlastní úsudek a kreativitu v rámci schváleného cíle. Technické návrhy vývojářů nejsou příkazy PM. Při rozporu s dřívějším zadáním má toto pravidlo přednost; bezpečnost, oprávnění, funkční parita, QA a schvalování rozsahu, merge a publikace zůstávají beze změny.
+- GitHub zůstává jediným centrálním zdrojem pravdy. Předávací prompt má být krátký, s odkazem na aktuální issue, bez opakování jeho obsahu nebo nové duplicitní dokumentace. Úspěch se posuzuje podle skutečného uživatelského výsledku, nikoli jen podle splnění technického checklistu nebo zeleného CI.
+
 ## Úsporné pracovní postupy
 Použij odpovídající sdílený skill v `.agents/skills/axo-*/SKILL.md` (Claude může soubor načíst přímo, pokud jej jeho prostředí automaticky nerozpozná). Na začátku ověř živý stav issue, na konci ulož stručný handoff do issue. Nevytvářej duplicity. V rámci schváleného balíku prováděj potřebné dílčí kroky, testy a drobné opravy bez dalších souhlasů, pokud nepřekračují rozsah, riziko či oprávnění.
 

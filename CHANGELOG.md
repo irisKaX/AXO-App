@@ -1,5 +1,38 @@
 # AXO Changelog
 
+## 0.3 – 17. 12. 2026 (nativní rozšíření 0.6.13, QR Generátor)
+- [#99](https://github.com/irisKaX/AXO-App/issues/99) – Vytvoříte QR kód pro adresu URL, text, volání, SMS nebo e-mail. Vedle nastavení vidíte náhled a údaj o kontrastu.
+- Na výběr je osm stylů. O₂ Signature nabízí modré a bílé logo O₂ s pevným podkladem. Nahrávání vlastního loga už není součástí nástroje.
+- QR kód můžete zkopírovat, otevřít v Editoru nebo stáhnout jako PNG, SVG či WebP. Rozložení respektuje okraje a prostor pro dock stejně jako WebP Konvertor a Screenshot Tool.
+- [v0.6.13](https://github.com/irisKaX/AXO-App/releases/tag/v0.6.13) · [SHA-256 instalačního ZIPu](scripts/release-pins/v0.6.13.sha256). Oprávnění rozšíření se nezměnila.
+
+## 0.3 – 16. 12. 2026 (nativní rozšíření 0.6.11, Screenshot Tool)
+- [#96](https://github.com/irisKaX/AXO-App/issues/96) – Náhled vybrané karty obnovíte na vyžádání. Můžete zachytit celou stránku, viditelnou oblast, HTML prvek nebo vlastní výřez. Na živé stránce uvidíte postup a snímání můžete zrušit klávesou Esc.
+- Můžete zvolit PNG nebo WebP, třísekundovou prodlevu a skrytí fixních lišt. Pokud Chrome požádá o potvrzení, použijte ikonu AXO nebo zkratku rozšíření.
+- Výsledek můžete přiblížit, posouvat, přejmenovat, oříznout a obnovit z originálu. Snímek lze zkopírovat, stáhnout nebo otevřít v Editoru či konvertoru.
+- Galerie podporuje hromadné stažení do ZIPu a potvrzené mazání. Snímky uchovává do obnovení nebo zavření AXO.
+- [v0.6.11](https://github.com/irisKaX/AXO-App/releases/tag/v0.6.11) · [SHA-256 instalačního ZIPu](scripts/release-pins/v0.6.11.sha256) · [Licence ikon](docs/lucide-react-LICENSE.txt). Oprávnění rozšíření se nezměnila.
+
+## 0.3 – 16. 12. 2026 (nativní rozšíření 0.6.9, WebP Konvertor)
+- [#89](https://github.com/irisKaX/AXO-App/issues/89) – Obrázky můžete převádět jednotlivě i v dávce. Při zrušení zůstanou hotové výsledky k dispozici. Neúspěšný převod lze zopakovat samostatně.
+- U každého obrázku můžete upravit název výstupu, zkontrolovat změnu velikosti a porovnat originál s výsledným WebP. Dělicí čára, přiblížení i posun fungují přímo v náhledu. Soubory lze stáhnout jednotlivě nebo jako ZIP.
+- Vstup i výsledek můžete otevřít v AXO Editoru. Upravená kopie se vrátí do konvertoru vedle dosavadních výsledků.
+- Limit je 40 MB na soubor. U animací se převede první snímek, SVG se převádí na rastrový obrázek. Zachování EXIF z JPEG, PNG a WebP je volitelné a ve výchozím stavu vypnuté.
+- [v0.6.9](https://github.com/irisKaX/AXO-App/releases/tag/v0.6.9) · [SHA-256 instalačního ZIPu](scripts/release-pins/v0.6.9.sha256) · [Licence ikon](docs/lucide-react-LICENSE.txt). Oprávnění rozšíření se nezměnila.
+
+## 0.3 – 16. 12. 2026 (nativní rozšíření 0.6.8, Preflight)
+- [#86](https://github.com/irisKaX/AXO-App/issues/86) – V osmi sekcích Preflightu najdete výsledek přímo u kontrolované hodnoty. Filtry rozlišují chyby, varování, ruční kontroly a dosud nespuštěné testy. Snímek DOM bez HTTP hlaviček sám o sobě nepotvrdí indexovatelnost.
+- U cen vidíte rozdíly mezi tarifní kartou a JSON-LD, podmínky, platnost a konkrétní důvod, proč nelze částku ověřit.
+- Responzivní náhledy zvládají delší stránky. Pokud se nepodaří pořídit jednu šířku, ostatní mohou pokračovat. Po snímání AXO obnoví přiblížení a polohu stránky.
+- Živý náhled Social podporuje veřejné varianty obrázků. Parametry a fragmenty adres obrázků Open Graph se neukládají do historie ani do exportu. U chráněných či neznámých parametrů AXO náhled nenačte.
+- [v0.6.8](https://github.com/irisKaX/AXO-App/releases/tag/v0.6.8) · [SHA-256 instalačního ZIPu](scripts/release-pins/v0.6.8.sha256). Oprávnění rozšíření se nezměnila.
+
+## 0.3 – 16. 12. 2026 (nativní rozšíření 0.6.7, Preflight 2.0)
+- [#74](https://github.com/irisKaX/AXO-App/issues/74) – Profil URL pro CMS Preview a Live Web spojuje nabídky, metadata, strukturovaná data, nadpisy, obrázky, sociální náhledy, odkazy a responzivní náhledy. Report zůstává dostupný při přepínání karet prohlížeče.
+- Celostránkové snímky lze procházet uvnitř náhledu zařízení. Při neúplném snímání Preflight uvádí omezení.
+- Tarifní přehled v Preflightu a Inspectoru rozlišuje cenové varianty, podmínky, platnost a nesrovnalosti mezi DOM a JSON-LD. Přeškrtnutá původní částka se v přehledu zobrazí jen vedle doložené akční ceny. Detail zachovává původní důkaz z karty.
+- [v0.6.7](https://github.com/irisKaX/AXO-App/releases/tag/v0.6.7) · [SHA-256 instalačního ZIPu](scripts/release-pins/v0.6.7.sha256) · [Licence ikon Lucide a Feather](docs/lucide-react-LICENSE.txt). Oprávnění rozšíření se nezměnila.
+
 ## 0.3 – 15. 12. 2026 (nativní rozšíření 0.6.6, Basic UI a PDF)
 - #68 – Černobílé rozhraní se systémovým písmem a sdílenými ovládacími prvky. Spodní lišta Quick Tools nabízí WebP, screenshot, úpravy obrázků, QR, kapátko a PDF. Hledání zůstává dostupné na Dashboardu.
 - #42 – PDF nástroj na analyzované stránce rozpoznává přímé a vložené dokumenty a odstraňuje duplicitní cíle. Na O2 pozná i PDF bez přípony podle označení v řádku tabulky. Po výběru lze stáhnout jeden dokument nebo ZIP a zobrazit chyby jednotlivých souborů.
