@@ -111,3 +111,6 @@ Iris [prakticky převzala Basic UI i nástroje včetně PDF](https://github.com/
 
 ## 17. 12. 2026 – Společný layout obrazovek AXO
 Iris požaduje jednotné vnější rozložení všech pracovních obrazovek AXO. Referencí jsou WebP Konvertor a Screenshot Tool. Při stejné velikosti okna musí odpovídat boční hrany pracovní plochy, zarovnání nadpisu, rozestupy a prostor pro dock. Samostatně zúžené sestavy karet uprostřed obrazovky jsou nežádoucí. Uvnitř plochy se počet a poměr panelů řídí účelem nástroje, ovládací prvky drží přirozené rozměry. Platí také pro návrhy ze Stitch. První [oprava QR](https://github.com/irisKaX/AXO-App/issues/99#issuecomment-7802372551), následně zohlednit v #101 a při dalších změnách obrazovek. Bez plošného redesignu.
+
+## 17. 12. 2026 – Navigace v plné kartě AXO
+[Rozhodnutí Iris v #103](https://github.com/irisKaX/AXO-App/issues/103#issuecomment-7804135759) doplňuje #68. Za značkou AXO jsou v headeru vždy Dashboard, Inspector, Preflight, X-Ray a Workspace. Kapátko zůstává vpravo v headeru. Dock obsahuje WebP Konvertor, Screenshot, Editor, QR Generátor a PDF. Odstranit duplicitní přepínač nástrojů pod headerem, zachovat místní sekce a kontextové akce. Rozhodnutí samo nezahajuje implementaci.
