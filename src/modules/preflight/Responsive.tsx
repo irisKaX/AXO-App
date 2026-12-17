@@ -58,9 +58,12 @@ export function useResponsive(port?: BridgePort, capture?: string): State {
     }, error => {
       // A stop by the user is not a failure: the widths not captured stay not started.
       const stopped = controller.signal.aborted
+      // #94 I11 review: a return of the tab that was not confirmed after the stop is said, never covered by "zastaveno".
+      const warning = stopped && !(error instanceof DOMException && error.name === 'AbortError') && error instanceof Error ? ' ' + error.message : ''
       if (active()) setResult({ capture, frames:[...done], failures, busy:false, at:done.at(-1)?.capturedAt,
         ...(stopped ? {} : { failed:defaultWidths[done.length + failures.length] }),
-        message:stopped ? 'Snímání zastaveno' + (done.length ? ', dokončené šířky zůstávají.' : '.') : error instanceof Error ? error.message : 'Snímání se nezdařilo.' })
+        message:stopped ? 'Snímání zastaveno' + (done.length ? ', dokončené šířky zůstávají.' : '.') + warning :
+          error instanceof Error ? error.message : 'Snímání se nezdařilo.' })
     }).finally(() => { if (active()) operation.current = null })
   }
   return { ...state, start, cancel:() => operation.current?.abort() }
@@ -135,6 +138,16 @@ function Screen({ frame, label }: { frame: Render; label: string }) {
   </>
 }
 
+/** #94 I11: Page Inspector and Preflight give the same reason for a width without a render. */
+function FrameMissing({ state, requested }: { state: State; requested: number }) {
+  const reason = state.failures?.find(f => f.requested === requested)?.message ??
+    (!state.busy && state.failed === requested ? state.message : undefined)
+  if (state.busy && !reason) return <p>Čeká na snímek…</p>
+  if (reason === undefined) return <p>Zatím nenasnímáno</p>
+  return <div className="space-y-1"><p>Snímek této šířky se nepodařilo pořídit.</p>
+    <p className="text-xs" data-render-failure={requested}>{reason}</p></div>
+}
+
 export function Responsive({ diagnostics, state }: { diagnostics?: Diagnostics; state: State }) {
   const layout = diagnostics?.layout
   return <>
@@ -160,7 +173,7 @@ export function Responsive({ diagnostics, state }: { diagnostics?: Diagnostics; 
         return <div key={label} className="space-y-3 rounded-lg bg-muted p-3">
           <h3 className="flex flex-wrap items-center gap-2 font-semibold"><Icon aria-hidden size={20} strokeWidth={1.5} />{label} · {requested} px<Mark subject={'render:' + requested} /></h3>
           {frame ? <Screen label={label} frame={frame} />
-            : <p>{state.busy ? 'Čeká na snímek…' : state.failed === requested || state.failures?.some(f => f.requested === requested) ? 'Snímek této šířky se nepodařilo pořídit.' : 'Zatím nenasnímáno'}</p>}
+            : <FrameMissing state={state} requested={requested} />}
           <Verdict subject={'render:' + requested} label={label + ' · ' + requested + ' px'} />
         </div>
       })}
