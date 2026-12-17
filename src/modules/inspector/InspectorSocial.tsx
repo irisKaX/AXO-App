@@ -5,7 +5,7 @@ import type { Collection } from '../../core/collector/collector'
 
 const basic = ['og:title', 'og:description', 'og:image', 'og:url', 'og:type']
 
-/** Social (#57): all Open Graph values in a grid, next to an indicative share preview. */
+/** Social (#57, #94 I10): all Open Graph values in a grid, next to an indicative share preview (shared with Preflight). */
 export function InspectorSocial({ data, page }: { data: Pick<Collection, 'openGraph' | 'url'>; page: PageCaptureProps }) {
   const present = new Set(data.openGraph.map(p => p.name.toLowerCase()))
   const missing = basic.filter(name => !present.has(name))
@@ -14,7 +14,7 @@ export function InspectorSocial({ data, page }: { data: Pick<Collection, 'openGr
       <h3 className="font-semibold">Open Graph · {data.openGraph.length}</h3>
       {data.openGraph.length ? <dl className="grid grid-cols-[minmax(6rem,auto)_minmax(0,1fr)] gap-x-4 gap-y-1">
         {data.openGraph.map((p, i) => <div key={i} className="contents">
-          <dt className="font-semibold">{p.name}</dt><dd className="[overflow-wrap:anywhere]">{p.content || 'prázdné'}</dd></div>)}
+          <dt className="font-semibold" {...(data.openGraph.findIndex(t => t.name.toLowerCase() === p.name.toLowerCase()) === i ? { 'data-field': p.name.toLowerCase() } : {})}>{p.name}</dt><dd className="[overflow-wrap:anywhere]">{p.content || (p.invalid ? 'Uvedeno · není absolutní webová adresa (http/https)' : 'prázdné')}</dd></div>)}
       </dl> : <p>Stránka neuvádí žádné značky Open Graph.</p>}
       {data.openGraph.length > 0 && missing.length > 0 && <p>Chybí · {missing.join(', ')}</p>}
     </div>
@@ -35,8 +35,9 @@ export function SocialPreview({ data, page, preview }: { preview?: ReactNode; da
   return <figure className="min-w-0 space-y-1" aria-label="Náhled sdílení">
     <div className="overflow-hidden rounded border">
       {preview ?? (shown ? <img loading="lazy" referrerPolicy="no-referrer" src={image} alt="" className="block w-full" onError={() => setFailed(image)} />
-        : <p className="border-b p-3 text-sm">{!image ? 'og:image není uveden.' : !web ? 'og:image není platná webová adresa.'
-          : tag?.exact === false ? 'Pro náhled je nutná přesná veřejná adresa ze živé kontroly.'
+        : <p className="border-b p-3 text-sm">{tag?.invalid ? 'og:image je uveden, ale není absolutní webová adresa (http/https). Sdílecí robot ji nemusí načíst.'
+          : !image ? 'og:image není uveden.' : !web ? 'og:image není platná webová adresa.'
+          : tag?.exact === false ? 'Adresa obrázku obsahuje parametry, které AXO z bezpečnosti nenačítá. Náhled je dostupný jen pro veřejnou adresu bez nich.'
           : failed === image ? 'Obrázek og:image se nepodařilo načíst.' : 'Obrázek z ' + host(image) + ' nelze zobrazit bez přístupu k webu.'}</p>)}
       <div className="space-y-1 p-3">
         <small>{host(field('url') || data.url)}</small>

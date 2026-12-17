@@ -13,6 +13,9 @@ import type { SearchIndex } from '../tools/search/siteSearch'
 import { AppShell } from './AppShell'
 import { ToolScreens } from './ToolScreens'
 import { navigate, useRoute } from './routes'
+import { useResponsive } from '../modules/preflight/Responsive'
+import { supports } from '../core/bridge/capabilities'
+import { covers } from '../core/bridge/siteAccess'
 
 export function App() {
   const route = useRoute()
@@ -25,6 +28,13 @@ export function App() {
   const [colorAction, setColorAction] = useState<HTMLDivElement | null>(null)
   const [dashboardSearch, setDashboardSearch] = useState<{ query: string }>()
   const [searchIndex, setSearchIndex] = useState<SearchIndex>({ status: 'loading' })
+  // #94 I11: responsive renders of the current live capture, shared by Preflight and Inspector for this session only.
+  // A new capture, tab, grant or port gives a new key, which cancels a running capture and drops the renders.
+  const live = page.capture && 'data' in page.capture ? page.capture : undefined
+  const renderable = nativeApp && tabId !== undefined && !!live?.imageCapture && page.access.managed && covers(page.access, live.data.url)
+    && supports(page.connection, 'responsive')
+  const responsive = useResponsive(renderable ? port : undefined,
+    renderable ? JSON.stringify([live.imageCapture, tabId, page.access]) : undefined)
 
   function searchFromDashboard(query: string) {
     setDashboardSearch({ query })
@@ -43,8 +53,8 @@ export function App() {
       onSelectPage={onSelectPage} indexStatus={indexStatus}>
       {route.section === '/dashboard' && <Screen title="Dashboard" label="Přehled AXO">
         <Dashboard selectedTab={selectedTab} connection={page.connection} searchIndex={searchIndex} onSearch={searchFromDashboard} /></Screen>}
-      {route.section === '/preflight' && <Preflight key={configurationKey} {...{url,hasQuery,tabId,page,analyze,port}} />}
-      {route.section === '/inspector' && <PageInspector key={route.revision} detail={route.detail} source={route.source} revision={route.revision} tabId={tabId} onImageHost={setImageHost} url={url} hasQuery={hasQuery} page={page} analyze={analyze} />}
+      {route.section === '/preflight' && <Preflight key={configurationKey} {...{url,hasQuery,tabId,page,analyze,port,responsive}} tab={selectedTab} />}
+      {route.section === '/inspector' && <PageInspector key={route.revision} detail={route.detail} item={route.item} source={route.source} revision={route.revision} tabId={tabId} tab={selectedTab} onImageHost={setImageHost} url={url} hasQuery={hasQuery} page={page} analyze={analyze} responsive={responsive} />}
       {route.section === '/xray' && <XRayScreen tab={selectedTab} />}
       {route.section === '/workspace' && <Workspace />}
       {route.section === '/settings' && <Screen title="Nastavení" description="Přístup k webům a přenos dat AXO" label="Nastavení AXO">

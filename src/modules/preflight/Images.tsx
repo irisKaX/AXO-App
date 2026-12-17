@@ -14,16 +14,15 @@ const size = (width?: number, height?: number) => width !== undefined && height 
   ? Math.round(width) + ' × ' + Math.round(height) + ' px' : undefined
 const inline = (url: string) => /^data:image\/[a-z0-9.+-]+[;,]/i.test(url)
 
-/** #86: statistics of the snapshot that also filter the carousel. */
+/**
+ * #86: statistics of the snapshot that also filter the carousel. #94 P5: Preflight lists only the occurrences with a
+ * finding; every image, including hidden, global and CSS backgrounds, is listed in Page Inspector.
+ */
 const filters: Record<string, (image: Image) => boolean> = {
-  'Vše': () => true,
   'Chybí ALT': image => image.kind !== 'background' && image.alt === null,
   'Prázdný ALT': image => image.kind !== 'background' && image.alt !== null && !image.alt.trim(),
   'Nenačtené': image => !!image.failed || !image.url,
   'Bez zdrojových rozměrů': image => image.kind !== 'background' && (!image.width || !image.height),
-  'Skryté': image => image.visible === false,
-  'Globální': image => !!image.global,
-  'CSS pozadí': image => image.kind === 'background',
 }
 
 function original(image: Image) {
@@ -64,8 +63,14 @@ function priority(image: Image) {
 
 export function Images({ images, live, access }: Source & { images: Image[] }) {
   const [cursor, select] = useState(0)
-  const [filter, setFilter] = useState('Vše')
+  const [chosen, setFilter] = useState<string>()
   if (!images.length) return <div className="space-y-2"><p>V tomto snímku nejsou k dispozici jednotlivé obrázky.</p>
+    {imageChecks.map(name => <Verdict key={name} subject={'images:' + name} />)}</div>
+  const affected = Object.keys(filters).filter(name => images.some(filters[name]))
+  const filter = chosen && affected.includes(chosen) ? chosen : affected[0]
+  const summary = <p data-image-occurrences={images.length}>Výskyty obrázků ve snímku · {images.length} · s nálezem · {images.filter(i => affected.some(n => filters[n](i))).length}
+    <span className="text-muted-foreground"> · počty jsou výskyty, ne unikátní obrázky; úplný seznam je v Page Inspectoru.</span></p>
+  if (!filter) return <div className="space-y-2">{summary}<p>Žádný výskyt obrázku nemá nález.</p>
     {imageChecks.map(name => <Verdict key={name} subject={'images:' + name} />)}</div>
   const listed = images.map((image,index) => ({ image,index })).filter(({ image }) => filters[filter](image))
     .sort((a,b) => priority(a.image) - priority(b.image))
@@ -73,16 +78,17 @@ export function Images({ images, live, access }: Source & { images: Image[] }) {
   // #86 F2: name the sites whose images need access instead of a bare unavailable preview; never request it unasked.
   const missing = live && nativeApp ? missingOrigins(access, images.filter(i => !inline(i.url) && pageAddress(i.url)).map(i => i.url)) : []
   return <div className="space-y-3">
-    <div role="group" aria-label="Statistiky a filtr obrázků" className="flex flex-wrap gap-1">
-      {Object.entries(filters).map(([name, test]) => {
-        const count = images.filter(test).length
-        return (name === 'Vše' || count > 0) && <button key={name} type="button" className="ui-button ui-button-sm" aria-pressed={filter === name}
-          onClick={() => { setFilter(name); select(0) }}><StatusDot subject={'images:' + name} />{name} · {count}</button>
+    {summary}
+    <div role="group" aria-label="Výskyty s nálezem · filtr" className="flex flex-wrap gap-1">
+      {affected.map(name => {
+        const count = images.filter(filters[name]).length
+        return <button key={name} type="button" className="ui-button ui-button-sm" aria-pressed={filter === name}
+          onClick={() => { setFilter(name); select(0) }}><StatusDot subject={'images:' + name} />{name} · {count} {count === 1 ? 'výskyt' : count < 5 ? 'výskyty' : 'výskytů'}</button>
       })}
     </div>
     {/* #86: the explanation of a problem sits at the statistic of the same images, not in a separate list. */}
-    {(filter === 'Vše' ? imageChecks : [filter]).map(name => <Verdict key={name} subject={'images:' + name}
-      value={'Počet ve snímku · ' + images.filter(filters[name] ?? (() => false)).length} />)}
+    {imageChecks.filter(name => !affected.includes(name) || name === filter).map(name => <Verdict key={name} subject={'images:' + name}
+      value={'Počet ve snímku · ' + images.filter(filters[name]).length} />)}
     <AccessNotice access={access} origins={missing}>Náhled, formát a velikost souborů obrázků z jiných webů vyžadují přístup. Bez přístupu:</AccessNotice>
     {!current ? <p>Filtru neodpovídá žádný obrázek.</p> : (() => {
       const { image, index } = current

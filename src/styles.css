@@ -302,6 +302,13 @@
     block-size: 100%;
   }
 
+  /* Template D navigation (Page Inspector): a list in the 240 px column, a scrolling strip when the column collapses. */
+  .inspector-nav {
+    flex-direction: column;
+    align-self: start;
+    max-block-size: 100%;
+  }
+
   @media (max-width: 900px) {
     .layout-split, .layout-sidebar, .layout-nav {
       grid-template-columns: minmax(0, 1fr);
@@ -310,6 +317,11 @@
 
     .layout-split > .panel, .layout-sidebar > .panel, .layout-nav > .panel {
       overflow: visible;
+    }
+
+    .layout-nav > .inspector-nav {
+      flex-direction: row;
+      overflow-x: auto;
     }
   }
 
@@ -739,4 +751,11 @@
     background: var(--muted);
     color: var(--muted-foreground);
   }
+}
+
+/* #94 P3: the occurrence or tariff a Preflight finding opened in Page Inspector. */
+[data-linked] {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+  border-radius: 0.25rem;
 }
