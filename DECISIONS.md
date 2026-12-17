@@ -117,4 +117,4 @@ Iris požaduje jednotné vnější rozložení všech pracovních obrazovek AXO.
 
 [Upřesnění headeru](https://github.com/irisKaX/AXO-App/issues/103#issuecomment-7804217987) — značka a navigace vlevo, panel výběru URL se stavem připojení ve střední části, vpravo stávající nastavení, kapátko, čas a datum. Vpravo doplnit i prázdné prvky pro upozornění, profil a světlý/tmavý režim. Jejich funkčnost zatím není součástí rozsahu.
 
-[Jednořádkový header](https://github.com/irisKaX/AXO-App/issues/103#issuecomment-7804235760) je závazný pro všechny obrazovky plné karty AXO. Značka, navigace, URL panel, pravé akce, čas i datum jsou v jedné řadě bez zalomení. Čas a datum vedle sebe.
+[Jednořádkový header](https://github.com/irisKaX/AXO-App/issues/103#issuecomment-7804235760) je závazný pro všechny obrazovky plné karty AXO. Značka, navigace, URL panel, pravé akce a blok hodin zůstávají v jedné vodorovné řadě. Blok hodin je výškově vystředěný vůči ikonám a zachovává dnešní dva řádky – výraznější čas nahoře a menší datum pod ním.
