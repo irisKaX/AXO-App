@@ -121,3 +121,5 @@ Iris požaduje jednotné vnější rozložení všech pracovních obrazovek AXO.
 
 ## 17. 12. 2026 – Přizpůsobení Dashboardu
 [Produktová příprava](https://github.com/irisKaX/AXO-App/issues/105) mimo #103. Axolotl Office a Hodiny a datum jsou dva pevné widgety. Nelze je upravit, přesunout, změnit jejich velikost, nahradit, skrýt ani odstranit. Ostatní widgety lze vybrat, přidat, přesouvat a odebrat, včetně widgetů jednotlivých Quick Tools. Velikosti se mohou lišit. Konkrétní katalog a výchozí rozložení jsou k rozhodnutí. Bez zahájení implementace.
+
+Přizpůsobení Dashboardu se otevře přes tři tečky v rohu animovaného okna Axolotl Office nebo pravým kliknutím na volnou plochu Dashboardu. Tlačítko nahradí samostatnou tužku pod headerem. Scéna kanceláře zůstane volná, bez trvalé lišty pro úpravy.
