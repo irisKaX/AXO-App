@@ -199,11 +199,14 @@ function Profile({ collected, currentLive, saved, stored, record, at, source, se
           aria-current={section === name ? 'page' : undefined} onClick={() => select(name)}>
           {labels[name]}{counts[name] !== undefined && <span className="text-xs text-muted-foreground">{counts[name]}</span>}</button>)}
       </nav>
-      <div className="panel space-y-4" data-inspector-content="">
+      {/* #103: page context, evidence and the section title stay; only the section's own content scrolls. */}
+      <div className="panel inspector-content" data-inspector-content="">
       {context}
       <div className="text-sm" data-evidence-line="">{evidence}{error && <p role="alert">Uloženou evidenci nelze načíst.</p>}</div>
-      <article className="min-w-0 space-y-3 border-t border-border pt-4 break-words" data-inspector-section={section}>
+      <article className="inspector-section min-w-0 border-t border-border pt-4 break-words" data-inspector-section={section}>
         <h2 className="text-lg font-semibold">{labels[section]}</h2>
+        {/* Each section keeps its own scroll: a new section opens at its start, a Preflight link then moves to its item. */}
+        <div key={section} className="inspector-scroll space-y-3" data-inspector-scroll="">
         {section === 'Overview' && <>
           <p className="text-sm">Fakta o stránce z vybrané evidence. Hodnocení připravenosti k publikaci dělá Preflight.</p>
           <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3" data-overview="">
@@ -276,6 +279,7 @@ function Profile({ collected, currentLive, saved, stored, record, at, source, se
         </>}
         {section === 'Assets' && <InspectorAssets assets={assets} occurrences={occurrences} components={data.components} ids={componentIds} />}
         {section === 'Components' && <InspectorComponents components={data.components} complete={complete} />}
+        </div>
       </article>
       </div>
   </div>

@@ -293,6 +293,7 @@ export function Images({ host, images, visibilityAvailable, request, onImport, o
       <p className="text-sm" data-image-summary="">Unikátní obrázky v {host.dataset.scope === 'all' ? 'celé stránce' : 'obsahu stránky'} · {images.length} · výskyty · {occurrences}
         {visibilityAvailable && ' · viditelné · ' + matching('visible').length + ' · skryté · ' + matching('hidden').length}
         {' · unikátní bez ALT · '}{both('noAlt')}{' · s prázdným ALT · '}{both('emptyAlt')}{' · pozadí CSS · '}{both('background')}</p>
+      <div className="inspector-filters space-y-2">
       <label className="flex items-center gap-2 text-sm">
         Zobrazit
         <select className={field} disabled={busy} value={filter} onChange={(event) => {
@@ -326,6 +327,7 @@ export function Images({ host, images, visibilityAvailable, request, onImport, o
             onClick={renameSelected}>Přejmenovat vybrané</button>
         </div>
       )}
+      </div>
       {message && <p role="status" className="text-sm">{message}</p>}
       {listed.map((image) => (
         <WebImageRow key={image.id} image={image} filter={filter} checked={selected.has(image.id)} busy={busy}

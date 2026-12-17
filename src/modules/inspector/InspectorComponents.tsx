@@ -56,7 +56,7 @@ export function InspectorComponents({ components, complete }: { components?: Com
   const matches = q ? components.filter(c => [c.id, c.type, c.tracking, c.reference].some(v => v?.toLowerCase().includes(q))) : []
   return <div className="space-y-3 text-sm">
     <p>Komponenty celkem · {components.length} · se skutečným ID · {count('real')} · odvozené AXO · {count('derived')} · bez ID · {count('unknown')}{!complete && ' · částečná data'}</p>
-    <div className="flex flex-wrap items-end gap-3">
+    <div className="inspector-filters flex flex-wrap items-end gap-3">
       <label className="grid min-w-0 grow gap-1">Hledat komponentu
         <input type="search" className="ui-field" placeholder="ID, typ, tracking" value={query} onChange={e => setQuery(e.target.value)} /></label>
       <label><input type="checkbox" checked={derived} onChange={e => showDerived(e.target.checked)} /> Zobrazit odvozené identity ({count('derived')})</label>

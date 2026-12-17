@@ -42,6 +42,16 @@ const server = createServer((request, response) => {
     response.end(ok ? fixturePng : undefined)
     return
   }
+  if (page === '/long') {
+    // #103 review: long lists for the Inspector scroll checks (104 headings, 106 links, 98 images).
+    const rows = Array.from({ length: 103 }, (_, i) => `<h${i % 3 ? 3 : 2}>Long heading ${i + 1}</h${i % 3 ? 3 : 2}>` +
+      `<p><a href="/long-link-${i + 1}">Long link ${i + 1}</a>` +
+      (i < 98 ? `<img src="/image/long-${i + 1}?variant=original" alt="Long image ${i + 1}" width="12" height="8">` : '') + '</p>').join('')
+    response.writeHead(200, { 'Content-Type': 'text/html' })
+    response.end(`<!doctype html><title>Long fixture</title><body><main><h1>Long fixture</h1>${rows}
+      <p><a href="/long-a">A</a> <a href="/long-b">B</a> <a href="/long-c">C</a></p></main>`)
+    return
+  }
   if (page === '/relevance' || page === '/relevance-plain') {
     // #32: global menus and drawers versus page content in a header, linked from main, below the fold, lazy,
     // clipped or collapsed; `/relevance-plain` has no main.
@@ -457,7 +467,8 @@ async function checkDashboardPersonalization(app) {
     document.documentElement.scrollHeight,
     ...Array.from(document.querySelectorAll('.widget-grid > .widget'), widget => {
       const { x, y, width, height } = widget.getBoundingClientRect()
-      return [x, y + scrollY, width, height]
+      // Relative to the Dashboard: the same layout wherever the surrounding area is scrolled (#103).
+      return [x, y - document.querySelector('.dashboard').getBoundingClientRect().top, width, height]
     })
   ]`)
   async function reload(expected) {
@@ -601,8 +612,12 @@ async function checkLayout() {
   await evaluate(app, `location.hash = '#/tools/qr'`)
   await until(() => evaluate(app, `!!document.querySelector('main > .screen[aria-label="QR generátor"]:not([hidden])')`), 'short window QR')
   const short = await measure()
-  assert(short.scroll > 520, 'a short window scrolls the page instead of squeezing the workspace')
-  assert(short.footerBottom <= 520 + 0.5, 'the dock stays visible in a short window')
+  // #103 review: header and dock keep their rows; the area between them scrolls as one and never runs under the dock.
+  assert.equal(short.scroll, 520, 'a short window does not scroll the page itself')
+  assert.equal(short.footerBottom, 520, 'the dock stays visible in a short window')
+  assert(await evaluate(app, `(() => { const main = document.querySelector('main')
+    return main.scrollHeight > main.clientHeight && document.querySelector('.app-footer').getBoundingClientRect().top >= main.getBoundingClientRect().bottom - 0.5 })()`),
+    'the content scrolls between header and dock without running under the dock')
   await setViewport(app)
   console.log('Verified the #103 shell: 64 / 72 / workspace / 88 bands, y = 136, equal edges and the short-window fallback.')
 }
@@ -2461,6 +2476,7 @@ async function run() {
   // #94 I8: the Inspector states facts; the Preflight verdict colour is not used there.
   assert.equal(await evaluate(app,`document.querySelectorAll('${panel} [data-tariffs] .text-destructive').length`),0)
   console.log('Structured data compared JSON-LD products, offers and properties with the visible tariff cards.')
+  await checkInspectorScroll(app, click, navigate)
 
   await checkAssetEvidence(app)
   await checkOccurrenceWrites(app)
@@ -2472,6 +2488,129 @@ async function run() {
   await checkDomainIdentity(app)
   await checkSiteAccessLifecycle()
   await checkSiteAccessHeadless(hosted, id)
+}
+
+/**
+ * #103 review: with long lists the Inspector keeps its page context, evidence, section title and filters in place while
+ * the section's own content scrolls; every section opens at its start; a short window never puts the dock over content.
+ */
+async function checkInspectorScroll(app, click, navigate) {
+  const scroller = 'section[aria-label="Page Inspector"] [data-inspector-scroll]'
+  await navigate('Nadpisy')
+  await click('b.classList.contains("url-trigger")')
+  await evaluate(app, `(() => { const input = document.querySelector('#manual-url')
+    input.value = ${JSON.stringify(fixture + '/long')}; input.form.requestSubmit() })()`)
+  await until(() => evaluate(app, `document.querySelectorAll('${scroller} [data-heading-index]').length >= 100`), 'long headings listed')
+  const open = async (name, title) => {
+    await evaluate(app, `document.querySelector('section[aria-label="Page Inspector"] nav button[data-section="${name}"]').click()`)
+    await until(() => evaluate(app, `document.querySelector('section[aria-label="Page Inspector"] article h2')?.textContent === '${title}'`), 'Inspector section ' + title)
+  }
+  const wheel = async (selector, deltaY) => {
+    const { x, y } = await evaluate(app, `(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect()
+      return { x: r.left + r.width / 2, y: r.top + Math.min(r.height / 2, 120) } })()`)
+    await call('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, deltaX: 0, deltaY }, app)
+    await delay(150)
+  }
+  const state = (rows) => evaluate(app, `(() => {
+    const box = (selector) => { const r = document.querySelector(selector)?.getBoundingClientRect(); return r && [Math.round(r.top), Math.round(r.bottom)] }
+    const list = document.querySelector('${scroller}')
+    const area = list.getBoundingClientRect()
+    const dock = document.querySelector('nav.dock').getBoundingClientRect()
+    const filters = list.querySelector('.inspector-filters')?.getBoundingClientRect()
+    // Every row that shows inside the scroll area is itself under its centre: no filters or dock on top.
+    const shown = [...list.querySelectorAll(${JSON.stringify(rows)})].filter(row => {
+      const r = row.getBoundingClientRect(); return r.bottom > (filters?.bottom ?? area.top) + 2 && r.top < area.bottom - 2 })
+    const covered = shown.filter(row => {
+      const r = row.getBoundingClientRect()
+      const top = Math.max(r.top, filters?.bottom ?? area.top), bottom = Math.min(r.bottom, area.bottom)
+      const hit = document.elementFromPoint(r.left + Math.min(r.width / 2, 40), (top + bottom) / 2)
+      return !row.contains(hit)
+    }).length
+    return { page: document.scrollingElement.scrollTop, list: Math.round(list.scrollTop), max: list.scrollHeight - list.clientHeight,
+      context: box('section[aria-label="Page Inspector"] [data-page-context]'), evidence: box('section[aria-label="Page Inspector"] [data-evidence-line]'),
+      title: box('section[aria-label="Page Inspector"] article h2'), filters: filters && [Math.round(filters.top), Math.round(filters.bottom)],
+      area: [Math.round(area.top), Math.round(area.bottom)], dockTop: Math.round(dock.top), shown: shown.length, covered,
+      last: shown.includes(list.querySelectorAll(${JSON.stringify(rows)})[list.querySelectorAll(${JSON.stringify(rows)}).length - 1]) }
+  })()`)
+  for (const [width, height] of [[1366, 768], [1440, 900], [1920, 1080]]) {
+    await setViewport(app, { width, height })
+    await open('Headings', 'Nadpisy')
+    const start = await state('[data-heading-index]')
+    assert.equal(start.list, 0, 'Headings open at their start')
+    assert(start.max > 400, `the heading list scrolls on its own at ${width} × ${height}`)
+    let middle
+    for (let step = 0; step < 40 && (await state('[data-heading-index]')).list < start.max / 2; step++) await wheel(scroller, 240)
+    middle = await state('[data-heading-index]')
+    for (let step = 0; step < 80 && !(await state('[data-heading-index]')).last; step++) await wheel(scroller, 480)
+    const end = await state('[data-heading-index]')
+    for (const [label, now] of [['middle', middle], ['end', end]]) {
+      assert.equal(now.page, 0, `the page itself stays at ${label} (${width} × ${height})`)
+      assert(now.list > 0, `the list moved at ${label}`)
+      for (const part of ['context', 'evidence', 'title', 'area']) {
+        assert.deepEqual(now[part], start[part], `${part} stays in place at ${label} of the headings (${width} × ${height})`)
+      }
+      // The filters scroll up with the summary above them and then stay at the top edge of the list.
+      assert(start.filters[0] >= start.area[0] && start.filters[1] <= start.area[1], 'filters start in view')
+      assert.equal(now.filters[0], now.area[0], `filters stay at the top of the list at ${label} (${width} × ${height})`)
+      assert(now.shown > 0 && now.covered === 0, `visible headings are not covered at ${label} (${width} × ${height})`)
+      assert(now.area[1] <= now.dockTop, 'the scroll area ends above the dock')
+    }
+    assert(end.last, `the last heading is reachable at ${width} × ${height}`)
+    // A section opened from the end of another starts at its own beginning.
+    await evaluate(app, `document.querySelector('section[aria-label="Page Inspector"] nav button[data-section="Links"]').click()`)
+    await until(() => evaluate(app, `document.querySelector('section[aria-label="Page Inspector"] article h2')?.textContent === 'Odkazy a CTA'`), 'Links after Headings')
+    const links = await state('tbody tr')
+    assert.equal(links.list, 0, 'Links do not inherit the position of Headings')
+    assert.deepEqual(links.title, start.title, 'the Links title is in view')
+    for (let step = 0; step < 80 && !(await state('tbody tr')).last; step++) await wheel(scroller, 480)
+    const linksEnd = await state('tbody tr')
+    assert(linksEnd.list > 0 && linksEnd.covered === 0 && linksEnd.page === 0, 'Links scroll on their own')
+    await evaluate(app, `document.querySelector('section[aria-label="Page Inspector"] nav button[data-section="Images"]').click()`)
+    await until(() => evaluate(app, `document.querySelectorAll('${scroller} [data-web-images] article').length >= 90`), 'long images listed')
+    const images = await state('[data-web-images] article')
+    assert.equal(images.list, 0, 'Images do not inherit the position of Links')
+    for (let step = 0; step < 120 && !(await state('[data-web-images] article')).last; step++) await wheel(scroller, 600)
+    const imagesEnd = await state('[data-web-images] article')
+    assert(imagesEnd.last && imagesEnd.covered === 0 && imagesEnd.page === 0, `the last image is reachable at ${width} × ${height}`)
+  }
+  // Short window (200 % zoom of 1366 × 768): the area between header and dock scrolls; the dock never lies over it.
+  await setViewport(app, { width: 683, height: 384 })
+  await open('Headings', 'Nadpisy')
+  const lowRows = 'section[aria-label="Page Inspector"] [data-heading-index]'
+  for (const offset of [0, 154, 1200, 'end']) {
+    await evaluate(app, `document.querySelector('main').scrollTo(0, ${offset === 'end' ? "document.querySelector('main').scrollHeight" : offset})`)
+    await delay(100)
+    const low = await evaluate(app, `(() => {
+      const dock = document.querySelector('.app-footer').getBoundingClientRect()
+      const main = document.querySelector('main').getBoundingClientRect()
+      const rows = [...document.querySelectorAll('${lowRows}')].filter(row => { const r = row.getBoundingClientRect(); return r.bottom > main.top + 2 && r.top < main.bottom - 2 })
+      const covered = rows.filter(row => { const r = row.getBoundingClientRect()
+        const y = (Math.max(r.top, main.top) + Math.min(r.bottom, main.bottom)) / 2
+        return !row.contains(document.elementFromPoint(r.left + Math.min(r.width / 2, 40), y)) }).length
+      return { overlap: dock.top < main.bottom - 0.5, covered, rows: rows.length, page: document.scrollingElement.scrollTop, dockBottom: dock.bottom }
+    })()`)
+    assert(!low.overlap, `the dock never lies over the content in a short window (offset ${offset})`)
+    assert(([0, 154].includes(offset) || low.rows > 0) && low.page === 0 && low.dockBottom === 384, `headings in view and the dock visible (offset ${offset})`)
+    assert.equal(low.covered, 0, `no heading in view is covered in a short window (offset ${offset})`)
+  }
+  // Keyboard: every link row reached with Tab ends in view and outside the dock.
+  await open('Links', 'Odkazy a CTA')
+  await evaluate(app, `document.querySelector('main').scrollTo(0, 0); [...document.querySelectorAll('section[aria-label="Page Inspector"] .inspector-filters button')].at(-1).focus()`)
+  let tabbed = 0
+  for (let step = 0; step < 16; step++) {
+    await call('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 }, app)
+    await call('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 }, app)
+    const focus = await evaluate(app, `(() => { const r = document.activeElement.getBoundingClientRect(), d = document.querySelector('.app-footer').getBoundingClientRect()
+      return { inMain: !!document.activeElement.closest('main'), top: r.top, bottom: r.bottom, dockTop: d.top, dockBottom: d.bottom, height: innerHeight } })()`)
+    if (!focus.inMain) break
+    tabbed++
+    assert(!(focus.bottom > focus.dockTop && focus.top < focus.dockBottom), 'keyboard focus never sits under the dock')
+    assert(focus.top >= 64 && focus.bottom <= focus.dockTop, 'keyboard focus is in view between header and dock')
+  }
+  assert(tabbed >= 10, 'keyboard moved through the link rows')
+  await setViewport(app)
+  await open('Headings', 'Nadpisy')
+  console.log('Verified Inspector scrolling with 104 headings, 106 links and 98 images: fixed context and filters, per-section position, no dock overlap in a short window.')
 }
 
 /** Page captures are stored as assets unique per domain, with every occurrence on every page. */

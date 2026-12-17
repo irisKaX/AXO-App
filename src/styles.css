@@ -302,6 +302,47 @@
     block-size: 100%;
   }
 
+  /*
+   * Page Inspector content panel (#103): page context, evidence and the section title stay in place;
+   * only the section's own content scrolls. Section filters stick to its top edge above the data.
+   */
+  .inspector-content {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    overflow: hidden;
+  }
+
+  .inspector-content > * {
+    flex: none;
+  }
+
+  .inspector-content > .inspector-section {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    gap: 12px;
+    min-height: 0;
+  }
+
+  .inspector-scroll {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: auto;
+    overscroll-behavior: contain;
+    /* Keyboard focus and in-page jumps land below the sticky filters. */
+    scroll-padding-block: 9rem 1rem;
+  }
+
+  .inspector-filters {
+    position: sticky;
+    inset-block-start: 0;
+    z-index: 1;
+    padding-block: 8px;
+    border-block-end: 1px solid var(--border);
+    background: var(--card);
+  }
+
   /* Template D navigation (Page Inspector): a list in the 240 px column, a scrolling strip when the column collapses. */
   .inspector-nav {
     flex-direction: column;
@@ -323,21 +364,27 @@
       flex-direction: row;
       overflow-x: auto;
     }
+
+    .inspector-content, .inspector-scroll {
+      overflow: visible;
+    }
+
+    /* One area scrolls here; filters stay in the flow so they never cover rows. */
+    .inspector-filters {
+      position: static;
+    }
   }
 
   /*
-   * Too little height for a usable workspace (small window or zoom): the whole page scrolls again,
-   * so no control or content ends out of reach. The dock stays at the bottom edge.
+   * Too little height for a usable workspace (small window or zoom): header and dock keep their rows and the area
+   * between them scrolls as one, title band included. Nothing can lie or take focus beneath the dock.
    */
   @media (max-height: 584px) {
-    .app-shell {
-      block-size: auto;
-      min-block-size: 100dvh;
-      grid-template-rows: var(--header-h) auto var(--footer-h);
-    }
-
     .main-content, .main-content:has(> .screen:not([hidden])) {
-      overflow: visible;
+      grid-auto-rows: auto;
+      align-content: start;
+      overflow: auto;
+      overscroll-behavior: contain;
     }
 
     .screen {
@@ -352,9 +399,13 @@
       block-size: auto;
     }
 
-    .app-footer {
-      position: sticky;
-      inset-block-end: 0;
+    .inspector-content, .inspector-scroll {
+      overflow: visible;
+    }
+
+    /* One area scrolls here; filters stay in the flow so they never cover rows. */
+    .inspector-filters {
+      position: static;
     }
   }
 
