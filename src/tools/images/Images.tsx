@@ -195,6 +195,13 @@ export function Images({ host, images, visibilityAvailable, request, onImport, o
   }
   const listed = matching(filter)
   const occurrences = images.reduce((sum, image) => sum + image.occurrences.length, 0)
+  // #94 review B2: unique images and their occurrences are named apart; Preflight counts occurrences.
+  const both = (key: Filter) => matching(key).length + ' (výskyty · ' + images.flatMap(i => i.occurrences).filter(occurrenceFilters[key]!).length + ')'
+  // #94 P3: a Preflight finding opens the Inspector with the filter of its images.
+  useEffect(() => {
+    const requested = host?.dataset.filter
+    if (requested && requested in filters) { setFilter(requested as Filter); setSelected(new Set()) }
+  }, [host])
   const selection = listed.filter(({ id }) => selected.has(id))
 
   function renameSelected() {
@@ -278,7 +285,7 @@ export function Images({ host, images, visibilityAvailable, request, onImport, o
       {/* #94 B2: every number says what it counts; the same numbers as the Inspector overview. */}
       <p className="text-sm" data-image-summary="">Unikátní obrázky v obsahu stránky · {images.length} · výskyty · {occurrences}
         {visibilityAvailable && ' · viditelné · ' + matching('visible').length + ' · skryté · ' + matching('hidden').length}
-        {' · bez ALT · '}{matching('noAlt').length}{' · prázdný ALT · '}{matching('emptyAlt').length}{' · pozadí CSS · '}{matching('background').length}</p>
+        {' · unikátní bez ALT · '}{both('noAlt')}{' · s prázdným ALT · '}{both('emptyAlt')}{' · pozadí CSS · '}{both('background')}</p>
       <label className="flex items-center gap-2 text-sm">
         Zobrazit
         <select className={field} disabled={busy} value={filter} onChange={(event) => {

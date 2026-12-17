@@ -559,3 +559,10 @@
     color: var(--muted-foreground);
   }
 }
+
+/* #94 P3: the occurrence or tariff a Preflight finding opened in Page Inspector. */
+[data-linked] {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+  border-radius: 0.25rem;
+}

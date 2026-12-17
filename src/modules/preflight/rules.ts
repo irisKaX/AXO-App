@@ -25,7 +25,9 @@ export type Basis = 'notRun' | 'manual' | 'noAccess' | 'sourceLacks'
  * so a section can show it next to that value instead of in a separate list.
  */
 export type Finding = { category: string; title: string; status: Status; evidence: string; reason: string; advice: string;
-  section?: InspectorSection | 'offers' | 'responsive'; subject?: string; basis?: Basis }
+  section?: InspectorSection | 'offers' | 'responsive'; subject?: string; basis?: Basis
+  /** #94 P3: the filter or occurrence Page Inspector opens for this finding (`#/inspector?…&item=`). */
+  item?: string }
 
 /** #86: presented result. Manual checks and checks not started are counted apart from `Neověřeno`. */
 export const outcomes = ['Chyba', 'Varování', 'Neověřeno', 'V pořádku', 'Nepoužije se', 'Ruční ověření', 'Nespuštěno'] as const
@@ -145,6 +147,7 @@ export function checkPage(data: Evidence, complete: boolean, profile: Profile, p
       [variant.plan,variant.role,compared.terms].filter(Boolean).join(' · ') + (compared.struck ? ' · přeškrtnutá ' : ' · karta ') + compared.web + ' · JSON-LD (blok ' + (block + 1) + ') ' + price + ' ' + currency,
       compared.basis === 'částka' ? 'Balíček je odvozen ze shodné částky na kartě.' : 'Porovnání částek pro stejnou variantu.',
       'Ověřte cenu a platnost nabídky podle ceníku.', { subject: 'offers:price' })
+    findings[findings.length - 1].item = 'offer:' + variant.plan + '/' + variant.role + '/' + product
   }
   if (!prices.length && !data.offerCards?.length) add('Ceny', complete && data.offerCards ? 'Nepoužije se' : unknown,
     'Nabídky nejsou doložené.', 'Bez údajů nelze ověřit ceny.', 'Ověřte, zda stránka uvádí nabídku.')
@@ -264,5 +267,17 @@ export function checkPage(data: Evidence, complete: boolean, profile: Profile, p
         'Pravidlo porovnává origin a prefix cesty.', 'Ověřte očekávanou adresu a zadaný prefix.')
     }
   }
+  // #94 P3: the first affected occurrence, or the filter of all affected ones, for the link into Page Inspector.
+  const at = (h?: (typeof data.headings)[number]) => h && 'heading:' + data.headings.indexOf(h)
+  const items: Record<string, string | undefined> = {
+    'H1': 'level:1',
+    'Hierarchie H1–H6': at(main.find((h,i) => i > 0 && h.level > main[i-1].level + 1)),
+    'Skryté nadpisy': 'visibility:hidden',
+    'Prázdné nadpisy': at(blank[0]),
+    'Prázdné cíle': 'issue:empty', 'Zástupné kotvy': 'issue:placeholder', 'Nenalezená kotva': 'issue:fragment',
+    'Odkazy bez doloženého názvu': 'issue:name',
+    'Chybějící atribut ALT': 'filter:noAlt', 'Prázdný alternativní text': 'filter:emptyAlt',
+  }
+  for (const f of findings) if (!f.item && items[f.title]) f.item = items[f.title]
   return findings
 }

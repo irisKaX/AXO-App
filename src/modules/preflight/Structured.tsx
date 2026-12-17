@@ -10,24 +10,22 @@ export function Structured({ blocks, report }: { blocks: string[]; report: Schem
   const { counts, rows, missing } = report
   const types = [...counts.keys()]
   const untyped = rows.filter(r => !r.types.length)
-  // #94 P5: only types with a finding; every entity and its JSON-LD stays in Page Inspector.
+  // #94 P5: only the entities with a finding; every entity and its JSON-LD stays in Page Inspector.
   const groups = [...types.map(type => [type, rows.filter(r => r.types[0] === type)] as const), ['Bez @type', untyped] as const]
-    .filter(([,items]) => items.some(r => missing.includes(r)))
+    .map(([type, items]) => [type, items.length, items.filter(r => missing.includes(r))] as const).filter(([,,items]) => items.length)
   return <>
     <p>Čitelné bloky JSON-LD · {blocks.length - report.invalid}{report.invalid > 0 && ' · neplatné ' + report.invalid}</p>
     {rows.length > 0 && <p>Typy · {types.map(t => t + ' ' + counts.get(t)).join(' · ')}</p>}
-    {!rows.length ? <p>Snímek neobsahuje žádnou typovanou entitu JSON-LD.</p> : !groups.length ? <p>Typované entity bez chybějících vlastností.</p> : <ScrollList label="Entity JSON-LD s nálezem">
+    {!rows.length ? <p>Snímek neobsahuje žádnou typovanou entitu JSON-LD.</p> : !groups.length ? <p>Žádná entita nemá chybějící vlastnosti · úplný výpis je v Page Inspectoru.</p> : <ScrollList label="Entity JSON-LD s nálezem">
       <ul className="divide-y divide-border">
-        {groups.map(([type, items]) => {
-          const incomplete = items.filter(r => missing.includes(r)).length
-          return <li key={type} className="py-2">
+        {groups.map(([type, total, items]) => {
+          return <li key={type} className="py-2" data-structured-type={type}>
             <details>
-              <summary className="cursor-pointer"><b>{type}</b> · {items.length}
-                {' · '}{incomplete ? 'chybí vlastnosti u ' + incomplete : 'bez nálezu'}</summary>
+              <summary className="cursor-pointer"><b>{type}</b> · chybí vlastnosti u {items.length} z {total}</summary>
               <ul className="mt-2 space-y-2">
                 {items.map(({ block, label, evidence }, i) => {
                   const fields = Object.entries(JSON.parse(evidence) as Record<string, unknown>).filter(([key]) => key !== '@type')
-                  return <li key={i} className="space-y-1 rounded bg-muted p-2">
+                  return <li key={i} className="space-y-1 rounded bg-muted p-2" data-structured-entity="">
                     <p className="font-medium">{label || type}</p>
                     {fields.length > 0 && <dl className="grid grid-cols-[minmax(6rem,auto)_minmax(0,1fr)] gap-x-3 text-xs">
                       {fields.map(([key, value]) => <div key={key} className="contents"><dt>{key}</dt><dd>{String(value)}</dd></div>)}

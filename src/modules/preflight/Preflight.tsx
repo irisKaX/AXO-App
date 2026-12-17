@@ -7,7 +7,10 @@ import { covers, missingOrigins } from '../../core/bridge/siteAccess'
 import { captureOccurrences, readPage, type PageEvidence } from '../../core/collector/collector'
 import { database, type StoredPage } from '../../core/data/database'
 import { pageAddress } from '../../core/data/identity'
-import { checkPage, indexedText, type Profile, type Purpose, type O2Rules } from './rules'
+import { checkPage, indexedText, type Finding, type Profile, type Purpose, type O2Rules } from './rules'
+import { linkRows } from '../inspector/linkAnalysis'
+import { ShowOnPage } from '../inspector/HtmlEvidence'
+import { headingTarget, linkTarget } from '../xray/locate'
 
 import { supports } from '../../core/bridge/capabilities'
 import { nativeApp, post, type BridgePort, type PageMetadata } from '../../core/bridge/bridge'
@@ -107,6 +110,35 @@ function Report({ port, page, url, hasQuery, tabId, analyze, controls, profile, 
     .filter(f => f.title !== 'HTTP dostupnost odkazů').concat(timing.findings,renderFindings(responsive),social.findings) : []
   const locate = (locator?: string) => !stale && nativeApp && tabId !== undefined && live && locator
     ? { tabId, url: live.data.url, locator } : undefined
+  // #94 P3: the occurrence a finding refers to, in its context, with Ukázat when the live element can be located.
+  function context(f: Finding): ReactNode {
+    const item = f.item
+    if (!data || !item) return null
+    if (item.startsWith('heading:')) {
+      const heading = data.headings[Number(item.slice(8))]
+      if (!heading) return null
+      const source = locate(live?.data.headingLocator)
+      return <p>První výskyt · H{heading.level} · {heading.text ? '„' + heading.text + '“' : heading.textUnavailable ? 'text nedostupný' : 'prázdný nadpis'}
+        {heading.global ? ' · globální prvek' : ' · obsah stránky'}{source && <> · <ShowOnPage live={source}
+          target={headingTarget(data.headings, heading, source.locator)} label={'H' + heading.level + ' ' + heading.text} /></>}</p>
+    }
+    if (item.startsWith('issue:')) {
+      const rows = linkRows(data).filter(r => r.issues.includes(item.slice(6) as never))
+      const first = rows[0]
+      if (!first) return null
+      const source = locate(live?.data.linkLocator)
+      const target = source && first.url && first.detail ? linkTarget(data.linkDetails, first.index, source.locator) : undefined
+      return <p>Výskyty · {rows.length} · první · {first.detail?.anchor || 'bez textu'} · {first.display || 'cíl nedoložen'}
+        {source && target && <> · <ShowOnPage live={source} target={target} label={first.detail?.anchor || first.display} /></>}</p>
+    }
+    if (item.startsWith('filter:') && Array.isArray(data.images)) {
+      const test = item === 'filter:noAlt' ? (i: PageMetadata['images'][number]) => i.kind !== 'background' && i.alt === null
+        : (i: PageMetadata['images'][number]) => i.kind !== 'background' && i.alt !== null && !i.alt.trim()
+      const hits = data.images.filter(test)
+      return <p>Výskyty · {hits.length} · unikátní obrázky · {new Set(hits.map(i => i.url)).size}</p>
+    }
+    return null
+  }
   return <section aria-label="Preflight" className="min-w-0 space-y-4 text-sm [overflow-wrap:anywhere]">
     {/* #94 I1: the same context bar as Page Inspector: page, action, evaluation settings and source. */}
     <PageContext module="Preflight" title={allowed ? data?.title : undefined} address={address && address + (hasQuery ? ' · varianta URL' : '')}
@@ -133,9 +165,9 @@ function Report({ port, page, url, hasQuery, tabId, analyze, controls, profile, 
           <p role="status">{data.url !== address && data.url + ' · '}{live ? 'Živá stránka · snímek DOM' : source === 'served-html' ? 'Uložené HTML ze serveru' : 'Uložený snímek DOM'}
             {' · '}kontrola {new Date(at).toLocaleString('cs')} · {complete ? 'úplný sběr' : 'částečný sběr'}
             {stale && <strong> · Zastaralá evidence, po snímku proběhl další pokus o sběr.</strong>}</p>
-          <ProfileGrid key={JSON.stringify([source,at,live?.imageCapture])} {...{ findings, source, tabId, at }}>
+          <ProfileGrid key={JSON.stringify([source,at,live?.imageCapture])} {...{ findings, source, tabId, at, context }}>
             {{
-              offers: <Offers data={data} timing={timing} />,
+              offers: <Offers data={data} timing={timing} affected />,
               Metadata: <Metadata data={data} complete={complete} evidence={live?.data.metaEvidence} />,
               Social: social.content,
               'Structured Data': <Structured blocks={data.structured} report={report} />,

@@ -25,7 +25,7 @@ import { guides } from './metadataRules'
 import { labels, sectionOf, sections, type Section } from './sections'
 
 type Props = {
-  revision?: string | null; detail: string | null; source: string | null; tabId?: number; tab?: BrowserTab; page: PageCaptureProps
+  revision?: string | null; detail: string | null; item?: string | null; source: string | null; tabId?: number; tab?: BrowserTab; page: PageCaptureProps
   url: string; hasQuery?: boolean; analyze: () => void; onImageHost: (host: HTMLDivElement | null) => void; responsive: RenderState
 }
 
@@ -51,13 +51,15 @@ export function PageInspector(props: Props) {
         {url && <AccessNotice access={page.access} origins={requiredOrigins}>Pro analýzu povolte přístup k webu</AccessNotice>}
         {failure && <p role="alert">{failure.error}</p>}
       </>} />
-    {allowed && <InspectorEvidence key={JSON.stringify([props.tabId,url,props.hasQuery,props.detail,props.source,props.revision,refresh])} {...props}
+    {allowed && <InspectorEvidence key={JSON.stringify([props.tabId,url,props.hasQuery,props.detail,props.item,props.source,props.revision,refresh])} {...props}
       revision={refresh ? null : props.revision} source={refresh ? null : props.source} />}
   </section>
 }
 
-function InspectorEvidence({ url, hasQuery, page, onImageHost, detail, source: initialSource, revision, analyze, tabId, responsive }: Props) {
-  const [section, select] = useState<Section>(sectionOf(detail))
+function InspectorEvidence({ url, hasQuery, page, onImageHost, detail, item, source: initialSource, revision, analyze, tabId, responsive }: Props) {
+  const [section, choose] = useState<Section>(sectionOf(detail))
+  const [linked, unlink] = useState(item ?? undefined)
+  const select = (next: Section) => { unlink(undefined); choose(next) }
   const [source, setSource] = useState(initialSource ?? 'latest')
   const [pinned, pin] = useState(Boolean(revision))
   const [stored, setStored] = useState<PageEvidence>()
@@ -112,13 +114,15 @@ function InspectorEvidence({ url, hasQuery, page, onImageHost, detail, source: i
     <span data-captured={at}>{currentLive ? 'Aktuální analýza' : record?.current ? 'Poslední uložený sběr' : 'Starší evidence'} · {saved?.method === 'served-html' && !currentLive ? 'HTML ze serveru' : 'DOM'} · {new Date(at).toLocaleString('cs')} · {(currentLive ? currentLive.truncated !== false : saved?.reliability === 'partial') ? 'částečná data' : 'úplná data'}</span>
     {record && !record.current && <span> · poslední pokus · {record.attempt.outcome === 'failed' ? 'sběr selhal' : 'částečná data'}</span>}
   </>
+  // #94 P3: the item of a Preflight finding belongs to the section it was linked from and to the pinned capture only.
   return <Profile {...{ collected, currentLive, saved, stored, record, at, source, section, select, evidence, error, tabId, page, onImageHost }}
+    item={pinned ? linked : undefined}
     responsive={currentLive && nativeApp ? responsive : idle} />
 }
 
 type StoredRecord = PageEvidence['collections'][number]
-function Profile({ collected, currentLive, saved, stored, record, at, source, section, select, evidence, error, tabId, page, onImageHost, responsive }: {
-  collected: Collection | PageMetadata; currentLive?: PageMetadata; saved?: Collection
+function Profile({ collected, currentLive, saved, stored, record, at, source, section, select, evidence, error, tabId, page, onImageHost, responsive, item }: {
+  item?: string; collected: Collection | PageMetadata; currentLive?: PageMetadata; saved?: Collection
   stored?: PageEvidence; record?: StoredRecord; at: number; source: string; section: Section; select: (s: Section) => void; evidence: ReactNode
   error: boolean; tabId?: number; page: PageCaptureProps; onImageHost: (host: HTMLDivElement | null) => void; responsive: RenderState
 }) {
@@ -137,8 +141,11 @@ function Profile({ collected, currentLive, saved, stored, record, at, source, se
   const links = linkRows(collected)
   const web = currentLive ? webWorkspaceImages(currentLive) : undefined
   const images = web ? { unique: web.length, occurrences: web.reduce((n, i) => n + i.occurrences.length, 0),
-    noAlt: web.filter(i => i.occurrences.some(o => o.kind !== 'background' && o.alt === null)).length }
-    : { unique: assets?.length ?? saved?.contentImages ?? saved?.images, occurrences: occurrences?.length, noAlt: occurrences?.filter(o => o.kind !== 'background' && o.alt == null).length }
+    noAlt: web.filter(i => i.occurrences.some(o => o.kind !== 'background' && o.alt === null)).length,
+    noAltOccurrences: web.flatMap(i => i.occurrences).filter(o => o.kind !== 'background' && o.alt === null).length }
+    : { unique: assets?.length ?? saved?.contentImages ?? saved?.images, occurrences: occurrences?.length,
+      noAlt: occurrences && new Set(occurrences.filter(o => o.kind !== 'background' && o.alt == null).map(o => o.assetId)).size,
+      noAltOccurrences: occurrences?.filter(o => o.kind !== 'background' && o.alt == null).length }
   const cards = collected.offerCards
   const visibleCards = cards?.filter(c => c.visible).length
   const counts: Partial<Record<Section, number | undefined>> = {
@@ -159,6 +166,23 @@ function Profile({ collected, currentLive, saved, stored, record, at, source, se
     aria-label={labels[target] + ' · otevřít sekci'} onClick={() => select(target)}>
     <span className="block font-semibold">{labels[target]}</span>{body}</button></li>
   const fact = (label: string, value: ReactNode) => <span className="block text-sm"><span className="text-muted-foreground">{label} · </span>{value}</span>
+  // #94 P3: move to the linked occurrence once its section has rendered it (images arrive through a portal).
+  useEffect(() => {
+    if (!item) return
+    const selector = item.startsWith('field:') ? '[data-field="' + CSS.escape(item.slice(6)) + '"]'
+      : item.startsWith('heading:') ? '[data-heading-index="' + CSS.escape(item.slice(8)) + '"]' : '[data-item="' + CSS.escape(item) + '"]'
+    let frame = 0, tries = 0
+    const find = () => {
+      const element = document.querySelector<HTMLElement>('[data-inspector-section] ' + selector)
+      if (!element) { if (++tries < 60) frame = requestAnimationFrame(find); return }
+      element.setAttribute('data-linked', '')
+      if (!element.hasAttribute('tabindex')) element.tabIndex = -1
+      element.scrollIntoView({ block: 'center' })
+      element.focus({ preventScroll: true })
+    }
+    find()
+    return () => cancelAnimationFrame(frame)
+  }, [item])
   return <>
     <div className="widget text-sm" data-evidence-line="">{evidence}{error && <p role="alert">Uloženou evidenci nelze načíst.</p>}</div>
     <div className="grid min-w-0 items-start gap-4 lg:grid-cols-[12rem_minmax(0,1fr)]">
@@ -168,7 +192,7 @@ function Profile({ collected, currentLive, saved, stored, record, at, source, se
           aria-current={section === name ? 'page' : undefined} onClick={() => select(name)}>
           {labels[name]}{counts[name] !== undefined && <span className="text-xs text-muted-foreground">{counts[name]}</span>}</button>)}
       </nav>
-      <article className="widget min-w-0 space-y-3 break-words">
+      <article className="widget min-w-0 space-y-3 break-words" data-inspector-section={section}>
         <h2 className="text-lg font-semibold">{labels[section]}</h2>
         {section === 'Overview' && <>
           <p className="text-sm">Fakta o stránce z vybrané evidence. Hodnocení připravenosti k publikaci dělá Preflight.</p>
@@ -182,7 +206,7 @@ function Profile({ collected, currentLive, saved, stored, record, at, source, se
               {fact('ID stránky v CMS', pageId?.id ?? 've sběru nedostupné')}
             </>)}
             {tile('Headings', <>
-              {fact('H1 v obsahu', h1.length ? h1.length + ' · ' + h1[0].text : 'žádný')}
+              {fact('H1 v obsahu', h1.length ? h1.length + ' · ' + h1[0].text : headingsComplete ? 'žádný' : 'nezjištěno (částečná data)')}
               {fact('Úrovně', [1,2,3,4,5,6].map(n => 'H' + n + ' ' + level(n)).join(' · '))}
               {!headingsComplete && fact('Sběr', 'částečný')}
             </>)}
@@ -194,7 +218,7 @@ function Profile({ collected, currentLive, saved, stored, record, at, source, se
             {tile('Images', <>
               {fact('Unikátní obrázky v obsahu', images.unique ?? 'nedostupné')}
               {fact('Výskyty', images.occurrences ?? 'nedostupné')}
-              {fact('Bez atributu ALT', images.noAlt ?? 'nedostupné')}
+              {fact('Unikátní bez atributu ALT', images.noAlt === undefined ? 'nedostupné' : images.noAlt + ' (výskyty · ' + images.noAltOccurrences + ')')}
             </>)}
             {tile('Offers', cards ? <>
               {fact('Viditelné karty nabídek', visibleCards)}
@@ -206,7 +230,7 @@ function Profile({ collected, currentLive, saved, stored, record, at, source, se
             </>)}
             {tile('Social', <>
               {fact('Značky Open Graph', collected.openGraph.length)}
-              {fact('og:image', (() => { const t = collected.openGraph.find(p => p.name === 'og:image'); return !t ? 'neuveden' : t.invalid ? 'uveden · není absolutní webová adresa' : 'uveden' })())}
+              {fact('og:image', (() => { const t = collected.openGraph.find(p => p.name.trim().toLowerCase() === 'og:image'); return !t ? 'neuveden' : t.invalid ? 'uveden · není absolutní webová adresa' : 'uveden' })())}
             </>)}
             {tile('Display', <>
               {fact('Meta viewport', collected.diagnostics?.viewport || 'neuveden')}
@@ -220,11 +244,11 @@ function Profile({ collected, currentLive, saved, stored, record, at, source, se
           <p><a className="underline" href={'#/preflight' + (tabId === undefined ? '' : '?tab=' + tabId)}>Zkontrolovat připravenost v Preflightu</a></p>
         </>}
         {section === 'Metadata' && <InspectorMetadata data={collected} method={currentLive ? 'rendered-dom' : saved?.method} complete={complete} evidence={currentLive?.metaEvidence} />}
-        {section === 'Headings' && <InspectorHeadings headings={collected.headings} complete={headingsComplete}
+        {section === 'Headings' && <InspectorHeadings headings={collected.headings} complete={headingsComplete} item={item}
           locate={locate(currentLive?.headingLocator)} />}
-        {section === 'Links' && <InspectorLinks key={JSON.stringify([source,at])} data={collected} live={locate(currentLive?.linkLocator)} />}
+        {section === 'Links' && <InspectorLinks key={JSON.stringify([source,at])} data={collected} live={locate(currentLive?.linkLocator)} item={item} />}
         {section === 'Images' && <>
-          {currentLive ? <div data-web-images="" ref={onImageHost} /> : <>
+          {currentLive ? <div data-web-images="" {...(item?.startsWith('filter:') ? { 'data-filter': item.slice(7), 'data-item': item } : {})} ref={onImageHost} /> : <>
             <p>Unikátní obrázky v obsahu stránky · {images.unique ?? 'nedostupné'}</p>
             {saved?.alts ? <ul>{saved.alts.map((alt,i) => <li key={i}>ALT · {alt || 'prázdný'}</li>)}</ul>
               : occurrences ? <ul>{occurrences.map(o => <li key={o.position}>{assets?.find(a => a.id === o.assetId)?.url} · ALT {o.alt ?? 'chybí'} · {o.width ?? '?'} × {o.height ?? '?'} px</li>)}</ul>
@@ -232,7 +256,7 @@ function Profile({ collected, currentLive, saved, stored, record, at, source, se
           </>}
         </>}
         {section === 'Offers' && (cards?.length || timing.amounts.length
-          ? <Offers data={collected} timing={timing} neutral />
+          ? <Offers data={collected} timing={timing} neutral item={item} />
           : <p>{cards ? 'Na stránce nejsou rozpoznané karty nabídek ani ceny ve strukturovaných datech.' : 'Tento zdroj neobsahuje sběr karet nabídek. Ceny získáte analýzou otevřené stránky.'}</p>)}
         {section === 'Structured Data' && <StructuredData key={at} data={data} stored={!currentLive} complete={complete} onOffers={() => select('Offers')} />}
         {section === 'Social' && <InspectorSocial data={data} page={page} />}

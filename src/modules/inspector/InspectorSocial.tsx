@@ -14,7 +14,7 @@ export function InspectorSocial({ data, page }: { data: Pick<Collection, 'openGr
       <h3 className="font-semibold">Open Graph · {data.openGraph.length}</h3>
       {data.openGraph.length ? <dl className="grid grid-cols-[minmax(6rem,auto)_minmax(0,1fr)] gap-x-4 gap-y-1">
         {data.openGraph.map((p, i) => <div key={i} className="contents">
-          <dt className="font-semibold">{p.name}</dt><dd className="[overflow-wrap:anywhere]">{p.content || (p.invalid ? 'Uvedeno · není absolutní webová adresa (http/https)' : 'prázdné')}</dd></div>)}
+          <dt className="font-semibold" {...(data.openGraph.findIndex(t => t.name.toLowerCase() === p.name.toLowerCase()) === i ? { 'data-field': p.name.toLowerCase() } : {})}>{p.name}</dt><dd className="[overflow-wrap:anywhere]">{p.content || (p.invalid ? 'Uvedeno · není absolutní webová adresa (http/https)' : 'prázdné')}</dd></div>)}
       </dl> : <p>Stránka neuvádí žádné značky Open Graph.</p>}
       {data.openGraph.length > 0 && missing.length > 0 && <p>Chybí · {missing.join(', ')}</p>}
     </div>

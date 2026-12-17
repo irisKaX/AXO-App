@@ -2902,10 +2902,24 @@ async function checkPreflightRules(app) {
   assert.equal(more['Nenalezená kotva'],'Varování')
   assert.equal(more['Nenačtené obrázky'],'Varování')
   assert.equal(more.H1,'Chyba','global H1 cannot satisfy the main content check')
+  // #94 review P3: findings name the filter or occurrence the Inspector opens.
+  const items = Object.fromEntries((await evaluate(app, `preflightRules.checkPage(${JSON.stringify({ ...evidence, url:'https://preview.test/page',
+    headings:[{level:1,text:'Menu',global:true},{level:2,text:'Obsah'},{level:4,text:'Skok'}],
+    linkDetails:[{anchor:'Cíl',missingFragment:true,display:'https://preview.test/#unknown'}],
+    diagnostics:{ ...evidence.diagnostics, images:{ missingAlt:2, emptyAlt:0 } } })}, true, 'CMS Preview', 'unknown').map(f => [f.title, f.item ?? null])`)))
+  assert.deepEqual([items.H1, items['Hierarchie H1–H6'], items['Nenalezená kotva'], items['Chybějící atribut ALT']],
+    ['level:1', 'heading:2', 'issue:fragment', 'filter:noAlt'])
   // #94 B1: a relative og:image is collected as present but unusable, and is never reported as missing.
   await evaluate(app, await bundle('src/core/data/identity.ts', 'axoIdentity'))
   assert.deepEqual(await evaluate(app, `axoIdentity.socialImage('og:image', '/share.png')`), { name:'og:image', content:'', exact:false, invalid:true })
   assert.deepEqual(await evaluate(app, `axoIdentity.socialImage('og:image', '')`), { name:'og:image', content:'', exact:false })
+  // #94 review E: an imported or stored record keeps only the flag of an invalid og:image, never its content or exactness.
+  assert.deepEqual(await evaluate(app, `axoIdentity.storableCollection({ url:'https://preview.test/page', data:{ openGraph:[
+    { name:'OG:IMAGE', content:'/share.png?token=secret-94#private', exact:true, invalid:true },
+    { name:'og:image:secure_url', content:'https://preview.test/a.png?token=secret-94', exact:true, invalid:true },
+    { name:'og:title', content:'Titulek' }] } }).data.openGraph`), [
+    { name:'OG:IMAGE', content:'', exact:false, invalid:true }, { name:'og:image:secure_url', content:'', exact:false, invalid:true },
+    { name:'og:title', content:'Titulek' }])
   const relative = await evaluate(app, `preflightRules.checkPage(${JSON.stringify({ ...evidence, url:'https://preview.test/page',
     openGraph:[{ name:'og:image', content:'', exact:false, invalid:true }] })}, true, 'Live Web', 'indexed').find(f => f.title === 'og:image')`)
   assert.deepEqual([relative.status, relative.evidence], ['Varování', 'Hodnota není absolutní webová URL.'])
@@ -2955,6 +2969,36 @@ async function checkPreflightRules(app) {
       assert.equal(data,(amount+i)+' CZK')
     }
   }
+  await evaluate(app,'window.disposeOffers()')
+  // #94 review A/B: the og:image measurement of the Social content reaches the default severity view without switching.
+  await evaluate(app,`window.disposeGrouping=offerUI.grouping(); void 0`)
+  const measured = `document.querySelector('#grouping-test [data-grouping=severity] li[data-finding="Načtení obrázku v AXO"]')?.textContent ?? ''`
+  await until(async () => (await evaluate(app,measured)).includes('Načtení obrázku v AXO · Varování'),'measurement in the severity view')
+  assert((await evaluate(app,measured)).includes('načteno 12 × 8 px'))
+  assert(await evaluate(app,`document.querySelector('#grouping-test #profile-Social').hidden && !!document.querySelector('#grouping-test #profile-Social img')`),
+    'the Social content is mounted but hidden in the severity view')
+  await evaluate(app,`[...document.querySelectorAll('#grouping-test [aria-label="Seskupení nálezů"] button')].find(b=>b.textContent==='Podle oblasti').click()`)
+  await until(() => evaluate(app,`!document.querySelector('#grouping-test #profile-Social').hidden`),'area view')
+  assert(await evaluate(app,`document.querySelector('#grouping-test #profile-Social > div').textContent === 'SocialVarování'`),'same result by area')
+  await evaluate(app,'window.disposeGrouping()')
+  // #94 review I8: on another web with one regular standalone offer the Inspector offers only the documented values.
+  await evaluate(app,`window.disposeOffers=offerUI.view('single'); void 0`)
+  await until(async () => (await tariffTexts()).length === 1,'single offer on another web')
+  assert.deepEqual(await evaluate(app,`[...document.querySelectorAll('#offers-test [role=group] button')].map(b=>b.textContent)`),['Běžná','Samostatně'])
+  await evaluate(app,'window.disposeOffers()')
+  // #94 review P5: Preflight lists only the affected variants (here the ended promotions), without variant choices.
+  await evaluate(app,`window.disposeOffers=offerUI.view('affected'); void 0`)
+  await until(async () => (await tariffTexts()).length === 4,'affected offers in Preflight')
+  assert.equal(await evaluate(app,`document.querySelectorAll('#offers-test [role=group] button').length`),0)
+  assert.deepEqual(await evaluate(app,`[...new Set([...document.querySelectorAll('#offers-test [data-variant]')].map(v=>v.dataset.variant))]`),['Samostatně/Akční'],
+    'only the ended promotional offers')
+  assert(await evaluate(app,`document.querySelector('#offers-test [data-tariffs]').textContent.includes('Nabídky s nálezem · 4 z 4 karet')`))
+  await evaluate(app,'window.disposeOffers()')
+  // #94 review P3: a price finding opens its product and variant in the Inspector.
+  await evaluate(app,`window.disposeOffers=offerUI.view('linked','offer:O2 Spolu/Akční/Extra Zábava + HBO Max'); void 0`)
+  await until(async () => (await tariffTexts()).length === 4,'linked offer in the Inspector')
+  assert.deepEqual(await evaluate(app,`[...document.querySelectorAll('#offers-test [role=group] button[aria-pressed=true]')].map(b=>b.textContent)`),['Akční','O2 Spolu'])
+  assert.equal(await evaluate(app,`document.querySelector('#offers-test [data-item]')?.querySelector('h3').textContent`),'Extra Zábava + HBO Max')
   await evaluate(app,'window.disposeOffers()')
   await evaluate(app,await bundle('src/modules/preflight/prices.ts','tariffModel'))
   await evaluate(app,await bundle('src/modules/preflight/schema.ts','tariffGraph'))
@@ -3050,7 +3094,7 @@ async function checkRealTariffs() {
       const inspect = expr => evaluate(page,`[...document.querySelectorAll('${root} [data-tariff]')].map(t=>${expr})`)
       assert.deepEqual(await inspect('t.querySelector("h3").textContent'),visible.map(c=>c.title))
       // #86: the default choice is the regular standalone price; undetermined variants stay visible.
-      assert.deepEqual(await inspect('t.querySelectorAll("[data-comparison]").length'),
+      if (view === 'inspector') assert.deepEqual(await inspect('t.querySelectorAll("[data-comparison]").length'),
         visible.map(c=>matrix.offers.filter(o=>o.card===c.title && ['Běžná','?'].includes(o.role) && ['Samostatně','?'].includes(o.plan)).length))
       const features = await inspect('[...t.querySelectorAll("[data-feature]")].map(f=>[...f.cells].map(c=>c.innerText))')
       for (const [i,card] of visible.entries()) {
@@ -3062,8 +3106,27 @@ async function checkRealTariffs() {
       }
       const evidence = await inspect('[...t.querySelectorAll("details")].find(d=>d.querySelector("summary").textContent==="Důkaz z karty")?.textContent ?? ""')
       const buttons = `[...document.querySelectorAll('${root} [role=group] button')]`
-      for (const role of ['Běžná','Akční']) for (const plan of ['Samostatně','O2 Spolu']) {
-        assert.deepEqual(await evaluate(page,`${buttons}.map(b=>b.textContent)`),['Běžná','Akční','Samostatně','O2 Spolu'])
+      if (view === 'cms') {
+        // #94 P5: Preflight lists only the variants with a finding, without variant choices; the matrix is the Inspector's.
+        assert.equal(await evaluate(page,`${buttons}.length`),0,'no variant choices in Preflight')
+        assert.equal(await evaluate(page,`document.querySelector('${root}').dataset.affected`),String(visible.length))
+        const shown = await inspect(`[...t.querySelectorAll('[data-variant]')].map(v=>[v.dataset.variant,v.innerText])`)
+        for (const [i,card] of visible.entries()) {
+          const expectedKeys = matrix.offers.filter(o=>o.card===card.title && o.validity==='ended').map(o=>o.plan+'/'+o.role)
+          for (const key of expectedKeys) assert(shown[i].some(([k])=>k===key),'ended offer listed in Preflight: '+card.title+' '+key)
+          for (const [key,text] of shown[i]) assert(/Ukončená|Shodu nelze ověřit|Rozpor v ceně|tato cena není|tato nabídka není/.test(text),
+            'only affected variants in Preflight: '+card.title+' '+key)
+          assert(!shown[i].some(([key])=>matrix.offers.some(o=>o.card===card.title && o.plan+'/'+o.role===key && !o.validity && o.compared.startsWith('shoda'))),
+            'a matching current offer is not repeated in Preflight')
+        }
+        continue
+      }
+      // #94 I8: the Inspector offers only the variant values the card or JSON-LD documents.
+      const documented = (values, at) => values.filter(v => matrix.offers.some(o => visible.some(c => c.title === o.card) && o[at === 1 ? 'role' : 'plan'] === v)
+        || visible.some(c => c.prices.some(p => p.split(' · ')[at] === v)))
+      const roles = documented(['Běžná','Akční'],1), plans = documented(['Samostatně','O2 Spolu'],2)
+      for (const role of roles) for (const plan of plans) {
+        assert.deepEqual(await evaluate(page,`${buttons}.map(b=>b.textContent)`),[...roles,...plans])
         for (const value of [role,plan]) await evaluate(page,`${buttons}.find(b=>b.textContent==='${value}').click()`)
         const cells = await inspect(`[...t.querySelectorAll('[data-variant]')].map(v=>[
           v.dataset.variant,v.querySelector('.bg-muted strong')?.textContent,
@@ -3135,7 +3198,7 @@ async function checkRealTariffs() {
     if (conflict) {
       await evaluate(page,'axoRealTariffs.mount()')
       await until(() => evaluate(page,'document.querySelectorAll("[data-tariff]").length===8'),'rendered amount conflict')
-      // #86: the conflicting offer is the regular O2 Spolu price; select it in both views.
+      // #86: the conflicting offer is the regular O2 Spolu price; select it in the Inspector. Preflight lists it as affected (#94 P5).
       await evaluate(page,`[...document.querySelectorAll('[data-tariffs] [role=group] button')].filter(b=>b.textContent==='O2 Spolu').forEach(b=>b.click())`)
       // #94 I8: the Inspector view (first) states the same difference as a fact; the Preflight view as a result.
       assert.deepEqual(await evaluate(page,`[...document.querySelectorAll('[data-comparison]')].filter(p=>/Rozpor|liší/.test(p.innerText))
@@ -3153,7 +3216,7 @@ async function checkRealTariffs() {
     .includes('Oneplay Komfort | 199 CZK | Běžná | ? |  | neověřeno'), 'two cards with one name link to neither')
   assert((await changed(json('"price": "199"', '"price": "189"')))
     .includes('Oneplay Komfort | 189 CZK | Běžná | ? | Komfort | neověřeno'), 'an amount absent from the card completes no plan')
-  console.log('Verified rendered Inspector and CMS Preview matrices, missing variants, channel differences, price conflict and expiry.')
+  console.log('Verified the rendered Inspector matrix, the affected-only CMS Preview offers, missing variants, channel differences, price conflict and expiry.')
   console.log('Verified Collector and tariff model on real public O2 Oneplay and HBO Max tariffs.')
 }
 
@@ -4452,17 +4515,20 @@ async function checkXray(app, panelView) {
   assert(!await evaluate(inspector, `!!document.querySelector('${module} a[href*=xray]')`), 'no invented live binding')
   // #94 P1/P2: the answer first, findings by severity; every finding links to its Inspector section.
   assert(await evaluate(inspector, `['Chyba','Varování','Neověřeno'].includes(document.querySelector('${module} [data-verdict-summary]')?.dataset.verdictSummary)`))
-  assert(await evaluate(inspector, `document.querySelector('${module} [data-grouping=severity]') && !document.querySelector('${module} article > div > h2')`))
+  // #94 review A/B: every area stays mounted; the severity view shows only the responsive renders.
+  assert(await evaluate(inspector, `!!document.querySelector('${module} [data-grouping=severity]')`))
+  assert.deepEqual(await evaluate(inspector, `[...document.querySelectorAll('${module} article')].filter(a => !a.hidden).map(a => a.id)`), ['profile-responsive'])
+  assert.equal(await evaluate(inspector, `document.querySelectorAll('${module} article').length`), 8)
   assert(await evaluate(inspector, `(cards => cards.length > 0 && cards.every(f => f.querySelector('a[href*="#/inspector?"][href*="detail="]')))([...document.querySelectorAll('${module} [data-grouping=severity] > section li[data-finding]')])`))
   assert(await evaluate(inspector, `!!document.querySelector('${module} details[data-passed]')`), 'passed checks on demand')
   await evaluate(inspector, `[...document.querySelectorAll('${module} [aria-label="Seskupení nálezů"] button')].find(b => b.textContent === 'Podle oblasti').click()`)
   assert.equal(await evaluate(inspector, `document.querySelectorAll('${module} article > div > h2').length`), 8)
   await evaluate(inspector, `[...document.querySelectorAll('${module} nav button')].find(b => b.textContent.startsWith('Obrázky')).click()`)
   assert.equal(await evaluate(inspector, 'document.activeElement.id'), 'profile-Images', 'summary moves keyboard focus to the card')
+  // #94 review P5: Preflight lists only image occurrences with a finding; this snapshot has none.
+  await until(() => evaluate(inspector, `document.querySelector('#profile-Images')?.innerText.includes('Žádný výskyt obrázku nemá nález')`), 'no affected image occurrence')
+  assert.match(await evaluate(inspector, `document.querySelector('#profile-Images [data-image-occurrences]').textContent`), /^Výskyty obrázků ve snímku · \d+ · s nálezem · 0/)
   const carousel = module + ' [aria-roledescription=karusel]'
-  await until(() => evaluate(inspector, `document.querySelector('${carousel}')?.textContent.includes('1 /')`), 'image carousel')
-  await evaluate(inspector, `document.querySelectorAll('${carousel} button')[1].click()`)
-  await until(() => evaluate(inspector, `document.querySelector('${carousel}').textContent.includes('2 /')`), 'second occurrence')
   const settings = () => evaluate(inspector, `(()=>{const form=document.querySelector('${module} [data-settings]');
     return [...form.querySelectorAll('select, input, textarea')].map(e=>e.type==='checkbox'?e.checked:e.value)})()`)
   const selectSetting = (index,value) => evaluate(inspector, `(()=>{const s=document.querySelectorAll('${module} [data-settings] select')[${index}];
@@ -4481,10 +4547,21 @@ async function checkXray(app, panelView) {
     (await text()).includes('chybí snímek') && await evaluate(inspector,`document.querySelector('${module} header button').disabled===false`),'reload clears evidence only')
   assert.deepEqual(await settings(), configured, 'same-tab reload preserves profile, purpose and O2 configuration')
   await evaluate(target, `document.documentElement.lang='cs';document.head.insertAdjacentHTML('beforeend',
-    '<link rel="canonical" href="?page=2&access_token=secret&api_key=private&X-Amz-Signature=signed&preview=canary24&opaque=canary24#section"><meta name="viewport" content="width=device-width"><meta property="og:title" content="Fixture">');
-    document.body.insertAdjacentHTML('beforeend','<h1>Fixture</h1>'+'<a href="/valid">link</a>'.repeat(300))`)
+    '<link rel="canonical" href="?page=2&access_token=secret&api_key=private&X-Amz-Signature=signed&preview=canary24&opaque=canary24#section"><meta name="viewport" content="width=device-width"><meta property="og:title" content="Fixture"><meta property="OG:IMAGE" content="/share.png">');
+    document.body.insertAdjacentHTML('beforeend','<h1>Fixture</h1><h4>Skok úrovně</h4><img src="/-a9999"><img src="/-a9999"><a href="#chybi">Kotva bez cíle</a>'+'<a href="/valid">link</a>'.repeat(300))`)
   await recheck()
   await until(async () => (await text()).includes('Neplatné cíle · V pořádku') && (await text()).includes('Robots · Neověřeno'), 'complete robots on page with 300 links; DOM has no X-Robots-Tag (#86 F1)')
+  const finding = name => `document.querySelector('${module} [data-grouping=severity] li[data-finding="' + ${JSON.stringify(name)} + '"]')`
+  // #94 review P5: the carousel holds only the occurrences with a finding, here the two images without ALT.
+  await evaluate(inspector, `[...document.querySelectorAll('${module} [aria-label="Seskupení nálezů"] button')].find(b => b.textContent === 'Podle oblasti').click()`)
+  await until(() => evaluate(inspector, `document.querySelector('${carousel}')?.textContent.includes('1 / 2')`), 'image carousel of affected occurrences')
+  assert(await evaluate(inspector, `[...document.querySelectorAll('#profile-Images [role=group] button')].some(b => b.textContent.endsWith('Chybí ALT · 2 výskyty'))
+    && ![...document.querySelectorAll('#profile-Images [role=group] button')].some(b => /^(Vše|Skryté|Globální|CSS pozadí)/.test(b.textContent))`), 'only problem filters')
+  await evaluate(inspector, `document.querySelectorAll('${carousel} button')[1].click()`)
+  await until(() => evaluate(inspector, `document.querySelector('${carousel}').textContent.includes('2 / 2')`), 'second occurrence')
+  await evaluate(inspector, `[...document.querySelectorAll('${module} [aria-label="Seskupení nálezů"] button')].find(b => b.textContent === 'Podle závažnosti').click()`)
+  // #94 review B2/P4: passed checks and checks that do not apply are counted apart.
+  assert.match(await evaluate(inspector, `document.querySelector('${module} details[data-passed] summary').textContent`), /^Úspěšné kontroly · \d+( · nepoužije se · \d+)?$/)
   for (const name of ['Canonical','Viewport','Jazyk dokumentu','og:title','H1']) assert((await text()).includes(name+' · V pořádku'),name)
   assert(!(await text()).includes('částečný sběr'), '300 links no longer truncate the DOM capture')
   assert(!(await text()).includes('access_token'))
@@ -4494,6 +4571,36 @@ async function checkXray(app, panelView) {
   await recheck()
   await until(async () => (await text()).includes('Fresh Preflight title') && (await text()).includes('Syntaxe JSON-LD · Chyba'), 'explicit fresh DOM check')
   assert((await text()).includes('Robots · Chyba'), 'repeat uses Live Web indexing expectation')
+  // #94 review P3: a finding names its occurrence, can show it on the page and opens exactly that heading in the Inspector.
+  await until(() => evaluate(inspector, `${finding('Hierarchie H1–H6')}?.querySelector('[data-finding-context]')?.textContent.includes('H4 · „Skok úrovně“')`), 'finding context')
+  assert(await evaluate(inspector, `!!${finding('Hierarchie H1–H6')}.querySelector('[data-finding-context] button[aria-label^="Ukázat na stránce"]')`), 'Ukázat for a live occurrence')
+  const linked = await evaluate(inspector, `${finding('Hierarchie H1–H6')}.querySelector('a[href*="item=heading"]').hash`)
+  assert.match(linked, /detail=Headings&source=[^&]+&at=\d+&item=heading%3A\d+$/)
+  await evaluate(inspector, `location.hash = ${JSON.stringify(linked)}`)
+  await until(() => evaluate(inspector, `document.querySelector('[aria-label="Page Inspector"] [data-linked]')?.textContent.includes('Skok úrovně') && document.activeElement?.hasAttribute('data-linked')`),
+    'Inspector opens and focuses the linked heading')
+  // #94 review C: an uppercase relative og:image is present but not an absolute address, also in the Overview.
+  await evaluate(inspector, `document.querySelector('[aria-label="Page Inspector"] button[data-section=Overview]').click()`)
+  await until(() => evaluate(inspector, `document.querySelector('[data-overview]')?.innerText.includes('og:image · uveden · není absolutní webová adresa')`), 'Overview og:image regardless of case')
+  // #94 review P3: summary findings open the matching filter: images without ALT, links with a missing anchor target.
+  const back = async () => {
+    await evaluate(inspector, `document.querySelector('[aria-label="Page Inspector"] a[href*=preflight]').click()`)
+    await until(async () => (await text()).includes('Fresh Preflight title'), 'back to Preflight after the item link')
+  }
+  await back()
+  await until(() => evaluate(inspector, `!!${finding('Chybějící atribut ALT')}?.querySelector('a[href*="item=filter%3AnoAlt"]')`), 'image finding link')
+  assert((await evaluate(inspector, `${finding('Chybějící atribut ALT')}.querySelector('[data-finding-context]').textContent`)).includes('Výskyty · 2 · unikátní obrázky · 1'))
+  await evaluate(inspector, `location.hash = ${finding('Chybějící atribut ALT')}.querySelector('a[href*="item=filter%3AnoAlt"]').hash`)
+  await until(() => evaluate(inspector, `document.querySelector('[data-web-images] select')?.value === 'noAlt' && !!document.querySelector('[data-web-images][data-linked]')`), 'Inspector images filtered to missing ALT')
+  assert.match(await evaluate(inspector, `document.querySelector('[data-image-summary]').textContent`), /unikátní bez ALT · 1 \(výskyty · 2\)/)
+  await back()
+  await until(() => evaluate(inspector, `!!${finding('Nenalezená kotva')}?.querySelector('a[href*="item=issue%3Afragment"]')`), 'link finding link')
+  assert((await evaluate(inspector, `${finding('Nenalezená kotva')}.querySelector('[data-finding-context]').textContent`)).includes('Kotva bez cíle'))
+  await evaluate(inspector, `location.hash = ${finding('Nenalezená kotva')}.querySelector('a[href*="item=issue%3Afragment"]').hash`)
+  await until(() => evaluate(inspector, `[...document.querySelectorAll('[aria-label="Analýza odkazů"] select')].some(s => s.value === 'fragment') && !!document.querySelector('[aria-label="Analýza odkazů"] [data-linked]')`),
+    'Inspector links filtered to the missing anchor target')
+  assert(await evaluate(inspector, `document.querySelector('[aria-label="Odkazy"] tbody').innerText.includes('Kotva bez cíle')`))
+  await back()
   // #94 P2: every area's Inspector link is in the area view.
   const byArea = () => until(() => evaluate(inspector, `(b => (b?.click(), !!document.querySelector('${module} a[href*="detail=Headings"]')))([...document.querySelectorAll('${module} [aria-label="Seskupení nálezů"] button')].find(b => b.textContent === 'Podle oblasti'))`), 'Preflight by area')
   await byArea()

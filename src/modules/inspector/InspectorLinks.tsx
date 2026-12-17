@@ -7,10 +7,10 @@ import { LinkTable } from './LinkTable'
 import { linkRows, type LinkData } from './linkAnalysis'
 
 /** #94 I6: every link with CTA classification, and every other button, as facts. AXO never activates them. */
-export function InspectorLinks({ data, live }: { data: LinkData & Pick<PageMetadata, 'controls'>; live?: LiveSource }) {
+export function InspectorLinks({ data, live, item }: { data: LinkData & Pick<PageMetadata, 'controls'>; live?: LiveSource; item?: string }) {
   // #53: keep availability checks separate until Web Brain provides shared verification.
   return <div className="space-y-6">
-    <LinkTable data={data} rows={linkRows(data)} actions={({ url, index, detail, display }) => {
+    <LinkTable data={data} rows={linkRows(data)} issue={item?.startsWith('issue:') ? item.slice(6) : undefined} actions={({ url, index, detail, display }) => {
       const target = live && url && detail ? linkTarget(data.linkDetails, index, live.locator) : undefined
       if (!target) return <p>Živý prvek pro zvýraznění a HTML důkaz není k dispozici.</p>
       return <>

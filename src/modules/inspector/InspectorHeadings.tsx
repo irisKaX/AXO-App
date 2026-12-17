@@ -11,6 +11,8 @@ type Props = {
   complete: boolean
   /** Live tab, evidence URL and the read's locator; only for the current analysis of an open tab. */
   locate?: { tabId: number; url: string; locator: string }
+  /** #94 P3: `level:N`, `visibility:hidden` or `heading:<index>` from a Preflight finding. */
+  item?: string
 }
 
 const places = { content: 'Obsah stránky', global: 'Globální prvky', all: 'Celá stránka' } as const
@@ -22,10 +24,11 @@ const stateText = { visible: 'viditelný', hidden: 'skrytý', srOnly: 'jen pro �
  * #94 I5: the real H1–H6 structure in DOM order as facts: counts that filter by level, placement and visibility,
  * one compact row per heading with its live localisation and HTML evidence. Structural results are Preflight's.
  */
-export function InspectorHeadings({ headings, complete, locate }: Props) {
-  const [level, setLevel] = useState<number>()
-  const [place, setPlace] = useState<keyof typeof places>('content')
-  const [visibility, setVisibility] = useState<keyof typeof visibilities>('all')
+export function InspectorHeadings({ headings, complete, locate, item }: Props) {
+  const linked = item?.startsWith('heading:') ? headings[Number(item.slice(8))] : undefined
+  const [level, setLevel] = useState<number | undefined>(item?.startsWith('level:') ? Number(item.slice(6)) : undefined)
+  const [place, setPlace] = useState<keyof typeof places>(linked?.global ? 'all' : 'content')
+  const [visibility, setVisibility] = useState<keyof typeof visibilities>(item === 'visibility:hidden' ? 'hidden' : 'all')
   const [status, setStatus] = useState('')
   const [busy, setBusy] = useState(false)
   const placed = headings.filter(h => place === 'all' || (place === 'global') === !!h.global)
@@ -66,7 +69,8 @@ export function InspectorHeadings({ headings, complete, locate }: Props) {
       : <ol aria-label="Hierarchie nadpisů" className="divide-y divide-border">
         {shown.map((heading, i) => {
           const target = locate && headingTarget(headings, heading, locate.locator)
-          return <li key={i} className="py-1.5" style={{ paddingInlineStart: (heading.level - 1) * 14 }} data-heading={heading.level}>
+          return <li key={i} className="py-1.5" style={{ paddingInlineStart: (heading.level - 1) * 14 }} data-heading={heading.level}
+            data-heading-index={headings.indexOf(heading)}>
             <div className="flex flex-wrap items-baseline gap-x-2">
               <b className="tabular-nums">H{heading.level}</b>
               <span className="min-w-0 [overflow-wrap:anywhere]">{heading.text || (heading.textUnavailable ? 'Text nedostupný (formulář nebo editovatelná oblast)' : 'Prázdný nadpis')}</span>

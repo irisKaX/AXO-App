@@ -143,7 +143,8 @@ export function storedSocial(record: CollectionRecord): CollectionRecord {
   const data = record.data
   if (!data?.openGraph?.some(tag => /^og:image(?::url|:secure_url)?$/i.test(tag.name.trim()))) return record
   const openGraph = data.openGraph.map(tag => /^og:image(?::url|:secure_url)?$/i.test(tag.name.trim())
-    ? tag.invalid ? tag : socialImage(tag.name, tag.content) : tag)
+    // #94 review E: an invalid flag keeps only the flag; an imported record can carry any content or exactness with it.
+    ? tag.invalid ? { name: tag.name, content: '', exact: false, invalid: true as const } : socialImage(tag.name, tag.content) : tag)
   return { ...record, data: { ...data, openGraph } }
 }
 

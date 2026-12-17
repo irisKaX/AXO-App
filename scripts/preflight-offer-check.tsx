@@ -1,7 +1,11 @@
 // Synthetic 0 DOM cards / 14 JSON-LD offers from the #74 acceptance scenario.
-import { createElement } from 'react'
+import { createElement, useMemo, useState, type ReactNode } from 'react'
+import { ProfileGrid, sections, type Section } from '../src/modules/preflight/ProfileCard'
+import { Picture } from '../src/modules/preflight/Preview'
+import type { Finding } from '../src/modules/preflight/rules'
 import { createRoot } from 'react-dom/client'
-import { InspectorOffers } from '../src/modules/preflight/Offers'
+import { InspectorOffers, Offers, useOfferReport } from '../src/modules/preflight/Offers'
+import { schema } from '../src/modules/preflight/schema'
 import { analyze } from '../src/tools/seo/structuredDataAnalysis'
 
 const url = 'https://www.o2.cz/osobni/fixture'
@@ -53,4 +57,45 @@ const mixed = {
       label, current:(amounts[j*2+1]+i)+' Kč',old:(amounts[j*2]+i)+' Kč',visible:true,
     })),
   })).reverse(),
+}
+
+/**
+ * #94 review: one view of the offers. `single`: another web with one regular standalone JSON-LD offer (I8);
+ * `affected`: the Preflight list of the mixed cards (P5); `linked`: the Inspector opened from a finding (P3).
+ */
+export function view(kind: 'single' | 'affected' | 'linked', item?: string) {
+  const data = kind === 'single' ? { url:'https://shop.example/tarif', offerCards:[], structured:[JSON.stringify({ '@type':'Product', name:'Tarif X',
+    offers:{ '@type':'Offer', name:'Běžná cena samostatně', price:'300', priceCurrency:'CZK' } })] } : mixed
+  function View() {
+    const report = useMemo(() => schema(data.structured), [])
+    const timing = useOfferReport(data, report, true, kind === 'affected' ? 'CMS Preview' : 'Live Web')
+    return createElement(Offers,{ data, timing, neutral:kind !== 'affected', affected:kind === 'affected', item })
+  }
+  const box = document.body.appendChild(document.createElement('div'))
+  box.id = 'offers-test'
+  const root = createRoot(box)
+  root.render(createElement(View))
+  return () => { root.unmount(); box.remove() }
+}
+
+/**
+ * #94 review A/B: a measurement made by a section's content (as the og:image size by `Picture`) reaches the findings
+ * in the default severity view, where that content is mounted but not shown.
+ */
+export function grouping() {
+  const png = 'iVBORw0KGgoAAAANSUhEUgAAAAwAAAAICAIAAABChommAAAAEUlEQVR4nGNQcukgiBhGFQEAduVZQWv1vNAAAAAASUVORK5CYII='
+  function View() {
+    const [size, setSize] = useState<string>()
+    const findings: Finding[] = [{ section:'Social', category:'Social', title:'Načtení obrázku v AXO', status:size ? 'Varování' : 'Neověřeno',
+      evidence:size ? 'načteno ' + size : 'nenačteno', reason:'Rozměry neodpovídají značkám OG.', advice:'Sjednoťte rozměry.', subject:'og:image' }]
+    const children = Object.fromEntries((Object.keys(sections) as Section[]).map(key => [key, null])) as Record<Section, ReactNode>
+    children.Social = createElement(Picture, { source:'https://example.test/og.png', file:{ format:'image/png', base64:png, bytes:0 } as never,
+      onSize:(width: number, height: number) => setSize(width + ' × ' + height + ' px') })
+    return createElement(ProfileGrid, { findings, children, source:'snapshot', at:1 })
+  }
+  const box = document.body.appendChild(document.createElement('div'))
+  box.id = 'grouping-test'
+  const root = createRoot(box)
+  root.render(createElement(View))
+  return () => { root.unmount(); box.remove() }
 }

@@ -33,7 +33,7 @@ export async function run(address: string, now = Date.UTC(2026, 11, 16)) {
 function Preview() {
   const report = useMemo(() => schema(snapshot.structured), [])
   const timing = useOfferReport(snapshot, report, !snapshot.truncated, 'CMS Preview')
-  return createElement(Offers,{ data:snapshot, timing })
+  return createElement(Offers,{ data:snapshot, timing, affected:true })
 }
 
 export function mount() {

@@ -1,13 +1,15 @@
 import { Fragment, useState, type ReactNode } from 'react'
 import { filterRows, findings, localFindings, initial, places, type LinkData, type LinkRow } from './linkAnalysis'
 
-export function LinkTable({ rows, data, actions }: {
+export function LinkTable({ rows, data, actions, issue: requested }: {
   rows: LinkRow[]
   data: LinkData
   actions: (row: LinkRow) => ReactNode
+  /** #94 P3: the property filter a Preflight finding opens. */
+  issue?: string
 }) {
   const [limit, setLimit] = useState(100)
-  const [filters, set] = useState(initial)
+  const [filters, set] = useState(() => requested && requested in localFindings ? { ...initial, issue: requested } : initial)
   const [open, expand] = useState<number>()
   function change(patch: Partial<typeof initial>) {
     set({ ...filters, ...patch })
@@ -64,7 +66,7 @@ export function LinkTable({ rows, data, actions }: {
       </label>
       <button className="nav-item underline" onClick={() => change(initial)}>Zrušit filtry</button>
     </div>
-    <p role="status">Zobrazeno {Math.min(limit, visible.length)} z {filters.unique ? unique : rows.length} {filters.unique ? 'URL · první odpovídající výskyt' : 'výskytů'}</p>
+    <p role="status" {...(requested && filters.issue === requested ? { "data-item": "issue:" + requested } : {})}>Zobrazeno {Math.min(limit, visible.length)} z {filters.unique ? unique : rows.length} {filters.unique ? 'URL · první odpovídající výskyt' : 'výskytů'}</p>
     {!visible.length ? <p>{rows.length ? 'Filtrům neodpovídá žádný odkaz.' : 'V evidenci nejsou odkazy.'}</p> :
       <div className="overflow-x-auto">
         <table className="w-full min-w-[30rem] table-fixed text-left [overflow-wrap:anywhere]" aria-label="Odkazy">
