@@ -59,7 +59,7 @@ export async function checkQr({ appUrl, profile, newPage, evaluate, call, until,
     return alpha
   }
 
-  await until(() => evaluate(app, 'Boolean(document.querySelector("main > .dashboard"))'), 'QR app loaded')
+  await until(() => evaluate(app, 'Boolean(document.querySelector("main .dashboard"))'), 'QR app loaded')
   await openTool(app, 'QR')
   assert.equal(await evaluate(app, 'location.hash'), '#/tools/qr')
   const selectedTab = () => evaluate(app, 'document.querySelector(\'[aria-labelledby="qr-type-label"] [aria-selected="true"]\')?.textContent.trim()')
@@ -78,11 +78,12 @@ export async function checkQr({ appUrl, profile, newPage, evaluate, call, until,
   assert.equal(await evaluate(app, `!!document.querySelector('[aria-label="QR generátor"] input[type=file]')`), false)
   const layout = async () => assert(await evaluate(app, `(() => {
     const qr = document.querySelector('[aria-label="QR generátor"]')
-    const [left, right] = [...qr.querySelectorAll('.widget')].map(card => card.getBoundingClientRect())
-    const title = qr.querySelector('h2')
+    // #103: the title sits in the screen's title band; template B holds two equally tall panels.
+    const [left, right] = [...qr.querySelectorAll(':scope > .screen-body > .layout-split > .panel')].map(card => card.getBoundingClientRect())
+    const title = qr.querySelector(':scope > .screen-header h1')
     const gutter = parseFloat(getComputedStyle(document.querySelector('main')).paddingLeft)
     const dock = document.querySelector('nav.dock').getBoundingClientRect()
-    return title.textContent === 'QR generátor' && title.getBoundingClientRect().left === left.left &&
+    return title.textContent === 'QR Generátor' && title.getBoundingClientRect().left === left.left &&
       Math.abs(left.left - gutter) < 1 && Math.abs(document.documentElement.clientWidth - right.right - gutter) < 1 &&
       left.top === right.top && left.bottom === right.bottom && right.bottom <= dock.top
   })()`), 'QR title and equal panels follow AXO gutters and stay above the dock')
@@ -209,7 +210,7 @@ export async function checkQr({ appUrl, profile, newPage, evaluate, call, until,
 
   assert.equal(await evaluate(app, `Boolean(${button('Otevřít v konvertoru')})`), false)
   await click('AXO Editor')
-  await until(() => evaluate(app, 'document.querySelector("[role=tabpanel]:not([hidden])")?.textContent.includes("qr-ověření-8.png · 640 × 480 px")'), 'QR delivered to editor')
+  await until(() => evaluate(app, 'document.querySelector(".screen[data-image-tool]:not([hidden])")?.textContent.includes("qr-ověření-8.png · 640 × 480 px")'), 'QR delivered to editor')
   assert.equal(await decode(expected, `document.querySelector('canvas[aria-label="Náhled upravovaného obrázku"]').toDataURL()`, [640, 480]), 0)
   await openTool(app, 'QR')
   await click('Obnovit')

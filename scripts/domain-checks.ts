@@ -1,4 +1,4 @@
-import { pdfTargets, pdfName, allowed } from '../src/tools/pdf/documents'
+import { pdfTargets, pdfName, allowed, sizeBytes } from '../src/tools/pdf/documents'
 import { servedFields } from '../src/core/collector/html'
 import { filterRows, initial, linkRows } from '../src/modules/inspector/linkAnalysis'
 // Checks of the domain adapters with synthetic identifiers, bundled by check-bridge.mjs and run in Chrome.
@@ -269,7 +269,7 @@ export async function linkChecks(): Promise<Case[]> {
     <iframe srcdoc="" src="ignored.pdf"></iframe><embed src="embedded.PDF" href="wrong.pdf">
     <a type="application/pdf" href="file?id=1"></a><area href="file?id=2" download="guide.pdf">
     <a href="javascript:bad.pdf"></a><a href="https://user@docs.test/book.pdf"></a>`, 'text/html')
-  cases.push(['PDF sources and distinct requests', pdfTargets(pdfDoc),
+  cases.push(['PDF sources and distinct requests', pdfTargets(pdfDoc).map(target => target.url),
     ['real.pdf', 'embedded.PDF', 'file?id=1', 'file?id=2'].map(path => 'https://docs.test/files/' + path)])
   // #42: one visible price list and three more document sections, including collapsed rows.
   const sections = [6, 15, 24, 7].map((length, section) => Array.from({ length }, (_, i) =>
@@ -285,10 +285,80 @@ export async function linkChecks(): Promise<Case[]> {
     ${table([sections[1][0] + '#page=2', '/login', '/data.zip', 'https://other.test/osobni/-a123?field=data',
       'https://user@www.o2.cz/osobni/-a124?field=data', 'javascript:void(0)'])}
     <a href="/osobni/-a125?field=data">Stáhnout</a>`, 'text/html')
-  cases.push(['all four PDF sections without unrelated actions', pdfTargets(files, 'https://www.o2.cz/osobni/'),
+  cases.push(['all four PDF sections without unrelated actions', pdfTargets(files, 'https://www.o2.cz/osobni/').map(target => target.url),
     sections.flat().filter(path => path !== video).map(path => 'https://www.o2.cz' + path)])
   cases.push(['a foreign document cannot opt in via base href', pdfTargets(files, 'https://other.test/').length, 6])
   cases.push(['PDF filename', pdfName('https://docs.test/a%2Fb.pdf?secret'), 'a_b.pdf'])
+  // #101: name and size exactly as the page states them next to the link; nothing invented.
+  const o2Rows = new DOMParser().parseFromString(`<base href="https://www.o2.cz/osobni/"><table><tbody>
+    <tr><td class="d3-file-tables__title"><span><svg><use href="#o3-file-pdf" /></svg> Ceník základních služeb</span></td>
+      <td class="d3-file-tables__descrition"><span>Platnost od 1.12.2026</span></td><td class="d3-file-tables__size"> 1019 kB </td>
+      <td class="d3-file-tables__download"><a href="/osobni/podpora/Cenik_zakladnich_sluzeb_01_12_2026.pdf?_linka=a1625587"
+        aria-label="Stáhnout soubor "><svg><use xlink:href="#o3-download"></use></svg><span>Stáhnout</span></a></td></tr>
+    <tr><td class="d3-file-tables__title"><span><svg><use href="#o3-file-pdf" /></svg> Ceník O2 Hlasových služeb (vnitrostátní i mezinárodní)</span></td>
+      <td class="d3-file-tables__size"> 1 MB </td><td class="d3-file-tables__download"><a href="/osobni/-a127706?field=data&amp;_linka=a453788"
+        aria-label="Stáhnout soubor Ceník O2 Hlasových služeb (vnitrostátní i mezinárodní)">Stáhnout</a></td></tr>
+    <tr><td class="d3-file-tables__title"><span><svg><use href="#o3-file-pdf" /></svg> Informace o paušálních náhradách</span></td>
+      <td class="d3-file-tables__size"></td><td class="d3-file-tables__download"><a href="/osobni/-a127645?field=data">Stáhnout</a></td></tr>
+  </tbody></table>`, 'text/html')
+  cases.push(['PDF names and sizes from O2 file rows', pdfTargets(o2Rows, 'https://www.o2.cz/osobni/').map(({ title, size }) => [title, size]), [
+    ['Ceník základních služeb', '1019 kB'], ['Ceník O2 Hlasových služeb (vnitrostátní i mezinárodní)', '1 MB'],
+    ['Informace o paušálních náhradách', undefined]]])
+  const generic = new DOMParser().parseFromString(`<base href="https://docs.test/">
+    <a href="/report.pdf">Výroční zpráva 2025 (PDF, 2,4 MB)</a><a href="/report.pdf">Stáhnout</a>
+    <a href="/form.pdf" title="Přihláška ke studiu">Stáhnout PDF</a>
+    <a href="/tables.pdf">Stáhnout soubor Přehled poplatků [pdf]</a>
+    <table><tr><th>Řád knihovny</th><td>320 KiB</td><td><a href="/rules.pdf">Download</a></td></tr></table>
+    <a href="/files/navod%20k%20obsluze.pdf">Stáhnout</a><a href="/doc?id=7" type="application/pdf">PDF</a>
+    <iframe src="/embedded.pdf" title="Ceník služeb"></iframe><a href="/pdf-guide.pdf">PDF průvodce pro rodiče</a>`, 'text/html')
+  cases.push(['PDF names and sizes stated on a general page', pdfTargets(generic).map(({ title, size }) => [title, size]), [
+    ['Výroční zpráva 2025', '2,4 MB'], ['Přihláška ke studiu', undefined], ['Přehled poplatků', undefined], ['Řád knihovny', '320 KiB'],
+    [undefined, undefined], [undefined, undefined], ['Ceník služeb', undefined], ['PDF průvodce pro rodiče', undefined]]])
+  // #101 review: an address is never a name, and a row describes only its own document.
+  const bound = new DOMParser().parseFromString(`<base href="https://docs.test/">
+    <a href="https://docs.test/t.pdf?token=TEST123">https://docs.test/t.pdf?token=TEST123</a>
+    <a href="/u.pdf?token=TEST456" title="docs.test/u.pdf?token=TEST456">www.docs.test/u.pdf</a>
+    <table><tr><td><a href="/a.pdf">Ceník A (PDF, 1 MB)</a></td><td><a href="/b.pdf">Stáhnout</a></td></tr>
+      <tr><td><a href="/smlouva.pdf">Smlouva</a></td><td>1 MB</td><td><a href="/priloha.pdf">Příloha (PDF, 2 MB)</a></td></tr>
+      <tr><td>1.</td><td>Řád školy</td><td><a href="/rad.pdf">Stáhnout</a></td></tr>
+      <tr><td>Obchodní podmínky</td><td>1 MB</td><td>2 MB</td><td><a href="/op.pdf">Stáhnout</a></td></tr>
+      <tr><td>Leták</td><td><a href="/letak.pdf">PDF</a> <a href="/letak.pdf">Stáhnout</a></td><td>3 MB</td></tr>
+      <tr><td>https://docs.test/x.pdf?sig=SECRET</td><td><a href="/x.pdf?sig=SECRET">Stáhnout</a></td></tr></table>`, 'text/html')
+  cases.push(['PDF names stay bound to their own document', pdfTargets(bound).map(({ url, title, size }) =>
+    [new URL(url).pathname, title, size]), [
+    ['/t.pdf', undefined, undefined], ['/u.pdf', undefined, undefined], ['/a.pdf', 'Ceník A', '1 MB'], ['/b.pdf', undefined, undefined],
+    ['/smlouva.pdf', 'Smlouva', undefined], ['/priloha.pdf', 'Příloha', '2 MB'], ['/rad.pdf', 'Řád školy', undefined],
+    ['/op.pdf', 'Obchodní podmínky', undefined], ['/letak.pdf', 'Leták', '3 MB'], ['/x.pdf', undefined, undefined]]])
+  // #108 re-review: relative addresses with an opaque token, nested tables and foreign files in the same row.
+  const related = new DOMParser().parseFromString(`<base href="https://docs.test/">
+    <a href="/report.pdf?TEST123">/report.pdf?TEST123</a><a href="/r2.pdf#TEST123" title="report.pdf#TEST123">Download</a>
+    <a href="/r3.pdf">./r3.pdf</a>
+    <table><tr><td><table><tr><td><a href="/a.pdf">Ceník A (PDF, 1 MB)</a></td></tr></table></td>
+      <td><a href="/b.pdf">Stáhnout</a></td></tr></table>
+    <table><tr><td><a href="/p.docx">Podmínky DOCX</a></td><td>120 kB</td><td><a href="/q.pdf">Stáhnout</a></td></tr>
+      <tr><td>Ceník R&amp;D</td><td>5 MB</td><td><a href="/rd.pdf#strana=2">Stáhnout</a></td></tr></table>`, 'text/html')
+  const relatedTargets = pdfTargets(related)
+  cases.push(['PDF names never come from foreign links or relative addresses', relatedTargets.map(({ url, title, size }) =>
+    [new URL(url).pathname + new URL(url).search, title, size]), [
+    ['/report.pdf?TEST123', undefined, undefined], ['/r2.pdf', undefined, undefined], ['/r3.pdf', undefined, undefined],
+    ['/a.pdf', 'Ceník A', '1 MB'], ['/b.pdf', undefined, undefined], ['/q.pdf', undefined, undefined],
+    ['/rd.pdf', 'Ceník R&D', '5 MB']]])
+  // #108 re-review 2: an address made only of a query, as a download or a stated PDF type.
+  const queryOnly = new DOMParser().parseFromString(`<base href="https://docs.test/doklady/">
+    <a download="faktura.pdf" href="?TEST123">?TEST123</a><a type="application/pdf" href="?TEST456">?TEST456</a>
+    <a href="/f.pdf">#TEST789</a><a href="/g.pdf">Příloha #2</a>`, 'text/html')
+  cases.push(['PDF names never come from a query-only address', pdfTargets(queryOnly).map(({ url, title }) =>
+    [url, title, pdfName(url, title)]), [
+    ['https://docs.test/doklady/?TEST123', undefined, 'dokument.pdf'], ['https://docs.test/doklady/?TEST456', undefined, 'dokument.pdf'],
+    ['https://docs.test/f.pdf', undefined, 'f.pdf'], ['https://docs.test/g.pdf', 'Příloha #2', 'Příloha _2.pdf']]])
+  cases.push(['PDF file names from relative token addresses', relatedTargets.slice(0, 2).map(({ url, title }) => pdfName(url, title)),
+    ['report.pdf', 'r2.pdf']])
+  cases.push(['PDF file names never carry the query', ['https://docs.test/t.pdf?token=TEST123', 'https://docs.test/-a5?token=T']
+    .map(address => pdfName(address)), ['t.pdf', '-a5.pdf']])
+  cases.push(['PDF stated sizes in bytes', ['1019 kB', '1 MB', '2,4 MB', '320 KiB', '1 019 kB', '—', undefined].map(sizeBytes),
+    [1019000, 1000000, 2400000, 327680, 1019000, undefined, undefined]])
+  cases.push(['PDF filename from the page name', pdfName('https://www.o2.cz/osobni/-a127706?field=data', 'Ceník O2: hlasové služby'),
+    'Ceník O2_ hlasové služby.pdf'])
   const access = { managed: true, grants: [{ pattern: 'https://*/*', persistent: true }], request: async () => false, revoke() {} }
   cases.push(['wildcard cannot authorize external PDFs', allowed(access, 'https://docs.test/', 'https://other.test/x.pdf'), false])
   const base = 'https://www.o2.cz/osobni'

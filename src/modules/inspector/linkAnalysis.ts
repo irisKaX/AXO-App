@@ -45,7 +45,7 @@ export function filterRows(rows: LinkRow[], filters: typeof initial) {
   const query = filters.query.trim().toLowerCase()
   const seen = new Set<string>()
   return rows.filter(row => {
-    if (kind !== 'all' && kind !== row.kind) return false
+    if (kind === 'cta' ? !row.detail?.cta : kind !== 'all' && kind !== row.kind) return false
     if (place !== 'all' && (place === 'content' ? !isPageContent(row.detail) : place !== row.location)) return false
     if (issue === 'any' ? !row.issues.length : issue !== 'all' && !row.issues.some(key => key === issue)) return false
     if (query && ![row.display, row.detail?.anchor, row.detail?.cmsId, row.detail?.rel, row.detail?.target]

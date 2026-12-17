@@ -8,13 +8,14 @@ import type { SearchIndex } from '../tools/search/siteSearch'
 import { Search } from '../tools/search/Search'
 import { selectImageTab, type Route } from './routes'
 
-export function ToolScreens({ sourceTab, imageHost, route, page, url, port, colorAction, dashboardSearch, onIndexChange }: {
+export function ToolScreens({ sourceTab, imageHost, route, page, url, port, analyze, colorAction, dashboardSearch, onIndexChange }: {
   sourceTab?: number
   imageHost: HTMLDivElement | null
   route: Route
   page: PageCaptureProps
   url: string
   port?: BridgePort
+  analyze?: () => void
   colorAction: RefCallback<HTMLDivElement>
   dashboardSearch?: { query: string }
   onIndexChange: (index: SearchIndex) => void
@@ -25,7 +26,7 @@ export function ToolScreens({ sourceTab, imageHost, route, page, url, port, colo
     <>
       <ImageWorkspace sourceTab={sourceTab} imageHost={imageHost} {...page} ref={imageWorkspace} url={url} port={port} hidden={route.tool !== '/tools/images'}
         active={route.imageTab} onSelect={selectImageTab} />
-      {route.tool === '/tools/pdf' && <Pdf page={page} />}
+      {route.tool === '/tools/pdf' && <Pdf page={page} refresh={analyze} />}
       <Qr url={url} hidden={route.tool !== '/tools/qr'} onEdit={(image) => imageWorkspace.current?.openEditor(image)} />
       <Search hidden={route.tool !== '/tools/search'} port={port} connection={page.connection} access={page.access}
         dashboardSearch={dashboardSearch} onIndexChange={onIndexChange} />

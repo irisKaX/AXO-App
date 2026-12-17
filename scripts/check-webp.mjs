@@ -90,7 +90,7 @@ export async function checkWebpBatch({ app, click, toggle, evaluate, settle, unt
   })()`))
   await setViewport(app)
   await click('Otevřít původní obrázek v AXO Editoru','article')
-  await wait('document.querySelector("[role=tabpanel]:not([hidden]) canvas")?.width === 10','original to Editor')
+  await wait('document.querySelector(".screen[data-image-tool]:not([hidden]) canvas")?.width === 10','original to Editor')
   await click('Výsledek do konvertoru')
   await wait('document.querySelectorAll("[data-webp] article").length === 8','return from Editor')
   assert.equal(await read('document.querySelectorAll("[data-webp] article input").length'),7)

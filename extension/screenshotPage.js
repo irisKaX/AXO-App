@@ -4,11 +4,91 @@
  * Runs in the selected tab's isolated world. The expected address protects
  * against navigation between a tabs API check and script execution.
  * @param {string} expectedUrl
- * @param {{kind: 'inspect' | 'scroll' | 'restore' | 'select' | 'cancel' | 'prompt' | 'scan' | 'check', watch?: boolean, countdown?: boolean, includeSticky?: boolean, message?: string, selector?: string, mode?: string, x?: number, y?: number, hideFixed?: boolean, fallback?: {x:number,y:number}, restoreDocument?:boolean}} command
+ * @param {{kind: 'inspect' | 'scroll' | 'restore' | 'select' | 'cancel' | 'prompt' | 'scan' | 'check', watch?: boolean, countdown?: boolean, includeSticky?: boolean, message?: string, selector?: string, mode?: string, x?: number, y?: number, hideFixed?: boolean, fallback?: {x:number,y:number}, restoreDocument?:boolean, settle?: number, stuck?: boolean}} command
+ * #94 I11 (responsive renders): `settle` waits up to that many ms for a stable render of the viewport (position,
+ * document size, visible images, fonts and short animations); `stuck` shows sticky elements that are actually stuck
+ * at their own place in the flow instead, so they neither repeat over content nor disappear before they are captured.
+ * The result's `settled` says whether that render settled in time; the worker never accepts a part that did not.
+ * Each command is short (at most `settle` ms), so a stop in AXO takes effect between commands.
  */
 export async function screenshotPage(expectedUrl, command) {
   const root = document.documentElement
-  const state = /** @type {typeof globalThis & { axoWatch?: { target?: Element, cancelled:boolean, stop:()=>void }; axoPick?: () => void; axoRestore?: number; axoHidden?: Map<HTMLElement, [string, string]> }} */ (globalThis)
+  const state = /** @type {typeof globalThis & { axoWatch?: { target?: Element, cancelled:boolean, stop:()=>void }; axoPick?: () => void; axoRestore?: number; axoHidden?: Map<HTMLElement, [string, string]>; axoStuck?: Map<HTMLElement, string | null> }} */ (globalThis)
+  /** @param {number} ms */
+  const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+  // Two frames, or a timeout where the tab does not paint.
+  const frames = () => new Promise((resolve) => {
+    const timer = setTimeout(resolve, 120)
+    requestAnimationFrame(() => requestAnimationFrame(() => { clearTimeout(timer); resolve(undefined) }))
+  })
+  /** @param {Element} element */
+  function inView(element) {
+    const r = element.getBoundingClientRect()
+    return r.width > 0 && r.height > 0 && r.bottom > 0 && r.right > 0 && r.top < innerHeight && r.left < innerWidth
+  }
+  /**
+   * Waits until the viewport shows a finished render: the same position and document size on two samples, no visible
+   * image still loading and no short animation or transition still running in view. Infinite or long animations are
+   * not waited for. Returns whether the render settled within `budget` ms.
+   * @param {number} budget
+   */
+  async function settle(budget) {
+    const end = performance.now() + budget
+    const left = () => Math.max(0, end - performance.now())
+    await frames()
+    if (document.fonts?.status === 'loading') await Promise.race([document.fonts.ready, wait(left())])
+    let previous = ''
+    while (left() > 0) {
+      const images = Array.from(document.images).filter((image) => !image.complete && inView(image))
+      const animations = (document.getAnimations?.() ?? []).filter((animation) => {
+        if (animation.playState !== 'running') return false
+        const target = /** @type {KeyframeEffect | null} */ (animation.effect)?.target
+        const timing = animation.effect?.getComputedTiming()
+        const remaining = Number(timing?.endTime) - Number(timing?.localTime ?? 0)
+        return Number.isFinite(remaining) && remaining > 0 && remaining <= 4000 && (!target || inView(target))
+      })
+      const sample = [scrollX, scrollY, root.scrollWidth, root.scrollHeight, images.length, animations.length].join()
+      if (!images.length && !animations.length && sample === previous) return true
+      previous = sample
+      const pending = [...images.map((image) => new Promise((resolve) => {
+        image.addEventListener('load', resolve, { once: true })
+        image.addEventListener('error', resolve, { once: true })
+      })), ...animations.map((animation) => animation.finished.catch(() => undefined))]
+      // A transition started by scrolling appears a frame later; sample again shortly even when nothing is pending.
+      await Promise.race([pending.length ? Promise.all(pending) : wait(100), wait(Math.min(left(), pending.length ? 1000 : 100))])
+      await frames()
+    }
+    return false
+  }
+  function showStuck() {
+    for (const [element, style] of state.axoStuck ?? []) {
+      if (style === null) element.removeAttribute('style')
+      else element.setAttribute('style', style)
+    }
+    delete state.axoStuck
+  }
+  /**
+   * A sticky element is stuck when it is away from its place in the flow. For the capture it is shown at that place
+   * (position: relative, inset: auto takes the same space), so it neither covers content further down nor leaves its
+   * own place empty. The page's own style attribute comes back with `showStuck`.
+   */
+  function hideStuck() {
+    showStuck()
+    state.axoStuck = new Map()
+    for (const node of document.querySelectorAll('body *')) {
+      if (!(node instanceof HTMLElement) || state.axoHidden?.has(node)) continue
+      const { position, visibility } = getComputedStyle(node)
+      if (position !== 'sticky' || visibility !== 'visible') continue
+      const actual = node.getBoundingClientRect()
+      const style = node.getAttribute('style')
+      node.style.setProperty('position', 'relative', 'important')
+      node.style.setProperty('inset', 'auto', 'important')
+      const natural = node.getBoundingClientRect()
+      if (Math.abs(actual.top - natural.top) > 0.5 || Math.abs(actual.left - natural.left) > 0.5) state.axoStuck.set(node, style)
+      else if (style === null) node.removeAttribute('style')
+      else node.setAttribute('style', style)
+    }
+  }
 
   // Removing AXO's own notice or selection layer needs no address check: a same-document URL change
   // must not leave it behind. Resolves once the page has painted without it.
@@ -118,8 +198,10 @@ export async function screenshotPage(expectedUrl, command) {
     state.axoPick = remove
     return null
   }
+  let settled = true
   if (command.kind === 'restore' || command.kind === 'scroll') {
     const show = () => {
+      showStuck()
       if (!state.axoHidden) return
       for (const [element, [value, priority]] of state.axoHidden) {
         if (value) element.style.setProperty('visibility', value, priority)
@@ -153,7 +235,14 @@ export async function screenshotPage(expectedUrl, command) {
         }
       }
     }
+    if (command.stuck) showStuck()
     window.scrollTo({ left: command.x, top: command.y, behavior: 'instant' })
+    if (command.settle) settled = await settle(command.settle)
+    if (command.stuck) {
+      hideStuck()
+      await frames()
+    }
+    if (location.href !== expectedUrl && !(command.kind === 'restore' && command.restoreDocument)) return null
   }
 
   /** @param {{left: number, top: number, width: number, height: number}} rect */
@@ -265,6 +354,6 @@ export async function screenshotPage(expectedUrl, command) {
     width: root.clientWidth, height: root.clientHeight,
     pageWidth: Math.max(root.scrollWidth, root.clientWidth),
     pageHeight: Math.max(root.scrollHeight, root.clientHeight),
-    rect,
+    rect, settled,
   }
 }

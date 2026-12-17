@@ -30,8 +30,9 @@ const pdfRequests = []
 const server = createServer((request, response) => {
   const address = new URL(request.url, 'http://localhost')
   const page = address.pathname
-  if (page === '/guide.PDF') {
-    const key = address.searchParams.get('sampleKey')
+  // #108: also a PDF served at the page address itself ("?TEST123" on the page, a query-only link).
+  if (page === '/guide.PDF' || (page === '/nofollow' && address.search === '?TEST123')) {
+    const key = address.searchParams.get('sampleKey') ?? 'query-only'
     pdfRequests.push(key)
     response.end(key === '3' ? '<html>Login</html>' : '%PDF-1.7\n' + key + '\n%%EOF')
     return
@@ -40,6 +41,24 @@ const server = createServer((request, response) => {
     const ok = !page.startsWith('/image/') || address.searchParams.get('variant') === 'original'
     response.writeHead(ok ? 200 : 404, { 'Content-Type': 'image/png' })
     response.end(ok ? fixturePng : undefined)
+    return
+  }
+  if (page === '/long' || page.startsWith('/long/')) {
+    // #103 review: long lists for the Inspector scroll checks (104 headings, 106 links, 98 images).
+    const rows = Array.from({ length: 103 }, (_, i) => `<h${i % 3 ? 3 : 2}>Long heading ${i + 1}</h${i % 3 ? 3 : 2}>` +
+      `<p><a href="/long-link-${i + 1}">Long link ${i + 1}</a>` +
+      (i < 98 ? `<img src="/image/long-${i + 1}?variant=original" alt="Long image ${i + 1}" width="12" height="8">` : '') + '</p>').join('')
+    response.writeHead(200, { 'Content-Type': 'text/html' })
+    response.end(`<!doctype html><title>Long fixture</title><body><main><h1>Long fixture</h1>${rows}
+      <p><a href="/long-a">A</a> <a href="/long-b">B</a> <a href="/long-c">C</a></p></main>`)
+    return
+  }
+  if (page === '/long-pdf') {
+    // #101: a long document table; names and sizes stand in their own cells, the link only says "Stáhnout".
+    const rows = Array.from({ length: 60 }, (_, i) => `<tr><td>Dokument ${i + 1}</td><td>${i === 4 ? '' : (i + 1) * 10 + ' kB'}</td>` +
+      `<td><a href="/long-pdf/file-${i + 1}.pdf">Stáhnout</a></td></tr>`).join('')
+    response.writeHead(200, { 'Content-Type': 'text/html' })
+    response.end(`<!doctype html><meta charset="utf-8"><title>Long PDF fixture</title><main><h1>Documents</h1><table>${rows}</table></main>`)
     return
   }
   if (page === '/relevance' || page === '/relevance-plain') {
@@ -84,6 +103,14 @@ const server = createServer((request, response) => {
     response.end(`<!doctype html><title>Color fixture</title><style>body{
       ${scroll ? `margin:0;height:5000px;background:linear-gradient(#662211 650px,#${background} 650px)` : `background:#${background}`}
     }</style>`)
+    return
+  }
+  // #94 I11: an image whose response comes only after `ms` (a slow CDN or a stalled request).
+  if (page === '/slow-red.svg') {
+    setTimeout(() => {
+      response.writeHead(200, { 'Content-Type': 'image/svg+xml', 'Cache-Control': 'no-store' })
+      response.end('<svg xmlns="http://www.w3.org/2000/svg" width="280" height="95"><rect width="280" height="95" fill="#ff0000"/></svg>')
+    }, Number(address.searchParams.get('ms')) || 0).unref()
     return
   }
   if (page === '/screenshot-fixture') {
@@ -425,10 +452,10 @@ async function checkDashboard(app) {
     assert(!layout.cards[5].unavailable && layout.cards[5].links === 1)
     assert.deepEqual(layout.quickLinks, [
       '#/tools/images/converter', '#/tools/images/screenshot',
-      '#/tools/images/editor', '#/tools/qr', '#/tools/color-picker', '#/tools/pdf',
+      '#/tools/images/editor', '#/tools/qr', '#/tools/pdf',
     ])
     assert.equal(layout.quickPanels, 1, 'The dock is the only Quick Tools navigation')
-    assert.deepEqual(layout.dockLabels.map(([label]) => label), ['Konvertor WebP', 'Screenshot', 'Edit', 'QR generátor', 'Kapátko', 'PDF'])
+    assert.deepEqual(layout.dockLabels.map(([label]) => label), ['WebP Konvertor', 'Screenshot', 'Editor', 'QR Generátor', 'PDF dokumenty'])
     assert(layout.dockLabels.every(([, text]) => !text), 'The dock shows icons without permanent labels')
     assert(layout.dockBottom <= height, 'The dock is inside the viewport')
     assert(layout.cards.every(card => card.height > 70))
@@ -445,7 +472,7 @@ async function checkDashboard(app) {
   await evaluate(app, `document.querySelector('nav.dock a[href="#/tools/qr"]').click()`)
   await until(() => evaluate(app, `Boolean(document.querySelector('main section[aria-label="QR generátor"]:not([hidden])'))`), 'Quick Tools opens QR')
   await evaluate(app, `document.querySelector('header a[href="#/dashboard"]').click()`)
-  await until(() => evaluate(app, 'Boolean(document.querySelector("main > .dashboard"))'), 'return from Quick Tools')
+  await until(() => evaluate(app, 'Boolean(document.querySelector("main .dashboard"))'), 'return from Quick Tools')
   console.log('Verified Dashboard Core availability, Quick Tools route and no vertical scroll at all four reference desktop sizes.')
 }
 
@@ -457,7 +484,8 @@ async function checkDashboardPersonalization(app) {
     document.documentElement.scrollHeight,
     ...Array.from(document.querySelectorAll('.widget-grid > .widget'), widget => {
       const { x, y, width, height } = widget.getBoundingClientRect()
-      return [x, y, width, height]
+      // Relative to the Dashboard: the same layout wherever the surrounding area is scrolled (#103).
+      return [x, y - document.querySelector('.dashboard').getBoundingClientRect().top, width, height]
     })
   ]`)
   async function reload(expected) {
@@ -488,6 +516,8 @@ async function checkDashboardPersonalization(app) {
     return { x: box.x + box.width / 2, y: box.y + box.height / 2 }
   })()`)
   const handle = '[data-position="Widget 02"] button[aria-label^="Přesunout "]'
+  // #103: in a short window the page scrolls under the fixed dock; bring the dragged rows into view first.
+  await evaluate(app, `document.querySelector('.widget-grid').scrollIntoView({ block: 'start' })`)
   const from = await center(handle)
   const to = await center('[data-position="Widget 04"]')
   // Headless Chrome occasionally drops the pointer capture between emulated mouse events, which ends the
@@ -546,33 +576,91 @@ async function openTool(app, label) {
     'Hledání': '/tools/search', 'Color Picker': '/tools/color-picker' }[label]
   assert(path, label)
   await evaluate(app, `location.hash = '#${path}'`)
-  const screen = label === 'QR' ? 'QR generátor' : label === 'Obrázky z webu' ? 'Page Inspector' : label
+  const screen = label === 'QR' ? 'QR generátor' : label === 'Obrázky z webu' ? 'Page Inspector' : label === 'Obrázky' ? 'WebP Konvertor' : label
   await until(() => evaluate(app, `location.hash === '#${path}' &&
     !!document.querySelector('main > section:not([hidden])[aria-label="${screen}"]')`), 'open ' + label)
+}
+
+/** #103: the dock chooses the image tool; there is no second tab bar. */
+async function imageTool(app, label) {
+  const path = { Konvertor: 'converter', Screenshot: 'screenshot', 'Úpravy': 'editor' }[label]
+  await evaluate(app, `document.querySelector('nav.dock a[href="#/tools/images/${path}"]').click()`)
+  await until(() => evaluate(app, `document.querySelector('main > .screen:not([hidden])')?.dataset.imageTool === ${JSON.stringify(label)}`), 'image tool ' + label)
+}
+
+/** #103: one shell for every screen — fixed bands, a workspace that starts at y = 136 and keeps the same edges. */
+async function checkLayout() {
+  const app = await newPage(appUrl, true)
+  await until(() => evaluate(app, 'Boolean(document.querySelector("main .dashboard"))'), 'layout app load')
+  const screens = ['/dashboard', '/tools/images/converter', '/tools/images/screenshot', '/tools/images/editor',
+    '/tools/qr', '/tools/pdf', '/inspector', '/preflight', '/xray', '/workspace', '/settings', '/tools/search']
+  const measure = () => evaluate(app, `(() => {
+    const screen = document.querySelector('main > .screen:not([hidden])')
+    const body = screen?.querySelector(':scope > .screen-body').getBoundingClientRect()
+    const footer = document.querySelector('.app-footer').getBoundingClientRect()
+    return {
+      header: document.querySelector('.app-header').getBoundingClientRect().height,
+      title: screen?.querySelector(':scope > .screen-header').getBoundingClientRect().height,
+      top: body?.top, height: body?.height, left: body?.left, right: body?.right,
+      footerTop: footer.top, footerBottom: footer.bottom,
+      scroll: document.documentElement.scrollHeight, width: document.documentElement.scrollWidth,
+    }
+  })()`)
+  for (const [width, height] of [[1366, 768], [1440, 900], [1920, 1080]]) {
+    await setViewport(app, { width, height })
+    let edges
+    for (const path of screens) {
+      await evaluate(app, `location.hash = '#${path}'`)
+      await until(() => evaluate(app, `location.hash === '#${path}' && !!document.querySelector('main > .screen:not([hidden]) > .screen-body')`), 'screen ' + path)
+      const box = await measure()
+      assert.equal(box.header, 64, `header height ${path} ${width}`)
+      assert.equal(box.title, 72, `title band ${path} ${width}`)
+      assert.equal(box.top, 136, `workspace starts at y = 136 on ${path} at ${width} × ${height}`)
+      assert.equal(box.height, height - 224, `workspace height on ${path} at ${width} × ${height}`)
+      assert.equal(box.footerBottom, height, `footer stays at the bottom on ${path}`)
+      assert.equal(box.scroll, height, `the page itself does not scroll on ${path} at ${width} × ${height}`)
+      assert.equal(box.width, width, `no horizontal scroll on ${path} at ${width}`)
+      edges ??= [box.left, box.right]
+      assert.deepEqual([box.left, box.right], edges, `workspace edges match on ${path} at ${width}`)
+    }
+  }
+  // Below 584 px of height the page scrolls and the dock stays reachable.
+  await setViewport(app, { width: 1280, height: 520 })
+  await evaluate(app, `location.hash = '#/tools/qr'`)
+  await until(() => evaluate(app, `!!document.querySelector('main > .screen[aria-label="QR generátor"]:not([hidden])')`), 'short window QR')
+  const short = await measure()
+  // #103 review: header and dock keep their rows; the area between them scrolls as one and never runs under the dock.
+  assert.equal(short.scroll, 520, 'a short window does not scroll the page itself')
+  assert.equal(short.footerBottom, 520, 'the dock stays visible in a short window')
+  assert(await evaluate(app, `(() => { const main = document.querySelector('main')
+    return main.scrollHeight > main.clientHeight && document.querySelector('.app-footer').getBoundingClientRect().top >= main.getBoundingClientRect().bottom - 0.5 })()`),
+    'the content scrolls between header and dock without running under the dock')
+  await setViewport(app)
+  console.log('Verified the #103 shell: 64 / 72 / workspace / 88 bands, y = 136, equal edges and the short-window fallback.')
 }
 
 async function checkRoutes() {
   const path = '/tools/seo/og'
   const app = await newPage(appUrl + '#' + path, true)
   const active = (label) => until(() => evaluate(app,
-    `document.querySelector('main > section:not([hidden]) [role=tab][aria-selected=true]')?.textContent.trim() === ${JSON.stringify(label)}`),
+    `document.querySelector('main > .screen:not([hidden])')?.dataset.imageTool === ${JSON.stringify(label)}`),
   `active route for ${label}`)
   await until(() => evaluate(app, `Boolean(document.querySelector('section[aria-label="Page Inspector"][data-detail="Social"]'))`), 'OG bookmark opens Inspector Social')
   await call('Page.reload', {}, app)
   await until(() => evaluate(app, `Boolean(document.querySelector('section[aria-label="Page Inspector"][data-detail="Social"]'))`), 'OG bookmark opens Inspector Social')
   await openTool(app, 'Obrázky')
-  await evaluate(app, `[...document.querySelectorAll('main > section[aria-label="Obrázky"] [role=tab]')]
-    .find(tab => tab.textContent === 'Konvertor').click()`)
-  await active('Konvertor')
-  assert.equal(await evaluate(app, 'location.hash'), '#/tools/images/converter')
+  await imageTool(app, 'Screenshot')
+  assert.equal(await evaluate(app, 'location.hash'), '#/tools/images/screenshot')
   await evaluate(app, 'history.back()')
-  await until(() => evaluate(app, 'location.hash === "#/tools/images" && !document.querySelector("main > section:not([hidden]) [aria-selected=true]")'), 'Back to neutral Images')
-  await evaluate(app, 'history.forward()')
+  // #103: the bare images route has no tab bar to leave unselected; it opens the converter.
+  await until(() => evaluate(app, 'location.hash === "#/tools/images"'), 'Back to Images')
   await active('Konvertor')
+  await evaluate(app, 'history.forward()')
+  await active('Screenshot')
   await openTool(app, 'Color Picker')
   assert(await evaluate(app, `Boolean(document.querySelector('main section[aria-label="Color Picker"] button[aria-controls]'))`))
   await evaluate(app, 'location.hash = "#/missing"')
-  await until(() => evaluate(app, 'Boolean(document.querySelector("main > .dashboard"))'), 'unknown route fallback')
+  await until(() => evaluate(app, 'Boolean(document.querySelector("main .dashboard"))'), 'unknown route fallback')
   console.log('Routes opened on direct load and reload, Back and Forward restored tabs, and Tools and unknown paths resolved.')
 }
 
@@ -608,7 +696,7 @@ async function checkHeaderClock() {
   assert.deepEqual(await clockBox(), before)
 
   for (const screen of ['Page Inspector', 'Obrázky', 'QR', 'Hledání', 'Workspace', 'Settings', 'Dashboard']) {
-    const section = screen === 'QR' ? 'QR generátor' : screen
+    const section = { QR: 'QR generátor', 'Obrázky': 'WebP Konvertor', Settings: 'Nastavení AXO', Dashboard: 'Přehled AXO' }[screen] ?? screen
     if (['Workspace', 'Settings', 'Dashboard'].includes(screen)) {
       await evaluate(app, `Array.from(document.querySelectorAll('.app-header a.nav-item'))
         .find(link => link.textContent.trim() === ${JSON.stringify(screen)}).click()`)
@@ -616,13 +704,15 @@ async function checkHeaderClock() {
     await until(() => evaluate(app, `document.querySelector('main > section:not([hidden])')?.getAttribute('aria-label') === ${JSON.stringify(section)}`),
       `visible ${screen}`)
     assert.deepEqual(await parts(), ['00:00', 'Út, 8. 12. 2026'])
-    assert.equal(await evaluate(app, 'Boolean(document.querySelector("main h1"))'), screen === 'Page Inspector')
+    // #103: every screen names itself in the 72 px title band.
+    assert.equal(await evaluate(app, 'Boolean(document.querySelector("main > section:not([hidden]) h1"))'), true)
   }
-  for (const [width, heightLimit] of [[360, 178], [480, 97], [540, 97], [541, 60], [1280, 60]]) {
+  // #103: the header is one 64 px row at every width; narrow windows scroll the navigation instead of wrapping.
+  for (const [width, heightLimit] of [[360, 64], [480, 64], [540, 64], [541, 64], [1280, 64]]) {
     await call('Emulation.setDeviceMetricsOverride', { width, height: 800, deviceScaleFactor: 1, mobile: false }, app)
     const [height, right, overlap] = await evaluate(app, `(() => {
       const actions = document.querySelector('.header-actions').getBoundingClientRect()
-      const lastTab = document.querySelector('header nav a:last-child').getBoundingClientRect()
+      const lastTab = document.querySelector('header nav.main-nav, header nav').getBoundingClientRect()
       return [
         document.querySelector('.app-header').getBoundingClientRect().height,
         document.querySelector('${clock}').getBoundingClientRect().right,
@@ -641,11 +731,11 @@ async function checkConverter(url = appUrl) {
   const click = (name, within = 'body') => evaluate(app,
     `Array.from(document.querySelector(${JSON.stringify(within)}).querySelectorAll('button'))
       .find(button => button.textContent.trim() === ${JSON.stringify(name)} || button.ariaLabel === ${JSON.stringify(name)}).click()`)
-  await until(() => evaluate(app, 'Boolean(document.querySelector("main > .dashboard"))'), 'converter app load')
+  await until(() => evaluate(app, 'Boolean(document.querySelector("main .dashboard"))'), 'converter app load')
   await checkDashboard(app)
   await checkDashboardPersonalization(app)
   await openTool(app, 'Obrázky')
-  await click('Konvertor')
+  await imageTool(app, 'Konvertor')
   assert.equal(await evaluate(app, 'document.querySelector("input[type=range]").value'), '85')
   assert.equal(await evaluate(app, 'document.querySelector(".url-trigger").textContent.trim()'), 'Choose URL')
 
@@ -684,7 +774,7 @@ async function checkConverter(url = appUrl) {
 
   await openTool(app, 'Obrázky z webu')
   await openTool(app, 'Obrázky')
-  await click('Konvertor')
+  await imageTool(app, 'Konvertor')
   assert.equal(await evaluate(app, 'document.querySelectorAll("article").length'), 4)
   await evaluate(app, `Array.from(document.querySelectorAll('label'))
     .find(label => label.textContent.trim() === 'Změnit rozměry').querySelector('input').click()`)
@@ -694,10 +784,10 @@ async function checkConverter(url = appUrl) {
     input.dispatchEvent(new InputEvent('input', { bubbles: true }))
   })()`)
   await openTool(app, 'Obrázky')
-  assert.equal(await evaluate(app, 'document.querySelector("main section:not([hidden]) [role=tabpanel]:not([hidden])")'), null)
+  assert.equal(await evaluate(app, 'document.querySelector("main > .screen:not([hidden])").dataset.imageTool'), 'Konvertor')
   await openTool(app, 'Page Inspector')
   await openTool(app, 'Obrázky')
-  await click('Konvertor')
+  await imageTool(app, 'Konvertor')
   assert.equal(await evaluate(app, 'document.querySelector("[data-webp] input[name=width]").value'), '6')
   assert.equal(await evaluate(app, 'document.querySelectorAll("article").length'), 4)
   await click('Převést vše')
@@ -799,7 +889,7 @@ async function checkEditor(url = appUrl) {
   const app = await newPage(url, url === appUrl)
   const click = (name) => evaluate(app, `Array.from(document.querySelectorAll('button'))
     .find(button => button.textContent.trim() === ${JSON.stringify(name)} && button.getBoundingClientRect().width > 0).click()`)
-  const panel = '[role=tabpanel]:not([hidden])'
+  const panel = '.screen[data-image-tool]:not([hidden])'
   const canvas = `${panel} canvas`
   const dimensions = () => evaluate(app, `(() => {
     const canvas = document.querySelector('${canvas}')
@@ -820,9 +910,9 @@ async function checkEditor(url = appUrl) {
     await call('Input.dispatchMouseEvent', { type: 'mouseMoved', x: left + x2 * sx, y: top + y2 * sy, buttons: 1 }, app)
     await call('Input.dispatchMouseEvent', { type: 'mouseReleased', x: left + x2 * sx, y: top + y2 * sy, button: 'left', clickCount: 1 }, app)
   }
-  await until(() => evaluate(app, 'Boolean(document.querySelector("main > .dashboard"))'), 'editor app load')
+  await until(() => evaluate(app, 'Boolean(document.querySelector("main .dashboard"))'), 'editor app load')
   await openTool(app, 'Obrázky')
-  await click('Úpravy')
+  await imageTool(app, 'Úpravy')
   const png = await evaluate(app, `(() => {
     const canvas = document.createElement('canvas')
     canvas.width = 120
@@ -850,8 +940,8 @@ async function checkEditor(url = appUrl) {
   await click('Převrátit svisle')
   assert.deepEqual(await colorAt(10, 10), [255, 255, 255, 255])
   await openTool(app, 'Obrázky')
-  assert.equal(await evaluate(app, 'document.querySelector("main section:not([hidden]) [role=tabpanel]:not([hidden])")'), null)
-  await click('Úpravy')
+  assert.equal(await evaluate(app, 'document.querySelector("main > .screen:not([hidden])").dataset.imageTool'), 'Konvertor')
+  await imageTool(app, 'Úpravy')
   assert.deepEqual(await colorAt(10, 10), [255, 255, 255, 255])
   await click('Zpět')
   assert.deepEqual(await colorAt(10, 10), [0, 255, 0, 255])
@@ -891,8 +981,8 @@ async function checkEditor(url = appUrl) {
   await click('Ořez')
   await pointer(20, 10, 100, 70)
   await until(sizeIs(80, 60), 'crop')
-  await click('Screenshot')
-  await click('Úpravy')
+  await imageTool(app, 'Screenshot')
+  await imageTool(app, 'Úpravy')
   assert(await sizeIs(80, 60)())
   await click('Zpět')
   assert(await sizeIs(120, 80)())
@@ -972,14 +1062,14 @@ async function checkColorPicker() {
   const app = await newPage(appUrl, true)
   const { targetInfo: { targetId: appTarget } } = await call('Target.getTargetInfo', {}, app)
   const { windowId: appWindow } = await call('Browser.getWindowForTarget', { targetId: appTarget })
-  await until(() => evaluate(app, 'Boolean(document.querySelector("main > .dashboard"))'), 'color picker app')
+  await until(() => evaluate(app, 'Boolean(document.querySelector("main .dashboard"))'), 'color picker app')
   const historyKey = 'axo.color-picker.history'
   const seed = Array.from({ length: 10 }, (_, index) => '#' + String(index + 11).repeat(3))
   await evaluate(app, `localStorage.setItem(${JSON.stringify(historyKey)}, ${JSON.stringify(JSON.stringify(seed))})`)
   await call('Page.reload', {}, app)
-  await until(() => evaluate(app, 'Boolean(document.querySelector("main > .dashboard"))'), 'color history restored')
+  await until(() => evaluate(app, 'Boolean(document.querySelector("main .dashboard"))'), 'color history restored')
   await evaluate(app, `document.querySelector('header a[href="#/settings"]').click()`)
-  await until(() => evaluate(app, 'document.querySelector("main > section:not([hidden])")?.getAttribute("aria-label") === "Settings"'), 'Settings')
+  await until(() => evaluate(app, 'document.querySelector("main > section:not([hidden])")?.getAttribute("aria-label") === "Nastavení AXO"'), 'Settings')
   assert.equal(await evaluate(app, 'document.querySelector(".url-trigger").textContent.trim()'), 'Choose URL')
 
   await call('Browser.setWindowBounds', { windowId: appWindow, bounds: { left: 0, top: 0, width: 650, height: 700 } })
@@ -1203,7 +1293,7 @@ async function checkColorPickerOnTab() {
   assert.deepEqual(await history(), before)
   assert.equal(await clipboard(), '#447711')
   await call('Page.reload', {}, app)
-  await until(() => evaluate(app, 'Boolean(document.querySelector("main > .dashboard"))'), 'AXO reload')
+  await until(() => evaluate(app, 'Boolean(document.querySelector("main .dashboard"))'), 'AXO reload')
   assert.deepEqual(await history(), before)
   console.log('Verified actual pixels on another tab in the same window, native shortcut, clipboard, history and Escape.')
 }
@@ -1244,7 +1334,7 @@ async function checkSiteAccess() {
   const subject = await newPage(fixture + '/open')
   await until(() => evaluate(subject, 'document.title.includes("Fixture /open")'), 'fixture without access')
   const app = await newAccessCaller(appUrl)
-  const panel = ':is(section[aria-label="Page Inspector"], [role=tabpanel]:not([hidden]))'
+  const panel = ':is(section[aria-label="Page Inspector"], .screen[data-image-tool]:not([hidden]))'
   const notice = (origin) => `document.querySelector('${panel} [data-access=${JSON.stringify(origin)}]')`
   const panelText = () => evaluate(app, `document.querySelector('${panel}')?.textContent ?? ''`)
   await until(() => evaluate(app, 'document.querySelector(".url-trigger")?.textContent.trim() === "Choose URL"'), 'app ready')
@@ -1414,7 +1504,7 @@ async function checkScreenshots() {
   await call('Target.closeTarget', { targetId: (await call('Target.getTargetInfo', {}, preview)).targetInfo.targetId })
   const click = (name) => evaluate(app, `Array.from(document.querySelectorAll('button'))
     .find(button => button.textContent.trim() === ${JSON.stringify(name)} && button.getBoundingClientRect().width > 0).click()`)
-  const activePanel = '[role=tabpanel]:not([hidden])'
+  const activePanel = '.screen[data-image-tool]:not([hidden])'
   const articles = () => evaluate(app, `Number(document.querySelector('[data-shot-count]').dataset.shotCount)`)
   const setMode = async mode => {
     if (!await evaluate(app, 'Boolean(document.querySelector("[data-mode]"))')) await click('Nový snímek')
@@ -1469,7 +1559,7 @@ async function checkScreenshots() {
   await evaluate(app, `Array.from(document.querySelectorAll('.url-dialog button'))
     .find(button => button.textContent.includes('Screenshot fixture')).click()`)
   await openTool(app, 'Obrázky')
-  await click('Screenshot')
+  await imageTool(app, 'Screenshot')
   assert.equal(await articles(), 0)
   assert(await evaluate(app, `[...document.querySelectorAll('${activePanel} button:enabled')].some(b => b.textContent === 'Pořídit snímek')`),
     'header selection enables screenshots before analysis')
@@ -1604,7 +1694,7 @@ async function checkScreenshots() {
   await click('Odeslat snímek do konvertoru')
   await click('Převést vše')
   await until(() => evaluate(app, `document.querySelector('${activePanel} article').textContent.includes('Převedeno')`), 'actual screenshot converted to WebP')
-  await click('Screenshot')
+  await imageTool(app, 'Screenshot')
   assert.equal(await articles(), 5)
   await setMode('area')
   await evaluate(app, 'document.querySelector("[data-shot-count] input[type=checkbox]").click()')
@@ -1759,6 +1849,9 @@ async function checkScreenshots() {
   assert.deepEqual(await interrupted(98,false),['AXO_RESPONSIVE_DONE',0,[390,768]], 'do not pass off a partial page as complete')
   await restored()
   await evaluate(subject, 'document.body.style.height=""; scrollTo(0, 0)')
+  await checkResponsiveDynamic(app, subject)
+  await evaluate(subject, 'scrollTo(0, 40)')
+  await checkResponsiveStalls(app, subject, restored)
   await evaluate(app, 'window.renderPort.disconnect()')
   console.log('Verified complete scrollable Preflight renders, bottom pixels, cancellation, size limit and tab restoration.')
 
@@ -1799,6 +1892,15 @@ async function checkScreenshots() {
   await until(() => evaluate(app,'!document.hidden'),'AXO is visible again')
   await settle(app,`chrome.tabs.remove(${otherTab})`)
   assert.deepEqual(await reportState(),[true,55,true],'same Preflight report, UI and preview scroller survive tab switch')
+  // #94 I11: Page Inspector shows the same renders of this analysis without another capture; they stay in memory only.
+  const renderAttempts = (await readDatabase(app,'axo',['captures'])).captures?.length
+  await evaluate(app,`location.hash = '#/inspector?tab=${coldId}&detail=Display'`)
+  const inspectorPreviews = 'section[aria-label="Page Inspector"] [aria-label^="Posouvat stránku"] img'
+  await until(() => evaluate(app,`document.querySelectorAll('${inspectorPreviews}').length === 3 &&
+    document.querySelector('section[aria-label="Page Inspector"] nav button[data-section="Display"]')?.textContent === 'Zobrazení3'`),'Inspector shows the Preflight renders')
+  assert.equal((await readDatabase(app,'axo',['captures'])).captures?.length, renderAttempts, 'renders are not stored')
+  await evaluate(app,`location.hash = '#/preflight?tab=${coldId}'`)
+  await until(() => evaluate(app,`document.querySelectorAll('${previews}').length === 3`),'Preflight keeps the shared renders')
   console.log('Verified first Preflight capture with a fresh gesture, notice cleanup, original scroll and tab switch.')
   await settle(app,`chrome.permissions.remove({ origins:[${JSON.stringify(originPattern(responsiveOrigin))}] })`)
   await until(() => evaluate(app,`!document.querySelector('${previews}') && !document.querySelector('#profile-offers')`),'revoking access removes the report and previews')
@@ -1806,6 +1908,126 @@ async function checkScreenshots() {
   await call('Target.closeTarget', { targetId:(await call('Target.getTargetInfo', {}, caller)).targetInfo.targetId })
   await evaluate(app, `location.hash = '#/dashboard'`)
   console.log('Verified actual Viewport, Full Page, CSS and pointer Element, and Area PNG captures, clipboard, converter, cancellation, and manual URL cleanup.')
+}
+
+/**
+ * #94 I11 (Codex diagnosis): a page that is still rendering while it is captured. Its sticky banner must not repeat
+ * over content, a block revealed by a transition (1.2 s, longer than the former fixed wait and capture pacing of up to 760 ms) must be captured finished,
+ * and a block that grows while the 390 px width is captured must lead to one new measurement and a complete render,
+ * not a lost width. Every width is
+ * compared with the page's own layout from the banner to the footer.
+ */
+async function checkResponsiveDynamic(app, subject) {
+  const grows = 3, fades = 8, sticks = 11, slow = 13
+  const color = (i) => [30 + 9 * i, 200 - 7 * i, (i % 2) * 120 + 40]
+  await evaluate(subject, `(() => {
+    window.axoSaved = [document.body.innerHTML, document.body.getAttribute('style')]
+    const listeners = window.axoDynamic = new AbortController()
+    document.body.setAttribute('style', 'margin:0;height:auto;background:#fff')
+    document.body.innerHTML = '<header style="position:sticky;top:0;z-index:2;height:96px;background:#cc0000"></header>' +
+      Array.from({ length: 16 }, (_, i) => '<div data-block="' + i + '"></div>').join('') +
+      '<footer style="height:41px;background:#00aa00"></footer>'
+    document.querySelectorAll('[data-block]').forEach((node, i) => {
+      node.style.cssText = 'height:100px;background:rgb(' + [30 + 9 * i, 200 - 7 * i, (i % 2) * 120 + 40] + ')'
+    })
+    const sticky = document.querySelector('[data-block="${sticks}"]')
+    Object.assign(sticky.style, { position: 'sticky', top: '0px', zIndex: '1' })
+    // Revealed on every entry into the viewport, hidden again when it leaves (a common scroll animation).
+    const fade = document.querySelector('[data-block="${fades}"]')
+    fade.style.opacity = '0.08'
+    new IntersectionObserver(([entry]) => {
+      fade.style.transition = entry.isIntersecting ? 'opacity 1.2s linear' : 'none'
+      fade.style.opacity = entry.isIntersecting ? '1' : '0.08'
+    }).observe(fade)
+    // At 768 px: an image of fixed size inserted when its block first comes into view, answered only after 6 s.
+    const late = document.querySelector('[data-block="${slow}"]')
+    late.style.position = 'relative'
+    new IntersectionObserver(([entry], observer) => {
+      if (!entry.isIntersecting || innerWidth !== 768) return
+      observer.disconnect()
+      late.insertAdjacentHTML('beforeend', '<img width="280" height="95" style="position:absolute;left:0;top:0" src="/slow-red.svg?ms=6000&r=' + Math.random() + '">')
+    }).observe(late)
+    addEventListener('resize', () => { if (innerWidth !== 768) late.querySelector('img')?.remove() }, { signal: listeners.signal })
+    // At 390 px: the second pass below 700 px makes one block 160 px taller, 60 ms later (late content).
+    const grow = document.querySelector('[data-block="${grows}"]')
+    let crossings = 0, below = true
+    addEventListener('resize', () => { crossings = 0; below = scrollY < 700; grow.style.height = '100px' }, { signal: listeners.signal })
+    addEventListener('scroll', () => {
+      if (below && scrollY >= 700 && ++crossings === 2 && innerWidth === 390) setTimeout(() => { grow.style.height = '260px' }, 60)
+      below = scrollY < 700
+    }, { signal: listeners.signal })
+  })()`)
+  const { frames, restarts } = await settle(app, 'scrollCheck.bands(window.renderPort)')
+  const layout = (width) => {
+    const parts = [['banner', 0, 96, [204, 0, 0]]]
+    let top = 96
+    for (let i = 0; i < 16; i++) {
+      const height = i === grows && width === 390 ? 260 : 100
+      if (i === slow && width === 768) parts.push(['slow image', top, top + 95, [255, 0, 0]])
+      else parts.push(['block ' + i, top, top + height, color(i)])
+      top += height
+    }
+    parts.push(['footer', top, top + 41, [0, 170, 0]])
+    return parts
+  }
+  assert.deepEqual(frames.map(f => f.requested), [1440, 768, 390], 'all three widths rendered')
+  assert.equal(restarts.length, 1, 'the 390 px width measured once more after its layout changed')
+  for (const frame of frames) {
+    const expected = layout(frame.requested)
+    assert.equal(frame.pageHeight, expected.at(-1)[2], `the whole page at ${frame.requested} px`)
+    for (const [y, ...rgb] of frame.samples) {
+      const part = expected.find(([, from, to]) => y >= from + 3 && y < to - 3)
+      if (!part) continue
+      assert(part[3].every((value, i) => Math.abs(value - rgb[i]) <= 6),
+        `${frame.requested} px at y = ${y}: ${part[0]} expected rgb(${part[3]}), got rgb(${rgb})`)
+    }
+  }
+  await evaluate(subject, `window.axoDynamic.abort()
+    document.body.innerHTML = window.axoSaved[0]
+    document.body.setAttribute('style', window.axoSaved[1] ?? '')
+    if (window.axoSaved[1] === null) document.body.removeAttribute('style')
+    scrollTo(0, 0)`)
+  console.log('Verified responsive renders of a page still rendering at 1440, 768 and 390 px: sticky banner once, finished reveal, an image answered after 6 s, one new measurement after late growth, banner to footer as laid out.')
+}
+
+/**
+ * #94 I11 review: a visible image that never finishes fails its width with the reason (the other width stays), and a
+ * stop during the walk down the page halts the scrolling at once and returns the tab, confirmed before "zastaveno".
+ */
+async function checkResponsiveStalls(app, subject, restored) {
+  await evaluate(subject, `window.axoStall = new AbortController()
+    window.axoStallImage = (fixed) => { document.querySelector('[data-axo-stall]')?.remove()
+      document.body.insertAdjacentHTML('beforeend', '<img data-axo-stall width="280" height="95" style="position:' + fixed +
+        ';left:0;top:0;z-index:5" src="/slow-red.svg?ms=12000&r=' + Math.random() + '">') }
+    addEventListener('resize', () => innerWidth === 390 ? axoStallImage('absolute') : document.querySelector('[data-axo-stall]')?.remove(),
+      { signal: axoStall.signal })`)
+  const stalled = await settle(app, `new Promise(resolve => {
+    const port = window.renderPort, seen = []
+    const listener = m => {
+      if (m.id !== 95) return
+      if (m.type === 'AXO_RESPONSIVE_SKIP') seen.push(['skip', m.requested, m.error])
+      if (m.type === 'AXO_RESPONSIVE_FRAME') seen.push(['frame', m.requested])
+      if (/^AXO_RESPONSIVE_(DONE|ERROR)$/.test(m.type)) { port.onMessage.removeListener(listener); resolve([m.type, seen]) }
+    }
+    port.onMessage.addListener(listener)
+    port.postMessage({ type:'AXO_RESPONSIVE', id:95, widths:[390, 768] })
+  })`)
+  assert.equal(stalled[0], 'AXO_RESPONSIVE_DONE', 'a stalled width does not stop the run')
+  assert.deepEqual(stalled[1].map(([kind, width]) => [kind, width]), [['skip', 390], ['frame', 768]], 'stalled 390 px fails, 768 px is kept')
+  assert.match(stalled[1][0][2], /^Obsah se v této šířce neustálil do 7,5 s.*část 1 \/ \d+.*požadováno 390 px/, 'the reason of the stalled width')
+  await evaluate(subject, 'axoStall.abort(); document.querySelector("[data-axo-stall]")?.remove()')
+  await restored()
+
+  // A stop during the walk of a long page whose visible fixed image never loads (each step waits its whole budget).
+  await evaluate(subject, 'document.body.style.height = "15000px"; axoStallImage("fixed")')
+  const stop = await settle(app, 'scrollCheck.stop(window.renderPort, 1500)')
+  const right = await evaluate(subject, '[scrollX, scrollY]')
+  await new Promise(resolve => setTimeout(resolve, 3000))
+  assert.deepEqual([stop.name, await evaluate(subject, '[scrollX, scrollY]')], ['AbortError', right], 'no scrolling after the stop')
+  assert(stop.elapsed < 6000, 'the stop returned the tab in ' + stop.elapsed + ' ms')
+  await evaluate(subject, 'document.querySelector("[data-axo-stall]").remove(); document.body.style.height = ""')
+  await restored()
+  console.log('Verified a width whose visible image never loads fails with the reason while the next width is kept, and a stop during the walk halts scrolling and returns the tab in ' + stop.elapsed + ' ms.')
 }
 
 /**
@@ -2090,8 +2312,9 @@ async function run() {
   const activeTab = () => evaluate(app, `document.querySelector('${activeSection} [role=tab][aria-selected=true]')?.textContent.trim() ?? null`)
   const header = (label) => openTool(app, label)
   const navigate = async (label) => {
-    const [slug, title] = { Metadata: ['metadata','Metadata'], OG: ['og','Social'], Nadpisy: ['headings','Headings'],
-      Odkazy: ['links','Links'], 'Strukturovaná data': ['structured-data','Structured Data'] }[label]
+    // #94 D1: Czech section names; the legacy bookmarks still open the same sections.
+    const [slug, title] = { Metadata: ['metadata','Metadata'], OG: ['og','Social (OG)'], Nadpisy: ['headings','Nadpisy'],
+      Odkazy: ['links','Odkazy a CTA'], 'Strukturovaná data': ['structured-data','Strukturovaná data'] }[label]
     await evaluate(app, `location.hash = '#/tools/seo/${slug}'`)
     await until(() => evaluate(app, `document.querySelector('section[aria-label="Page Inspector"] article h2')?.textContent === '${title}'`), 'Inspector section ' + title)
   }
@@ -2100,13 +2323,15 @@ async function run() {
     await until(() => evaluate(app, `Boolean(document.querySelector('[data-web-images] select'))`), 'Inspector web images')
   }
   // The legacy bookmark and the integrated #56 hierarchy must both retain level and text in one row.
+  // #94 I5: one row per heading, level and text side by side.
   const renderedH1 = path => evaluate(app, `[...document.querySelectorAll('article li')].some(row =>
     row.textContent === 'H1: Rendered heading ' + '${path}' ||
-    (row.children[0]?.textContent === 'H1' && row.children[1]?.firstElementChild?.textContent === 'Rendered heading ' + '${path}'))`)
+    (row.children[0]?.textContent === 'H1' && row.children[1]?.firstElementChild?.textContent === 'Rendered heading ' + '${path}') ||
+    (row.dataset.heading === '1' && row.querySelector('b')?.textContent === 'H1' && row.querySelector('b + span')?.textContent === 'Rendered heading ' + '${path}'))`)
   const captured = () => evaluate(app, `document.querySelector('[data-captured]')?.dataset.captured`)
   const indicator = () => evaluate(app, 'document.querySelector(".index-dot")?.title')
   const indicatorColor = () => evaluate(app, 'getComputedStyle(document.querySelector(".index-dot")).backgroundColor')
-  await until(() => evaluate(app, 'Boolean(document.querySelector("main > .dashboard"))'), 'dashboard')
+  await until(() => evaluate(app, 'Boolean(document.querySelector("main .dashboard"))'), 'dashboard')
   assert.equal(await indicator(), 'Neznámý stav')
   assert.equal(await indicatorColor(), 'rgb(115, 115, 115)')
   assert(await evaluate(app, `(() => {
@@ -2118,9 +2343,9 @@ async function run() {
   await until(() => hasText('Fixture /open'), 'automatic tab list')
   await click('b.textContent.includes("Fixture /open")')
   await until(() => evaluate(app, `document.querySelector('.url-trigger')?.title === ${JSON.stringify(fixture + '/open')}`), 'header selects the fixture')
-  assert(await evaluate(app, 'Boolean(document.querySelector("main > .dashboard"))'), 'native Dashboard retains its route')
+  assert(await evaluate(app, 'Boolean(document.querySelector("main .dashboard"))'), 'native Dashboard retains its route')
   await header('Page Inspector')
-  assert.equal(await evaluate(app, `Array.from(document.querySelectorAll('.app-header nav a'), link => link.textContent.trim()).join('|')`), 'Dashboard|Workspace')
+  assert.equal(await evaluate(app, `Array.from(document.querySelectorAll('.app-header nav a'), link => link.textContent.trim()).join('|')`), 'Dashboard|Inspector|Preflight|X-Ray|Workspace')
   assert.equal(await evaluate(app, `document.querySelector('.header-actions a[href="#/settings"]').textContent`), 'Settings')
   assert.equal(await evaluate(app, `document.querySelector('[data-captured]')`), null)
   const analyze = `document.querySelector('section[aria-label="Page Inspector"] header button:enabled')`
@@ -2149,6 +2374,11 @@ async function run() {
   await navigate('Nadpisy')
   assert(await renderedH1('/open'))
   await navigate('Odkazy')
+  // #94 B2: the count in the Inspector navigation is the number its section states.
+  assert(await evaluate(app, `(() => {
+    const nav = document.querySelector('section[aria-label="Page Inspector"] nav button[data-section="Links"] span')?.textContent
+    const stat = [...document.querySelectorAll('article button[aria-pressed]')].find(b => b.textContent.endsWith('Odkazy na stránce'))?.textContent
+    return !!nav && stat === nav + 'Odkazy na stránce' })()`), 'one link count in navigation and section')
   const summary = label => evaluate(app, `Array.from(document.querySelectorAll('article button[aria-pressed]'))
     .find(button => button.textContent === '1' + ${JSON.stringify(label)}).click()`)
   await summary('Interní')
@@ -2190,6 +2420,13 @@ async function run() {
   assert.equal(await evaluate(app, 'document.querySelector(".url-trigger").title'), initialUrl)
   await navigateToImages()
   assert.equal(await evaluate(app, 'document.querySelectorAll("[data-web-images]").length'), 1)
+  await until(() => evaluate(app, `(() => {
+    const nav = document.querySelector('section[aria-label="Page Inspector"] nav button[data-section="Images"] span')?.textContent
+    return !!nav && document.querySelector('[data-image-summary]')?.textContent.startsWith('Unikátní obrázky v obsahu stránky · ' + nav + ' ·') })()`),
+    'one image count in navigation and section')
+  // #94 parity: every section of v0.6.8 plus Ceny a nabídky and Zobrazení, with Czech names.
+  assert.deepEqual(await evaluate(app, `[...document.querySelectorAll('section[aria-label="Page Inspector"] nav button')].map(b => b.dataset.section)`),
+    ['Overview','Metadata','Headings','Links','Images','Offers','Structured Data','Social','Display','Assets','Components'])
   assert.equal(await evaluate(app, 'document.querySelector(".tools-navigation")'), null)
   const webPanel = '[data-web-images]'
   const firstCard = `${webPanel} article`
@@ -2198,6 +2435,8 @@ async function run() {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, ${JSON.stringify(value)})
     input.dispatchEvent(new InputEvent('input', { bubbles: true }))
   })()`)
+  // File metadata loads when a card is on screen (#94 put the context bar above the list).
+  await until(() => evaluate(app, `(card => (card?.scrollIntoView({ block: 'center' }), Boolean(card)))(document.querySelector('${firstCard}'))`), 'first image card on screen')
   await until(() => hasText('image/png'), 'file metadata via Data Bridge')
   const setFilter = (value) => evaluate(app, `(() => {
     const select = document.querySelector('${webPanel} select')
@@ -2252,19 +2491,16 @@ async function run() {
   assert.deepEqual(Object.keys(webZip), ['davka-1.png', 'davka-2.png', 'davka-3.png'])
   for (const blob of Object.values(webZip)) assert.deepEqual(Buffer.from(blob), fixturePng)
   await click('b.textContent.trim() === "Odeslat do konvertoru"')
-  await until(() => evaluate(app, `document.querySelector('[role=tab][aria-selected=true]').textContent.trim() === 'Konvertor'`), 'web images entered converter')
-  assert.equal(await evaluate(app, 'document.querySelectorAll("[role=tabpanel]:not([hidden]) article").length'), 3)
+  await until(() => evaluate(app, `document.querySelector('main > .screen:not([hidden])')?.dataset.imageTool === 'Konvertor'`), 'web images entered converter')
+  assert.equal(await evaluate(app, 'document.querySelectorAll(".screen[data-image-tool]:not([hidden]) article").length'), 3)
   await click('b.textContent.trim() === "Převést vše" && b.getBoundingClientRect().width > 0')
-  await until(() => evaluate(app, 'document.querySelectorAll("[role=tabpanel]:not([hidden]) article input").length === 3'), 'actual conversion of imported image bytes')
-  await evaluate(app, `document.querySelector('[role=tab][aria-selected=true]')
-    .dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true }))`)
+  await until(() => evaluate(app, 'document.querySelectorAll(".screen[data-image-tool]:not([hidden]) article input").length === 3'), 'actual conversion of imported image bytes')
+  // #103: the dock switches image tools; the Inspector's web images stay out of every tool.
   for (const label of ['Konvertor', 'Screenshot', 'Úpravy']) {
-    await click(`b.getAttribute('role') === 'tab' && b.textContent.trim() === ${JSON.stringify(label)}`)
-    assert.equal(await evaluate(app, 'document.querySelector("[role=tab][aria-selected=true]").textContent.trim()'), label)
+    await imageTool(app, label)
     assert(!(await hasText('Obrázky (3)')))
   }
-  await evaluate(app, `document.querySelector('[role=tab][aria-selected=true]')
-    .dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true }))`)
+  await imageTool(app, 'Konvertor')
   await navigateToImages()
   assert.equal(await evaluate(app, `document.querySelector('[data-web-images] article input:not([type])')?.value`), 'davka-1')
   assert(await hasText('Obrázky (3)'))
@@ -2272,8 +2508,8 @@ async function run() {
   assert(await hasText(fixture + '/empty'))
   assert(await hasText(fixture + '/missing'))
   await click('b.closest("article") && b.textContent.trim() === "Upravit obrázek"')
-  await until(() => evaluate(app, 'document.querySelector("[role=tabpanel]:not([hidden]) canvas")?.width === 12'), 'web image opened in editor')
-  assert.equal(await evaluate(app, 'document.querySelector("[role=tabpanel]:not([hidden]) canvas").height'), 8)
+  await until(() => evaluate(app, 'document.querySelector(".screen[data-image-tool]:not([hidden]) canvas")?.width === 12'), 'web image opened in editor')
+  assert.equal(await evaluate(app, 'document.querySelector(".screen[data-image-tool]:not([hidden]) canvas").height'), 8)
   await navigateToImages()
   await navigate('Metadata')
   assert.equal(await captured(), initialCapture)
@@ -2350,12 +2586,13 @@ async function run() {
   await click('b.classList.contains("url-trigger")')
   await evaluate(app, `(() => { const input = document.querySelector('#manual-url')
     input.value = ${JSON.stringify(fixture + '/tariffs')}; input.form.requestSubmit() })()`)
-  const panel = 'section[aria-label="Page Inspector"] > div > article'
+  const panel = 'section[aria-label="Page Inspector"] article[data-inspector-section]'
   const count = (status) => evaluate(app, `document.querySelector('${panel} [data-count=${status}]')?.textContent ?? null`)
   const products = () => evaluate(app, `Array.from(document.querySelectorAll('${panel} article'), (card) => card.getAttribute('aria-label'))`)
   await until(async () => (await products()).length === 2, 'structured data product cards')
-  assert.equal(await evaluate(app,`document.querySelectorAll('${panel} [data-tariff]').length`),3,
-    'two linked products and one DOM-only card in shared Inspector comparison')
+  // #94 B10/I8: the card and price comparison moved from Structured Data to its own Inspector section.
+  assert.equal(await evaluate(app,`document.querySelectorAll('${panel} [data-tariff]').length`),0,
+    'price comparison is not repeated in Structured Data')
   assert.deepEqual(await products(), ['Oneplay Komfort', 'Oneplay tarif Extra Zábava s HBO Max'])
   assert.deepEqual([await count('match'), await count('mismatch'), await count('warning'), await count('unknown')], ['19', '4', '1', '0'])
   assert(await hasText('69 Televizních kanálů (animovaný čítač, hodnota ze zdrojového HTML)'))
@@ -2373,7 +2610,14 @@ async function run() {
   assert(!(await hasText('Další strukturovaná data')))
   await click('b.textContent.startsWith("Jen problémy")')
   assert.equal((await offers()).length, 5)
+  await evaluate(app, `document.querySelector('section[aria-label="Page Inspector"] nav button[data-section="Offers"]').click()`)
+  await until(() => evaluate(app,`document.querySelectorAll('${panel} [data-tariff]').length === 3`),
+    'two linked products and one DOM-only card in shared Inspector comparison')
+  // #94 I8: the Inspector states facts; the Preflight verdict colour is not used there.
+  assert.equal(await evaluate(app,`document.querySelectorAll('${panel} [data-tariffs] .text-destructive').length`),0)
   console.log('Structured data compared JSON-LD products, offers and properties with the visible tariff cards.')
+  await checkInspectorScroll(app, click, navigate)
+  await checkPdfScroll(app, click)
 
   await checkAssetEvidence(app)
   await checkOccurrenceWrites(app)
@@ -2385,6 +2629,237 @@ async function run() {
   await checkDomainIdentity(app)
   await checkSiteAccessLifecycle()
   await checkSiteAccessHeadless(hosted, id)
+}
+
+/**
+ * #101: in PDF dokumenty only the document table scrolls. Source, search, batch actions and the column header stay in
+ * place, the last row is reachable and usable above the dock, and the page itself never scrolls.
+ */
+async function checkPdfScroll(app, click) {
+  await evaluate(app, `document.querySelector('nav.dock a[href="#/tools/pdf"]').click()`)
+  await click('b.classList.contains("url-trigger")')
+  await evaluate(app, `(() => { const input = document.querySelector('#manual-url')
+    input.value = ${JSON.stringify(fixture + '/long-pdf')}; input.form.requestSubmit() })()`)
+  const panel = 'section[aria-label="PDF"] .pdf-panel'
+  await until(() => evaluate(app, `document.querySelectorAll('${panel} tbody tr').length === 60`), 'long PDF list')
+  assert.deepEqual(await evaluate(app, `Array.from(document.querySelectorAll('${panel} tbody tr'), row =>
+    row.querySelector('.pdf-name > span').textContent + ' · ' + row.querySelector('.pdf-col-size').textContent).slice(3, 6)`),
+    ['Dokument 4 · 40 kB', 'Dokument 5 · —', 'Dokument 6 · 60 kB'], 'names and sizes from the table cells')
+  const state = () => evaluate(app, `(() => {
+    const box = (selector) => { const r = document.querySelector(selector).getBoundingClientRect(); return [Math.round(r.top), Math.round(r.bottom)] }
+    const list = document.querySelector('${panel} .pdf-scroll')
+    const area = list.getBoundingClientRect()
+    const rows = list.querySelectorAll('tbody tr')
+    const last = rows[rows.length - 1].getBoundingClientRect()
+    const button = rows[rows.length - 1].querySelector('.pdf-col-actions button').getBoundingClientRect()
+    const hit = document.elementFromPoint(button.left + button.width / 2, button.top + button.height / 2)
+    return { page: document.scrollingElement.scrollTop, list: Math.round(list.scrollTop), max: list.scrollHeight - list.clientHeight,
+      header: box('${panel} .pdf-header'), toolbar: box('${panel} .pdf-toolbar'), head: box('${panel} thead th'),
+      area: [Math.round(area.top), Math.round(area.bottom)], dockTop: Math.round(document.querySelector('nav.dock').getBoundingClientRect().top),
+      lastShown: last.top >= area.top - 1 && last.bottom <= area.bottom + 1,
+      lastUsable: !!hit?.closest('tr') && hit.closest('tr') === rows[rows.length - 1] }
+  })()`)
+  for (const [width, height] of [[1366, 768], [1024, 600]]) {
+    await setViewport(app, { width, height })
+    await evaluate(app, `document.querySelector('${panel} .pdf-scroll').scrollTop = 0`)
+    const start = await state()
+    assert(start.max > 200, `the document table scrolls on its own at ${width} × ${height}`)
+    const { x, y } = await evaluate(app, `(() => { const r = document.querySelector('${panel} .pdf-scroll').getBoundingClientRect()
+      return { x: r.left + r.width / 2, y: r.top + r.height / 2 } })()`)
+    for (let step = 0; step < 40 && !(await state()).lastShown; step++) {
+      await call('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, deltaX: 0, deltaY: 480 }, app)
+      await delay(100)
+    }
+    const end = await state()
+    assert.equal(end.page, 0, `the page itself does not scroll (${width} × ${height})`)
+    assert(end.list > 0 && end.lastShown && end.lastUsable, `the last row is reachable and usable at ${width} × ${height}`)
+    for (const part of ['header', 'toolbar', 'area']) assert.deepEqual(end[part], start[part], `${part} stays in place at ${width} × ${height}`)
+    assert.equal(end.head[0], end.area[0], `the column header stays at the top of the list (${width} × ${height})`)
+    assert(end.area[1] <= end.dockTop, `the list ends above the dock (${width} × ${height})`)
+  }
+  await setViewport(app)
+  console.log('Verified PDF dokumenty with 60 documents at 1366 × 768 and 1024 × 600: only the table scrolls, header, search, actions and column header stay, last row usable above the dock.')
+}
+
+/**
+ * #103 review: with long lists the Inspector keeps its page context, evidence, section title and filters in place while
+ * the section's own content scrolls; every section opens at its start; a short window never puts the dock over content.
+ */
+async function checkInspectorScroll(app, click, navigate) {
+  const scroller = 'section[aria-label="Page Inspector"] [data-inspector-scroll]'
+  await navigate('Nadpisy')
+  await click('b.classList.contains("url-trigger")')
+  await evaluate(app, `(() => { const input = document.querySelector('#manual-url')
+    input.value = ${JSON.stringify(fixture + '/long')}; input.form.requestSubmit() })()`)
+  await until(() => evaluate(app, `document.querySelectorAll('${scroller} [data-heading-index]').length >= 100`), 'long headings listed')
+  const open = async (name, title) => {
+    await until(() => evaluate(app, `!!document.querySelector('section[aria-label="Page Inspector"] nav button[data-section="${name}"]')`), 'Inspector sections')
+    await evaluate(app, `document.querySelector('section[aria-label="Page Inspector"] nav button[data-section="${name}"]').click()`)
+    await until(() => evaluate(app, `document.querySelector('section[aria-label="Page Inspector"] article h2')?.textContent === '${title}'`), 'Inspector section ' + title)
+  }
+  const wheel = async (selector, deltaY) => {
+    const { x, y } = await evaluate(app, `(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect()
+      return { x: r.left + r.width / 2, y: r.top + Math.min(r.height / 2, 120) } })()`)
+    await call('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, deltaX: 0, deltaY }, app)
+    await delay(150)
+  }
+  const state = (rows) => evaluate(app, `(() => {
+    const box = (selector) => { const r = document.querySelector(selector)?.getBoundingClientRect(); return r && [Math.round(r.top), Math.round(r.bottom)] }
+    const list = document.querySelector('${scroller}')
+    const area = list.getBoundingClientRect()
+    const dock = document.querySelector('nav.dock').getBoundingClientRect()
+    const filters = list.querySelector('.inspector-filters')?.getBoundingClientRect()
+    // Every row that shows inside the scroll area is itself under its centre: no filters or dock on top.
+    const edge = Math.max(area.top, filters?.bottom ?? area.top)
+    const shown = [...list.querySelectorAll(${JSON.stringify(rows)})].filter(row => {
+      const r = row.getBoundingClientRect(); return r.bottom > edge + 2 && r.top < area.bottom - 2 })
+    const free = (row) => {
+      const r = row.getBoundingClientRect()
+      const top = Math.max(r.top, edge), bottom = Math.min(r.bottom, area.bottom)
+      return row.contains(document.elementFromPoint(r.left + Math.min(r.width / 2, 40), (top + bottom) / 2))
+    }
+    const covered = shown.filter(row => !free(row)).length
+    // #103 re-review: at least one row must be readable, whole or (taller than the free space) filling all of it.
+    const readable = shown.filter(row => { const r = row.getBoundingClientRect()
+      const seen = Math.min(r.bottom, area.bottom) - Math.max(r.top, edge)
+      return seen >= Math.min(r.height, area.bottom - edge) - 1 && free(row) }).length
+    return { page: document.scrollingElement.scrollTop, list: Math.round(list.scrollTop), max: list.scrollHeight - list.clientHeight,
+      context: box('section[aria-label="Page Inspector"] [data-page-context]'), evidence: box('section[aria-label="Page Inspector"] [data-evidence-line]'),
+      title: box('section[aria-label="Page Inspector"] article h2'), filters: filters && [Math.round(filters.top), Math.round(filters.bottom)],
+      area: [Math.round(area.top), Math.round(area.bottom)], dockTop: Math.round(dock.top), shown: shown.length, covered, readable,
+      sticky: list.hasAttribute('data-sticky-filters'),
+      last: shown.includes(list.querySelectorAll(${JSON.stringify(rows)})[list.querySelectorAll(${JSON.stringify(rows)}).length - 1]) }
+  })()`)
+  for (const [width, height] of [[1366, 768], [1440, 900], [1920, 1080]]) {
+    await setViewport(app, { width, height })
+    await open('Headings', 'Nadpisy')
+    const start = await state('[data-heading-index]')
+    assert.equal(start.list, 0, 'Headings open at their start')
+    assert(start.max > 400, `the heading list scrolls on its own at ${width} × ${height}`)
+    let middle
+    for (let step = 0; step < 40 && (await state('[data-heading-index]')).list < start.max / 2; step++) await wheel(scroller, 240)
+    middle = await state('[data-heading-index]')
+    for (let step = 0; step < 80 && !(await state('[data-heading-index]')).last; step++) await wheel(scroller, 480)
+    const end = await state('[data-heading-index]')
+    for (const [label, now] of [['middle', middle], ['end', end]]) {
+      assert.equal(now.page, 0, `the page itself stays at ${label} (${width} × ${height})`)
+      assert(now.list > 0, `the list moved at ${label}`)
+      for (const part of ['context', 'evidence', 'title', 'area']) {
+        assert.deepEqual(now[part], start[part], `${part} stays in place at ${label} of the headings (${width} × ${height})`)
+      }
+      // The filters scroll up with the summary above them and then stay at the top edge of the list.
+      assert(start.filters[0] >= start.area[0] && start.filters[1] <= start.area[1], 'filters start in view')
+      assert.equal(now.filters[0], now.area[0], `filters stay at the top of the list at ${label} (${width} × ${height})`)
+      assert(now.readable > 0 && now.covered === 0, `whole headings are readable and none covered at ${label} (${width} × ${height})`)
+      assert(now.sticky, `with enough room the heading filters stick (${width} × ${height})`)
+      assert(now.area[1] <= now.dockTop, 'the scroll area ends above the dock')
+    }
+    assert(end.last, `the last heading is reachable at ${width} × ${height}`)
+    // A section opened from the end of another starts at its own beginning.
+    await evaluate(app, `document.querySelector('section[aria-label="Page Inspector"] nav button[data-section="Links"]').click()`)
+    await until(() => evaluate(app, `document.querySelector('section[aria-label="Page Inspector"] article h2')?.textContent === 'Odkazy a CTA'`), 'Links after Headings')
+    const links = await state('tbody tr')
+    assert.equal(links.list, 0, 'Links do not inherit the position of Headings')
+    assert.deepEqual(links.title, start.title, 'the Links title is in view')
+    for (let step = 0; step < 80 && !(await state('tbody tr')).last; step++) await wheel(scroller, 480)
+    const linksEnd = await state('tbody tr')
+    assert(linksEnd.list > 0 && linksEnd.readable > 0 && linksEnd.covered === 0 && linksEnd.page === 0, 'Links scroll on their own')
+    await evaluate(app, `document.querySelector('section[aria-label="Page Inspector"] nav button[data-section="Images"]').click()`)
+    await until(() => evaluate(app, `document.querySelectorAll('${scroller} [data-web-images] article').length >= 90`), 'long images listed')
+    const images = await state('[data-web-images] article')
+    assert.equal(images.list, 0, 'Images do not inherit the position of Links')
+    for (let step = 0; step < 120 && !(await state('[data-web-images] article')).last; step++) await wheel(scroller, 600)
+    const imagesEnd = await state('[data-web-images] article')
+    assert(imagesEnd.last && imagesEnd.readable > 0 && imagesEnd.covered === 0 && imagesEnd.page === 0, `the last image is reachable at ${width} × ${height}`)
+  }
+  // #103 re-review: just above the 584 px limit wrapped filters would fill the list. They then scroll away with the
+  // content; whole rows stay readable and every control reached with Tab is the element under its own centre.
+  const roomy = async (label) => {
+    for (const [name, title, rows] of [['Headings', 'Nadpisy', '[data-heading-index]'], ['Links', 'Odkazy a CTA', 'tbody tr'],
+      ['Images', 'Obrázky', '[data-web-images] article'], ['Components', 'Komponenty', '[data-component]']]) {
+      await open(name, title)
+      if (name === 'Images') await until(() => evaluate(app, `document.querySelectorAll('${scroller} [data-web-images] article').length >= 90`), 'images listed')
+      if (!(await evaluate(app, `!!document.querySelector('${scroller} .inspector-filters') && document.querySelectorAll('${scroller} ${rows}').length > 0`))) {
+        assert.equal(name, 'Components', `${title} has filters and rows (${label})`)
+        continue
+      }
+      for (let moved = 0; moved < 1900; moved += 380) await wheel(scroller, 380)
+      const after = await state(rows)
+      assert(after.list > 0 && after.page === 0, `${title} scrolled inside its list (${label})`)
+      assert(after.readable > 0 && after.covered === 0, `${title}: whole rows stay readable after scrolling (${label}, sticky ${after.sticky})`)
+      const free = after.area[1] - Math.max(after.area[0], after.filters[1])
+      assert(free >= (after.area[1] - after.area[0]) / 2 - 1, `${title}: at least half of the list shows rows (${label}, free ${free} px)`)
+      if (after.sticky) assert(free >= 159, `${title}: sticky filters leave room (${label})`)
+      // Keyboard from the last filter control into the rows.
+      await evaluate(app, `[...document.querySelectorAll('${scroller} .inspector-filters :is(button, select, input)')].at(-1).focus()`)
+      let reached = false
+      for (let step = 0; step < 8 && !reached; step++) {
+        await call('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 }, app)
+        await call('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 }, app)
+        const focus = await evaluate(app, `(() => { const e = document.activeElement, r = e.getBoundingClientRect()
+          const row = e.closest(${JSON.stringify(rows)}), inFilters = !!e.closest('.inspector-filters')
+          return { row: !!row, inFilters, own: e.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)) } })()`)
+        if (focus.inFilters) continue
+        if (!focus.row) break
+        reached = true
+        assert(focus.own, `${title}: the focused row control is not covered (${label})`)
+      }
+      if (name === 'Links' || name === 'Images') assert(reached, `${title}: Tab reaches a row control (${label})`)
+    }
+  }
+  for (const [width, height] of [[1024, 600], [1024, 590]]) {
+    await setViewport(app, { width, height })
+    await roomy(`${width} × ${height}`)
+  }
+  // The same with a page address that wraps to two lines in the page context.
+  await click('b.classList.contains("url-trigger")')
+  await evaluate(app, `(() => { const input = document.querySelector('#manual-url')
+    input.value = ${JSON.stringify(fixture + '/long/' + 'axo-layout-review-'.repeat(6))}; input.form.requestSubmit() })()`)
+  await until(() => evaluate(app, `!!document.querySelector('section[aria-label="Page Inspector"] [data-page-context]')?.textContent.includes('axo-layout-review-axo')`), 'long address selected')
+  await open('Headings', 'Nadpisy')
+  await until(() => evaluate(app, `document.querySelectorAll('${scroller} [data-heading-index]').length >= 100`), 'long address analysed')
+  await setViewport(app, { width: 1093, height: 614 })
+  assert(await evaluate(app, `(() => { const p = [...document.querySelectorAll('section[aria-label="Page Inspector"] [data-page-context] p')].find(e => e.textContent.includes('axo-layout-review-axo'))
+    return p.getBoundingClientRect().height > parseFloat(getComputedStyle(p).lineHeight) * 1.5 })()`), 'the page address wraps')
+  await roomy('1093 × 614, two-line address')
+  // Short window (200 % zoom of 1366 × 768): the area between header and dock scrolls; the dock never lies over it.
+  await setViewport(app, { width: 683, height: 384 })
+  await open('Headings', 'Nadpisy')
+  const lowRows = 'section[aria-label="Page Inspector"] [data-heading-index]'
+  for (const offset of [0, 154, 1200, 'end']) {
+    await evaluate(app, `document.querySelector('main').scrollTo(0, ${offset === 'end' ? "document.querySelector('main').scrollHeight" : offset})`)
+    await delay(100)
+    const low = await evaluate(app, `(() => {
+      const dock = document.querySelector('.app-footer').getBoundingClientRect()
+      const main = document.querySelector('main').getBoundingClientRect()
+      const rows = [...document.querySelectorAll('${lowRows}')].filter(row => { const r = row.getBoundingClientRect(); return r.bottom > main.top + 2 && r.top < main.bottom - 2 })
+      const covered = rows.filter(row => { const r = row.getBoundingClientRect()
+        const y = (Math.max(r.top, main.top) + Math.min(r.bottom, main.bottom)) / 2
+        return !row.contains(document.elementFromPoint(r.left + Math.min(r.width / 2, 40), y)) }).length
+      return { overlap: dock.top < main.bottom - 0.5, covered, rows: rows.length, page: document.scrollingElement.scrollTop, dockBottom: dock.bottom }
+    })()`)
+    assert(!low.overlap, `the dock never lies over the content in a short window (offset ${offset})`)
+    assert(([0, 154].includes(offset) || low.rows > 0) && low.page === 0 && low.dockBottom === 384, `headings in view and the dock visible (offset ${offset})`)
+    assert.equal(low.covered, 0, `no heading in view is covered in a short window (offset ${offset})`)
+  }
+  // Keyboard: every link row reached with Tab ends in view and outside the dock.
+  await open('Links', 'Odkazy a CTA')
+  await evaluate(app, `document.querySelector('main').scrollTo(0, 0); [...document.querySelectorAll('section[aria-label="Page Inspector"] .inspector-filters button')].at(-1).focus()`)
+  let tabbed = 0
+  for (let step = 0; step < 16; step++) {
+    await call('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 }, app)
+    await call('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 }, app)
+    const focus = await evaluate(app, `(() => { const r = document.activeElement.getBoundingClientRect(), d = document.querySelector('.app-footer').getBoundingClientRect()
+      return { inMain: !!document.activeElement.closest('main'), top: r.top, bottom: r.bottom, dockTop: d.top, dockBottom: d.bottom, height: innerHeight } })()`)
+    if (!focus.inMain) break
+    tabbed++
+    assert(!(focus.bottom > focus.dockTop && focus.top < focus.dockBottom), 'keyboard focus never sits under the dock')
+    assert(focus.top >= 64 && focus.bottom <= focus.dockTop, 'keyboard focus is in view between header and dock')
+  }
+  assert(tabbed >= 10, 'keyboard moved through the link rows')
+  await setViewport(app)
+  await open('Headings', 'Nadpisy')
+  console.log('Verified Inspector scrolling with 104 headings, 106 links and 98 images: fixed context and filters, per-section position, no dock overlap in a short window.')
 }
 
 /** Page captures are stored as assets unique per domain, with every occurrence on every page. */
@@ -2870,6 +3345,27 @@ async function checkPreflightRules(app) {
   assert.equal(more['Nenalezená kotva'],'Varování')
   assert.equal(more['Nenačtené obrázky'],'Varování')
   assert.equal(more.H1,'Chyba','global H1 cannot satisfy the main content check')
+  // #94 review P3: findings name the filter or occurrence the Inspector opens.
+  const items = Object.fromEntries((await evaluate(app, `preflightRules.checkPage(${JSON.stringify({ ...evidence, url:'https://preview.test/page',
+    headings:[{level:1,text:'Menu',global:true},{level:2,text:'Obsah'},{level:4,text:'Skok'}],
+    linkDetails:[{anchor:'Cíl',missingFragment:true,display:'https://preview.test/#unknown'}],
+    diagnostics:{ ...evidence.diagnostics, images:{ missingAlt:2, emptyAlt:0 } } })}, true, 'CMS Preview', 'unknown').map(f => [f.title, f.item ?? null])`)))
+  assert.deepEqual([items.H1, items['Hierarchie H1–H6'], items['Nenalezená kotva'], items['Chybějící atribut ALT']],
+    ['level:1', 'heading:2', 'issue:fragment', 'filter:noAlt'])
+  // #94 B1: a relative og:image is collected as present but unusable, and is never reported as missing.
+  await evaluate(app, await bundle('src/core/data/identity.ts', 'axoIdentity'))
+  assert.deepEqual(await evaluate(app, `axoIdentity.socialImage('og:image', '/share.png')`), { name:'og:image', content:'', exact:false, invalid:true })
+  assert.deepEqual(await evaluate(app, `axoIdentity.socialImage('og:image', '')`), { name:'og:image', content:'', exact:false })
+  // #94 review E: an imported or stored record keeps only the flag of an invalid og:image, never its content or exactness.
+  assert.deepEqual(await evaluate(app, `axoIdentity.storableCollection({ url:'https://preview.test/page', data:{ openGraph:[
+    { name:'OG:IMAGE', content:'/share.png?token=secret-94#private', exact:true, invalid:true },
+    { name:'og:image:secure_url', content:'https://preview.test/a.png?token=secret-94', exact:true, invalid:true },
+    { name:'og:title', content:'Titulek' }] } }).data.openGraph`), [
+    { name:'OG:IMAGE', content:'', exact:false, invalid:true }, { name:'og:image:secure_url', content:'', exact:false, invalid:true },
+    { name:'og:title', content:'Titulek' }])
+  const relative = await evaluate(app, `preflightRules.checkPage(${JSON.stringify({ ...evidence, url:'https://preview.test/page',
+    openGraph:[{ name:'og:image', content:'', exact:false, invalid:true }] })}, true, 'Live Web', 'indexed').find(f => f.title === 'og:image')`)
+  assert.deepEqual([relative.status, relative.evidence], ['Varování', 'Hodnota není absolutní webová URL.'])
   await evaluate(app,await bundle('scripts/preflight-offer-check.tsx','offerUI'))
   assert.equal(await evaluate(app,'offerUI.concealed()'),'unknown')
   await evaluate(app,'window.disposeOffers=offerUI.mount(); void 0')
@@ -2916,6 +3412,36 @@ async function checkPreflightRules(app) {
       assert.equal(data,(amount+i)+' CZK')
     }
   }
+  await evaluate(app,'window.disposeOffers()')
+  // #94 review A/B: the og:image measurement of the Social content reaches the default severity view without switching.
+  await evaluate(app,`window.disposeGrouping=offerUI.grouping(); void 0`)
+  const measured = `document.querySelector('#grouping-test [data-grouping=severity] li[data-finding="Načtení obrázku v AXO"]')?.textContent ?? ''`
+  await until(async () => (await evaluate(app,measured)).includes('Načtení obrázku v AXO · Varování'),'measurement in the severity view')
+  assert((await evaluate(app,measured)).includes('načteno 12 × 8 px'))
+  assert(await evaluate(app,`document.querySelector('#grouping-test #profile-Social').hidden && !!document.querySelector('#grouping-test #profile-Social img')`),
+    'the Social content is mounted but hidden in the severity view')
+  await evaluate(app,`[...document.querySelectorAll('#grouping-test [aria-label="Seskupení nálezů"] button')].find(b=>b.textContent==='Podle oblasti').click()`)
+  await until(() => evaluate(app,`!document.querySelector('#grouping-test #profile-Social').hidden`),'area view')
+  assert(await evaluate(app,`document.querySelector('#grouping-test #profile-Social > div').textContent === 'SocialVarování'`),'same result by area')
+  await evaluate(app,'window.disposeGrouping()')
+  // #94 review I8: on another web with one regular standalone offer the Inspector offers only the documented values.
+  await evaluate(app,`window.disposeOffers=offerUI.view('single'); void 0`)
+  await until(async () => (await tariffTexts()).length === 1,'single offer on another web')
+  assert.deepEqual(await evaluate(app,`[...document.querySelectorAll('#offers-test [role=group] button')].map(b=>b.textContent)`),['Běžná','Samostatně'])
+  await evaluate(app,'window.disposeOffers()')
+  // #94 review P5: Preflight lists only the affected variants (here the ended promotions), without variant choices.
+  await evaluate(app,`window.disposeOffers=offerUI.view('affected'); void 0`)
+  await until(async () => (await tariffTexts()).length === 4,'affected offers in Preflight')
+  assert.equal(await evaluate(app,`document.querySelectorAll('#offers-test [role=group] button').length`),0)
+  assert.deepEqual(await evaluate(app,`[...new Set([...document.querySelectorAll('#offers-test [data-variant]')].map(v=>v.dataset.variant))]`),['Samostatně/Akční','O2 Spolu/Akční'],
+    'only the ended promotions and the promotions without any term')
+  assert(await evaluate(app,`document.querySelector('#offers-test [data-tariffs]').textContent.includes('Nabídky s nálezem · 4 z 4 karet')`))
+  await evaluate(app,'window.disposeOffers()')
+  // #94 review P3: a price finding opens its product and variant in the Inspector.
+  await evaluate(app,`window.disposeOffers=offerUI.view('linked','offer:O2 Spolu/Akční/Extra Zábava + HBO Max'); void 0`)
+  await until(async () => (await tariffTexts()).length === 4,'linked offer in the Inspector')
+  assert.deepEqual(await evaluate(app,`[...document.querySelectorAll('#offers-test [role=group] button[aria-pressed=true]')].map(b=>b.textContent)`),['Akční','O2 Spolu'])
+  assert.equal(await evaluate(app,`document.querySelector('#offers-test [data-item]')?.querySelector('h3').textContent`),'Extra Zábava + HBO Max')
   await evaluate(app,'window.disposeOffers()')
   await evaluate(app,await bundle('src/modules/preflight/prices.ts','tariffModel'))
   await evaluate(app,await bundle('src/modules/preflight/schema.ts','tariffGraph'))
@@ -2996,12 +3522,17 @@ async function checkPreflightRules(app) {
 async function checkRealTariffs() {
   const code = await bundle('scripts/tariff-fixture-check.ts', 'axoRealTariffs')
   const expected = JSON.parse(await readFile('scripts/fixtures/o2/expected.json', 'utf8'))
+  const reference = JSON.parse(await readFile('scripts/fixtures/o2/preflight-reference.json', 'utf8'))
   const o2Address = (name) => 'https://www.o2.cz/osobni/' + name.replace('-hbo-max', '/hbo-a-max')
   for (const [name, matrix] of Object.entries(expected)) {
     const page = await newPage(`${fixture}/o2-real/${name}`)
     await until(() => evaluate(page, 'document.readyState === "complete"'), `O2 fixture ${name}`)
     await evaluate(page, code)
     assert.deepEqual(await settle(page, `axoRealTariffs.run(${JSON.stringify(o2Address(name))})`), matrix, `real O2 tariffs: ${name}`)
+    // #94 re-review F: the same checks with the same results as the released v0.6.8 (reference produced by its code).
+    // The horizontal overflow check measures the test window (mobile widths only), so it is not part of the reference.
+    assert.deepEqual(await evaluate(page, `(r => Object.fromEntries(Object.entries(r).map(([p, l]) => [p, l.filter(t => !t.startsWith('Vodorovný přesah'))])))(axoRealTariffs.report())`),
+      reference[name], `Preflight checks equal v0.6.8: ${name}`)
     await evaluate(page,'axoRealTariffs.mount()')
     await until(() => evaluate(page,'document.querySelectorAll("[data-tariff]").length===8'),'four visible products in both views')
     const visible = matrix.cards.filter(c => c.visible)
@@ -3011,7 +3542,7 @@ async function checkRealTariffs() {
       const inspect = expr => evaluate(page,`[...document.querySelectorAll('${root} [data-tariff]')].map(t=>${expr})`)
       assert.deepEqual(await inspect('t.querySelector("h3").textContent'),visible.map(c=>c.title))
       // #86: the default choice is the regular standalone price; undetermined variants stay visible.
-      assert.deepEqual(await inspect('t.querySelectorAll("[data-comparison]").length'),
+      if (view === 'inspector') assert.deepEqual(await inspect('t.querySelectorAll("[data-comparison]").length'),
         visible.map(c=>matrix.offers.filter(o=>o.card===c.title && ['Běžná','?'].includes(o.role) && ['Samostatně','?'].includes(o.plan)).length))
       const features = await inspect('[...t.querySelectorAll("[data-feature]")].map(f=>[...f.cells].map(c=>c.innerText))')
       for (const [i,card] of visible.entries()) {
@@ -3023,8 +3554,27 @@ async function checkRealTariffs() {
       }
       const evidence = await inspect('[...t.querySelectorAll("details")].find(d=>d.querySelector("summary").textContent==="Důkaz z karty")?.textContent ?? ""')
       const buttons = `[...document.querySelectorAll('${root} [role=group] button')]`
-      for (const role of ['Běžná','Akční']) for (const plan of ['Samostatně','O2 Spolu']) {
-        assert.deepEqual(await evaluate(page,`${buttons}.map(b=>b.textContent)`),['Běžná','Akční','Samostatně','O2 Spolu'])
+      if (view === 'cms') {
+        // #94 P5: Preflight lists only the variants with a finding, without variant choices; the matrix is the Inspector's.
+        assert.equal(await evaluate(page,`${buttons}.length`),0,'no variant choices in Preflight')
+        assert.equal(await evaluate(page,`document.querySelector('${root}').dataset.affected`),String(visible.length))
+        const shown = await inspect(`[...t.querySelectorAll('[data-variant]')].map(v=>[v.dataset.variant,v.innerText])`)
+        for (const [i,card] of visible.entries()) {
+          const expectedKeys = matrix.offers.filter(o=>o.card===card.title && o.validity==='ended').map(o=>o.plan+'/'+o.role)
+          for (const key of expectedKeys) assert(shown[i].some(([k])=>k===key),'ended offer listed in Preflight: '+card.title+' '+key)
+          for (const [key,text] of shown[i]) assert(/Ukončená|Shodu nelze ověřit|Rozpor v ceně|tato cena není|tato nabídka není/.test(text),
+            'only affected variants in Preflight: '+card.title+' '+key)
+          assert(!shown[i].some(([key])=>matrix.offers.some(o=>o.card===card.title && o.plan+'/'+o.role===key && !o.validity && o.compared.startsWith('shoda'))),
+            'a matching current offer is not repeated in Preflight')
+        }
+        continue
+      }
+      // #94 I8: the Inspector offers only the variant values the card or JSON-LD documents.
+      const documented = (values, at) => values.filter(v => matrix.offers.some(o => visible.some(c => c.title === o.card) && o[at === 1 ? 'role' : 'plan'] === v)
+        || visible.some(c => c.prices.some(p => p.split(' · ')[at] === v)))
+      const roles = documented(['Běžná','Akční'],1), plans = documented(['Samostatně','O2 Spolu'],2)
+      for (const role of roles) for (const plan of plans) {
+        assert.deepEqual(await evaluate(page,`${buttons}.map(b=>b.textContent)`),[...roles,...plans])
         for (const value of [role,plan]) await evaluate(page,`${buttons}.find(b=>b.textContent==='${value}').click()`)
         const cells = await inspect(`[...t.querySelectorAll('[data-variant]')].map(v=>[
           v.dataset.variant,v.querySelector('.bg-muted strong')?.textContent,
@@ -3057,6 +3607,50 @@ async function checkRealTariffs() {
       }
     }
   }
+  // #94 re-review P3: the real validity finding of the Komfort promotion opens that product and its promotional variant.
+  const hbo = await newPage(`${fixture}/o2-real/oneplay-hbo-max`)
+  await until(() => evaluate(hbo, 'document.readyState === "complete"'), 'O2 fixture for the validity link')
+  await evaluate(hbo, code)
+  await settle(hbo, `axoRealTariffs.run(${JSON.stringify(o2Address('oneplay-hbo-max'))})`)
+  assert.equal(await evaluate(hbo, `axoRealTariffs.linked('Platnost nabídky · Oneplay tarif Komfort s HBO Max')`), 'offer:Samostatně/Akční/Oneplay tarif Komfort s HBO Max')
+  await until(() => evaluate(hbo, `!!document.querySelector('#linked [data-item] [data-variant]')`), 'linked validity offer')
+  assert.equal(await evaluate(hbo, `document.querySelector('#linked [data-item] h3').textContent`), 'Komfort + HBO Max')
+  assert.deepEqual(await evaluate(hbo, `[...document.querySelectorAll('#linked [role=group] button[aria-pressed=true]')].map(b=>b.textContent)`), ['Akční','Samostatně'])
+  assert.deepEqual(await evaluate(hbo, `[...document.querySelectorAll('#linked [data-item] [data-variant]')].map(v=>[v.dataset.variant,v.querySelector('.bg-muted strong')?.textContent])`),
+    [['Samostatně/Akční','199 Kč']], 'the affected promotion, not the regular 399 Kč')
+  // #94 re-review P5 (Codex's case): only the Komfort card with one standalone price, 199 Kč struck from 399 Kč; card and
+  // JSON-LD both end on 30 Apr 2026. At noon that day in Prague the promotion ends today and Preflight lists it; a day
+  // earlier it is current and matching, so the card needs no attention.
+  const single = await newPage(`${fixture}/o2-real/oneplay-hbo-max`)
+  await until(() => evaluate(single, 'document.readyState === "complete"'), 'O2 fixture with one Komfort price')
+  await evaluate(single, `document.querySelectorAll('.d3-tariff').forEach(c => { if (!c.textContent.includes('Komfort + HBO Max')) c.remove() })
+    document.querySelector('.d3-tariff__price-comparison__box--blue')?.remove()
+    document.querySelector('.d3-tariff__price-comparison').insertAdjacentHTML('afterend', '<p>Akce platí do 30. 4. 2026</p>')`)
+  await evaluate(single, code)
+  await settle(single, `axoRealTariffs.run(${JSON.stringify(o2Address('oneplay-hbo-max'))})`)
+  for (const [at, today] of [[Date.UTC(2026, 3, 30, 10), true], [Date.UTC(2026, 3, 29, 10), false]]) {
+    await evaluate(single, `window.disposeAt = axoRealTariffs.affectedAt(${at}); void 0`)
+    await until(() => evaluate(single, `!!document.querySelector('#affected [data-tariffs]')`), 'Preflight offers at a fixed time')
+    const komfort = await evaluate(single, `[...document.querySelectorAll('#affected [data-tariff]')].filter(t => t.querySelector('h3').textContent === 'Komfort + HBO Max')
+      .flatMap(t => [...t.querySelectorAll('[data-variant]')].map(v => v.dataset.variant + ' · ' + v.innerText.includes('končí dnes')))`)
+    assert.deepEqual(komfort, today ? ['Samostatně/Akční · true'] : [], today ? 'promotion ending today is listed' : 'current matching promotion is not listed')
+    await evaluate(single, 'window.disposeAt()')
+  }
+  // #94 re-review P3 (Codex's case): on 1 May both findings of the same capture open the ended 199 Kč promotion; the
+  // card's own term is shown with it, because the card shows that one current price only.
+  const may = Date.UTC(2026, 4, 1, 10)
+  for (const [title, item] of [['Platnost nabídky · Oneplay tarif Komfort s HBO Max', 'offer:Samostatně/Akční/Oneplay tarif Komfort s HBO Max'],
+    ['Platnost karty · Komfort + HBO Max', 'offer://Komfort + HBO Max']]) {
+    assert.equal(await evaluate(single, `axoRealTariffs.linked(${JSON.stringify(title)}, ${may})`), item, title + ' item')
+    await until(() => evaluate(single, `!!document.querySelector('#linked [data-item] [data-variant]')`), title + ' opened')
+    assert.deepEqual(await evaluate(single, `[...document.querySelectorAll('#linked [role=group] button[aria-pressed=true]')].map(b=>b.textContent)`), ['Akční','Samostatně'], title + ' variant')
+    assert.deepEqual(await evaluate(single, `[...document.querySelectorAll('#linked [data-item] [data-variant]')].map(v=>[v.dataset.variant,v.querySelector('.bg-muted strong')?.textContent])`),
+      [['Samostatně/Akční','199 Kč']], title + ' shows the ended promotion, not the regular 399 Kč')
+    const term = await evaluate(single, `document.querySelector('#linked [data-item]').innerText`)
+    assert.ok(/Ukončená/.test(term) && /30\. ?4\. ?2026|2026-04-30/.test(term), title + ' shows the ended term: ' + term)
+  }
+  assert.match(await evaluate(single, `document.querySelector('#linked [data-card-term]')?.textContent ?? ''`),
+    /^Termín uvedený na kartě · .*30\. ?4\. ?2026.*Ukončená.* · varianta Samostatně · Akční$/, 'card term with its variant')
   // #86 (Iris, live Komfort + HBO Max): a changed promotion note on the card must not detach the struck regular price
   // from its JSON-LD offer, and must not be guessed onto it either; the promotion itself then names its reason.
   const noted = await newPage(`${fixture}/o2-real/oneplay-hbo-max`)
@@ -3096,10 +3690,12 @@ async function checkRealTariffs() {
     if (conflict) {
       await evaluate(page,'axoRealTariffs.mount()')
       await until(() => evaluate(page,'document.querySelectorAll("[data-tariff]").length===8'),'rendered amount conflict')
-      // #86: the conflicting offer is the regular O2 Spolu price; select it in both views.
+      // #86: the conflicting offer is the regular O2 Spolu price; select it in the Inspector. Preflight lists it as affected (#94 P5).
       await evaluate(page,`[...document.querySelectorAll('[data-tariffs] [role=group] button')].filter(b=>b.textContent==='O2 Spolu').forEach(b=>b.click())`)
-      assert.deepEqual(await evaluate(page,`[...document.querySelectorAll('[data-comparison]')].filter(p=>p.innerText.includes('Rozpor'))
-        .map(p=>[p.innerText,p.closest('[data-variant]').querySelector('[data-declared] strong').innerText])`),Array(2).fill(['Rozpor v ceně · na stránce 349 Kč','359 CZK']))
+      // #94 I8: the Inspector view (first) states the same difference as a fact; the Preflight view as a result.
+      assert.deepEqual(await evaluate(page,`[...document.querySelectorAll('[data-comparison]')].filter(p=>/Rozpor|liší/.test(p.innerText))
+        .map(p=>[p.innerText,p.closest('[data-variant]').querySelector('[data-declared] strong').innerText])`),
+        [['Částky se liší · na stránce 349 Kč','359 CZK'],['Rozpor v ceně · na stránce 349 Kč','359 CZK']])
     }
     return result.offers.map(o => [o.product, o.price, o.role, o.plan, o.card, o.compared].join(' | '))
   }
@@ -3112,7 +3708,7 @@ async function checkRealTariffs() {
     .includes('Oneplay Komfort | 199 CZK | Běžná | ? |  | neověřeno'), 'two cards with one name link to neither')
   assert((await changed(json('"price": "199"', '"price": "189"')))
     .includes('Oneplay Komfort | 189 CZK | Běžná | ? | Komfort | neověřeno'), 'an amount absent from the card completes no plan')
-  console.log('Verified rendered Inspector and CMS Preview matrices, missing variants, channel differences, price conflict and expiry.')
+  console.log('Verified the rendered Inspector matrix, the affected-only CMS Preview offers, missing variants, channel differences, price conflict and expiry.')
   console.log('Verified Collector and tariff model on real public O2 Oneplay and HBO Max tariffs.')
 }
 
@@ -3360,6 +3956,7 @@ async function checkExtensionFoundation(app, extensionId) {
   await evaluate(target, `for (const suffix of ['1', '1#page=2', '2', '3']) {
     const a = document.createElement('a')
     a.href = '/guide.PDF?sampleKey=' + suffix
+    if (suffix === '2') a.textContent = 'Návod k obsluze (PDF, 12 kB)'
     document.body.append(a)
   }`)
   const native = await newPage(`chrome-extension://${extensionId}/app/index.html#/tools/seo`)
@@ -3380,23 +3977,96 @@ async function checkExtensionFoundation(app, extensionId) {
   assert(!JSON.stringify(nativeEvidence).includes('view=native'), 'the page query is not stored')
   await evaluate(native, `document.querySelector('nav.dock a[href="#/tools/pdf"]').click()`)
   const pdf = 'document.querySelector(\'section[aria-label="PDF"]\')'
-  await until(() => evaluate(native, pdf + '?.querySelectorAll("li").length === 3'), 'deduplicated PDF list')
+  await until(() => evaluate(native, pdf + '?.querySelectorAll("tbody tr").length === 3'), 'deduplicated PDF list')
   assert(!await evaluate(native, pdf + '.textContent.includes("sampleKey")'))
+  // #101: the name and size the page states; otherwise the file name, and no invented size.
+  assert.deepEqual(await evaluate(native, `Array.from(${pdf}.querySelectorAll('tbody tr'), row =>
+    [row.querySelector('.pdf-name > span').textContent, row.querySelector('.pdf-col-size').textContent])`),
+    [['guide', '—'], ['Návod k obsluze', '12 kB'], ['guide', '—']])
   assert(!JSON.stringify(nativeEvidence).includes('sampleKey'))
   assert.equal(pdfRequests.length, 0)
   await evaluate(native, `HTMLAnchorElement.prototype.click = function () {
     window.pdfArchive = fetch(this.href).then(r => r.arrayBuffer()).then(b => Array.from(new Uint8Array(b)))
   }
-  ${pdf}.querySelector("li input").click()`)
+  ${pdf}.querySelector("tbody tr input").click()`)
   await until(() => evaluate(native, pdf + '.textContent.includes("Vybráno 1 z 3")'), 'individual selection')
-  await evaluate(native, pdf + '.querySelector("input").click()')
-  await until(() => evaluate(native, pdf + '.textContent.includes("Stáhnout ZIP")'), 'all PDF selected')
-  await evaluate(native, pdf + '.querySelector("button").click()')
+  // The filter keeps the earlier selection and counts it outside the shown rows.
+  await evaluate(native, `const search = ${pdf}.querySelector('input[type="search"]')
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(search, 'navod')
+    search.dispatchEvent(new Event('input', { bubbles: true }))`)
+  await until(() => evaluate(native, pdf + '.textContent.includes("Vybráno 0 z 1 zobrazených · 1 mimo filtr")'), 'filtered selection')
+  await evaluate(native, pdf + '.querySelector(".pdf-check-all input").click()')
+  await until(() => evaluate(native, pdf + '.textContent.includes("Celkem: 12 kB + 1 bez velikosti")'), 'stated sizes summed')
+  await evaluate(native, pdf + '.querySelector(".pdf-search-clear").click()')
+  await evaluate(native, pdf + '.querySelector(".pdf-check-all input").click()')
+  await until(() => evaluate(native, pdf + '.textContent.includes("Stáhnout vybrané (3)")'), 'all PDF selected')
+  await evaluate(native, `Array.from(${pdf}.querySelectorAll('button')).find(b => b.textContent.startsWith('Stáhnout vybrané')).click()`)
   await until(() => evaluate(native, pdf + '.textContent.includes("Předáno ke stažení: 2 z 3")'), 'partial PDF success')
   assert.deepEqual(pdfRequests.splice(0), ['1', '2', '3'])
+  assert.deepEqual(await evaluate(native, `Array.from(${pdf}.querySelectorAll('tbody .pdf-col-state'), cell => cell.textContent)`),
+    ['Staženo', 'Staženo', 'Neplatný nebo neúplný PDF soubor'])
   const archive = unzipSync(Uint8Array.from(await settle(native, 'window.pdfArchive')))
-  assert.deepEqual(Object.keys(archive), ['guide.pdf', 'guide-2.pdf'])
-  assert.equal(new TextDecoder().decode(archive['guide-2.pdf']), '%PDF-1.7\n2\n%%EOF')
+  assert.deepEqual(Object.keys(archive), ['guide.pdf', 'Návod k obsluze.pdf'])
+  assert.equal(new TextDecoder().decode(archive['Návod k obsluze.pdf']), '%PDF-1.7\n2\n%%EOF')
+  // A row downloads its own document directly, without a selection.
+  await evaluate(native, `${pdf}.querySelector('button[aria-label="Stáhnout: Návod k obsluze"]').click()`)
+  await until(() => evaluate(native, pdf + '.textContent.includes("Předáno ke stažení: 1 z 1")'), 'direct PDF download')
+  assert.deepEqual(pdfRequests.splice(0), ['2'])
+  assert.equal(new TextDecoder().decode(Uint8Array.from(await settle(native, 'window.pdfArchive'))), '%PDF-1.7\n2\n%%EOF')
+  // #101 review: "Stáhnout zobrazené (ZIP)" gives a ZIP even for one shown document.
+  const pdfButton = (text) => `Array.from(${pdf}.querySelectorAll('button')).find(b => b.textContent.startsWith(${JSON.stringify(text)}))`
+  await evaluate(native, `window.pdfArchive = null; {
+    const field = ${pdf}.querySelector('input[type="search"]')
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(field, 'navod')
+    field.dispatchEvent(new Event('input', { bubbles: true })) }`)
+  await until(() => evaluate(native, `${pdfButton('Stáhnout zobrazené (ZIP)')}?.disabled === false`), 'shown documents offered as ZIP')
+  await evaluate(native, `${pdfButton('Stáhnout zobrazené (ZIP)')}.click()`)
+  await until(() => evaluate(native, '!!window.pdfArchive'), 'ZIP of one shown document')
+  assert.deepEqual(Object.keys(unzipSync(Uint8Array.from(await settle(native, 'window.pdfArchive')))), ['Návod k obsluze.pdf'])
+  assert.deepEqual(pdfRequests.splice(0), ['2'])
+  // A cancelled batch hands over nothing; documents already read say so instead of "Staženo".
+  await evaluate(native, `window.pdfArchive = null
+    ${pdf}.querySelector('.pdf-search-clear').click()
+    { const realFetch = window.fetch
+      window.fetch = (input, init) => String(input).includes('sampleKey=3')
+        ? new Promise((_, reject) => init.signal.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError'))))
+        : realFetch(input, init) }`)
+  await until(() => evaluate(native, `${pdfButton('Stáhnout vybrané (3)')}?.disabled === false`), 'three PDF selected again')
+  await evaluate(native, `${pdfButton('Stáhnout vybrané (3)')}.click()`)
+  const pdfStates = () => evaluate(native, `Array.from(${pdf}.querySelectorAll('tbody .pdf-col-state'), cell => cell.textContent)`)
+  await until(async () => JSON.stringify(await pdfStates()) === JSON.stringify(['Načteno', 'Načteno', 'Stahuje se…']), 'read but not yet handed over')
+  await evaluate(native, `${pdfButton('Zrušit stahování')}.click()`)
+  await until(() => evaluate(native, pdf + '.textContent.includes("Stahování zrušeno")'), 'batch cancelled')
+  assert.deepEqual(await pdfStates(), Array(3).fill('Zrušeno, nepředáno'))
+  assert.equal(await evaluate(native, 'window.pdfArchive'), null, 'nothing handed to the browser after cancelling')
+  assert.deepEqual(pdfRequests.splice(0), ['1', '2'])
+  // #108 re-review 2: a query-only PDF link that prints its address. Its token is never a name, neither in the row,
+  // the direct download nor the ZIP item; the request keeps it.
+  await evaluate(target, `{ const a = document.createElement('a')
+    a.type = 'application/pdf'; a.href = '?TEST123'; a.textContent = '?TEST123'; document.body.append(a) }`)
+  await evaluate(native, `${pdf}.querySelector('button[aria-label="Obnovit seznam dokumentů"]').click()`)
+  await until(() => evaluate(native, pdf + '?.querySelectorAll("tbody tr").length === 4'), 'query-only PDF listed')
+  assert(!await evaluate(native, pdf + '.textContent.includes("TEST123")'), 'no token shown')
+  await evaluate(native, `window.pdfArchive = null; window.pdfFileName = null
+    HTMLAnchorElement.prototype.click = function () {
+      window.pdfFileName = this.download
+      window.pdfArchive = fetch(this.href).then(r => r.arrayBuffer()).then(b => Array.from(new Uint8Array(b)))
+    }
+    ${pdf}.querySelector('button[aria-label="Stáhnout: PDF bez názvu"]').click()`)
+  await until(() => evaluate(native, '!!window.pdfArchive'), 'query-only PDF downloaded directly')
+  assert.equal(await evaluate(native, 'window.pdfFileName'), 'nofollow.pdf')
+  assert.equal(new TextDecoder().decode(Uint8Array.from(await settle(native, 'window.pdfArchive'))), '%PDF-1.7\nquery-only\n%%EOF')
+  await evaluate(native, `window.pdfArchive = null; {
+    const field = ${pdf}.querySelector('input[type="search"]')
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(field, 'bez názvu')
+    field.dispatchEvent(new Event('input', { bubbles: true })) }`)
+  await until(() => evaluate(native, `${pdfButton('Stáhnout zobrazené (ZIP)')}?.disabled === false`), 'query-only PDF shown alone')
+  await evaluate(native, `${pdfButton('Stáhnout zobrazené (ZIP)')}.click()`)
+  await until(() => evaluate(native, '!!window.pdfArchive'), 'ZIP with the query-only PDF')
+  const queryArchive = unzipSync(Uint8Array.from(await settle(native, 'window.pdfArchive')))
+  assert.deepEqual(Object.keys(queryArchive), ['nofollow.pdf'])
+  assert.equal(await evaluate(native, 'window.pdfFileName'), 'axo-pdf.zip')
+  assert.deepEqual(pdfRequests.splice(0), ['query-only', 'query-only'])
   await call('Target.closeTarget', { targetId: (await call('Target.getTargetInfo', {}, native)).targetInfo.targetId })
   console.log('Typed protocol: capabilities, strict validation and closed foreign ports; native AXO page connected, read a tab and stored evidence locally.')
 }
@@ -3975,7 +4645,7 @@ async function checkDataOnly() {
   await until(() => evaluate(existing, 'document.title.includes("Fixture /open")'), 'open fixture')
   const app = await newAccessCaller(appUrl)
   const click = (predicate) => evaluate(app, `Array.from(document.querySelectorAll('button')).find(b => ${predicate}).click()`)
-  await until(() => evaluate(app, 'Boolean(document.querySelector("main > .dashboard"))'), 'dashboard')
+  await until(() => evaluate(app, 'Boolean(document.querySelector("main .dashboard"))'), 'dashboard')
   await click('b.textContent.trim() === "Choose URL"')
   await until(() => evaluate(app, 'document.body.textContent.includes("Fixture /open")'), 'tab list')
   await click('b.textContent.includes("Fixture /open")')
@@ -4386,7 +5056,7 @@ async function checkXray(app, panelView) {
   await until(async () => (inspectorTarget = (await call('Target.getTargets')).targetInfos.find(t=>t.url===inspectorUrl)), 'Inspector opens for the exact X-Ray tab')
   const {sessionId:inspector} = await call('Target.attachToTarget',{targetId:inspectorTarget.targetId,flatten:true})
   // Categories appear only once evidence exists (#54), so a click waits for its button.
-  const inspectButton = name => until(() => evaluate(inspector,`(b => (b?.click(), Boolean(b)))([...document.querySelectorAll('[aria-label="Page Inspector"] button')].find(b=>b.textContent===${JSON.stringify(name)}))`), 'Inspector button ' + name)
+  const inspectButton = name => until(() => evaluate(inspector,`(b => (b?.click(), Boolean(b)))([...document.querySelectorAll('[aria-label="Page Inspector"] button')].find(b=>b.textContent===${JSON.stringify(name)} || b.dataset.section===${JSON.stringify(name)}))`), 'Inspector button ' + name)
   await until(() => evaluate(inspector,`document.querySelector('[aria-label="Page Inspector"] header button')?.disabled===false`),'Inspector ready')
   await inspectButton('Analyzovat')
   await until(async () => (await readDatabase(app,'axo',['collections'])).collections.some(r=>
@@ -4395,8 +5065,11 @@ async function checkXray(app, panelView) {
   await until(() => evaluate(inspector, `document.querySelector('[aria-label="Page Inspector"] article')?.textContent.includes('Assety · 4')`),
     'Inspector and Side Panel report the same number of assets')
   await until(() => evaluate(inspector,`[...document.querySelectorAll('details')].some(d => d.querySelector('summary')?.textContent.includes('a4321') && d.textContent.includes('Výskyt 3 · ALT Second') && !d.textContent.includes('Menu offer'))`), 'Inspector matches the X-Ray ordinal within the asset')
-  await until(() => evaluate(inspector,`document.querySelector('[aria-label="Page Inspector"]').innerText.includes('a1234 · komponenta d3-banner · ID ze zdroje') && document.body.innerText.includes('ID stránky v CMS · a7001 · ID ze zdroje · meta-lbxid')`), 'Inspector Assets lists the real component CMS ID')
+  await until(() => evaluate(inspector,`document.querySelector('[aria-label="Page Inspector"]').innerText.includes('a1234 · komponenta d3-banner · ID ze zdroje') && document.body.innerText.includes('ID stránky v CMS · a7001 · ID ze zdroje · meta značka stránky (meta-lbxid)')`), 'Inspector Assets lists the real component CMS ID')
   await inspectButton('Components')
+  // #94 I12: derived identities are folded under their real parent and shown on demand.
+  await until(() => evaluate(inspector,`[...document.querySelectorAll('[aria-label="Page Inspector"] [data-component=real]')].some(row => row.textContent.includes('+ odvozené · ')) && !document.querySelector('[aria-label="Page Inspector"]').innerText.includes('a1234/d3-card#0')`),'Inspector folds derived component identity')
+  await evaluate(inspector,`[...document.querySelectorAll('[aria-label="Page Inspector"] label')].find(l => l.textContent.includes('Zobrazit odvozené identity')).querySelector('input').click()`)
   await until(() => evaluate(inspector,`document.querySelector('[aria-label="Page Inspector"]').innerText.includes('a1234/d3-card#0')`),'Inspector shows shared derived component identity')
   await checkHeadingLocation(app, inspector, target, id, inspectButton)
   // Continue with the same tab/variant and its in-memory Collector response.
@@ -4406,13 +5079,22 @@ async function checkXray(app, panelView) {
   const recheck = () => evaluate(inspector, `document.querySelector('${module} header button').click()`)
   await until(async () => (await text()).includes('X-Ray fixture'), 'Preflight reuses the selected tab snapshot')
   assert(!await evaluate(inspector, `!!document.querySelector('${module} a[href*=xray]')`), 'no invented live binding')
+  // #94 P1/P2: the answer first, findings by severity; every finding links to its Inspector section.
+  assert(await evaluate(inspector, `['Chyba','Varování','Neověřeno'].includes(document.querySelector('${module} [data-verdict-summary]')?.dataset.verdictSummary)`))
+  // #94 review A/B: every area stays mounted; the severity view shows only the responsive renders.
+  assert(await evaluate(inspector, `!!document.querySelector('${module} [data-grouping=severity]')`))
+  assert.deepEqual(await evaluate(inspector, `[...document.querySelectorAll('${module} article')].filter(a => !a.hidden).map(a => a.id)`), ['profile-responsive'])
+  assert.equal(await evaluate(inspector, `document.querySelectorAll('${module} article').length`), 8)
+  assert(await evaluate(inspector, `(cards => cards.length > 0 && cards.every(f => f.querySelector('a[href*="#/inspector?"][href*="detail="]')))([...document.querySelectorAll('${module} [data-grouping=severity] > section li[data-finding]')])`))
+  assert(await evaluate(inspector, `!!document.querySelector('${module} details[data-passed]')`), 'passed checks on demand')
+  await evaluate(inspector, `[...document.querySelectorAll('${module} [aria-label="Seskupení nálezů"] button')].find(b => b.textContent === 'Podle oblasti').click()`)
   assert.equal(await evaluate(inspector, `document.querySelectorAll('${module} article > div > h2').length`), 8)
   await evaluate(inspector, `[...document.querySelectorAll('${module} nav button')].find(b => b.textContent.startsWith('Obrázky')).click()`)
   assert.equal(await evaluate(inspector, 'document.activeElement.id'), 'profile-Images', 'summary moves keyboard focus to the card')
+  // #94 review P5: Preflight lists only image occurrences with a finding; this snapshot has none.
+  await until(() => evaluate(inspector, `document.querySelector('#profile-Images')?.innerText.includes('Žádný výskyt obrázku nemá nález')`), 'no affected image occurrence')
+  assert.match(await evaluate(inspector, `document.querySelector('#profile-Images [data-image-occurrences]').textContent`), /^Výskyty obrázků ve snímku · \d+ · s nálezem · 0/)
   const carousel = module + ' [aria-roledescription=karusel]'
-  await until(() => evaluate(inspector, `document.querySelector('${carousel}')?.textContent.includes('1 /')`), 'image carousel')
-  await evaluate(inspector, `document.querySelectorAll('${carousel} button')[1].click()`)
-  await until(() => evaluate(inspector, `document.querySelector('${carousel}').textContent.includes('2 /')`), 'second occurrence')
   const settings = () => evaluate(inspector, `(()=>{const form=document.querySelector('${module} [data-settings]');
     return [...form.querySelectorAll('select, input, textarea')].map(e=>e.type==='checkbox'?e.checked:e.value)})()`)
   const selectSetting = (index,value) => evaluate(inspector, `(()=>{const s=document.querySelectorAll('${module} [data-settings] select')[${index}];
@@ -4431,10 +5113,22 @@ async function checkXray(app, panelView) {
     (await text()).includes('chybí snímek') && await evaluate(inspector,`document.querySelector('${module} header button').disabled===false`),'reload clears evidence only')
   assert.deepEqual(await settings(), configured, 'same-tab reload preserves profile, purpose and O2 configuration')
   await evaluate(target, `document.documentElement.lang='cs';document.head.insertAdjacentHTML('beforeend',
-    '<link rel="canonical" href="?page=2&access_token=secret&api_key=private&X-Amz-Signature=signed&preview=canary24&opaque=canary24#section"><meta name="viewport" content="width=device-width"><meta property="og:title" content="Fixture">');
-    document.body.insertAdjacentHTML('beforeend','<h1>Fixture</h1>'+'<a href="/valid">link</a>'.repeat(300))`)
+    '<link rel="canonical" href="?page=2&access_token=secret&api_key=private&X-Amz-Signature=signed&preview=canary24&opaque=canary24#section"><meta name="viewport" content="width=device-width"><meta property="og:title" content="Fixture"><meta property="OG:IMAGE" content="/share.png">');
+    document.body.insertAdjacentHTML('beforeend','<h1>Fixture</h1><h4>Skok úrovně</h4><img src="/-a9999"><img src="/-a9999"><a href="#chybi">Kotva bez cíle</a><img src="/rozbity.png" alt="Rozbitý" style="display:none">'+'<a href="/valid">link</a>'.repeat(300)+
+      '<nav aria-label="Navigace fixture"><img src="/navigace-rozbita.png" alt="Navigace" style="display:inline-block;width:24px;height:24px"><button type="button" style="width:32px;height:24px"></button></nav>')`)
   await recheck()
   await until(async () => (await text()).includes('Neplatné cíle · V pořádku') && (await text()).includes('Robots · Neověřeno'), 'complete robots on page with 300 links; DOM has no X-Robots-Tag (#86 F1)')
+  const finding = name => `document.querySelector('${module} [data-grouping=severity] li[data-finding="' + ${JSON.stringify(name)} + '"]')`
+  // #94 review P5: the carousel holds only the occurrences with a finding, here the two images without ALT.
+  await evaluate(inspector, `[...document.querySelectorAll('${module} [aria-label="Seskupení nálezů"] button')].find(b => b.textContent === 'Podle oblasti').click()`)
+  await until(() => evaluate(inspector, `document.querySelector('${carousel}')?.textContent.includes('1 / 2')`), 'image carousel of affected occurrences')
+  assert(await evaluate(inspector, `[...document.querySelectorAll('#profile-Images [role=group] button')].some(b => b.textContent.endsWith('Chybí ALT · 2 výskyty'))
+    && ![...document.querySelectorAll('#profile-Images [role=group] button')].some(b => /^(Vše|Skryté|Globální|CSS pozadí)/.test(b.textContent))`), 'only problem filters')
+  await evaluate(inspector, `document.querySelectorAll('${carousel} button')[1].click()`)
+  await until(() => evaluate(inspector, `document.querySelector('${carousel}').textContent.includes('2 / 2')`), 'second occurrence')
+  await evaluate(inspector, `[...document.querySelectorAll('${module} [aria-label="Seskupení nálezů"] button')].find(b => b.textContent === 'Podle závažnosti').click()`)
+  // #94 review B2/P4: passed checks and checks that do not apply are counted apart.
+  assert.match(await evaluate(inspector, `document.querySelector('${module} details[data-passed] summary').textContent`), /^Úspěšné kontroly · \d+( · nepoužije se · \d+)?$/)
   for (const name of ['Canonical','Viewport','Jazyk dokumentu','og:title','H1']) assert((await text()).includes(name+' · V pořádku'),name)
   assert(!(await text()).includes('částečný sběr'), '300 links no longer truncate the DOM capture')
   assert(!(await text()).includes('access_token'))
@@ -4444,10 +5138,73 @@ async function checkXray(app, panelView) {
   await recheck()
   await until(async () => (await text()).includes('Fresh Preflight title') && (await text()).includes('Syntaxe JSON-LD · Chyba'), 'explicit fresh DOM check')
   assert((await text()).includes('Robots · Chyba'), 'repeat uses Live Web indexing expectation')
+  // #94 review P3: a finding names its occurrence, can show it on the page and opens exactly that heading in the Inspector.
+  await until(() => evaluate(inspector, `${finding('Hierarchie H1–H6')}?.querySelector('[data-finding-context]')?.textContent.includes('H4 · „Skok úrovně“')`), 'finding context')
+  assert(await evaluate(inspector, `!!${finding('Hierarchie H1–H6')}.querySelector('[data-finding-context] button[aria-label^="Ukázat na stránce"]')`), 'Ukázat for a live occurrence')
+  const linked = await evaluate(inspector, `${finding('Hierarchie H1–H6')}.querySelector('a[href*="item=heading"]').hash`)
+  assert.match(linked, /detail=Headings&source=[^&]+&at=\d+&item=heading%3A\d+$/)
+  await evaluate(inspector, `location.hash = ${JSON.stringify(linked)}`)
+  await until(() => evaluate(inspector, `document.querySelector('[aria-label="Page Inspector"] [data-linked]')?.textContent.includes('Skok úrovně') && document.activeElement?.hasAttribute('data-linked')`),
+    'Inspector opens and focuses the linked heading')
+  // #94 review C: an uppercase relative og:image is present but not an absolute address, also in the Overview.
+  await evaluate(inspector, `document.querySelector('[aria-label="Page Inspector"] button[data-section=Overview]').click()`)
+  await until(() => evaluate(inspector, `document.querySelector('[data-overview]')?.innerText.includes('og:image · uveden · není absolutní webová adresa')`), 'Overview og:image regardless of case')
+  // #94 review P3: summary findings open the matching filter: images without ALT, links with a missing anchor target.
+  const back = async () => {
+    await evaluate(inspector, `document.querySelector('[aria-label="Page Inspector"] a[href*=preflight]').click()`)
+    await until(async () => (await text()).includes('Fresh Preflight title'), 'back to Preflight after the item link')
+  }
+  await back()
+  await until(() => evaluate(inspector, `!!${finding('Chybějící atribut ALT')}?.querySelector('a[href*="item=filter%3AnoAlt"]')`), 'image finding link')
+  assert((await evaluate(inspector, `${finding('Chybějící atribut ALT')}.querySelector('[data-finding-context]').textContent`)).includes('Výskyty · 2 · unikátní obrázky · 1'))
+  await evaluate(inspector, `location.hash = ${finding('Chybějící atribut ALT')}.querySelector('a[href*="item=filter%3AnoAlt"]').hash`)
+  await until(() => evaluate(inspector, `document.querySelector('[data-web-images] select')?.value === 'noAlt' && !!document.querySelector('[data-web-images][data-linked]')`), 'Inspector images filtered to missing ALT')
+  assert.match(await evaluate(inspector, `document.querySelector('[data-image-summary]').textContent`), /unikátní bez ALT · 1 \(výskyty · 2\)/)
+  await back()
+  await until(() => evaluate(inspector, `!!${finding('Nenalezená kotva')}?.querySelector('a[href*="item=issue%3Afragment"]')`), 'link finding link')
+  assert((await evaluate(inspector, `${finding('Nenalezená kotva')}.querySelector('[data-finding-context]').textContent`)).includes('Kotva bez cíle'))
+  await evaluate(inspector, `location.hash = ${finding('Nenalezená kotva')}.querySelector('a[href*="item=issue%3Afragment"]').hash`)
+  await until(() => evaluate(inspector, `[...document.querySelectorAll('[aria-label="Analýza odkazů"] select')].some(s => s.value === 'fragment') && !!document.querySelector('[aria-label="Analýza odkazů"] [data-linked]')`),
+    'Inspector links filtered to the missing anchor target')
+  assert(await evaluate(inspector, `document.querySelector('[aria-label="Odkazy"] tbody').innerText.includes('Kotva bez cíle')`))
+  await back()
+  // #94 re-review P3: a hidden image that failed to load is not lost behind the default filter of visible images.
+  await until(() => evaluate(inspector, `!!${finding('Nenačtené obrázky')}?.querySelector('a[href*="item=filter%3Afailed"]')`), 'failed image finding link')
+  assert((await evaluate(inspector, `${finding('Nenačtené obrázky')}.querySelector('[data-finding-context]').textContent`)).includes('z toho skryté · 1'))
+  await evaluate(inspector, `location.hash = ${finding('Nenačtené obrázky')}.querySelector('a[href*="item=filter%3Afailed"]').hash`)
+  await until(() => evaluate(inspector, `document.querySelector('[data-web-images] select')?.value === 'failed' && document.querySelector('[data-web-images]').innerText.includes('rozbity.png')`),
+    'Inspector lists the hidden failed image')
+  // #94 re-review P3 (Codex's case): the failed image in a global navigation is reachable from its finding too; ordinary
+  // browsing keeps the page content only (#32).
+  await until(() => evaluate(inspector, `document.querySelector('[data-web-images]').innerText.includes('navigace-rozbita.png')
+    && /globální výskyty · [1-9]/.test(document.querySelector('[data-image-scope]')?.textContent ?? '')`), 'Inspector lists the failed global image with its scope')
+  await evaluate(inspector, `document.querySelector('[aria-label="Page Inspector"] button[data-section=Overview]').click()`)
+  await evaluate(inspector, `document.querySelector('[aria-label="Page Inspector"] button[data-section=Images]').click()`)
+  await until(() => evaluate(inspector, `!!document.querySelector('[data-image-summary]') && !document.querySelector('[data-image-scope]')
+    && !document.querySelector('[data-web-images]').innerText.includes('navigace-rozbita.png')`), 'ordinary browsing lists page content only')
+  await back()
+  await until(() => evaluate(inspector, `!!${finding('Nedoložené rozměry')}?.querySelector('a[href*="item=filter%3AnoSize"]')`), 'size finding link')
+  await evaluate(inspector, `location.hash = ${finding('Nedoložené rozměry')}.querySelector('a[href*="item=filter%3AnoSize"]').hash`)
+  await until(() => evaluate(inspector, `document.querySelector('[data-web-images] select')?.value === 'noSize' && document.querySelector('[data-web-images]').innerText.includes('navigace-rozbita.png')`),
+    'Inspector lists the global image without documented size')
+  await back()
+  // #94 re-review P3 (Codex's case): the visible unnamed button in the navigation opens with the global elements shown.
+  await until(() => evaluate(inspector, `!!${finding('Tlačítka bez doloženého názvu')}?.querySelector('a[href*="item=control%3Aunnamed"]')`), 'unnamed button finding link')
+  assert.match(await evaluate(inspector, `${finding('Tlačítka bez doloženého názvu')}.querySelector('[data-finding-context]').textContent`), /^Výskyty · \d+ · první · Tlačítko/)
+  await evaluate(inspector, `location.hash = ${finding('Tlačítka bez doloženého názvu')}.querySelector('a[href*="item=control%3Aunnamed"]').hash`)
+  await until(() => evaluate(inspector, `!!document.querySelector('[aria-label="Ostatní tlačítka"] [data-linked]')`), 'Inspector opens the unnamed buttons')
+  assert(await evaluate(inspector, `(s => s.querySelector('[role=status]').textContent.includes('celá stránka · jen bez doloženého názvu')
+    && [...s.querySelectorAll('[data-control]')].length > 0 && [...s.querySelectorAll('[data-control]')].every(c => c.textContent.includes('Bez doloženého názvu'))
+    && [...s.querySelectorAll('[data-control]')].some(c => c.textContent.includes('Globální prvek')))(document.querySelector('[aria-label="Ostatní tlačítka"]'))`), 'only unnamed buttons, the global one included')
+  await back()
+  // #94 P2: every area's Inspector link is in the area view.
+  const byArea = () => until(() => evaluate(inspector, `(b => (b?.click(), !!document.querySelector('${module} a[href*="detail=Headings"]')))([...document.querySelectorAll('${module} [aria-label="Seskupení nálezů"] button')].find(b => b.textContent === 'Podle oblasti'))`), 'Preflight by area')
+  await byArea()
   await evaluate(inspector, `document.querySelector('${module} a[href*="detail=Headings"]').click()`)
-  await until(() => evaluate(inspector,`document.querySelector('[aria-label="Page Inspector"] article h2')?.textContent==='Headings' && document.body.textContent.includes('Updated Preflight heading')`), 'finding opens matching Inspector detail')
+  await until(() => evaluate(inspector,`document.querySelector('[aria-label="Page Inspector"] article h2')?.textContent==='Nadpisy' && document.body.textContent.includes('Updated Preflight heading')`), 'finding opens matching Inspector detail')
   await evaluate(inspector, `document.querySelector('[aria-label="Page Inspector"] a[href*=preflight]').click()`)
   await until(async () => (await text()).includes('Fresh Preflight title'), 'Preflight reopened')
+  await byArea()
   await evaluate(inspector, `location.hash = document.querySelector('${module} a[href*="detail=Headings"]').hash.replace(/at=\\d+/, 'at=1')`)
   await until(() => evaluate(inspector, `document.body.innerText.includes('Původní snímek Preflightu') &&
     !document.body.innerText.includes('Updated Preflight heading')`), 'a stale deep link never silently substitutes another capture')
@@ -4499,7 +5256,7 @@ async function checkHeadingLocation(app, inspector, target, id, inspectButton) {
     await until(async () => !await active(), 'Inspector is the active tab')
   }
   await inspectButton('Headings')
-  await until(async () => { const t = await article(); return t.includes('Fixture heading') && t.includes('Stránka nemá H1.') && t.includes('H1 · 0') }, 'Inspector heading hierarchy and missing H1')
+  await until(async () => { const t = await article(); return t.includes('Fixture heading') && t.includes('H1 v obsahu · žádný') && t.includes('H1\n0') }, 'Inspector heading hierarchy and missing H1')
   await evaluate(target, `document.querySelector('h2').id = 'original'; window.scrollTo(0, 4000)`)
   await away()
   await show()
@@ -4550,7 +5307,8 @@ async function checkHeadingLocation(app, inspector, target, id, inspectButton) {
     filters: [...section.querySelectorAll('select')[2].options].map(option => option.value),
     text: section.textContent, progress: !!section.querySelector('progress')
   }))(document.querySelector('[aria-label="Analýza odkazů"]'))`)
-  assert.equal(local.summaries, 4)
+  // #94 I6: whole page, internal, external, CTA and unique targets.
+  assert.equal(local.summaries, 5)
   assert.deepEqual(local.filters, ['all', 'any', 'empty', 'placeholder', 'name', 'fragment', 'http'])
   assert.match(local.text, /Skrýt detail/)
   assert.doesNotMatch(local.text, /Ověřit|Ověřování|Neověřeno|Přesměrování|Nefunkční cíl|Stav a nálezy|Anonymní HEAD|Zastavit/)
@@ -4689,14 +5447,14 @@ async function checkSidePanel() {
   const { sessionId: inspector } = await call('Target.attachToTarget', { targetId: inspectorTarget.targetId, flatten: true })
   const inspectorText = () => evaluate(inspector, `document.querySelector('section[aria-label="Page Inspector"]')?.textContent`)
   const inspectorClick = label => until(() => evaluate(inspector, `(b => (b?.click(), Boolean(b)))(Array.from(document.querySelectorAll('section[aria-label="Page Inspector"] button'))
-    .find(b => b.textContent === ${JSON.stringify(label)}))`), 'Inspector button ' + label)
+    .find(b => b.textContent === ${JSON.stringify(label)} || b.dataset.section === ${JSON.stringify(label)}))`), 'Inspector button ' + label)
   await until(async () => (await inspectorText())?.includes('Poslední uložený sběr'), 'Inspector reads shared evidence on entry')
   await inspectorClick('Structured Data')
   assert((await inspectorText()).includes('Uložená evidence neobsahuje obsah produktových karet.'))
   assert(!(await inspectorText()).includes('AXO Data Bridge 0.4.8'))
 
   const changeRoute = path => evaluate(inspector, `location.hash = ${JSON.stringify(path)}`)
-  for (const [path, section] of [['/tools/images/web', 'Images'], ['/tools/seo/metadata', 'Metadata']]) {
+  for (const [path, section] of [['/tools/images/web', 'Obrázky'], ['/tools/seo/metadata', 'Metadata']]) {
     await changeRoute(path)
     await until(() => evaluate(inspector, `document.querySelector('section[aria-label="Page Inspector"] article h2')?.textContent === '${section}'`),
       'selected Inspector subject available in ' + section)
@@ -4713,7 +5471,7 @@ async function checkSidePanel() {
   await until(async () => (await inspectorText()).includes('Aktuální analýza'), 'explicit Inspector capture')
   await until(async () => (await attempt()) > toolAt, 'Inspector capture committed')
   const inspectorAt = await attempt()
-  for (const [section, evidence] of [['Metadata', 'Metadata /open'], ['Metadata', 'orientačně 120–160'], ['Metadata', 'Canonical je preferovaná adresa'], ['Headings', 'Rendered heading /open'],
+  for (const [section, evidence] of [['Metadata', 'Metadata /open'], ['Metadata', 'orientačně 120–160'], ['Metadata', 'Preferovaná adresa stránky pro vyhledávače'], ['Headings', 'Rendered heading /open'],
     ['Structured Data', 'WebPage'], ['Social', 'Social title /open'], ['Social', 'og:description'], ['Social', 'Orientační náhled'], ['Links', 'Internal fixture'],
     ['Images', 'Kopírovat URL'], ['Assets', 'Assety · 4'], ['Components', 'není pro tento sběr dostupná']]) {
     await inspectorClick(section)
@@ -4729,7 +5487,7 @@ async function checkSidePanel() {
       document.querySelector('#manual-url').value = ${JSON.stringify(url)};
       document.querySelector('.url-dialog form').requestSubmit()`)
     await until(async () => (await inspectorText()).includes('Stránka zatím nebyla analyzována') &&
-      !(await inspectorText()).includes('Structured Data'), 'manual URL isolates query evidence; categories wait for evidence')
+      !(await inspectorText()).includes('Strukturovaná data'), 'manual URL isolates query evidence; categories wait for evidence')
   }
   await manual(fixture + '/open#inspector-first')
   await inspectorClick('Analyzovat')
@@ -4827,57 +5585,79 @@ async function checkSidePanel() {
   console.log('Verified packaged Chrome Side Panel, shortcut, permission grant/removal, refresh, tab switch and navigation.')
 }
 
-let cutoff
-const deadline = new Promise((_, reject) => {
-  cutoff = setTimeout(() => reject(new Error(`Native Chrome check exceeded its 120s deadline (last checkpoint: ${lastCheckpoint})`)), 120000)
-})
+// Keep a hard cap even when a Chrome protocol request never returns to its 20s polling loop.
+async function checkPhase(name, seconds, checks) {
+  lastCheckpoint = 'starting ' + name
+  let cutoff
+  const deadline = new Promise((_, reject) => {
+    cutoff = setTimeout(() => reject(new Error(
+      `Native Chrome check exceeded its ${seconds}s deadline in ${name} (last checkpoint: ${lastCheckpoint})`
+    )), seconds * 1000)
+  })
+  try {
+    await Promise.race([checks(), waitingForBrowser, deadline])
+  } finally {
+    clearTimeout(cutoff)
+  }
+}
+
+function focusedChecks() {
+  if (process.env.AXO_RC_STAGE) return () => checkReleaseProfile({ root: process.env.AXO_RC_ROOT, stage: process.env.AXO_RC_STAGE,
+    nativeUrl, bridgeId, version: manifest.version, trustedClick, newTab, newPage, call, evaluate, settle, until, allowSite, readDatabase })
+  if (process.env.AXO_COLOR_SAFE_ONLY) return checkMacColorHistory
+  if (process.env.AXO_PREFLIGHT_ONLY) return async () => {
+    await checkRealTariffs()
+    return checkPreflightRules(await newPage('about:blank'))
+  }
+  if (process.env.AXO_PANEL_ONLY) return checkSidePanel
+  if (process.env.AXO_CORE_ONLY) return async () => {
+    await checkTransfer()
+    await checkConverter(nativeUrl)
+    await checkEditor(nativeUrl)
+    return checkQr({ appUrl: nativeUrl, profile, newPage, evaluate, call, until, trustedClick, openTool })
+  }
+  if (process.env.AXO_LEGACY_BRIDGE) return checkLegacyVisibility
+  if (process.env.AXO_PUBLIC_IMAGES) return checkPublicImages
+  if (process.env.AXO_PUBLIC_IDS) return checkPublicIdentifiers
+  if (process.env.AXO_SCREENSHOT_ONLY) return async () => {
+    await checkScreenshots()
+    await checkMacColorHistory()
+    await checkScreenshotRaces()
+    await checkColorPicker()
+    await checkSiteAccess()
+    return checkColorPickerOnTab()
+  }
+  if (process.env.AXO_EDITOR_ONLY) return checkEditor
+  if (process.env.AXO_DATA_ONLY) return checkDataOnly
+  if (process.env.AXO_QR_ONLY) return () => checkQr({ appUrl, profile, newPage, evaluate, call, until, trustedClick, openTool })
+  if (process.env.AXO_CONVERTER_ONLY) return checkConverter
+}
+
 try {
-  const checks = async () => {
-    if (process.env.AXO_RC_STAGE) return checkReleaseProfile({ root: process.env.AXO_RC_ROOT, stage: process.env.AXO_RC_STAGE,
-      nativeUrl, bridgeId, version: manifest.version, trustedClick, newTab, newPage, call, evaluate, settle, until, allowSite, readDatabase })
-    if (process.env.AXO_COLOR_SAFE_ONLY) return checkMacColorHistory()
-    if (process.env.AXO_PREFLIGHT_ONLY) {
-      await checkRealTariffs()
-      return checkPreflightRules(await newPage('about:blank'))
-    }
-    if (process.env.AXO_PANEL_ONLY) return checkSidePanel()
-    if (process.env.AXO_CORE_ONLY) {
-      await checkTransfer()
-      await checkConverter(nativeUrl)
-      await checkEditor(nativeUrl)
-      return checkQr({ appUrl: nativeUrl, profile, newPage, evaluate, call, until, trustedClick, openTool })
-    }
-    if (process.env.AXO_LEGACY_BRIDGE) return checkLegacyVisibility()
-    if (process.env.AXO_PUBLIC_IMAGES) return checkPublicImages()
-    if (process.env.AXO_PUBLIC_IDS) return checkPublicIdentifiers()
-    if (process.env.AXO_SCREENSHOT_ONLY) {
-      await checkScreenshots()
-      await checkMacColorHistory()
-      await checkScreenshotRaces()
-      await checkColorPicker()
-      await checkSiteAccess()
-      return checkColorPickerOnTab()
-    }
-    if (process.env.AXO_EDITOR_ONLY) return checkEditor()
-    if (process.env.AXO_DATA_ONLY) return checkDataOnly()
-    if (process.env.AXO_QR_ONLY) return checkQr({ appUrl, profile, newPage, evaluate, call, until, trustedClick, openTool })
-    await checkConverter()
-    if (!process.env.AXO_CONVERTER_ONLY) {
+  const focused = focusedChecks()
+  if (focused) {
+    // #94 I11: only the standalone screenshot suite also renders pages still settling at three widths (one image
+    // answered after 6 s, one never, and a stop during the walk); it gets 180 s. Every other focused suite keeps 120 s.
+    await checkPhase('focused suite', process.env.AXO_SCREENSHOT_ONLY ? 180 : 120, focused)
+  } else {
+    // QR decoding varies with runner speed. Budget the tools separately so the full
+    // Data Bridge flow always gets its own deadline, in the same Chrome session.
+    await checkPhase('tools', 60, async () => {
+      await checkConverter()
       await checkHeaderClock()
       await checkRoutes()
+      await checkLayout()
       await checkQr({ appUrl, profile, newPage, evaluate, call, until, trustedClick, openTool })
       await checkEditor()
-      await run()
-    }
+    })
+    await checkPhase('Data Bridge', 120, run)
   }
-  await Promise.race([checks(), waitingForBrowser, deadline])
 } catch (error) {
   if (process.env.GITHUB_ACTIONS) {
     console.error(`::error::${String(error).replace(/[\r\n]+/g, ' ')}`)
   }
   throw error
 } finally {
-  clearTimeout(cutoff)
   if (process.env.AXO_RC_STAGE && browser.exitCode === null && !browser.signalCode) void call('Browser.close').catch(() => {})
   else browser.kill('SIGTERM')
   await closed

@@ -100,7 +100,8 @@ export function useSocial(data: SocialData | undefined, page: PageCaptureProps, 
         return <div key={key}>
           <dt className="flex items-center gap-2 font-semibold">{key}<Mark subject={key} /></dt>
           {/* The title and description are read in the preview above; here only their length and result. */}
-          <dd>{(key === 'og:url' || key === 'og:image' ? value && (pageAddress(value)?.href || 'Není absolutní webová adresa')
+          <dd>{(key === 'og:url' || key === 'og:image' ? tags.find(p => p.name.toLowerCase() === key)?.invalid ? 'Uvedeno · není absolutní webová adresa'
+            : value && (pageAddress(value)?.href || 'Není absolutní webová adresa')
             : value && [...value].length + ' znaků · text v náhledu výše') || 'Značka chybí'}
             {key === 'og:image' && [declared, measured && 'načteno v AXO ' + measured].filter(Boolean).map(t => ' · ' + t).join('')}</dd>
           <Verdict subject={key} label={key} value={value} />

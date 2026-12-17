@@ -38,7 +38,7 @@ export const CAPABILITIES = Object.freeze(['metadata', 'tabs', 'images', 'screen
 
 // --- Data ------------------------------------------------------------------------------------------------
 
-/** @typedef {{ name: string, content: string, exact?: boolean }} Pair */
+/** @typedef {{ name: string, content: string, exact?: boolean, invalid?: true }} Pair */
 /** Only a live, public og:image rendition is exact. A masked address is not a request target. */
 /**
  * @typedef {{
@@ -90,7 +90,8 @@ export const CAPABILITIES = Object.freeze(['metadata', 'tabs', 'images', 'screen
 /**
  * `access` (Data Bridge with `site-access`) names the origin, e.g. `https://example.com`, that the bridge
  * may not read; AXO then offers to request access to it.
- * @typedef {{ data: PageMetadata, capturedAt: number, pdfs?: string[], imageCapture?: string } | { error: string, access?: string }} Capture
+ * `pdfs` (#101, 0.6.16): each PDF with the name and size its page states next to the link, if any; never stored.
+ * @typedef {{ data: PageMetadata, capturedAt: number, pdfs?: { url: string, title?: string, size?: string }[], imageCapture?: string } | { error: string, access?: string }} Capture
  */
 /** @typedef {{ id: number, windowId?: number, title: string, url: string, hasQuery?: boolean }} BrowserTab */
 /** @typedef {{ kind: 'tab', tabId: number } | { kind: 'url', url: string }} PageSelection */
@@ -139,6 +140,7 @@ export const CAPABILITIES = Object.freeze(['metadata', 'tabs', 'images', 'screen
  *   | { type: 'AXO_RESPONSIVE_FRAME', id: number, requested: number, viewportWidth: number, viewportHeight: number,
  *       layout: { width: number, content: number }, capturedAt: number, pageHeight: number, zoom?: number }
  *   | { type: 'AXO_RESPONSIVE_SKIP', id: number, requested: number, error: string }
+ *   | { type: 'AXO_RESPONSIVE_RESTART', id: number, requested: number, reason: string }
  *   | { type: 'AXO_RESPONSIVE_DONE', id: number } | { type: 'AXO_RESPONSIVE_ERROR', id: number, error: string }
  *   | { type: 'AXO_COLOR_HISTORY', colors: ColorRecord[] }
  *   | { type: 'AXO_COLOR_STATE', state: 'armed' | 'idle', message?: string }

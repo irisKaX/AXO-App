@@ -2,6 +2,7 @@ import { useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { Check, ChevronDown, ChevronLeft, ChevronRight, CircleCheck, Copy, Download, PencilLine,
   Link2, Mail, MessageSquare, Phone, QrCode, RotateCcw, SlidersHorizontal, Text, Unlink2 } from 'lucide-react'
 import type { WorkspaceImage } from '../../core/data/imageWorkspace'
+import { Screen } from '../../components/shell/Screen'
 import { downloadImage, safeFilename } from '../../core/services/webp'
 import {
   encodeQr, exportQr, isHex, maximumLogo, minimumMargin, o2Blue,
@@ -10,7 +11,8 @@ import {
 
 const field = 'ui-field min-w-0 w-full'
 const heading = 'text-sm font-semibold'
-const panel = 'widget flex min-w-0 flex-col lg:[@media(max-height:820px)]:py-3'
+// #103 template B: two equally tall panels 55/45 that scroll on their own.
+const panel = 'panel flex flex-col'
 const group = 'space-y-2 border-t border-border pt-2 lg:[@media(max-height:820px)]:space-y-1.5 lg:[@media(max-height:820px)]:pt-1.5'
 const formats = { png: 'PNG', svg: 'SVG', webp: 'WebP' }
 type Format = keyof typeof formats
@@ -199,9 +201,8 @@ export function Qr({ hidden, url, onEdit }: {
   }
 
   return (
-    <section hidden={hidden} aria-label="QR generátor" className="min-w-0 self-start space-y-3">
-      <h2 className="text-xl font-semibold tracking-tight">QR generátor</h2>
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,55fr)_minmax(0,45fr)] lg:min-h-[min(680px,calc(100dvh-224px))]">
+    <Screen hidden={hidden} title="QR Generátor" label="QR generátor" description="Vektorové a rastrové QR kódy s živým náhledem a kontrolou kontrastu">
+      <div className="layout-split">
         <div className={`${panel} justify-between gap-2 lg:[@media(max-height:820px)]:gap-1.5`}>
           <div className="space-y-2">
             <div className="flex items-center justify-between gap-2">
@@ -397,6 +398,6 @@ export function Qr({ hidden, url, onEdit }: {
           </div>
         </div>
       </div>
-    </section>
+    </Screen>
   )
 }

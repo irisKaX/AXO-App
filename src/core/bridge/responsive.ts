@@ -75,7 +75,9 @@ export function renderWidths(port: chrome.runtime.Port, widths: readonly number[
     function onMessage(message: Event) {
       if (!message?.type?.startsWith('AXO_RESPONSIVE_') || message.id !== id || settled) return
       if (message.type === 'AXO_RESPONSIVE_STATUS' && !signal.aborted) onStatus(message.message)
-      else if (message.type === 'AXO_RESPONSIVE_ERROR') fail(new Error(message.error))
+      // #94 I11 review: after a stop only a confirmed return is a plain cancel; a failed return stays a warning.
+      else if (message.type === 'AXO_RESPONSIVE_ERROR') fail(signal.aborted && message.error.endsWith('Náhledy byly zrušeny.')
+        ? new DOMException('Náhledy byly zrušeny.', 'AbortError') : new Error(message.error))
       else if (message.type === 'AXO_RESPONSIVE_TILE') {
         queue = queue.then(async () => {
           if (settled || signal.aborted) return
@@ -103,6 +105,15 @@ export function renderWidths(port: chrome.runtime.Port, widths: readonly number[
           const render = { ...rest, file: result.file }
           renders.push(render)
           onRender?.(render)
+        }).catch(stop)
+      } else if (message.type === 'AXO_RESPONSIVE_RESTART') {
+        // #94 I11: the layout of this width changed during capture; its parts are discarded and it starts again.
+        queue = queue.then(() => {
+          if (settled || signal.aborted) return
+          if (message.requested !== next()) throw incomplete
+          image.dispose()
+          image = screenshotImage({ fit: true })
+          x = y = width = height = 0
         }).catch(stop)
       } else if (message.type === 'AXO_RESPONSIVE_SKIP') {
         queue = queue.then(() => {
