@@ -29,15 +29,19 @@ function exportName(image: WorkspaceImage, name: string | undefined, format: str
 type Request = (index: number, mode: 'metadata' | 'file', signal: AbortSignal) =>
   ReturnType<typeof requestWebImage>
 
-type Filter = 'visible' | 'hidden' | 'all' | 'noAlt' | 'emptyAlt' | 'background'
+type Filter = 'visible' | 'hidden' | 'all' | 'noAlt' | 'emptyAlt' | 'background' | 'failed' | 'noSize' | 'noSource'
 const filters = { visible: 'Viditelné obrázky', hidden: 'Skryté obrázky', all: 'Všechny obrázky',
-  noAlt: 'Bez atributu ALT', emptyAlt: 'Prázdný ALT', background: 'Pozadí CSS' }
+  noAlt: 'Bez atributu ALT', emptyAlt: 'Prázdný ALT', background: 'Pozadí CSS',
+  failed: 'Nenačtené', noSize: 'Bez zdrojových rozměrů', noSource: 'Bez doloženého zdroje' }
 type Occurrence = WebWorkspaceImage['occurrences'][number]
 /** #94 I7: facts of an occurrence that filter the list; an image matches when any of its occurrences does. */
 const occurrenceFilters: Partial<Record<Filter, (o: Occurrence) => boolean>> = {
   noAlt: o => o.kind !== 'background' && o.alt === null,
   emptyAlt: o => o.kind !== 'background' && o.alt !== null && o.alt !== undefined && !o.alt.trim(),
   background: o => o.kind === 'background',
+  // #94 re-review P3: the occurrences of the Preflight image findings, visible or hidden.
+  failed: o => !!(o as { failed?: boolean }).failed,
+  noSize: o => o.kind !== 'background' && (!o.width || !o.height),
 }
 
 function altLabel(alt?: string | null) {
@@ -105,7 +109,7 @@ function WebImageRow({ image, filter, checked, onCheck, name, onRename, request,
   }, [image.captureIndex, image.sourceUrl, request])
 
   const test = occurrenceFilters[filter]
-  const occurrence = (test ? image.occurrences.find(test) : filter === 'all' ? undefined : image.occurrences.find(({ visible }) => visible === (filter === 'visible')))
+  const occurrence = (test ? image.occurrences.find(test) : filter === 'all' || filter === 'noSource' ? undefined : image.occurrences.find(({ visible }) => visible === (filter === 'visible')))
     ?? image.occurrences.find(({ visible }) => visible) ?? image.occurrences[0]
   const { alt, width, height, renderedWidth, renderedHeight, loading, visible, kind } = occurrence
   const inline = image.sourceUrl?.startsWith('data:')
@@ -188,6 +192,7 @@ export function Images({ host, images, visibilityAvailable, request, onImport, o
   useEffect(() => () => currentOperation.current?.abort(), [])
 
   const matching = (key: Filter) => {
+    if (key === 'noSource') return images.filter(({ sourceUrl }) => !sourceUrl)
     const test = occurrenceFilters[key]
     if (test) return images.filter(({ occurrences }) => occurrences.some(test))
     return key === 'all' ? images : !visibilityAvailable ? [] : images.filter(({ occurrences }) =>

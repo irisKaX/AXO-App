@@ -132,9 +132,18 @@ function Report({ port, page, url, hasQuery, tabId, analyze, controls, profile, 
         {source && target && <> · <ShowOnPage live={source} target={target} label={first.detail?.anchor || first.display} /></>}</p>
     }
     if (item.startsWith('filter:') && Array.isArray(data.images)) {
-      const test = item === 'filter:noAlt' ? (i: PageMetadata['images'][number]) => i.kind !== 'background' && i.alt === null
-        : (i: PageMetadata['images'][number]) => i.kind !== 'background' && i.alt !== null && !i.alt.trim()
+      type Image = PageMetadata['images'][number]
+      const tests: Record<string, (i: Image) => boolean> = {
+        noAlt: i => i.kind !== 'background' && i.alt === null,
+        emptyAlt: i => i.kind !== 'background' && i.alt !== null && !i.alt.trim(),
+        failed: i => !!i.failed, noSize: i => i.kind !== 'background' && (!i.width || !i.height), noSource: i => !i.url,
+      }
+      const test = tests[item.slice(7)]
+      if (!test) return null
       const hits = data.images.filter(test)
+      if (!hits.length) return null
+      const hidden = hits.filter(i => i.visible === false).length
+      if (hidden) return <p>Výskyty · {hits.length} · z toho skryté · {hidden} · unikátní obrázky · {new Set(hits.map(i => i.url)).size}</p>
       return <p>Výskyty · {hits.length} · unikátní obrázky · {new Set(hits.map(i => i.url)).size}</p>
     }
     return null

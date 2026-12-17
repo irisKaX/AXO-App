@@ -4,6 +4,7 @@ import { collectMetadata } from '../extension/collect.js'
 import { cardPrices, priceRows } from '../src/modules/preflight/prices'
 import { schema } from '../src/modules/preflight/schema'
 import { periods } from '../src/modules/preflight/periods'
+import { checkPage, outcome } from '../src/modules/preflight/rules'
 
 import { createElement, useMemo } from 'react'
 import { createRoot } from 'react-dom/client'
@@ -27,6 +28,42 @@ export async function run(address: string, now = Date.UTC(2026, 11, 16)) {
       compared: r.compared ? `${r.compared.same ? 'shoda' : 'rozpor'} ${r.compared.web} (${r.compared.basis})` : 'neověřeno',
       validity: timing.results.get(r)?.validity.state ?? '' })),
   }
+}
+
+/**
+ * #94 re-review F: every Preflight check of the collected snapshot as `title · result`, for both evaluation profiles,
+ * at a fixed time. Compared with scripts/fixtures/o2/preflight-reference.json, produced by the released v0.6.8.
+ */
+export function report(now = Date.UTC(2026, 11, 16)) {
+  return Object.fromEntries((['CMS Preview', 'Live Web'] as const).map(profile => {
+    const timing = periods(snapshot.offerCards, priceRows(snapshot.offerCards, schema(snapshot.structured), !snapshot.truncated), snapshot.url, profile, now)
+    const findings = checkPage(snapshot, !snapshot.truncated, profile, 'indexed', undefined, undefined, schema(snapshot.structured), timing.verified)
+      .filter(f => f.title !== 'HTTP dostupnost odkazů').concat(timing.findings)
+    return [profile, findings.map(f => f.title + ' · ' + outcome(f)).sort()]
+  }))
+}
+
+/** #94 re-review P3: the Inspector price view opened from the item of a real validity finding. */
+export function linked(title: string, now = Date.UTC(2026, 11, 16)) {
+  const timing = periods(snapshot.offerCards, priceRows(snapshot.offerCards, schema(snapshot.structured), !snapshot.truncated), snapshot.url, 'Live Web', now)
+  const item = timing.findings.find(f => f.title.startsWith(title))?.item
+  const box = document.body.appendChild(document.createElement('div'))
+  box.id = 'linked'
+  createRoot(box).render(createElement(function View() {
+    const report = useMemo(() => schema(snapshot.structured), [])
+    return createElement(Offers, { data:snapshot, timing:useOfferReport(snapshot, report, !snapshot.truncated, 'Live Web'), neutral:true, item })
+  }))
+  return item
+}
+
+/** #94 re-review P5: the Preflight price list of the snapshot at a fixed time. */
+export function affectedAt(now: number) {
+  const timing = periods(snapshot.offerCards, priceRows(snapshot.offerCards, schema(snapshot.structured), !snapshot.truncated), snapshot.url, 'CMS Preview', now)
+  const box = document.body.appendChild(document.createElement('div'))
+  box.id = 'affected'
+  const root = createRoot(box)
+  root.render(createElement(Offers, { data:snapshot, timing, affected:true }))
+  return () => { root.unmount(); box.remove() }
 }
 
 // Exercise the same collected snapshot through both consumers, without collecting the test UI.

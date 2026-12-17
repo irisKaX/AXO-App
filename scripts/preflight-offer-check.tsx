@@ -68,8 +68,9 @@ export function view(kind: 'single' | 'affected' | 'linked', item?: string) {
     offers:{ '@type':'Offer', name:'Běžná cena samostatně', price:'300', priceCurrency:'CZK' } })] } : mixed
   function View() {
     const report = useMemo(() => schema(data.structured), [])
-    const timing = useOfferReport(data, report, true, kind === 'affected' ? 'CMS Preview' : 'Live Web')
-    return createElement(Offers,{ data, timing, neutral:kind !== 'affected', affected:kind === 'affected', item })
+    const affected = kind === 'affected'
+    const timing = useOfferReport(data, report, true, affected ? 'CMS Preview' : 'Live Web')
+    return createElement(Offers,{ data, timing, neutral:!affected, affected, item })
   }
   const box = document.body.appendChild(document.createElement('div'))
   box.id = 'offers-test'

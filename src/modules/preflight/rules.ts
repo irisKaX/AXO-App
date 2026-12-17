@@ -277,6 +277,8 @@ export function checkPage(data: Evidence, complete: boolean, profile: Profile, p
     'Prázdné cíle': 'issue:empty', 'Zástupné kotvy': 'issue:placeholder', 'Nenalezená kotva': 'issue:fragment',
     'Odkazy bez doloženého názvu': 'issue:name',
     'Chybějící atribut ALT': 'filter:noAlt', 'Prázdný alternativní text': 'filter:emptyAlt',
+    'Nenačtené obrázky': 'filter:failed', 'Nedoložené rozměry': 'filter:noSize',
+    'Chybějící zdroj': 'filter:noSource', 'Nedoložený zdroj': 'filter:noSource',
   }
   for (const f of findings) if (!f.item && items[f.title]) f.item = items[f.title]
   return findings

@@ -2990,8 +2990,8 @@ async function checkPreflightRules(app) {
   await evaluate(app,`window.disposeOffers=offerUI.view('affected'); void 0`)
   await until(async () => (await tariffTexts()).length === 4,'affected offers in Preflight')
   assert.equal(await evaluate(app,`document.querySelectorAll('#offers-test [role=group] button').length`),0)
-  assert.deepEqual(await evaluate(app,`[...new Set([...document.querySelectorAll('#offers-test [data-variant]')].map(v=>v.dataset.variant))]`),['Samostatně/Akční'],
-    'only the ended promotional offers')
+  assert.deepEqual(await evaluate(app,`[...new Set([...document.querySelectorAll('#offers-test [data-variant]')].map(v=>v.dataset.variant))]`),['Samostatně/Akční','O2 Spolu/Akční'],
+    'only the ended promotions and the promotions without any term')
   assert(await evaluate(app,`document.querySelector('#offers-test [data-tariffs]').textContent.includes('Nabídky s nálezem · 4 z 4 karet')`))
   await evaluate(app,'window.disposeOffers()')
   // #94 review P3: a price finding opens its product and variant in the Inspector.
@@ -3079,12 +3079,17 @@ async function checkPreflightRules(app) {
 async function checkRealTariffs() {
   const code = await bundle('scripts/tariff-fixture-check.ts', 'axoRealTariffs')
   const expected = JSON.parse(await readFile('scripts/fixtures/o2/expected.json', 'utf8'))
+  const reference = JSON.parse(await readFile('scripts/fixtures/o2/preflight-reference.json', 'utf8'))
   const o2Address = (name) => 'https://www.o2.cz/osobni/' + name.replace('-hbo-max', '/hbo-a-max')
   for (const [name, matrix] of Object.entries(expected)) {
     const page = await newPage(`${fixture}/o2-real/${name}`)
     await until(() => evaluate(page, 'document.readyState === "complete"'), `O2 fixture ${name}`)
     await evaluate(page, code)
     assert.deepEqual(await settle(page, `axoRealTariffs.run(${JSON.stringify(o2Address(name))})`), matrix, `real O2 tariffs: ${name}`)
+    // #94 re-review F: the same checks with the same results as the released v0.6.8 (reference produced by its code).
+    // The horizontal overflow check measures the test window (mobile widths only), so it is not part of the reference.
+    assert.deepEqual(await evaluate(page, `(r => Object.fromEntries(Object.entries(r).map(([p, l]) => [p, l.filter(t => !t.startsWith('Vodorovný přesah'))])))(axoRealTariffs.report())`),
+      reference[name], `Preflight checks equal v0.6.8: ${name}`)
     await evaluate(page,'axoRealTariffs.mount()')
     await until(() => evaluate(page,'document.querySelectorAll("[data-tariff]").length===8'),'four visible products in both views')
     const visible = matrix.cards.filter(c => c.visible)
@@ -3158,6 +3163,35 @@ async function checkRealTariffs() {
         }
       }
     }
+  }
+  // #94 re-review P3: the real validity finding of the Komfort promotion opens that product and its promotional variant.
+  const hbo = await newPage(`${fixture}/o2-real/oneplay-hbo-max`)
+  await until(() => evaluate(hbo, 'document.readyState === "complete"'), 'O2 fixture for the validity link')
+  await evaluate(hbo, code)
+  await settle(hbo, `axoRealTariffs.run(${JSON.stringify(o2Address('oneplay-hbo-max'))})`)
+  assert.equal(await evaluate(hbo, `axoRealTariffs.linked('Platnost nabídky · Oneplay tarif Komfort s HBO Max')`), 'offer:Samostatně/Akční/Oneplay tarif Komfort s HBO Max')
+  await until(() => evaluate(hbo, `!!document.querySelector('#linked [data-item] [data-variant]')`), 'linked validity offer')
+  assert.equal(await evaluate(hbo, `document.querySelector('#linked [data-item] h3').textContent`), 'Komfort + HBO Max')
+  assert.deepEqual(await evaluate(hbo, `[...document.querySelectorAll('#linked [role=group] button[aria-pressed=true]')].map(b=>b.textContent)`), ['Akční','Samostatně'])
+  assert.deepEqual(await evaluate(hbo, `[...document.querySelectorAll('#linked [data-item] [data-variant]')].map(v=>[v.dataset.variant,v.querySelector('.bg-muted strong')?.textContent])`),
+    [['Samostatně/Akční','199 Kč']], 'the affected promotion, not the regular 399 Kč')
+  // #94 re-review P5 (Codex's case): only the Komfort card with one standalone price, 199 Kč struck from 399 Kč; card and
+  // JSON-LD both end on 30 Apr 2026. At noon that day in Prague the promotion ends today and Preflight lists it; a day
+  // earlier it is current and matching, so the card needs no attention.
+  const single = await newPage(`${fixture}/o2-real/oneplay-hbo-max`)
+  await until(() => evaluate(single, 'document.readyState === "complete"'), 'O2 fixture with one Komfort price')
+  await evaluate(single, `document.querySelectorAll('.d3-tariff').forEach(c => { if (!c.textContent.includes('Komfort + HBO Max')) c.remove() })
+    document.querySelector('.d3-tariff__price-comparison__box--blue')?.remove()
+    document.querySelector('.d3-tariff__price-comparison').insertAdjacentHTML('afterend', '<p>Akce platí do 30. 4. 2026</p>')`)
+  await evaluate(single, code)
+  await settle(single, `axoRealTariffs.run(${JSON.stringify(o2Address('oneplay-hbo-max'))})`)
+  for (const [at, today] of [[Date.UTC(2026, 3, 30, 10), true], [Date.UTC(2026, 3, 29, 10), false]]) {
+    await evaluate(single, `window.disposeAt = axoRealTariffs.affectedAt(${at}); void 0`)
+    await until(() => evaluate(single, `!!document.querySelector('#affected [data-tariffs]')`), 'Preflight offers at a fixed time')
+    const komfort = await evaluate(single, `[...document.querySelectorAll('#affected [data-tariff]')].filter(t => t.querySelector('h3').textContent === 'Komfort + HBO Max')
+      .flatMap(t => [...t.querySelectorAll('[data-variant]')].map(v => v.dataset.variant + ' · ' + v.innerText.includes('končí dnes')))`)
+    assert.deepEqual(komfort, today ? ['Samostatně/Akční · true'] : [], today ? 'promotion ending today is listed' : 'current matching promotion is not listed')
+    await evaluate(single, 'window.disposeAt()')
   }
   // #86 (Iris, live Komfort + HBO Max): a changed promotion note on the card must not detach the struck regular price
   // from its JSON-LD offer, and must not be guessed onto it either; the promotion itself then names its reason.
@@ -4548,7 +4582,7 @@ async function checkXray(app, panelView) {
   assert.deepEqual(await settings(), configured, 'same-tab reload preserves profile, purpose and O2 configuration')
   await evaluate(target, `document.documentElement.lang='cs';document.head.insertAdjacentHTML('beforeend',
     '<link rel="canonical" href="?page=2&access_token=secret&api_key=private&X-Amz-Signature=signed&preview=canary24&opaque=canary24#section"><meta name="viewport" content="width=device-width"><meta property="og:title" content="Fixture"><meta property="OG:IMAGE" content="/share.png">');
-    document.body.insertAdjacentHTML('beforeend','<h1>Fixture</h1><h4>Skok úrovně</h4><img src="/-a9999"><img src="/-a9999"><a href="#chybi">Kotva bez cíle</a>'+'<a href="/valid">link</a>'.repeat(300))`)
+    document.body.insertAdjacentHTML('beforeend','<h1>Fixture</h1><h4>Skok úrovně</h4><img src="/-a9999"><img src="/-a9999"><a href="#chybi">Kotva bez cíle</a><img src="/rozbity.png" alt="Rozbitý" style="display:none">'+'<a href="/valid">link</a>'.repeat(300))`)
   await recheck()
   await until(async () => (await text()).includes('Neplatné cíle · V pořádku') && (await text()).includes('Robots · Neověřeno'), 'complete robots on page with 300 links; DOM has no X-Robots-Tag (#86 F1)')
   const finding = name => `document.querySelector('${module} [data-grouping=severity] li[data-finding="' + ${JSON.stringify(name)} + '"]')`
@@ -4600,6 +4634,13 @@ async function checkXray(app, panelView) {
   await until(() => evaluate(inspector, `[...document.querySelectorAll('[aria-label="Analýza odkazů"] select')].some(s => s.value === 'fragment') && !!document.querySelector('[aria-label="Analýza odkazů"] [data-linked]')`),
     'Inspector links filtered to the missing anchor target')
   assert(await evaluate(inspector, `document.querySelector('[aria-label="Odkazy"] tbody').innerText.includes('Kotva bez cíle')`))
+  await back()
+  // #94 re-review P3: a hidden image that failed to load is not lost behind the default filter of visible images.
+  await until(() => evaluate(inspector, `!!${finding('Nenačtené obrázky')}?.querySelector('a[href*="item=filter%3Afailed"]')`), 'failed image finding link')
+  assert((await evaluate(inspector, `${finding('Nenačtené obrázky')}.querySelector('[data-finding-context]').textContent`)).includes('z toho skryté · 1'))
+  await evaluate(inspector, `location.hash = ${finding('Nenačtené obrázky')}.querySelector('a[href*="item=filter%3Afailed"]').hash`)
+  await until(() => evaluate(inspector, `document.querySelector('[data-web-images] select')?.value === 'failed' && document.querySelector('[data-web-images]').innerText.includes('rozbity.png')`),
+    'Inspector lists the hidden failed image')
   await back()
   // #94 P2: every area's Inspector link is in the area view.
   const byArea = () => until(() => evaluate(inspector, `(b => (b?.click(), !!document.querySelector('${module} a[href*="detail=Headings"]')))([...document.querySelectorAll('${module} [aria-label="Seskupení nálezů"] button')].find(b => b.textContent === 'Podle oblasti'))`), 'Preflight by area')

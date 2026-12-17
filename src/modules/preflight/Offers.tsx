@@ -200,8 +200,8 @@ export function InspectorOffers({ data, complete }: { data: Data; complete: bool
 }
 
 /** A validity that needs attention: ended, not yet started, unreadable or not determinable (#94 P5). */
-const pending = (p?: { validity: { state: string; problems: unknown[] } }) =>
-  !!p && (p.validity.problems.length > 0 || ['ended','future','unknown'].includes(p.validity.state))
+const pending = (p?: { validity: { state: string; problems: unknown[]; daysLeft?: number } }) =>
+  !!p && (p.validity.problems.length > 0 || ['ended','future','unknown'].includes(p.validity.state) || p.validity.daysLeft === 0)
 
 /**
  * Tariff and offer cards compared with JSON-LD. Page Inspector (#94 I8) shows the whole matrix with `neutral`: facts
@@ -221,7 +221,7 @@ export function Offers({ data, timing, neutral, affected, item }: { data: Data; 
   const unpaired = (group: typeof all[number], p: ReturnType<typeof cardPrices>[number]) => p.visible !== false && !p.struck &&
     !group.offers.some(r => r.compared && !r.compared.struck && r.compared.index === p.index)
   const open = (group: typeof all[number], v: typeof all[number]['buckets'][number]) =>
-    v.rows.some(r => !r.compared || !r.compared.same || pending(timing.results.get(r)) || pending(timing.pricePeriods.get(r)) || timing.uncertain.has(r))
+    v.rows.some(r => !r.compared || !r.compared.same || pending(timing.results.get(r)) || pending(timing.pricePeriods.get(r)) || timing.uncertain.has(r) || timing.undated.has(r))
     || v.prices.some(p => unpaired(group, p))
   const groups = affected ? all.map(g => ({ ...g, buckets: g.buckets.filter(v => open(g, v)) }))
     .filter(g => g.buckets.length || !g.offers.length || pending(g.card && timing.results.get(g.card))
