@@ -125,3 +125,5 @@ Iris požaduje jednotné vnější rozložení všech pracovních obrazovek AXO.
 Přizpůsobení Dashboardu se otevře přes tři tečky v rohu animovaného okna Axolotl Office nebo pravým kliknutím na volnou plochu Dashboardu. Tlačítko nahradí samostatnou tužku pod headerem. Scéna kanceláře zůstane volná, bez trvalé lišty pro úpravy.
 
 Axolotl Office a widget Hodiny a datum budou vizuálně propojené denní dobou. Barvy pozadí hodin budou sledovat proměny oblohy za okny kanceláře. Čas a datum zůstanou dobře čitelné po celý den.
+
+První verze Dashboardu se soustředí na stabilní rozložení, přizpůsobení a widgety modulů a Quick Tools vedle dvou pevných widgetů. Osobní pracovní widgety doplníme až v další aktualizaci. Jejich konkrétní výběr zůstává otevřený.
