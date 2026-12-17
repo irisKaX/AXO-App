@@ -116,3 +116,5 @@ Iris požaduje jednotné vnější rozložení všech pracovních obrazovek AXO.
 [Rozhodnutí Iris v #103](https://github.com/irisKaX/AXO-App/issues/103#issuecomment-7804135759) doplňuje #68. Za značkou AXO jsou v headeru vždy Dashboard, Inspector, Preflight, X-Ray a Workspace. Kapátko zůstává vpravo v headeru. Dock obsahuje WebP Konvertor, Screenshot, Editor, QR Generátor a PDF. Odstranit duplicitní přepínač nástrojů pod headerem, zachovat místní sekce a kontextové akce. Rozhodnutí samo nezahajuje implementaci.
 
 [Upřesnění headeru](https://github.com/irisKaX/AXO-App/issues/103#issuecomment-7804217987) — značka a navigace vlevo, panel výběru URL se stavem připojení ve střední části, vpravo stávající nastavení, kapátko, čas a datum. Vpravo doplnit i prázdné prvky pro upozornění, profil a světlý/tmavý režim. Jejich funkčnost zatím není součástí rozsahu.
+
+[Jednořádkový header](https://github.com/irisKaX/AXO-App/issues/103#issuecomment-7804235760) je závazný pro všechny obrazovky plné karty AXO. Značka, navigace, URL panel, pravé akce, čas i datum jsou v jedné řadě bez zalomení. Čas a datum vedle sebe.
