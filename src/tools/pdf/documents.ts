@@ -21,7 +21,8 @@ const wholeSize = new RegExp('^' + sizePattern.source + '$')
 const generic = /^(stáhnout|stahnout|stažení|ke|download|pdf|soubor|souboru|dokument|file|zde|here|click|klikněte|více|open|otevřít|zobrazit|view|zdarma|formát|format)$/i
 const clean = (text?: string | null) => (text ?? '').replace(/\s+/g, ' ').trim()
 // #101 review: an address is never a name; its query or fragment may carry an access token.
-const addressLike = /[a-z][\w+.-]*:\/\/|\bwww\.|[?&#][^\s=]*=|^[\w-]+(\.[\w-]+)*\.[a-z]{2,}\/\S/i
+// Also relative paths ("/report.pdf") and opaque tokens glued to a word ("report.pdf?TEST123", "a.pdf#TEST").
+const addressLike = /[a-z][\w+.-]*:\/\/|\bwww\.|[?&#][^\s=]*=|\S[?#]\S|(^|\s)\.{0,2}\/\S|^[\w-]+(\.[\w-]+)*\.[a-z]{2,}\/\S/i
 
 /** Splits a stated size such as "(PDF, 245 kB)" off a label; never invents either part. */
 function parseLabel(raw?: string | null) {
@@ -45,7 +46,7 @@ function parseLabel(raw?: string | null) {
  * The document's name and size exactly as the page shows them next to its link. Its own label comes first; the
  * cells of its table row count only when the row holds no other PDF, and only when they are unambiguous.
  */
-function describe(element: Element, ownRow: boolean): Omit<PdfTarget, 'url'> {
+function describe(element: Element, ownRow: boolean, plainRow: boolean): Omit<PdfTarget, 'url'> {
   const row = ownRow ? element.closest('tr') : null
   const own = [element.getAttribute('aria-label'), element.matches('a, area') ? element.textContent : null,
     element.getAttribute('title'), element.matches('area') ? element.getAttribute('alt') : null,
@@ -53,7 +54,7 @@ function describe(element: Element, ownRow: boolean): Omit<PdfTarget, 'url'> {
   // O2 file tables (#42): title and size have their own cells; the link only says "Stáhnout".
   const o2Title = row?.querySelector(':scope > td.d3-file-tables__title')
   const o2Size = clean(row?.querySelector(':scope > td.d3-file-tables__size')?.textContent)
-  const cells = row ? Array.from(row.cells).filter(cell => !cell.contains(element)).map(cell => clean(cell.textContent)) : []
+  const cells = row && plainRow ? Array.from(row.cells).filter(cell => !cell.contains(element)).map(cell => clean(cell.textContent)) : []
   const sizes = cells.filter(text => wholeSize.test(text))
   const title = (o2Title && parseLabel(o2Title.textContent).title) || own.find(label => label.title)?.title ||
     cells.map(text => parseLabel(text).title).find(Boolean)
@@ -85,10 +86,18 @@ export function pdfTargets(doc: Document, pageUrl = doc.URL): PdfTarget[] {
     const row = element.closest('tr')
     if (row) rows.set(row, (rows.get(row) ?? new Set()).add(url))
   }
+  // #108 re-review: free cell text counts only in a row with no nested rows and no link to any other file
+  // (a DOCX beside it, a PDF in an inner table); otherwise the name falls back to the address and the size to "—".
+  const plain = new Map<Element, boolean>()
+  const plainRow = (row: HTMLTableRowElement, url: string) => {
+    if (!plain.has(row)) plain.set(row, !row.querySelector('tr') && Array.from(row.querySelectorAll('a[href], area[href]'))
+      .every(link => { try { const other = new URL(link.getAttribute('href')!, doc.baseURI); other.hash = ''; return other.href === url } catch { return false } }))
+    return plain.get(row)!
+  }
   const targets = new Map<string, PdfTarget>()
   for (const { element, url } of found) {
     const row = element.closest('tr')
-    const target = { url, ...describe(element, !row || rows.get(row)!.size === 1) }
+    const target = { url, ...describe(element, !row || rows.get(row)!.size === 1, !!row && plainRow(row, url)) }
     const known = targets.get(url)
     // A repeated link keeps one occurrence whole: the first with a name, otherwise the first with a size.
     if (!known || (!known.title && (target.title || (!known.size && target.size)))) targets.set(url, target)

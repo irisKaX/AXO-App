@@ -329,6 +329,22 @@ export async function linkChecks(): Promise<Case[]> {
     ['/t.pdf', undefined, undefined], ['/u.pdf', undefined, undefined], ['/a.pdf', 'Ceník A', '1 MB'], ['/b.pdf', undefined, undefined],
     ['/smlouva.pdf', 'Smlouva', undefined], ['/priloha.pdf', 'Příloha', '2 MB'], ['/rad.pdf', 'Řád školy', undefined],
     ['/op.pdf', 'Obchodní podmínky', undefined], ['/letak.pdf', 'Leták', '3 MB'], ['/x.pdf', undefined, undefined]]])
+  // #108 re-review: relative addresses with an opaque token, nested tables and foreign files in the same row.
+  const related = new DOMParser().parseFromString(`<base href="https://docs.test/">
+    <a href="/report.pdf?TEST123">/report.pdf?TEST123</a><a href="/r2.pdf#TEST123" title="report.pdf#TEST123">Download</a>
+    <a href="/r3.pdf">./r3.pdf</a>
+    <table><tr><td><table><tr><td><a href="/a.pdf">Ceník A (PDF, 1 MB)</a></td></tr></table></td>
+      <td><a href="/b.pdf">Stáhnout</a></td></tr></table>
+    <table><tr><td><a href="/p.docx">Podmínky DOCX</a></td><td>120 kB</td><td><a href="/q.pdf">Stáhnout</a></td></tr>
+      <tr><td>Ceník R&amp;D</td><td>5 MB</td><td><a href="/rd.pdf#strana=2">Stáhnout</a></td></tr></table>`, 'text/html')
+  const relatedTargets = pdfTargets(related)
+  cases.push(['PDF names never come from foreign links or relative addresses', relatedTargets.map(({ url, title, size }) =>
+    [new URL(url).pathname + new URL(url).search, title, size]), [
+    ['/report.pdf?TEST123', undefined, undefined], ['/r2.pdf', undefined, undefined], ['/r3.pdf', undefined, undefined],
+    ['/a.pdf', 'Ceník A', '1 MB'], ['/b.pdf', undefined, undefined], ['/q.pdf', undefined, undefined],
+    ['/rd.pdf', 'Ceník R&D', '5 MB']]])
+  cases.push(['PDF file names from relative token addresses', relatedTargets.slice(0, 2).map(({ url, title }) => pdfName(url, title)),
+    ['report.pdf', 'r2.pdf']])
   cases.push(['PDF file names never carry the query', ['https://docs.test/t.pdf?token=TEST123', 'https://docs.test/-a5?token=T']
     .map(address => pdfName(address)), ['t.pdf', '-a5.pdf']])
   cases.push(['PDF stated sizes in bytes', ['1019 kB', '1 MB', '2,4 MB', '320 KiB', '1 019 kB', '—', undefined].map(sizeBytes),
