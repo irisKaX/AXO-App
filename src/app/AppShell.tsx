@@ -27,9 +27,10 @@ export function AppShell({ colorBridge, colorAction, route, url, indexStatus, ta
   const first = useRef(true)
   useEffect(() => {
     if (first.current) { first.current = false; return }
-    const frame = requestAnimationFrame(() => document.querySelector<HTMLElement>('.main-content > .screen:not([hidden]) h1')
-      ?.focus({ preventScroll: true }))
-    return () => cancelAnimationFrame(frame)
+    // Right after the commit, not in a later frame: a frame can arrive late in an inactive tab and would then take
+    // focus away from a control the person has already reached. Focus already inside the new screen stays put.
+    const screen = document.querySelector<HTMLElement>('.main-content > .screen:not([hidden])')
+    if (screen && !screen.contains(document.activeElement)) screen.querySelector<HTMLElement>('h1')?.focus({ preventScroll: true })
   }, [section, route.tool, route.imageTab])
   return (
     <div className="app-shell">
