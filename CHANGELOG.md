@@ -1,5 +1,11 @@
 # AXO Changelog
 
+## 0.3 – 17. 12. 2026 (nativní rozšíření 0.6.13, QR Generátor)
+- [#99](https://github.com/irisKaX/AXO-App/issues/99) – Vytvoříte QR kód pro adresu URL, text, volání, SMS nebo e-mail. Vedle nastavení vidíte náhled a údaj o kontrastu.
+- Na výběr je osm stylů. O₂ Signature nabízí modré a bílé logo O₂ s pevným podkladem. Nahrávání vlastního loga už není součástí nástroje.
+- QR kód můžete zkopírovat, otevřít v Editoru nebo stáhnout jako PNG, SVG či WebP. Rozložení respektuje okraje a prostor pro dock stejně jako WebP Konvertor a Screenshot Tool.
+- [v0.6.13](https://github.com/irisKaX/AXO-App/releases/tag/v0.6.13) · [SHA-256 instalačního ZIPu](scripts/release-pins/v0.6.13.sha256). Oprávnění rozšíření se nezměnila.
+
 ## 0.3 – 16. 12. 2026 (nativní rozšíření 0.6.11, Screenshot Tool)
 - [#96](https://github.com/irisKaX/AXO-App/issues/96) – Náhled vybrané karty obnovíte na vyžádání. Můžete zachytit celou stránku, viditelnou oblast, HTML prvek nebo vlastní výřez. Na živé stránce uvidíte postup a snímání můžete zrušit klávesou Esc.
 - Můžete zvolit PNG nebo WebP, třísekundovou prodlevu a skrytí fixních lišt. Pokud Chrome požádá o potvrzení, použijte ikonu AXO nebo zkratku rozšíření.

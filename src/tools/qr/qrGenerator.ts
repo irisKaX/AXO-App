@@ -1,16 +1,17 @@
 /// <reference types="vite/client" />
 import { encode, QrCodeDataType, type QrCodeGenerateResult } from 'uqr'
+import whiteSvg from './o2-white.svg?raw'
 import o2Svg from './o2-logo.svg?raw'
 
 export const qrTypes = ['URL', 'Text', 'Telefon', 'SMS', 'E-mail'] as const
 export type QrType = typeof qrTypes[number]
-export const qrStyles = ['Klasický', 'Zaoblený', 'Tečkovaný', 'Elegantní', 'O2 Brand'] as const
+export const qrStyles = ['Klasický černý', 'Jemně zaoblený', 'Kruhové body', 'Tekutý propojený',
+  'Geometrický', 'Minimální pixel', 'Organický', 'O₂ Signature'] as const
 export type QrStyle = typeof qrStyles[number]
 
 export const minimumMargin = 4
 export const maximumLogo = 20
 export const o2Blue = '#0050FF'
-export const o2Logo = 'data:image/svg+xml;base64,' + btoa(o2Svg)
 
 function parseUrl(value: string) {
   try { return new URL(value) } catch { return undefined }
@@ -75,87 +76,126 @@ type QrDesign = {
   background: string
   transparent?: boolean
   margin: number
-  logo?: string
+  whiteLogo?: boolean
   logoSize: number
   width: number
   height: number
 }
 
-function darkModule(x: number, y: number, style: QrStyle) {
-  if (style === 'Tečkovaný') return `M${x + 0.06} ${y + 0.5}a.44.44 0 1 0 .88 0a.44.44 0 1 0 -.88 0z`
-  if (style === 'Elegantní') return `M${x + 0.5} ${y}l.5.26v.48l-.5.26-.5-.26v-.48z`
-  if (style === 'Zaoblený') return `M${x + 0.24} ${y}h.52q.24 0 .24.24v.52q0 .24-.24.24h-.52q-.24 0-.24-.24v-.52q0-.24.24-.24z`
-  return `M${x} ${y}h1v1h-1z`
+// Work in modules. Only data cells take the decorative shapes. Keep the timing,
+// alignment and format bits solid, and the 7:5:3 finder geometry independent.
+function modulePath(x: number, y: number, style: QrStyle, row: boolean[], below?: boolean[]) {
+  const start = `M${x} ${y}`
+  switch (style) {
+    case 'Jemně zaoblený':
+    case 'O₂ Signature':
+      return start + 'm.3.02h.4q.28 0 .28.28v.4q0 .28-.28.28h-.4q-.28 0-.28-.28v-.4q0-.28.28-.28z'
+    case 'Kruhové body':
+      return start + 'm.04.5a.46.46 0 1 0 .92 0a.46.46 0 1 0-.92 0z'
+    case 'Tekutý propojený':
+      return start + 'm.04.5a.46.46 0 1 1 .92 0a.46.46 0 1 1-.92 0z' +
+        (row[x+1] ? start + 'm.5.1h1v.8h-1z' : '') + (below?.[x] ? start + 'm.1.5h.8v1h-.8z' : '')
+    case 'Geometrický':
+      return start + 'm.5 0l.5.5-.5.5-.5-.5z'
+    case 'Minimální pixel':
+      return start + 'm.07.07h.86v.86h-.86z'
+    case 'Organický':
+      return start + ((x + y) % 2
+        ? 'm.05.05h.45q.45 0 .45.45v.45h-.45q-.45 0-.45-.45z'
+        : 'm.95.05v.45q0 .45-.45.45h-.45v-.45q0-.45.45-.45z')
+    default:
+      return start + 'h1v1h-1z'
+  }
+}
+
+function finder(style: QrStyle) {
+  switch (style) {
+    case 'Kruhové body':
+      return '<circle cx="3.5" cy="3.5" r="3" stroke="currentColor" fill="none"/><circle cx="3.5" cy="3.5" r="1.5"/>'
+    case 'Geometrický':
+      return '<path fill-rule="evenodd" d="M1 0H6L7 1V6L6 7H1L0 6V1ZM1.5 1H5.5L6 1.5V5.5L5.5 6H1.5L1 5.5V1.5Z"/><path d="M2.7 2H4.3L5 2.7V4.3L4.3 5H2.7L2 4.3V2.7Z"/>'
+    case 'Organický':
+      return '<path d="M.5 3Q.5.5 3 .5H5.5Q6.5.5 6.5 1.5V4Q6.5 6.5 4 6.5H1.5Q.5 6.5 .5 5.5Z" fill="none" stroke="currentColor"/><path d="M5 2V3.5Q5 5 3.5 5H2V3.5Q2 2 3.5 2Z"/>'
+    case 'Minimální pixel':
+      return '<rect x=".45" y=".45" width="6.1" height="6.1" fill="none" stroke="currentColor" stroke-width=".9"/><rect x="2.1" y="2.1" width="2.8" height="2.8"/>'
+    default: {
+      const radius = style === 'Klasický černý' ? 0 : style === 'Tekutý propojený' ? 2.3 : 1.6
+      return `<rect x=".5" y=".5" width="6" height="6" rx="${radius}" fill="none" stroke="currentColor"/><rect x="2" y="2" width="3" height="3" rx="${radius / 2}"/>`
+    }
+  }
+}
+
+// Larger QR versions can have alignment marks at the center. Move the entire
+// logo to the nearest free row instead of punching a hole in the supplied paths.
+function logoArea({ size, types }: QrCodeGenerateResult, percent: number) {
+  const center = Math.floor(size / 2)
+  // Reserve whole cells including at least a half-module of clear space on each side.
+  const width = Math.min(size, 75) * Math.min(percent, maximumLogo) / 100
+  const half = Math.ceil(width / 2)
+  for (let r = half; r >= 1; r--) {
+    const x = center - r, side = 2 * r + 1
+    for (let dy = 0; dy <= center - r; dy++) {
+      for (const y of [x + dy, x - dy]) {
+        if (types.slice(y, y + side).every(row => row.slice(x, x + side).every(t => t === QrCodeDataType.Data))) {
+          return { x, y, side, width: Math.min(width, side - 1) }
+        }
+      }
+    }
+  }
+  throw new Error('Logo se do kódu nevejde.')
 }
 
 export function renderQr(matrix: QrCodeGenerateResult, design: QrDesign) {
   const { size, data, types } = matrix
-  const { width, height, style, logo, foreground, background, transparent } = design
-  const margin = Math.max(design.margin, minimumMargin)
-  const span = size + 2 * margin
+  const { width, height, style, foreground, background, transparent, whiteLogo } = design
+  const span = size + 2 * Math.max(design.margin, minimumMargin)
   const viewWidth = span * width / Math.min(width, height)
   const viewHeight = span * height / Math.min(width, height)
-  const logoLimit = Math.floor(size * Math.min(design.logoSize, maximumLogo) / 100)
-  // Match the odd matrix size so the plate covers whole modules around the center.
-  const logoSpan = logo ? Math.max(3, logoLimit - (logoLimit + 1) % 2) : 0
-  const first = (size - logoSpan) / 2
-  const end = first + logoSpan
+  const logo = style === 'O₂ Signature' ? logoArea(matrix, design.logoSize) : undefined
   let modules = ''
-  let logoClip = ''
   data.forEach((row, y) => row.forEach((dark, x) => {
-    const isData = types[y][x] === QrCodeDataType.Data
-    if (logo && isData && x >= first && x < end && y >= first && y < end) {
-      logoClip += darkModule(x, y, 'Klasický')
-    } else if (dark) {
-      modules += darkModule(x, y, isData ? style : 'Klasický')
-    }
+    if (!dark || types[y][x] === QrCodeDataType.Position) return
+    if (logo && x >= logo.x && x < logo.x + logo.side && y >= logo.y && y < logo.y + logo.side) return
+    modules += modulePath(x, y, types[y][x] === QrCodeDataType.Data ? style : 'Klasický černý', row, data[y+1])
   }))
-  const plate = transparent ? '#FFFFFF' : background
-  const logoMarkup = logo
-    ? `<defs><clipPath id="logo"><path d="${logoClip}"/></clipPath></defs><g clip-path="url(#logo)"><rect x="${first}" y="${first}" width="${logoSpan}" height="${logoSpan}" fill="${plate}"/><image x="${first + 0.5}" y="${first + 0.5}" width="${logoSpan - 1}" height="${logoSpan - 1}" href="${logo}"/></g>`
-    : ''
+  const eye = finder(style)
+  const corners = [[0, 0], [size - 7, 0], [0, size - 7]].map(([x,y]) =>
+    `<g transform="translate(${x} ${y})">${eye}</g>`).join('')
+  let brand = ''
+  if (logo) {
+    const { x, y, side } = logo
+    const svg = whiteLogo ? whiteSvg : o2Svg
+    const inset = (side - logo.width) / 2
+    const scale = logo.width / 200
+    // Keep an opaque, unadorned backing even when the rest of the QR is transparent.
+    brand = `<rect x="${x}" y="${y}" width="${side}" height="${side}" fill="${whiteLogo ? o2Blue : '#FFFFFF'}"/>` +
+      `<g transform="translate(${x + inset} ${y + inset + 1.5 * scale}) scale(${scale})">${svg}</g>`
+  }
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${viewWidth} ${viewHeight}">` +
     (transparent ? '' : `<rect width="100%" height="100%" fill="${background}"/>`) +
-    `<g transform="translate(${(viewWidth - size) / 2} ${(viewHeight - size) / 2})"><path fill="${foreground}" d="${modules}"/>${logoMarkup}</g></svg>`
+    `<g transform="translate(${(viewWidth - size) / 2} ${(viewHeight - size) / 2})" color="${foreground}" fill="${foreground}"><path d="${modules}"/>${corners}${brand}</g></svg>`
 }
 
 export function qrPreview(svg: string) {
   return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg)
 }
 
-async function drawImage(url: string, dimensions: (image: HTMLImageElement) => [number, number]) {
+async function drawImage(url: string) {
   const image = new Image()
   image.src = url
   await image.decode()
   const canvas = document.createElement('canvas')
-  const [width, height] = dimensions(image)
-  canvas.width = width
-  canvas.height = height
+  canvas.width = image.naturalWidth
+  canvas.height = image.naturalHeight
   const context = canvas.getContext('2d')
   if (!context) throw new Error('Prohlížeč nemohl připravit obrázek.')
-  context.drawImage(image, 0, 0, width, height)
+  context.drawImage(image, 0, 0)
   return canvas
-}
-
-export async function readQrLogo(file: File) {
-  if (!/^image\//.test(file.type) || file.size > 10 * 1024 * 1024) {
-    throw new Error('Vyberte obrázek do 10 MB.')
-  }
-  const url = URL.createObjectURL(file)
-  try {
-    const canvas = await drawImage(url, ({ naturalWidth, naturalHeight }) => {
-      const scale = Math.min(1, 512 / Math.max(naturalWidth, naturalHeight))
-      return [Math.max(1, Math.round(naturalWidth * scale)), Math.max(1, Math.round(naturalHeight * scale))]
-    })
-    return canvas.toDataURL('image/png')
-  } finally {
-    URL.revokeObjectURL(url)
-  }
 }
 
 export async function exportQr(svg: string, format: 'png' | 'svg' | 'webp') {
   if (format === 'svg') return new Blob([svg], { type: 'image/svg+xml' })
-  const canvas = await drawImage(qrPreview(svg), (image) => [image.naturalWidth, image.naturalHeight])
+  const canvas = await drawImage(qrPreview(svg))
   const type = `image/${format}`
   const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, type, 1))
   if (blob?.type !== type) throw new Error(`Prohlížeč nepodporuje export ${format.toUpperCase()}.`)
