@@ -30,8 +30,9 @@ const pdfRequests = []
 const server = createServer((request, response) => {
   const address = new URL(request.url, 'http://localhost')
   const page = address.pathname
-  if (page === '/guide.PDF') {
-    const key = address.searchParams.get('sampleKey')
+  // #108: also a PDF served at the page address itself ("?TEST123" on the page, a query-only link).
+  if (page === '/guide.PDF' || (page === '/nofollow' && address.search === '?TEST123')) {
+    const key = address.searchParams.get('sampleKey') ?? 'query-only'
     pdfRequests.push(key)
     response.end(key === '3' ? '<html>Login</html>' : '%PDF-1.7\n' + key + '\n%%EOF')
     return
@@ -3908,6 +3909,33 @@ async function checkExtensionFoundation(app, extensionId) {
   assert.deepEqual(await pdfStates(), Array(3).fill('Zrušeno, nepředáno'))
   assert.equal(await evaluate(native, 'window.pdfArchive'), null, 'nothing handed to the browser after cancelling')
   assert.deepEqual(pdfRequests.splice(0), ['1', '2'])
+  // #108 re-review 2: a query-only PDF link that prints its address. Its token is never a name, neither in the row,
+  // the direct download nor the ZIP item; the request keeps it.
+  await evaluate(target, `{ const a = document.createElement('a')
+    a.type = 'application/pdf'; a.href = '?TEST123'; a.textContent = '?TEST123'; document.body.append(a) }`)
+  await evaluate(native, `${pdf}.querySelector('button[aria-label="Obnovit seznam dokumentů"]').click()`)
+  await until(() => evaluate(native, pdf + '?.querySelectorAll("tbody tr").length === 4'), 'query-only PDF listed')
+  assert(!await evaluate(native, pdf + '.textContent.includes("TEST123")'), 'no token shown')
+  await evaluate(native, `window.pdfArchive = null; window.pdfFileName = null
+    HTMLAnchorElement.prototype.click = function () {
+      window.pdfFileName = this.download
+      window.pdfArchive = fetch(this.href).then(r => r.arrayBuffer()).then(b => Array.from(new Uint8Array(b)))
+    }
+    ${pdf}.querySelector('button[aria-label="Stáhnout: PDF bez názvu"]').click()`)
+  await until(() => evaluate(native, '!!window.pdfArchive'), 'query-only PDF downloaded directly')
+  assert.equal(await evaluate(native, 'window.pdfFileName'), 'nofollow.pdf')
+  assert.equal(new TextDecoder().decode(Uint8Array.from(await settle(native, 'window.pdfArchive'))), '%PDF-1.7\nquery-only\n%%EOF')
+  await evaluate(native, `window.pdfArchive = null; {
+    const field = ${pdf}.querySelector('input[type="search"]')
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(field, 'bez názvu')
+    field.dispatchEvent(new Event('input', { bubbles: true })) }`)
+  await until(() => evaluate(native, `${pdfButton('Stáhnout zobrazené (ZIP)')}?.disabled === false`), 'query-only PDF shown alone')
+  await evaluate(native, `${pdfButton('Stáhnout zobrazené (ZIP)')}.click()`)
+  await until(() => evaluate(native, '!!window.pdfArchive'), 'ZIP with the query-only PDF')
+  const queryArchive = unzipSync(Uint8Array.from(await settle(native, 'window.pdfArchive')))
+  assert.deepEqual(Object.keys(queryArchive), ['nofollow.pdf'])
+  assert.equal(await evaluate(native, 'window.pdfFileName'), 'axo-pdf.zip')
+  assert.deepEqual(pdfRequests.splice(0), ['query-only', 'query-only'])
   await call('Target.closeTarget', { targetId: (await call('Target.getTargetInfo', {}, native)).targetInfo.targetId })
   console.log('Typed protocol: capabilities, strict validation and closed foreign ports; native AXO page connected, read a tab and stored evidence locally.')
 }

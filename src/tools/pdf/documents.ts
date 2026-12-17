@@ -21,8 +21,9 @@ const wholeSize = new RegExp('^' + sizePattern.source + '$')
 const generic = /^(stáhnout|stahnout|stažení|ke|download|pdf|soubor|souboru|dokument|file|zde|here|click|klikněte|více|open|otevřít|zobrazit|view|zdarma|formát|format)$/i
 const clean = (text?: string | null) => (text ?? '').replace(/\s+/g, ' ').trim()
 // #101 review: an address is never a name; its query or fragment may carry an access token.
-// Also relative paths ("/report.pdf") and opaque tokens glued to a word ("report.pdf?TEST123", "a.pdf#TEST").
-const addressLike = /[a-z][\w+.-]*:\/\/|\bwww\.|[?&#][^\s=]*=|\S[?#]\S|(^|\s)\.{0,2}\/\S|^[\w-]+(\.[\w-]+)*\.[a-z]{2,}\/\S/i
+// Also relative paths ("/report.pdf"), opaque tokens glued to a word ("report.pdf?TEST123", "a.pdf#TEST") and a
+// query-only address ("?TEST123"), which the page may print as the link text.
+const addressLike = /[a-z][\w+.-]*:\/\/|\bwww\.|[?&#][^\s=]*=|\S[?#]\S|(^|\s)\?\S|^#\S|(^|\s)\.{0,2}\/\S|^[\w-]+(\.[\w-]+)*\.[a-z]{2,}\/\S/i
 
 /** Splits a stated size such as "(PDF, 245 kB)" off a label; never invents either part. */
 function parseLabel(raw?: string | null) {

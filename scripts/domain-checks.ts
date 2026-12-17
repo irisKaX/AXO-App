@@ -343,6 +343,14 @@ export async function linkChecks(): Promise<Case[]> {
     ['/report.pdf?TEST123', undefined, undefined], ['/r2.pdf', undefined, undefined], ['/r3.pdf', undefined, undefined],
     ['/a.pdf', 'Ceník A', '1 MB'], ['/b.pdf', undefined, undefined], ['/q.pdf', undefined, undefined],
     ['/rd.pdf', 'Ceník R&D', '5 MB']]])
+  // #108 re-review 2: an address made only of a query, as a download or a stated PDF type.
+  const queryOnly = new DOMParser().parseFromString(`<base href="https://docs.test/doklady/">
+    <a download="faktura.pdf" href="?TEST123">?TEST123</a><a type="application/pdf" href="?TEST456">?TEST456</a>
+    <a href="/f.pdf">#TEST789</a><a href="/g.pdf">Příloha #2</a>`, 'text/html')
+  cases.push(['PDF names never come from a query-only address', pdfTargets(queryOnly).map(({ url, title }) =>
+    [url, title, pdfName(url, title)]), [
+    ['https://docs.test/doklady/?TEST123', undefined, 'dokument.pdf'], ['https://docs.test/doklady/?TEST456', undefined, 'dokument.pdf'],
+    ['https://docs.test/f.pdf', undefined, 'f.pdf'], ['https://docs.test/g.pdf', 'Příloha #2', 'Příloha _2.pdf']]])
   cases.push(['PDF file names from relative token addresses', relatedTargets.slice(0, 2).map(({ url, title }) => pdfName(url, title)),
     ['report.pdf', 'r2.pdf']])
   cases.push(['PDF file names never carry the query', ['https://docs.test/t.pdf?token=TEST123', 'https://docs.test/-a5?token=T']
