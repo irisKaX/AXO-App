@@ -30,8 +30,9 @@ const pdfRequests = []
 const server = createServer((request, response) => {
   const address = new URL(request.url, 'http://localhost')
   const page = address.pathname
-  if (page === '/guide.PDF') {
-    const key = address.searchParams.get('sampleKey')
+  // #108: also a PDF served at the page address itself ("?TEST123" on the page, a query-only link).
+  if (page === '/guide.PDF' || (page === '/nofollow' && address.search === '?TEST123')) {
+    const key = address.searchParams.get('sampleKey') ?? 'query-only'
     pdfRequests.push(key)
     response.end(key === '3' ? '<html>Login</html>' : '%PDF-1.7\n' + key + '\n%%EOF')
     return
@@ -50,6 +51,14 @@ const server = createServer((request, response) => {
     response.writeHead(200, { 'Content-Type': 'text/html' })
     response.end(`<!doctype html><title>Long fixture</title><body><main><h1>Long fixture</h1>${rows}
       <p><a href="/long-a">A</a> <a href="/long-b">B</a> <a href="/long-c">C</a></p></main>`)
+    return
+  }
+  if (page === '/long-pdf') {
+    // #101: a long document table; names and sizes stand in their own cells, the link only says "Stáhnout".
+    const rows = Array.from({ length: 60 }, (_, i) => `<tr><td>Dokument ${i + 1}</td><td>${i === 4 ? '' : (i + 1) * 10 + ' kB'}</td>` +
+      `<td><a href="/long-pdf/file-${i + 1}.pdf">Stáhnout</a></td></tr>`).join('')
+    response.writeHead(200, { 'Content-Type': 'text/html' })
+    response.end(`<!doctype html><meta charset="utf-8"><title>Long PDF fixture</title><main><h1>Documents</h1><table>${rows}</table></main>`)
     return
   }
   if (page === '/relevance' || page === '/relevance-plain') {
@@ -2477,6 +2486,7 @@ async function run() {
   assert.equal(await evaluate(app,`document.querySelectorAll('${panel} [data-tariffs] .text-destructive').length`),0)
   console.log('Structured data compared JSON-LD products, offers and properties with the visible tariff cards.')
   await checkInspectorScroll(app, click, navigate)
+  await checkPdfScroll(app, click)
 
   await checkAssetEvidence(app)
   await checkOccurrenceWrites(app)
@@ -2488,6 +2498,56 @@ async function run() {
   await checkDomainIdentity(app)
   await checkSiteAccessLifecycle()
   await checkSiteAccessHeadless(hosted, id)
+}
+
+/**
+ * #101: in PDF dokumenty only the document table scrolls. Source, search, batch actions and the column header stay in
+ * place, the last row is reachable and usable above the dock, and the page itself never scrolls.
+ */
+async function checkPdfScroll(app, click) {
+  await evaluate(app, `document.querySelector('nav.dock a[href="#/tools/pdf"]').click()`)
+  await click('b.classList.contains("url-trigger")')
+  await evaluate(app, `(() => { const input = document.querySelector('#manual-url')
+    input.value = ${JSON.stringify(fixture + '/long-pdf')}; input.form.requestSubmit() })()`)
+  const panel = 'section[aria-label="PDF"] .pdf-panel'
+  await until(() => evaluate(app, `document.querySelectorAll('${panel} tbody tr').length === 60`), 'long PDF list')
+  assert.deepEqual(await evaluate(app, `Array.from(document.querySelectorAll('${panel} tbody tr'), row =>
+    row.querySelector('.pdf-name > span').textContent + ' · ' + row.querySelector('.pdf-col-size').textContent).slice(3, 6)`),
+    ['Dokument 4 · 40 kB', 'Dokument 5 · —', 'Dokument 6 · 60 kB'], 'names and sizes from the table cells')
+  const state = () => evaluate(app, `(() => {
+    const box = (selector) => { const r = document.querySelector(selector).getBoundingClientRect(); return [Math.round(r.top), Math.round(r.bottom)] }
+    const list = document.querySelector('${panel} .pdf-scroll')
+    const area = list.getBoundingClientRect()
+    const rows = list.querySelectorAll('tbody tr')
+    const last = rows[rows.length - 1].getBoundingClientRect()
+    const button = rows[rows.length - 1].querySelector('.pdf-col-actions button').getBoundingClientRect()
+    const hit = document.elementFromPoint(button.left + button.width / 2, button.top + button.height / 2)
+    return { page: document.scrollingElement.scrollTop, list: Math.round(list.scrollTop), max: list.scrollHeight - list.clientHeight,
+      header: box('${panel} .pdf-header'), toolbar: box('${panel} .pdf-toolbar'), head: box('${panel} thead th'),
+      area: [Math.round(area.top), Math.round(area.bottom)], dockTop: Math.round(document.querySelector('nav.dock').getBoundingClientRect().top),
+      lastShown: last.top >= area.top - 1 && last.bottom <= area.bottom + 1,
+      lastUsable: !!hit?.closest('tr') && hit.closest('tr') === rows[rows.length - 1] }
+  })()`)
+  for (const [width, height] of [[1366, 768], [1024, 600]]) {
+    await setViewport(app, { width, height })
+    await evaluate(app, `document.querySelector('${panel} .pdf-scroll').scrollTop = 0`)
+    const start = await state()
+    assert(start.max > 200, `the document table scrolls on its own at ${width} × ${height}`)
+    const { x, y } = await evaluate(app, `(() => { const r = document.querySelector('${panel} .pdf-scroll').getBoundingClientRect()
+      return { x: r.left + r.width / 2, y: r.top + r.height / 2 } })()`)
+    for (let step = 0; step < 40 && !(await state()).lastShown; step++) {
+      await call('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, deltaX: 0, deltaY: 480 }, app)
+      await delay(100)
+    }
+    const end = await state()
+    assert.equal(end.page, 0, `the page itself does not scroll (${width} × ${height})`)
+    assert(end.list > 0 && end.lastShown && end.lastUsable, `the last row is reachable and usable at ${width} × ${height}`)
+    for (const part of ['header', 'toolbar', 'area']) assert.deepEqual(end[part], start[part], `${part} stays in place at ${width} × ${height}`)
+    assert.equal(end.head[0], end.area[0], `the column header stays at the top of the list (${width} × ${height})`)
+    assert(end.area[1] <= end.dockTop, `the list ends above the dock (${width} × ${height})`)
+  }
+  await setViewport(app)
+  console.log('Verified PDF dokumenty with 60 documents at 1366 × 768 and 1024 × 600: only the table scrolls, header, search, actions and column header stay, last row usable above the dock.')
 }
 
 /**
@@ -3765,6 +3825,7 @@ async function checkExtensionFoundation(app, extensionId) {
   await evaluate(target, `for (const suffix of ['1', '1#page=2', '2', '3']) {
     const a = document.createElement('a')
     a.href = '/guide.PDF?sampleKey=' + suffix
+    if (suffix === '2') a.textContent = 'Návod k obsluze (PDF, 12 kB)'
     document.body.append(a)
   }`)
   const native = await newPage(`chrome-extension://${extensionId}/app/index.html#/tools/seo`)
@@ -3785,23 +3846,96 @@ async function checkExtensionFoundation(app, extensionId) {
   assert(!JSON.stringify(nativeEvidence).includes('view=native'), 'the page query is not stored')
   await evaluate(native, `document.querySelector('nav.dock a[href="#/tools/pdf"]').click()`)
   const pdf = 'document.querySelector(\'section[aria-label="PDF"]\')'
-  await until(() => evaluate(native, pdf + '?.querySelectorAll("li").length === 3'), 'deduplicated PDF list')
+  await until(() => evaluate(native, pdf + '?.querySelectorAll("tbody tr").length === 3'), 'deduplicated PDF list')
   assert(!await evaluate(native, pdf + '.textContent.includes("sampleKey")'))
+  // #101: the name and size the page states; otherwise the file name, and no invented size.
+  assert.deepEqual(await evaluate(native, `Array.from(${pdf}.querySelectorAll('tbody tr'), row =>
+    [row.querySelector('.pdf-name > span').textContent, row.querySelector('.pdf-col-size').textContent])`),
+    [['guide', '—'], ['Návod k obsluze', '12 kB'], ['guide', '—']])
   assert(!JSON.stringify(nativeEvidence).includes('sampleKey'))
   assert.equal(pdfRequests.length, 0)
   await evaluate(native, `HTMLAnchorElement.prototype.click = function () {
     window.pdfArchive = fetch(this.href).then(r => r.arrayBuffer()).then(b => Array.from(new Uint8Array(b)))
   }
-  ${pdf}.querySelector("li input").click()`)
+  ${pdf}.querySelector("tbody tr input").click()`)
   await until(() => evaluate(native, pdf + '.textContent.includes("Vybráno 1 z 3")'), 'individual selection')
-  await evaluate(native, pdf + '.querySelector("input").click()')
-  await until(() => evaluate(native, pdf + '.textContent.includes("Stáhnout ZIP")'), 'all PDF selected')
-  await evaluate(native, pdf + '.querySelector("button").click()')
+  // The filter keeps the earlier selection and counts it outside the shown rows.
+  await evaluate(native, `const search = ${pdf}.querySelector('input[type="search"]')
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(search, 'navod')
+    search.dispatchEvent(new Event('input', { bubbles: true }))`)
+  await until(() => evaluate(native, pdf + '.textContent.includes("Vybráno 0 z 1 zobrazených · 1 mimo filtr")'), 'filtered selection')
+  await evaluate(native, pdf + '.querySelector(".pdf-check-all input").click()')
+  await until(() => evaluate(native, pdf + '.textContent.includes("Celkem: 12 kB + 1 bez velikosti")'), 'stated sizes summed')
+  await evaluate(native, pdf + '.querySelector(".pdf-search-clear").click()')
+  await evaluate(native, pdf + '.querySelector(".pdf-check-all input").click()')
+  await until(() => evaluate(native, pdf + '.textContent.includes("Stáhnout vybrané (3)")'), 'all PDF selected')
+  await evaluate(native, `Array.from(${pdf}.querySelectorAll('button')).find(b => b.textContent.startsWith('Stáhnout vybrané')).click()`)
   await until(() => evaluate(native, pdf + '.textContent.includes("Předáno ke stažení: 2 z 3")'), 'partial PDF success')
   assert.deepEqual(pdfRequests.splice(0), ['1', '2', '3'])
+  assert.deepEqual(await evaluate(native, `Array.from(${pdf}.querySelectorAll('tbody .pdf-col-state'), cell => cell.textContent)`),
+    ['Staženo', 'Staženo', 'Neplatný nebo neúplný PDF soubor'])
   const archive = unzipSync(Uint8Array.from(await settle(native, 'window.pdfArchive')))
-  assert.deepEqual(Object.keys(archive), ['guide.pdf', 'guide-2.pdf'])
-  assert.equal(new TextDecoder().decode(archive['guide-2.pdf']), '%PDF-1.7\n2\n%%EOF')
+  assert.deepEqual(Object.keys(archive), ['guide.pdf', 'Návod k obsluze.pdf'])
+  assert.equal(new TextDecoder().decode(archive['Návod k obsluze.pdf']), '%PDF-1.7\n2\n%%EOF')
+  // A row downloads its own document directly, without a selection.
+  await evaluate(native, `${pdf}.querySelector('button[aria-label="Stáhnout: Návod k obsluze"]').click()`)
+  await until(() => evaluate(native, pdf + '.textContent.includes("Předáno ke stažení: 1 z 1")'), 'direct PDF download')
+  assert.deepEqual(pdfRequests.splice(0), ['2'])
+  assert.equal(new TextDecoder().decode(Uint8Array.from(await settle(native, 'window.pdfArchive'))), '%PDF-1.7\n2\n%%EOF')
+  // #101 review: "Stáhnout zobrazené (ZIP)" gives a ZIP even for one shown document.
+  const pdfButton = (text) => `Array.from(${pdf}.querySelectorAll('button')).find(b => b.textContent.startsWith(${JSON.stringify(text)}))`
+  await evaluate(native, `window.pdfArchive = null; {
+    const field = ${pdf}.querySelector('input[type="search"]')
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(field, 'navod')
+    field.dispatchEvent(new Event('input', { bubbles: true })) }`)
+  await until(() => evaluate(native, `${pdfButton('Stáhnout zobrazené (ZIP)')}?.disabled === false`), 'shown documents offered as ZIP')
+  await evaluate(native, `${pdfButton('Stáhnout zobrazené (ZIP)')}.click()`)
+  await until(() => evaluate(native, '!!window.pdfArchive'), 'ZIP of one shown document')
+  assert.deepEqual(Object.keys(unzipSync(Uint8Array.from(await settle(native, 'window.pdfArchive')))), ['Návod k obsluze.pdf'])
+  assert.deepEqual(pdfRequests.splice(0), ['2'])
+  // A cancelled batch hands over nothing; documents already read say so instead of "Staženo".
+  await evaluate(native, `window.pdfArchive = null
+    ${pdf}.querySelector('.pdf-search-clear').click()
+    { const realFetch = window.fetch
+      window.fetch = (input, init) => String(input).includes('sampleKey=3')
+        ? new Promise((_, reject) => init.signal.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError'))))
+        : realFetch(input, init) }`)
+  await until(() => evaluate(native, `${pdfButton('Stáhnout vybrané (3)')}?.disabled === false`), 'three PDF selected again')
+  await evaluate(native, `${pdfButton('Stáhnout vybrané (3)')}.click()`)
+  const pdfStates = () => evaluate(native, `Array.from(${pdf}.querySelectorAll('tbody .pdf-col-state'), cell => cell.textContent)`)
+  await until(async () => JSON.stringify(await pdfStates()) === JSON.stringify(['Načteno', 'Načteno', 'Stahuje se…']), 'read but not yet handed over')
+  await evaluate(native, `${pdfButton('Zrušit stahování')}.click()`)
+  await until(() => evaluate(native, pdf + '.textContent.includes("Stahování zrušeno")'), 'batch cancelled')
+  assert.deepEqual(await pdfStates(), Array(3).fill('Zrušeno, nepředáno'))
+  assert.equal(await evaluate(native, 'window.pdfArchive'), null, 'nothing handed to the browser after cancelling')
+  assert.deepEqual(pdfRequests.splice(0), ['1', '2'])
+  // #108 re-review 2: a query-only PDF link that prints its address. Its token is never a name, neither in the row,
+  // the direct download nor the ZIP item; the request keeps it.
+  await evaluate(target, `{ const a = document.createElement('a')
+    a.type = 'application/pdf'; a.href = '?TEST123'; a.textContent = '?TEST123'; document.body.append(a) }`)
+  await evaluate(native, `${pdf}.querySelector('button[aria-label="Obnovit seznam dokumentů"]').click()`)
+  await until(() => evaluate(native, pdf + '?.querySelectorAll("tbody tr").length === 4'), 'query-only PDF listed')
+  assert(!await evaluate(native, pdf + '.textContent.includes("TEST123")'), 'no token shown')
+  await evaluate(native, `window.pdfArchive = null; window.pdfFileName = null
+    HTMLAnchorElement.prototype.click = function () {
+      window.pdfFileName = this.download
+      window.pdfArchive = fetch(this.href).then(r => r.arrayBuffer()).then(b => Array.from(new Uint8Array(b)))
+    }
+    ${pdf}.querySelector('button[aria-label="Stáhnout: PDF bez názvu"]').click()`)
+  await until(() => evaluate(native, '!!window.pdfArchive'), 'query-only PDF downloaded directly')
+  assert.equal(await evaluate(native, 'window.pdfFileName'), 'nofollow.pdf')
+  assert.equal(new TextDecoder().decode(Uint8Array.from(await settle(native, 'window.pdfArchive'))), '%PDF-1.7\nquery-only\n%%EOF')
+  await evaluate(native, `window.pdfArchive = null; {
+    const field = ${pdf}.querySelector('input[type="search"]')
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(field, 'bez názvu')
+    field.dispatchEvent(new Event('input', { bubbles: true })) }`)
+  await until(() => evaluate(native, `${pdfButton('Stáhnout zobrazené (ZIP)')}?.disabled === false`), 'query-only PDF shown alone')
+  await evaluate(native, `${pdfButton('Stáhnout zobrazené (ZIP)')}.click()`)
+  await until(() => evaluate(native, '!!window.pdfArchive'), 'ZIP with the query-only PDF')
+  const queryArchive = unzipSync(Uint8Array.from(await settle(native, 'window.pdfArchive')))
+  assert.deepEqual(Object.keys(queryArchive), ['nofollow.pdf'])
+  assert.equal(await evaluate(native, 'window.pdfFileName'), 'axo-pdf.zip')
+  assert.deepEqual(pdfRequests.splice(0), ['query-only', 'query-only'])
   await call('Target.closeTarget', { targetId: (await call('Target.getTargetInfo', {}, native)).targetInfo.targetId })
   console.log('Typed protocol: capabilities, strict validation and closed foreign ports; native AXO page connected, read a tab and stored evidence locally.')
 }

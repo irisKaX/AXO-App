@@ -354,6 +354,294 @@
     max-block-size: 100%;
   }
 
+  /*
+   * PDF dokumenty (#101): page source, search and batch actions stay at the top of the panel;
+   * only the table scrolls, with its column header pinned.
+   */
+  .pdf-panel {
+    display: flex;
+    flex-direction: column;
+    padding: 0;
+    overflow: hidden;
+  }
+
+  .pdf-panel > * {
+    flex: none;
+  }
+
+  .pdf-header, .pdf-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 12px;
+    padding: 12px var(--panel-pad);
+    border-block-end: 1px solid var(--border);
+  }
+
+  .pdf-toolbar {
+    padding-block: 8px;
+    background: var(--muted);
+    font-size: 13px;
+  }
+
+  .pdf-heading, .pdf-selection, .pdf-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 12px;
+    min-width: 0;
+  }
+
+  .pdf-actions {
+    gap: 8px;
+  }
+
+  .pdf-count {
+    padding: 1px 8px;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    background: var(--muted);
+    font-size: 12px;
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .pdf-source {
+    overflow: hidden;
+    max-inline-size: 40ch;
+    color: var(--muted-foreground);
+    font-size: 13px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .pdf-icon-button {
+    inline-size: 28px;
+    min-height: 28px;
+    padding: 0;
+    color: var(--foreground);
+  }
+
+  .pdf-search {
+    position: relative;
+    display: flex;
+    align-items: center;
+    inline-size: min(100%, 16rem);
+    color: var(--muted-foreground);
+  }
+
+  .pdf-search > svg {
+    position: absolute;
+    inset-inline-start: 10px;
+    pointer-events: none;
+  }
+
+  .pdf-search input {
+    inline-size: 100%;
+    padding-inline: 30px;
+  }
+
+  .pdf-search input::-webkit-search-cancel-button {
+    display: none;
+  }
+
+  .pdf-search-clear {
+    position: absolute;
+    inset-inline-end: 6px;
+    display: inline-flex;
+    padding: 4px;
+    border-radius: 4px;
+    color: var(--foreground);
+  }
+
+  .pdf-check-all {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    cursor: pointer;
+  }
+
+  .pdf-chip {
+    padding: 1px 8px;
+    border: 1px solid var(--foreground);
+    border-radius: 4px;
+  }
+
+  .pdf-note, .pdf-link-button {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    color: var(--muted-foreground);
+  }
+
+  .pdf-link-button:hover {
+    color: var(--foreground);
+  }
+
+  .pdf-mono {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  .pdf-progress {
+    display: grid;
+    flex: 1 1 20rem;
+    gap: 6px;
+  }
+
+  .pdf-progress-label {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+  }
+
+  .pdf-progress-track {
+    block-size: 6px;
+    overflow: hidden;
+    border-radius: 999px;
+    background: var(--accent);
+  }
+
+  .pdf-progress-track > div {
+    block-size: 100%;
+    background: var(--primary);
+    transition: inline-size 120ms ease-out;
+  }
+
+  .pdf-cancel {
+    color: var(--destructive);
+  }
+
+  .pdf-status {
+    padding: 6px var(--panel-pad);
+    border-block-end: 1px solid var(--border);
+    font-size: 13px;
+  }
+
+  .pdf-panel > .pdf-scroll {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: auto;
+    overscroll-behavior: contain;
+    /* Keyboard focus lands below the pinned column header. */
+    scroll-padding-block-start: 40px;
+  }
+
+  .pdf-table {
+    inline-size: 100%;
+    border-collapse: collapse;
+    font-size: 14px;
+  }
+
+  .pdf-table thead th {
+    position: sticky;
+    inset-block-start: 0;
+    z-index: 1;
+    padding: 6px 8px;
+    border-block-end: 1px solid var(--border);
+    background: var(--muted);
+    font-size: 13px;
+    font-weight: 500;
+    text-align: start;
+  }
+
+  .pdf-table td {
+    padding: 8px;
+    border-block-end: 1px solid var(--border);
+    vertical-align: middle;
+  }
+
+  .pdf-table tr[data-selected] td {
+    background: color-mix(in oklab, var(--muted) 60%, var(--card));
+  }
+
+  .pdf-table :is(th, td):first-child {
+    padding-inline-start: var(--panel-pad);
+  }
+
+  .pdf-table :is(th, td):last-child {
+    padding-inline-end: var(--panel-pad);
+  }
+
+  .pdf-table .pdf-col-check {
+    inline-size: 40px;
+  }
+
+  .pdf-table .pdf-col-state {
+    inline-size: 1%;
+    white-space: nowrap;
+  }
+
+  .pdf-table .pdf-col-size {
+    inline-size: 1%;
+    color: var(--muted-foreground);
+    text-align: end;
+  }
+
+  .pdf-table .pdf-col-actions {
+    inline-size: 1%;
+    text-align: end;
+  }
+
+  .pdf-col-actions > div {
+    display: inline-flex;
+    gap: 6px;
+  }
+
+  .pdf-name {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    overflow-wrap: anywhere;
+    cursor: pointer;
+  }
+
+  .pdf-icon {
+    flex: none;
+    inline-size: 16px;
+    block-size: 16px;
+    color: var(--muted-foreground);
+  }
+
+  .pdf-untitled, .pdf-muted {
+    color: var(--muted-foreground);
+  }
+
+  .pdf-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 1px 8px;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    background: var(--muted);
+    font-size: 12px;
+    white-space: nowrap;
+  }
+
+  .pdf-badge[data-tone="success"] {
+    border-color: color-mix(in oklab, var(--success) 35%, var(--card));
+    color: var(--success);
+  }
+
+  .pdf-badge[data-tone="error"] {
+    border-color: color-mix(in oklab, var(--destructive) 35%, var(--card));
+    color: var(--destructive);
+  }
+
+  .pdf-badge[data-tone="active"] {
+    border-color: var(--foreground);
+    background: var(--card);
+  }
+
+  .pdf-empty {
+    padding: 16px var(--panel-pad);
+    color: var(--muted-foreground);
+  }
+
   @media (max-width: 900px) {
     .layout-split, .layout-sidebar, .layout-nav {
       grid-template-columns: minmax(0, 1fr);
@@ -398,7 +686,7 @@
       block-size: auto;
     }
 
-    .inspector-content, .inspector-scroll {
+    .inspector-content, .inspector-scroll, .pdf-panel, .pdf-panel > .pdf-scroll {
       overflow: visible;
     }
   }
