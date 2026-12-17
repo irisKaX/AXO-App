@@ -5320,58 +5320,77 @@ async function checkSidePanel() {
   console.log('Verified packaged Chrome Side Panel, shortcut, permission grant/removal, refresh, tab switch and navigation.')
 }
 
-let cutoff
-const deadline = new Promise((_, reject) => {
-  cutoff = setTimeout(() => reject(new Error(`Native Chrome check exceeded its 120s deadline (last checkpoint: ${lastCheckpoint})`)), 120000)
-})
+// Keep a hard cap even when a Chrome protocol request never returns to its 20s polling loop.
+async function checkPhase(name, seconds, checks) {
+  lastCheckpoint = 'starting ' + name
+  let cutoff
+  const deadline = new Promise((_, reject) => {
+    cutoff = setTimeout(() => reject(new Error(
+      `Native Chrome check exceeded its ${seconds}s deadline in ${name} (last checkpoint: ${lastCheckpoint})`
+    )), seconds * 1000)
+  })
+  try {
+    await Promise.race([checks(), waitingForBrowser, deadline])
+  } finally {
+    clearTimeout(cutoff)
+  }
+}
+
+function focusedChecks() {
+  if (process.env.AXO_RC_STAGE) return () => checkReleaseProfile({ root: process.env.AXO_RC_ROOT, stage: process.env.AXO_RC_STAGE,
+    nativeUrl, bridgeId, version: manifest.version, trustedClick, newTab, newPage, call, evaluate, settle, until, allowSite, readDatabase })
+  if (process.env.AXO_COLOR_SAFE_ONLY) return checkMacColorHistory
+  if (process.env.AXO_PREFLIGHT_ONLY) return async () => {
+    await checkRealTariffs()
+    return checkPreflightRules(await newPage('about:blank'))
+  }
+  if (process.env.AXO_PANEL_ONLY) return checkSidePanel
+  if (process.env.AXO_CORE_ONLY) return async () => {
+    await checkTransfer()
+    await checkConverter(nativeUrl)
+    await checkEditor(nativeUrl)
+    return checkQr({ appUrl: nativeUrl, profile, newPage, evaluate, call, until, trustedClick, openTool })
+  }
+  if (process.env.AXO_LEGACY_BRIDGE) return checkLegacyVisibility
+  if (process.env.AXO_PUBLIC_IMAGES) return checkPublicImages
+  if (process.env.AXO_PUBLIC_IDS) return checkPublicIdentifiers
+  if (process.env.AXO_SCREENSHOT_ONLY) return async () => {
+    await checkScreenshots()
+    await checkMacColorHistory()
+    await checkScreenshotRaces()
+    await checkColorPicker()
+    await checkSiteAccess()
+    return checkColorPickerOnTab()
+  }
+  if (process.env.AXO_EDITOR_ONLY) return checkEditor
+  if (process.env.AXO_DATA_ONLY) return checkDataOnly
+  if (process.env.AXO_QR_ONLY) return () => checkQr({ appUrl, profile, newPage, evaluate, call, until, trustedClick, openTool })
+  if (process.env.AXO_CONVERTER_ONLY) return checkConverter
+}
+
 try {
-  const checks = async () => {
-    if (process.env.AXO_RC_STAGE) return checkReleaseProfile({ root: process.env.AXO_RC_ROOT, stage: process.env.AXO_RC_STAGE,
-      nativeUrl, bridgeId, version: manifest.version, trustedClick, newTab, newPage, call, evaluate, settle, until, allowSite, readDatabase })
-    if (process.env.AXO_COLOR_SAFE_ONLY) return checkMacColorHistory()
-    if (process.env.AXO_PREFLIGHT_ONLY) {
-      await checkRealTariffs()
-      return checkPreflightRules(await newPage('about:blank'))
-    }
-    if (process.env.AXO_PANEL_ONLY) return checkSidePanel()
-    if (process.env.AXO_CORE_ONLY) {
-      await checkTransfer()
-      await checkConverter(nativeUrl)
-      await checkEditor(nativeUrl)
-      return checkQr({ appUrl: nativeUrl, profile, newPage, evaluate, call, until, trustedClick, openTool })
-    }
-    if (process.env.AXO_LEGACY_BRIDGE) return checkLegacyVisibility()
-    if (process.env.AXO_PUBLIC_IMAGES) return checkPublicImages()
-    if (process.env.AXO_PUBLIC_IDS) return checkPublicIdentifiers()
-    if (process.env.AXO_SCREENSHOT_ONLY) {
-      await checkScreenshots()
-      await checkMacColorHistory()
-      await checkScreenshotRaces()
-      await checkColorPicker()
-      await checkSiteAccess()
-      return checkColorPickerOnTab()
-    }
-    if (process.env.AXO_EDITOR_ONLY) return checkEditor()
-    if (process.env.AXO_DATA_ONLY) return checkDataOnly()
-    if (process.env.AXO_QR_ONLY) return checkQr({ appUrl, profile, newPage, evaluate, call, until, trustedClick, openTool })
-    await checkConverter()
-    if (!process.env.AXO_CONVERTER_ONLY) {
+  const focused = focusedChecks()
+  if (focused) {
+    await checkPhase('focused suite', 120, focused)
+  } else {
+    // QR decoding varies with runner speed. Budget the tools separately so the full
+    // Data Bridge flow always gets its own deadline, in the same Chrome session.
+    await checkPhase('tools', 60, async () => {
+      await checkConverter()
       await checkHeaderClock()
       await checkRoutes()
       await checkLayout()
       await checkQr({ appUrl, profile, newPage, evaluate, call, until, trustedClick, openTool })
       await checkEditor()
-      await run()
-    }
+    })
+    await checkPhase('Data Bridge', 120, run)
   }
-  await Promise.race([checks(), waitingForBrowser, deadline])
 } catch (error) {
   if (process.env.GITHUB_ACTIONS) {
     console.error(`::error::${String(error).replace(/[\r\n]+/g, ' ')}`)
   }
   throw error
 } finally {
-  clearTimeout(cutoff)
   if (process.env.AXO_RC_STAGE && browser.exitCode === null && !browser.signalCode) void call('Browser.close').catch(() => {})
   else browser.kill('SIGTERM')
   await closed
