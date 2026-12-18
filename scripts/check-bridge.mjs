@@ -5045,10 +5045,23 @@ async function checkUniversalXray(app, panelView) {
   // The answer has layout even while clipped. Never operate nested actions or generic ARIA controls.
   await evaluate(target, `(() => {
     document.body.insertAdjacentHTML('beforeend', '<div class="d3-faq">' +
-      '<div class="d3-faq__question">Jak si aktivovat HBO Max na webu Moje O₂?<button id="buy">Koupit</button></div>' +
+      '<div class="d3-faq__question"><span id="question">Jak si aktivovat HBO Max na webu Moje O₂?</span><button id="buy">Koupit</button></div>' +
       '<div class="d3-faq__answer" style="overflow:hidden;height:0"><a href="https://example.org/' +
-      'abc'.repeat(240) + '?token=SECRET#part">Aktivace</a></div></div>' +
+      'abc'.repeat(240) + '?token=SECRET#part">Aktivace</a></div>' +
+      '<div class="d3-faq__question" id="empty">Bez odkazu</div><div class="d3-faq__answer" hidden>Text</div>' +
+      '<div class="d3-faq__question" id="multi">Více odkazů</div><div class="d3-faq__answer" hidden>' +
+      '<a href="/first">První</a> | <a id="second" href="https://example.org/next">Druhý</a></div>' +
+      '<div class="d3-faq__question" id="late">Pozdější obsah</div><div class="d3-faq__answer" hidden></div></div>' +
       '<button id="other" aria-expanded="false" aria-controls="panel">Akce</button><div id="panel"></div>')
+    for (const q of document.querySelectorAll('#empty,#multi,#late')) {
+      const panel = q.nextElementSibling
+      q.onclick = () => {
+        panel.hidden = !panel.hidden
+        if (q.id === 'late' && !panel.firstChild) setTimeout(() => {
+          panel.innerHTML = '<a href="https://example.org/later">Doplněno</a>'
+        }, 120)
+      }
+    }
     window.actions = 0
     for (const button of document.querySelectorAll('#buy,#other')) button.onclick = () => window.actions++
     const answer = document.querySelector('.d3-faq__answer')
@@ -5056,21 +5069,42 @@ async function checkUniversalXray(app, panelView) {
   })()`)
   await launch('Links')
   const external = () => inside("[...root.querySelectorAll('.box:not([hidden]) span')].some(s=>s.textContent==='Externí')")
-  await until(() => inside("!!root.querySelector('.box:not([hidden]) span')"), 'links drawn')
+  const counts = () => inside("[...root.querySelectorAll('.faq-count:not([hidden])')].map(b=>b.textContent).join('|')")
+  await until(async () => await counts() === '1 odkaz|2 odkazy', 'only answers with confirmed links are counted')
+  assert(await inside(`(() => {
+    const b = root.querySelector('.faq-count').getBoundingClientRect()
+    return b.width > 0 && ['question','buy'].every(id => {
+      const r = document.getElementById(id).getBoundingClientRect()
+      return b.right <= r.left || b.left >= r.right || b.bottom <= r.top || b.top >= r.bottom
+    })
+  })()`), 'count leaves question text and controls clear')
   await input('#buy')
   await input('#other')
   assert.equal(await evaluate(target,'window.actions'),0)
   assert(!await external(), 'clipped link has no badge')
-  await input('.d3-faq__question')
-  await until(external,'expanded link visible')
+  await input('#question')
+  await until(async () => await external() && await counts() === '2 odkazy','expanded link replaces its count')
   await input('.d3-faq__answer a')
   await until(async () => (await tip()).includes('Odepnout'), 'expanded answer link pinned')
   assert.equal(await inside("root.querySelector('.fact span').textContent"), 'https://example.org/' + 'abc'.repeat(240) + '?…#part')
   assert(await inside("!!root.querySelector('.expand:not([hidden])')"))
   assert.equal(await evaluate(target,'location.href'), url)
   await input('footer .unpin',true)
-  await input('.d3-faq__question')
-  await until(async () => !await external(), 'collapsed answer has no label')
+  await input('#question')
+  await until(async () => !await external() && await counts() === '1 odkaz|2 odkazy', 'collapse restores count without an external badge')
+  await input('#multi')
+  await until(async () => await external() && await counts() === '1 odkaz', 'other answers keep independent counts')
+  await input('#second')
+  await until(async () => (await tip()).includes('Odepnout') && (await tip()).includes('https://example.org/next'), 'pin second link')
+  assert.equal(await evaluate(target,'location.href'), url)
+  await input('footer .unpin',true)
+  await input('#multi')
+  await until(async () => !await external() && await counts() === '1 odkaz|2 odkazy', 'multi-link count restored')
+  await input('#late')
+  await until(async () => await external() && await counts() === '1 odkaz|2 odkazy', 'late insertion marked only when present')
+  await input('#late')
+  await until(async () => !await external() && await counts() === '1 odkaz|2 odkazy|1 odkaz', 'late link counted after collapse')
+  console.log('Verified FAQ counts, safe layout, independent answers, late content and pinning without navigation.')
   await settle(app,`chrome.tabs.remove(${tab.id})`)
   console.log('Verified standalone X-Ray, universal pin, masked copy, changed target and exact live Inspector occurrence.')
 }

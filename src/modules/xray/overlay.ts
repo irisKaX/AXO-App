@@ -39,6 +39,8 @@ nav{display:flex;align-items:center;gap:2px}
 small{font-variant-numeric:tabular-nums;white-space:nowrap;color:#555;font-size:12px}
 .close{border-radius:50%;color:#52525b}
 .box{position:absolute;border:2px solid var(--layer);pointer-events:none;border-radius:4px}
+.faq-count{position:absolute;pointer-events:none;white-space:nowrap;font-size:11.5px;line-height:18px;font-weight:600;
+  color:var(--layer);background:#f0fdfa;border:1px solid #99d9d2;padding:0 7px;border-radius:999px}
 .box.active{outline:2px solid white;outline-offset:1px;box-shadow:0 0 0 4px #18181b99}
 .box span{display:block;width:max-content;max-width:min(220px,70vw);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;background:var(--layer);color:white;padding:2px 6px;font-size:12px}
 .tip{z-index:2;width:max-content;min-width:min(var(--width),calc(100% - 16px));max-width:min(560px,calc(100% - 16px));pointer-events:none;overflow:auto;overscroll-behavior:contain;padding:12px 14px}

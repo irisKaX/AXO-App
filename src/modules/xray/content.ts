@@ -1,4 +1,4 @@
-import { exposed, toggleDisclosure } from './disclosures'
+import { exposed, linkCounts, toggleDisclosure } from './disclosures'
 import { pdfTargets } from '../../tools/pdf/documents'
 import { overlay } from './overlay'
 import { collectMetadata } from '../../../extension/collect'
@@ -116,6 +116,7 @@ async function inspect(port: chrome.runtime.Port, url: string, initial?: Mode) {
     const { outlines, mode } = view
     const boxes = new Map<Entry, HTMLElement>()
     const targets = new Map<Element, Entry>()
+    let showCounts: (() => void) | undefined
     const single = ui.createElement('div')
     single.className = 'box active'
     function render() {
@@ -130,6 +131,7 @@ async function inspect(port: chrome.runtime.Port, url: string, initial?: Mode) {
         const hidden = !rect || rect.bottom < 0 || rect.top > innerHeight || rect.right < 0 || rect.left > innerWidth
         return { entry, rect, hidden }
       })
+      showCounts?.()
       single.hidden = !selected
       for (const { entry, rect, hidden } of measured) {
         const box = universal ? single : boxes.get(entry)!
@@ -166,6 +168,7 @@ async function inspect(port: chrome.runtime.Port, url: string, initial?: Mode) {
         outlines.append(box)
         boxes.set(entry, box)
       }
+      showCounts = layer === 'Links' ? linkCounts(targets.keys(), outlines, resize) : undefined
       publish()
       schedule()
     }
