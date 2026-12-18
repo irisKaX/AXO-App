@@ -126,7 +126,7 @@ async function inspect(port: chrome.runtime.Port, url: string, initial?: Mode) {
       const universal = layer === 'Universal'
       const entries = universal ? (selected ? [selected] : []) : layers[layer]
       const measured = entries.map(entry => {
-        const rect = exposed(entry.element)
+        const rect = exposed(entry.element, false, entry.layer === 'Links')
         const hidden = !rect || rect.bottom < 0 || rect.top > innerHeight || rect.right < 0 || rect.left > innerWidth
         return { entry, rect, hidden }
       })

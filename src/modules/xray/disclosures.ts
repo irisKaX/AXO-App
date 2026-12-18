@@ -1,9 +1,10 @@
 // A closed animated accordion can still give its links full layout rectangles.
 // Measure the painted intersection, keeping off-screen targets reachable by the arrows.
-export function exposed(element: Element, scrolling = false): DOMRect | undefined {
+export function exposed(element: Element, scrolling = false, clipBadge = false): DOMRect | undefined {
   if (!element.isConnected || element.closest('[hidden],[inert],[aria-hidden="true"]') ||
       !element.checkVisibility({checkVisibilityCSS:true, checkOpacity:true})) return
-  let { top, bottom, left, right } = element.getBoundingClientRect()
+  const rect = element.getBoundingClientRect()
+  let { top, bottom, left, right } = rect
   if (!scrolling && (bottom <= 0 || top >= innerHeight || right <= 0 || left >= innerWidth)) return
   for (let parent = element.parentElement; parent && parent !== document.documentElement; parent = parent.parentElement) {
     const style = getComputedStyle(parent)
@@ -21,7 +22,9 @@ export function exposed(element: Element, scrolling = false): DOMRect | undefine
     }
     if (bottom <= top || right <= left) return
   }
-  if (bottom > top && right > left) return new DOMRect(left, top, right - left, bottom - top)
+  // Keep the outline attached to the element during inner scrolling. Only link
+  // badges need to move to the visible portion of a partially revealed answer.
+  if (bottom > top && right > left) return clipBadge ? new DOMRect(left, top, right - left, bottom - top) : rect
 }
 
 // Only a deliberate click on a disclosure may operate the page. Never forward a
