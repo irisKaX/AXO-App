@@ -31,7 +31,9 @@ const filters = { all: 'Vše', image: 'Obrázky', component: 'Komponenty a sekce
  * sections as one table with thumbnail or icon, name or ALT, CMS ID with copy, type, place and occurrences; the uses of a
  * row open beneath it. The totals are the X-Ray side panel's: image assets plus real component CMS IDs (#30).
  */
-export function InspectorAssets({ assets, occurrences, components, ids, previews = [] }: {
+export function InspectorAssets({ assets, occurrences, components, ids, previews = [], linking = false }: {
+  /** #94 I12: the capture linked images to components (absent in older captures). */
+  linking?: boolean
   /** Addresses of the live capture's images; a stored asset address carries no rendition query. */
   previews?: string[]
   assets?: PageEvidence['assets']; occurrences?: OccurrenceRecord[]; components?: Component[]; ids: ReturnType<typeof cmsAssets>
@@ -43,7 +45,9 @@ export function InspectorAssets({ assets, occurrences, components, ids, previews
   const own = components?.find(c => c.type === 'page' && c.kind === 'real')
   // #94 I12: the component of an occurrence is the one the Collector recorded (0.6.25+); older records have none.
   const typeOf = (id: string) => { const c = components?.find(x => x.kind === 'real' && x.id === id); return c?.type === 'module' ? 'sekce' : c?.type }
-  const linked = !!occurrences?.some(o => o.component)
+  // A capture that linked images claims no component only where it read the whole chain; an older one claims nothing.
+  const linked = linking || !!occurrences?.some(o => o.component || o.componentUnverified)
+  const unverified = occurrences?.filter(o => o.componentUnverified).length ?? 0
   const images: Row[] = assets && occurrences ? assets.map(a => {
     const uses = occurrences.filter(o => o.assetId === a.id).sort((x, y) => x.position - y.position)
     const alt = uses.find(o => o.alt?.trim())?.alt
@@ -52,7 +56,7 @@ export function InspectorAssets({ assets, occurrences, components, ids, previews
       idNote: a.identity === 'real' ? 'ID ze zdroje · ' + source(a.identitySource) : 'Odvozeno z adresy, není CMS ID', type: 'Obrázek',
       place: uses.some(o => !o.global) ? 'Obsah stránky' : 'Globální prvek', count: uses.length, thumbnail: previews.find(p => bare(p) === bare(a.url)) ?? a.url, first: uses[0]?.position ?? Infinity,
       uses: uses.map(o => ({ ordinal: o.ordinal, component: o.component, label: o.kind === 'background' ? 'Pozadí CSS' : 'ALT · ' + (o.alt === null ? 'chybí' : o.alt || 'prázdný'),
-        note: [o.component ? 'v komponentě ' + o.component + (typeOf(o.component) ? ' (' + typeOf(o.component) + ')' : '') : linked ? 'mimo komponentu s CMS ID' : '', o.visible === false ? 'skrytý' : o.visible ? 'viditelný' : '', o.width && o.height ? o.width + ' × ' + o.height + ' px' : '', o.variant ? 'varianta ' + o.variant : ''].filter(Boolean).join(' · ') })) }
+        note: [o.component ? 'v komponentě ' + o.component + (typeOf(o.component) ? ' (' + typeOf(o.component) + ')' : '') : o.componentUnverified ? 'komponenta neověřena (sběr zkrácen)' : linked ? 'mimo komponentu s CMS ID' : '', o.visible === false ? 'skrytý' : o.visible ? 'viditelný' : '', o.width && o.height ? o.width + ' × ' + o.height + ' px' : '', o.variant ? 'varianta ' + o.variant : ''].filter(Boolean).join(' · ') })) }
   }).sort((a, b) => a.first - b.first) : []
   const parts: Row[] = Array.from(ids, ([id, c]) => {
     const matching = components?.filter(x => x.kind === 'real' && x.id === id) ?? []
@@ -109,11 +113,13 @@ export function InspectorAssets({ assets, occurrences, components, ids, previews
                   <ImageIcon className="size-3.5 flex-none text-muted-foreground" aria-hidden /><span className="min-w-0 truncate" title={image.name}>{image.name}</span>
                   <span className="ms-auto tabular-nums text-muted-foreground">{image.count}×</span></li>)}</ul>
                   : <p className="py-1.5 text-muted-foreground">Žádný obrázek není v této komponentě přímo ani v jejích částech bez vlastního CMS ID.</p>}
+                {unverified > 0 && <p className="py-1.5 text-muted-foreground">{unverified} {unverified === 1 ? 'výskyt obrázku nelze' : unverified < 5 ? 'výskyty obrázků nelze' : 'výskytů obrázků nelze'} přiřadit, sběr komponent byl zkrácen.</p>}
               </div>}
             </td></tr>}
           </Fragment> })}</tbody>
       </table>}
     <p className="text-xs text-muted-foreground">Asset je jeden soubor nebo jedno CMS ID; výskyty jsou jeho použití na stránce. Obrázky jsou v pořadí prvního výskytu, komponenty a sekce v pořadí v DOM.
-      {linked ? 'U obrázku je komponenta s CMS ID, která ho na stránce obsahuje (nejbližší nadřazená); ' : 'Tento sběr vazbu obrázku na komponentu neobsahuje, doplní ji nová analýza. '}Odvozenou identitu (z adresy nebo pozice v modulu) AXO nevydává za CMS ID.</p>
+      {linked ? 'U obrázku je komponenta s CMS ID, která ho na stránce obsahuje (nejbližší nadřazená)' + (unverified ? '; u zkráceného sběru je vazba neověřená' : '') + '. '
+        : components?.length ? 'Tento starší sběr vazbu obrázku na komponentu neobsahuje, doplní ji nová analýza. ' : ''}Odvozenou identitu (z adresy nebo pozice v modulu) AXO nevydává za CMS ID.</p>
   </div>
 }

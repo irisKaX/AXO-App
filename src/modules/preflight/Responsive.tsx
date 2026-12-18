@@ -122,15 +122,18 @@ function Screen({ frame, label }: { frame: Render; label: string }) {
   const pageSize = content + ' × ' + frame.pageHeight + ' CSS px'
   const fit = { width: (100 * content / frame.layout.width) + '%' }
   return <>
+    {/* #94 Iris: the same preview height for every width; the page keeps its proportions and scrolls inside. */}
     <div role="region" tabIndex={0} aria-label={'Posouvat stránku · ' + title}
-      className="mx-auto max-h-[28rem] w-full overflow-auto overscroll-contain rounded-lg border-4 border-primary bg-card focus-visible:outline-2"
-      style={{ aspectRatio: frame.layout.width + ' / ' + frame.viewportHeight }}>
+      className="render-preview w-full overflow-auto overscroll-contain rounded-lg border-4 border-primary bg-card focus-visible:outline-2">
       <img className="block h-auto max-w-none" style={fit} alt={'Celá stránka · ' + title} src={png} />
     </div>
-    <details className="text-xs"><summary className="cursor-pointer">Technické rozměry</summary>
-      <p>Zobrazení · {dimensions}<br />Stránka · {pageSize}<br />{frame.zoom && frame.zoom !== 1 && <>Přiblížení karty · {Math.round(frame.zoom * 100)} %<br /></>}{new Date(frame.capturedAt).toLocaleTimeString('cs')}</p></details>
-    <button disabled={!png} className="ui-button w-full" aria-label={'Zvětšit ' + title}
-      onClick={() => { setZoom(false); dialog.current?.showModal() }}>Zvětšit</button>
+    <p className="text-xs font-medium" data-render-measure={frame.requested}>{content > frame.layout.width ? 'Vodorovný přesah' : 'Bez vodorovného přesahu'}</p>
+    <div className="mt-auto space-y-2">
+      <details className="text-xs"><summary className="cursor-pointer">Technické rozměry</summary>
+        <p>Zobrazení · {dimensions}<br />Stránka · {pageSize}<br />{frame.zoom && frame.zoom !== 1 && <>Přiblížení karty · {Math.round(frame.zoom * 100)} %<br /></>}{new Date(frame.capturedAt).toLocaleTimeString('cs')}</p></details>
+      <button disabled={!png} className="ui-button w-full" aria-label={'Zvětšit ' + title}
+        onClick={() => { setZoom(false); dialog.current?.showModal() }}>Zvětšit</button>
+    </div>
     <dialog ref={dialog} className="m-auto w-[94vw] max-w-none rounded-lg bg-card p-3 backdrop:bg-black/50" aria-label={title}>
       <div className="mb-3 flex flex-wrap items-center gap-3">
         <strong className="mr-auto">{title}</strong>
@@ -148,9 +151,9 @@ function Screen({ frame, label }: { frame: Render; label: string }) {
 function FrameMissing({ state, requested }: { state: State; requested: number }) {
   const reason = state.failures?.find(f => f.requested === requested)?.message ??
     (!state.busy && state.failed === requested ? state.message : undefined)
-  if (state.busy && !reason) return <p>Čeká na snímek…</p>
-  if (reason === undefined) return <p>Zatím nenasnímáno</p>
-  return <div className="space-y-1"><p>Snímek této šířky se nepodařilo pořídit.</p>
+  if (state.busy && !reason) return <p className="render-preview render-empty">Čeká na snímek…</p>
+  if (reason === undefined) return <p className="render-preview render-empty">Zatím nenasnímáno</p>
+  return <div className="render-preview render-empty space-y-1"><p>Snímek této šířky se nepodařilo pořídit.</p>
     <p className="text-xs" data-render-failure={requested}>{reason}</p></div>
 }
 
@@ -165,30 +168,36 @@ export function Responsive({ diagnostics, state }: { diagnostics?: Diagnostics; 
           : 'Šířka rozložení není v tomto snímku doložena.'}</p></details>
       <Verdict subject="snapshot" />
     </div>
-    {state.start && <div className="space-y-2">
-      <p>AXO dočasně přesune vybranou kartu do samostatného okna, postupně změní jeho šířku a vrátí kartu zpět.
-        Zavřením okna náhledu zavřete i původní kartu. Během snímání nepřepínejte okna. Pokud Chrome požádá o potvrzení, použijte na dané kartě ikonu AXO.</p>
+    {/* #94 Iris: a short default state with one safety note; how the capture works is in the detail below. */}
+    {state.start && <div className="flex flex-wrap items-center gap-3">
       {state.busy ? <button className="ui-button" onClick={state.cancel}>Zastavit snímání</button>
         : <button className="ui-button" onClick={() => state.start?.()}>Nasnímat celé stránky ve třech šířkách</button>}
+      <p className="min-w-0 flex-1 text-xs" data-render-note="">Během snímání AXO přesune kartu do samostatného okna a pak ji vrátí. Nepřepínejte okna a okno náhledu nezavírejte.</p>
     </div>}
-    <p>Každý náhled můžete samostatně posouvat kolečkem, tahem nebo šipkami. Zvětšení otevře detail.</p>
     <p role="status">{state.message}{state.at && ' · ' + new Date(state.at).toLocaleString('cs')}</p>
-    <div className="grid gap-3 sm:grid-cols-3">
+    <div className="grid items-stretch gap-3 sm:grid-cols-3">
       {devices.map(({ label, Icon, requested }) => {
         const frame = state.frames.find(f => f.requested === requested)
-        return <div key={label} className="space-y-3 rounded-lg bg-muted p-3">
-          <h3 className="flex flex-wrap items-center gap-2 font-semibold"><Icon aria-hidden size={20} strokeWidth={1.5} />{label} · {requested} px<Mark subject={'render:' + requested} /></h3>
+        // #94 Iris: before a capture the width only says it is not captured yet; its state is not repeated.
+        const waiting = !frame && !state.failures?.some(f => f.requested === requested) && (state.busy || state.failed === undefined)
+        return <div key={label} className="flex flex-col gap-3 rounded-lg bg-muted p-3">
+          <h3 className="flex flex-wrap items-center gap-2 font-semibold"><Icon aria-hidden size={20} strokeWidth={1.5} />{label} · {requested} px{!waiting && <Mark subject={'render:' + requested} />}</h3>
           {frame ? <Screen label={label} frame={frame} />
             : <FrameMissing state={state} requested={requested} />}
-          <Verdict subject={'render:' + requested} label={label + ' · ' + requested + ' px'} />
+          {!waiting && <Verdict subject={'render:' + requested} label={label + ' · ' + requested + ' px'} />}
         </div>
       })}
     </div>
-    <p className="text-xs text-muted-foreground">AXO skládá celou stránku po částech v desktopovém Chromu.
+    <details className="text-xs text-muted-foreground" data-render-help=""><summary className="cursor-pointer">Jak snímání probíhá</summary>
+    <p className="pt-1">AXO dočasně přesune vybranou kartu do samostatného okna, postupně změní jeho šířku a vrátí kartu zpět.
+      Zavřením okna náhledu zavřete i původní kartu. Pokud Chrome požádá o potvrzení, použijte na dané kartě ikonu AXO.
+      Každý náhled můžete samostatně posouvat kolečkem, tahem nebo šipkami; Zvětšit otevře detail.
+      AXO skládá celou stránku po částech v desktopovém Chromu.
       Vnořené posuvné oblasti zachytí jen v aktuálním stavu. Plovoucí prvky se mohou překrývat nebo opakovat.
       Dlouhou stránku AXO složí ve snížené ostrosti (nejvýše 120 částí na šířku). Snímání trvá nejvýše pět minut.
       Když okno nemůže mít požadovanou šířku (např. 1440 px na menší obrazovce), AXO dočasně upraví přiblížení této karty
       a po snímání vrátí původní. Selhání jedné šířky nezastaví ostatní.
-      Dotyk, mobilní prohlížeč ani nové načtení stránky se nesimulují.</p>
+      Dotyk, mobilní prohlížeč ani nové načtení stránky se nesimulují.
+      „Bez vodorovného přesahu“ znamená jen, že obsah nepřesahuje šířku zobrazení; vizuální správnost rozložení neověřuje.</p></details>
   </>
 }

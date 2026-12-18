@@ -485,23 +485,37 @@ export async function collectMetadata(expectedUrl, bindings, remember) {
     })
   }, Infinity)))
 
-  /** @type {Map<Element, string>} */
-  const componentOf = new Map()
+  /** @type {WeakMap<object, Element>} */
+  const componentElement = new WeakMap()
   const components = componentElements ? componentsOf(document, location.hostname, {
     elements: componentElements, limit: maxItems + 1, bind: (row, element) => {
-      if (row.kind === 'real' && row.id) componentOf.set(element, row.id)
+      componentElement.set(row, element)
       bindings?.set(row, element)
       if (scope(element).global) row.global = true
     },
   }) : undefined
   if (components && components.length > maxItems) cuts++
   // #94 I12: the CMS ID of the nearest component with a real ID that contains the image (or is its element); never
-  // inferred from position. Rows without such a component carry no `component`.
+  // inferred from position. Only components that are reported count, so both directions agree. Components are read in
+  // document order up to a cut (the component limit or the element limit): an image at or after the cut may have a
+  // nearer component that was not read, so its link is unverified instead of going to a more distant parent.
   const allImages = [...images, ...backgrounds.slice(0, maxItems)]
+  /** @type {Map<Element, string>} */
+  const componentOf = new Map()
+  for (const row of components?.slice(0, maxItems) ?? []) {
+    const element = componentElement.get(row)
+    if (element && row.kind === 'real' && row.id) componentOf.set(element, row.id)
+  }
+  const cut = components && components.length > maxItems ? componentElement.get(components[maxItems])
+    : limit < elements.length ? elements[limit] : undefined
   if (components) for (const row of allImages) {
-    for (let node = elementOf.get(row); node; node = node.parentElement) {
+    const element = elementOf.get(row)
+    const link = /** @type {{ component?: string, componentUnverified?: true }} */ (row)
+    if (!element) continue
+    if (cut && (element === cut || cut.compareDocumentPosition(element) & Node.DOCUMENT_POSITION_FOLLOWING)) { link.componentUnverified = true; continue }
+    for (let node = /** @type {Element | null} */ (element); node; node = node.parentElement) {
       const id = componentOf.get(node)
-      if (id) { /** @type {any} */ (row).component = id; break }
+      if (id) { link.component = id; break }
     }
   }
   const canonical = canonicalOf(document, document.baseURI, diagnostics)
@@ -535,6 +549,7 @@ export async function collectMetadata(expectedUrl, bindings, remember) {
     }))),
     links: linkDetails.map(link => link.url), linkDetails, otherLinks,
     images: allImages,
+    ...(components ? { imageComponents: /** @type {const} */ (true) } : {}),
     imageVisibility: /** @type {const} */ (true),
     openGraph: measure('social', () => collect('head meta[property^="og:" i], head meta[name^="og:" i]', (element) => {
       const name = text(element.getAttribute('property') || element.getAttribute('name'))

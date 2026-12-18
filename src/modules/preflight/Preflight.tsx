@@ -53,7 +53,10 @@ export function Preflight(props: Props) {
     <div data-settings="" data-profile={profile} data-purpose={purpose} className="flex min-w-0 flex-wrap items-center gap-x-5 gap-y-2">
       <Choice label="Prostředí" value={profile} options={{ 'CMS Preview': 'CMS náhled', 'Live Web': 'Živý web' }} onChange={setProfile} />
       {profile === 'Live Web' && <Choice label="Očekávaná indexace" value={purpose} options={{ unknown: 'Neurčeno', indexed: 'Ano', private: 'Ne' }} onChange={setPurpose} />}
-      <label className="switch text-xs font-medium"><input type="checkbox" role="switch" checked={enabled} onChange={e => enable(e.target.checked)} /><span aria-hidden />O₂ pravidla</label>
+      <label className="switch text-xs font-medium"><input type="checkbox" role="switch" checked={enabled} onChange={e => enable(e.target.checked)} aria-describedby="o2-rules-note" /><span aria-hidden />O₂ pravidla</label>
+      {/* #94 Iris: the switch adds only the custom rules below; rules that follow from the o2.cz domain always apply. */}
+      <p id="o2-rules-note" className="w-full text-xs text-muted-foreground" data-o2-note="">Přepínač přidá vlastní pravidla pro tuto kontrolu: nevhodné výrazy, povinné texty a očekávaný prefix URL.
+        Na webu o2.cz se i při vypnutém přepínači vždy hodnotí formát Meta Title O2 a platnost nabídek v pražském čase.</p>
       {enabled && <fieldset className="grid w-full gap-2 text-sm sm:grid-cols-3"><legend className="mb-1 text-xs text-muted-foreground">Vlastní pravidla pro tuto kontrolu · texty se hledají v title, description a nadpisech (u uloženého HTML i v indexovaném textu). Každý výraz na samostatný řádek.</legend>
         <label className="grid gap-1 text-xs">Nevhodné výrazy <textarea className="ui-field block w-full" rows={2} value={o2.avoid} onChange={e => configure({...o2, avoid:e.target.value})} /></label>
         <label className="grid gap-1 text-xs">Povinné texty <textarea className="ui-field block w-full" rows={2} value={o2.required} onChange={e => configure({...o2, required:e.target.value})} /></label>
@@ -183,11 +186,7 @@ function Report({ port, page, url, hasQuery, tabId, analyze, controls, profile, 
     + (rules ? ' · O₂ pravidla' : '')
   const sourceLabel = live ? 'Aktuální stránka' : source === 'served-html' ? 'Uložené HTML ze serveru' : 'Uložený snímek DOM'
   const toggle = (section: Section) => { const next = new Set(areas); if (next.has(section)) next.delete(section); else next.add(section); setAreas(next) }
-  const description = <span className="screen-context" title={address}>
-    <span className="state-chip" data-preflight-state={state}>{state}</span>{' '}
-    <span className="[overflow-wrap:anywhere]">{address ? address + (hasQuery ? ' · varianta URL' : '') : 'Vyberte webovou kartu nebo zadejte adresu v horní URL liště.'}</span>
-    <span> · AXO Data Bridge · {page.connection.label}{'version' in page.connection && ' · v' + page.connection.version}</span>
-  </span>
+  // #94 Iris: the source is an advanced choice; the current page is the default.
   const sourceChoice = allowed && <span className="flex items-center gap-2 text-xs text-muted-foreground">Zdroj:
     <select className="ui-field ui-select" aria-label="Zdroj" value={source} disabled={responsive.busy} onChange={e => setSource(e.target.value)}>
       <option value="snapshot">Aktuální stránka</option>
@@ -200,9 +199,12 @@ function Report({ port, page, url, hasQuery, tabId, analyze, controls, profile, 
         <button type="button" aria-pressed={!custom} onClick={() => setScope('all')}>Kompletní kontrola</button>
         <button type="button" aria-pressed={custom} onClick={() => setScope('custom')}>Vlastní výběr</button></span></span>
     {controls}
-    {sourceChoice}
+    {sourceChoice && <details className="w-full text-xs" data-advanced="" open={source !== 'snapshot' || undefined}>
+      <summary className="cursor-pointer text-muted-foreground">Pokročilé nastavení · zdroj {source === 'snapshot' ? 'aktuální stránka' : sourceLabel.toLocaleLowerCase('cs')}</summary>
+      <div className="pt-2">{sourceChoice}</div></details>}
   </div>
-  return <Screen title="Preflight" description={description} data-preflight-state={state}
+  // #94 Iris: no technical line under the title; the verdict and the result's own context say what it belongs to.
+  return <Screen title="Preflight" data-preflight-state={state}
     actions={<>
       <button className="ui-button ui-button-primary" disabled={!allowed || page.reading || responsive.busy || (custom && !areas.size)}
         onClick={run}>{results || page.reading ? <RotateCw className="size-4" aria-hidden /> : <Play className="size-4" aria-hidden />}{runLabel}</button>
@@ -242,12 +244,13 @@ function Report({ port, page, url, hasQuery, tabId, analyze, controls, profile, 
         {custom ? 'Dílčí kontrola hodnotí jen výběr. Nevybrané oblasti se nespouštějí.' : 'Kontrola proběhne nad aktuální stránkou' + (rules ? ' s aktivními O₂ pravidly.' : '.')}</span>
         <button type="button" className="ui-button ui-button-primary" disabled={!allowed || responsive.busy || (custom && !areas.size)} onClick={run}><Play className="size-4" aria-hidden />{runLabel}</button></footer>
     </> : <>
-      <details className="settings-panel"><summary className="cursor-pointer text-xs text-muted-foreground">Nastavení kontroly · {settingsLine} · {sourceLabel}</summary>
-        <div className="pt-3">{setup}</div></details>
       {stale && <p role="status" className="text-xs font-medium">Zastaralá evidence, po snímku proběhl další pokus o sběr.</p>}
       {!complete && <p role="status" className="text-xs">Částečný sběr · některé kontroly nemusí být úplné.</p>}
       <ProfileGrid key={JSON.stringify([source,at,live?.imageCapture])} findings={selected} source={source} tabId={tabId} at={at!} context={context}
-        meta={<>{data!.url !== address && data!.url + ' · '}{settingsLine} · {new Date(at!).toLocaleString('cs')} · {sourceLabel} · {complete ? 'úplný sběr' : 'částečný sběr'}</>}
+        meta={<>{(!live || stale || data!.url !== address) && data!.url + ' · '}{sourceLabel} · {new Date(at!).toLocaleString('cs')} · {profile === 'Live Web' ? 'Živý web' : 'CMS náhled'}{rules ? ' · O₂ pravidla' : ''} · {complete ? 'úplný sběr' : 'částečný sběr'}</>}
+        scopeNote={custom ? `Dílčí kontrola · ${areas.size} z ${all.length} oblastí` : undefined}
+        settings={<details className="settings-panel open:w-full"><summary className="cursor-pointer py-1.5 text-xs text-muted-foreground">Upravit nastavení kontroly</summary>
+          <div className="pt-3">{setup}</div></details>}
         onRun={run}>
         {{
           offers: <Offers data={data!} timing={timing} affected />,

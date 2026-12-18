@@ -272,6 +272,8 @@ const browser = spawn(process.env.AXO_CHROME || 'google-chrome', [
 ], { stdio: ['ignore', 'ignore', 'inherit', 'pipe', 'pipe'] })
 
 let xrayFixtureSession
+/** #94 I12: tabs whose www.o2.cz requests get a generated page (session → html of the path). */
+const generatedPages = new Map()
 const requests = new Map()
 const protocolEvents = new EventEmitter()
 const waitingForBrowser = new Promise((_, reject) => {
@@ -314,6 +316,12 @@ browser.stdio[4].setEncoding('utf8').on('data', (chunk) => {
 
 async function serveApp({ params, sessionId }) {
   const url = new URL(params.request.url)
+  if (generatedPages.has(sessionId)) {
+    const png = /^\/-a\d+$/.test(url.pathname)
+    return call('Fetch.fulfillRequest', {requestId:params.requestId,responseCode:200,
+      responseHeaders:[{name:'Content-Type',value:png ? 'image/png' : 'text/html'}],
+      body:(png ? fixturePng : Buffer.from(generatedPages.get(sessionId)(url))).toString('base64')},sessionId)
+  }
   if (sessionId === xrayFixtureSession) {
     const png = /^\/-a\d+$/.test(url.pathname)
     return call('Fetch.fulfillRequest', {requestId:params.requestId,responseCode:200,
@@ -1830,10 +1838,12 @@ async function checkScreenshots() {
   await until(() => evaluate(app,`document.querySelectorAll('${regions} img').length===3 &&
     [...document.querySelectorAll('${regions} img')].every(i => i.naturalHeight > 0)`),'complete pages in mockups')
   assert.deepEqual(await evaluate(app,`[...document.querySelectorAll('${regions} img')].map(i => i.naturalHeight)`),pixels.map(f => f.pngHeight))
+  // #94 Iris 18. 12.: one preview height for all widths; a page taller than it scrolls to its bottom, a shorter one is whole.
   assert.deepEqual(await evaluate(app,`[...document.querySelectorAll('${regions}')].map(r => {
     r.scrollTop = r.scrollHeight
-    return r.scrollTop > 0 && r.scrollTop + r.clientHeight >= r.scrollHeight - 1
-  })`),[true,true,true], 'each mockup scrolls to the bottom')
+    return (r.scrollHeight <= r.clientHeight || r.scrollTop > 0) && r.scrollTop + r.clientHeight >= r.scrollHeight - 1
+  })`),[true,true,true], 'the bottom of each mockup is reachable')
+  assert.equal(new Set(await evaluate(app,`[...document.querySelectorAll('${regions}')].map(r => r.getBoundingClientRect().height)`)).size, 1, 'equal preview heights')
   await evaluate(app,'window.unmountScroll()')
   const interrupted = (id, cancel) => settle(app,`new Promise(resolve => {
     const port = window.renderPort
@@ -1905,14 +1915,14 @@ async function checkScreenshots() {
   execFileSync('xdotool', ['key','alt+shift+s'])
   const previews = '#profile-responsive [aria-label^="Posouvat stránku"] img'
   await until(() => evaluate(app,`document.querySelectorAll('${previews}').length === 3 &&
-    [...document.querySelectorAll('${previews}')].every(i => i.complete && i.naturalHeight === 1600 &&
-      i.parentElement.scrollHeight > i.parentElement.clientHeight) &&
+    [...document.querySelectorAll('${previews}')].every(i => i.complete && i.naturalHeight === 1600) &&
     document.querySelector('#profile-responsive').textContent.includes('Snímání dokončeno')`),'first gesture completes all Preflight widths')
   // #86: each width appears as soon as it is rendered; the tab is restored before the capture reports completion.
   assert.deepEqual(await evaluate(cold,`[!!${notice},scrollY]`),[false,55])
-  await evaluate(app,`window.firstPreview = document.querySelector('${previews}')
+  // The mobile preview is taller than the uniform preview height, so its scroll position is the state to keep.
+  await evaluate(app,`window.firstPreview = [...document.querySelectorAll('${previews}')].at(-1)
     window.firstPreview.parentElement.scrollTop = 55`)
-  const reportState = () => evaluate(app,`[window.firstPreview === document.querySelector('${previews}'),
+  const reportState = () => evaluate(app,`[window.firstPreview === [...document.querySelectorAll('${previews}')].at(-1),
     window.firstPreview.parentElement?.scrollTop, document.querySelector('[data-settings] input[type=checkbox]')?.checked]`)
   assert.deepEqual(await reportState(),[true,55,true],'loaded Preflight report before tab switch')
   const otherTab = await settle(app,`chrome.tabs.getCurrent().then(tab =>
@@ -3779,7 +3789,51 @@ const collectorModule = () => bundle('src/core/collector/collector.ts', 'axoColl
  * normalized evidence per page; repeats add no duplicates; partial and failed attempts neither replace valid
  * data nor leave it marked current, in any delivery order; Hledání keeps content after a failed fetch.
  */
+/**
+ * #94 I12 (Codex review P1): an image's component is its nearest reported component with a real ID. At the component
+ * limit (250 reported, the 251st only detects the cut) or the element limit (12 000), an image at or after the cut gets
+ * an unverified link, never a more distant parent, and both directions agree. Uses the real Collector on www.o2.cz pages.
+ */
+async function checkImageComponentLimits() {
+  const page = (filler, tail = '') => '<!doctype html><title>I12 limits</title><main class="d3-banner" id="mod-a100">' +
+    '<div class="d3-card"><img src="/-a462960" alt="Early"></div>' + filler +
+    '<div class="d3-tariff" id="tariff-a999"><img src="/-a462965" alt="Gift">' +
+    '<div style="width:10px;height:10px;background-image:url(/-a462966)"></div></div>' + tail + '</main>'
+  const pages = { cards248: page('<div class="d3-card"></div>'.repeat(247)), cards249: page('<div class="d3-card"></div>'.repeat(248)),
+    cards250: page('<div class="d3-card"></div>'.repeat(249)), spans: page('<span></span>'.repeat(12001)) }
+  const session = await newTab()
+  generatedPages.set(session, url => pages[url.pathname.slice(1)] ?? '<!doctype html><title>none</title>')
+  await call('Fetch.enable', { patterns: [{ urlPattern: 'https://www.o2.cz/*' }] }, session)
+  const collector = await bundle('extension/collect.js', 'axoCollect')
+  const read = async name => {
+    await call('Page.navigate', { url: 'https://www.o2.cz/' + name }, session)
+    await until(() => evaluate(session, `document.title === 'I12 limits' && document.readyState === 'complete'`), 'generated page ' + name)
+    return settle(session, `(async () => { ${collector}; const d = await axoCollect.collectMetadata(location.href)
+      const link = alt => (i => i && [i.component ?? null, i.componentUnverified ?? null])(d.images.find(i => i.alt === alt))
+      return { early: link('Early'), gift: link('Gift'), background: (i => i && [i.component ?? null, i.componentUnverified ?? null])(d.images.find(i => i.kind === 'background')),
+        ids: d.components.filter(c => c.kind === 'real').map(c => c.id), count: d.components.length, marked: d.imageComponents, truncated: d.truncated } })()`)
+  }
+  try {
+    // 1 banner + 248 cards + the tariff = 250 reported components: every link is verified.
+    let r = await read('cards248')
+    assert.deepEqual([r.count, r.early, r.gift, r.background, r.ids.includes('tariff-a999') || r.ids.some(id => id.endsWith('a999'))],
+      [250, ['a100', null], [r.ids.find(id => id.endsWith('a999')), null], [r.ids.find(id => id.endsWith('a999')), null], true], 'within the limit: nearest component, both directions')
+    // The tariff is the 251st component: it is not reported, so its image claims no link to it nor to the banner.
+    for (const name of ['cards249', 'cards250', 'spans']) {
+      r = await read(name)
+      assert.deepEqual([r.early, r.gift, r.ids.some(id => id.endsWith('a999')), r.marked],
+        [['a100', null], [null, true], false, true], name + ': after the cut the link is unverified, never the distant banner')
+      if (name !== 'spans') assert.deepEqual(r.background, [null, true], name + ': CSS background after the cut is unverified')
+    }
+  } finally {
+    generatedPages.delete(session)
+    await call('Target.closeTarget', { targetId: (await call('Target.getTargets')).targetInfos.find(t => t.url.includes('www.o2.cz/spans') || t.url.includes('www.o2.cz/cards'))?.targetId }).catch(() => {})
+  }
+  console.log('Image-to-component links stay verified within the limits and become unverified after a cut (250/251 components, 12 000 elements, CSS background).')
+}
+
 async function checkCollector(app) {
+  await checkImageComponentLimits()
   await checkRealTariffs()
   await checkPreflightRules(app)
   // The pages read live earlier in this run were recorded as rendered-DOM evidence with their assets.
@@ -5155,7 +5209,8 @@ async function checkXray(app, panelView) {
   assert.deepEqual(await evaluate(inspector, `[...document.querySelectorAll('${module} article')].filter(a => !a.hidden).map(a => a.id)`), ['profile-responsive'])
   assert.equal(await evaluate(inspector, `document.querySelectorAll('${module} article').length`), 8)
   assert(await evaluate(inspector, `(cards => cards.length > 0 && cards.every(f => f.querySelector('a[href*="#/inspector?"][href*="detail="]')))([...document.querySelectorAll('${module} [data-grouping=severity] li[role=row][data-finding]')])`))
-  assert(await evaluate(inspector, `!!document.querySelector('${module} details[data-passed]')`), 'passed checks on demand')
+  // #94 Iris 18. 12.: passed checks by area, each opening its checks.
+  assert(await evaluate(inspector, `!!document.querySelector('${module} [data-passed] details[data-passed-area]')`), 'passed checks on demand, by area')
   await evaluate(inspector, `[...document.querySelectorAll('${module} [aria-label="Seskupení nálezů"] button')].find(b => b.textContent === 'Podle oblasti').click()`)
   assert.equal(await evaluate(inspector, `document.querySelectorAll('${module} article > div > h2').length`), 8)
   await evaluate(inspector, `[...document.querySelectorAll('${module} nav button')].find(b => b.textContent.startsWith('Obrázky')).click()`)
@@ -5201,8 +5256,11 @@ async function checkXray(app, panelView) {
   await evaluate(inspector, `document.querySelectorAll('${carousel} button')[1].click()`)
   await until(() => evaluate(inspector, `document.querySelector('${carousel}').textContent.includes('2 / 2')`), 'second occurrence')
   await evaluate(inspector, `[...document.querySelectorAll('${module} [aria-label="Seskupení nálezů"] button')].find(b => b.textContent === 'Podle závažnosti').click()`)
-  // #94 review B2/P4: passed checks and checks that do not apply are counted apart.
-  assert.match(await evaluate(inspector, `document.querySelector('${module} details[data-passed] summary').textContent`), /^Úspěšné kontroly · \d+( · nepoužije se · \d+)?$/)
+  // #94 review B2/P4, Iris 18. 12.: passed checks and checks that do not apply are counted apart; the passed count is the filter's.
+  const passedCount = await evaluate(inspector, `document.querySelector('${module} [data-passed] h3').textContent`)
+  assert.match(passedCount, /^Úspěšné kontroly · \d+$/)
+  assert.equal(passedCount.split(' · ')[1], await evaluate(inspector, `document.querySelector('${module} [data-group=passed] b').textContent`), 'passed list and filter agree')
+  assert(!(await evaluate(inspector, `[...document.querySelectorAll('${module} [data-passed-area] [data-outcome]')].some(r => r.dataset.outcome === 'Nepoužije se')`)), 'Nepoužije se is not a passed check')
   for (const name of ['Canonical','Viewport','Jazyk dokumentu','og:title','H1']) assert((await text()).includes(name+' · V pořádku'),name)
   assert(!(await text()).includes('částečný sběr'), '300 links no longer truncate the DOM capture')
   assert(!(await text()).includes('access_token'))
@@ -5288,7 +5346,8 @@ async function checkXray(app, panelView) {
   await selectSetting(0,'Live Web')
   await evaluate(target, "history.pushState(null,'','?q=third')")
   await until(async () => (await text()).includes('chybí snímek') && !(await text()).includes('Fresh Preflight title'), 'same-path query navigation invalidates the report')
-  assert.equal(await evaluate(inspector, `document.querySelectorAll('${module} details').length`), 0)
+  // Only the settings (advanced source, help) remain; no report detail survives the navigation.
+  assert.equal(await evaluate(inspector, `document.querySelectorAll('${module} details:not([data-advanced]):not([data-render-help])').length`), 0)
   assert.deepEqual(await settings(), ['CMS Preview',false], 'changing query discards prior context configuration')
   // Give the query a report so its empty state cannot satisfy the fragment wait.
   await recheck()
@@ -5303,9 +5362,10 @@ async function checkXray(app, panelView) {
     'Preflight clears the previous fragment report')
   const otherTab = await settle(app, `chrome.tabs.query({}).then(ts => ts.find(t => t.id !== ${id} && t.url?.startsWith(${JSON.stringify(fixture)})).id)`)
   await evaluate(inspector, `location.hash = '#/preflight?tab=${otherTab}'`)
-  await until(async () => (await text()).includes(fixture) && !(await text()).includes('Fresh Preflight title'), 'switching tab deep links isolates the report')
+  // #94 Iris 18. 12.: the address is in the top bar, not repeated in the Preflight header.
+  await until(async () => (await evaluate(inspector, 'document.body.textContent')).includes(fixture) && !(await text()).includes('Fresh Preflight title'), 'switching tab deep links isolates the report')
   await evaluate(inspector, `location.hash = '#/preflight?tab=${id}'`)
-  await until(async () => (await text()).includes('www.o2.cz/xray-fixture') && (await text()).includes('chybí snímek'), 'return requires a new variant capture')
+  await until(async () => (await evaluate(inspector, 'document.body.textContent')).includes('www.o2.cz/xray-fixture') && (await text()).includes('chybí snímek'), 'return requires a new variant capture')
   await recheck()
   await until(async () => (await text()).includes('Fresh Preflight title'), 'explicitly restored current variant')
   await call('Page.bringToFront',{},target)

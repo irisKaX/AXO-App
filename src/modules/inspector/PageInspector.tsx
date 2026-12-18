@@ -262,7 +262,7 @@ function Profile({ collected, currentLive, saved, stored, record, at, source, se
         {section === 'Structured Data' && <InspectorStructured key={at} data={data} stored={!currentLive} complete={complete} onOffers={() => select('Offers')} />}
         {section === 'Social' && <InspectorSocial data={data} page={page} />}
         {section === 'Display' && <InspectorDisplay diagnostics={collected.diagnostics} state={responsive} />}
-        {section === 'Assets' && <InspectorAssets assets={assets} occurrences={occurrences} components={data.components} ids={componentIds} previews={web?.flatMap(i => i.sourceUrl ?? [])} />}
+        {section === 'Assets' && <InspectorAssets assets={assets} occurrences={occurrences} components={data.components} linking={data.imageComponents === true} ids={componentIds} previews={web?.flatMap(i => i.sourceUrl ?? [])} />}
         </div>
         </SummaryContext.Provider>
       </article>
