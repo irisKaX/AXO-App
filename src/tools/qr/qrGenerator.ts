@@ -3,15 +3,15 @@ import { encode, QrCodeDataType, type QrCodeGenerateResult } from 'uqr'
 import whiteSvg from './o2-white.svg?raw'
 import o2Svg from './o2-logo.svg?raw'
 
+import { gradient, inkIndex, o2Blue, presets, type Artwork, type QrStyle } from './qrDesign'
+import { finder, modulePath } from './qrPaths'
+
 export const qrTypes = ['URL', 'Text', 'Telefon', 'SMS', 'E-mail'] as const
 export type QrType = typeof qrTypes[number]
-export const qrStyles = ['Klasický černý', 'Jemně zaoblený', 'Kruhové body', 'Tekutý propojený',
-  'Geometrický', 'Minimální pixel', 'Organický', 'O₂ Signature'] as const
-export type QrStyle = typeof qrStyles[number]
+export { o2Blue, qrStyles, type QrStyle } from './qrDesign'
 
 export const minimumMargin = 4
 export const maximumLogo = 20
-export const o2Blue = '#0050FF'
 
 function parseUrl(value: string) {
   try { return new URL(value) } catch { return undefined }
@@ -72,6 +72,7 @@ export function qrContrast(foreground: string, background: string) {
 
 type QrDesign = {
   style: QrStyle
+  art?: Artwork
   foreground: string
   background: string
   transparent?: boolean
@@ -80,49 +81,6 @@ type QrDesign = {
   logoSize: number
   width: number
   height: number
-}
-
-// Work in modules. Only data cells take the decorative shapes. Keep the timing,
-// alignment and format bits solid, and the 7:5:3 finder geometry independent.
-function modulePath(x: number, y: number, style: QrStyle, row: boolean[], below?: boolean[]) {
-  const start = `M${x} ${y}`
-  switch (style) {
-    case 'Jemně zaoblený':
-    case 'O₂ Signature':
-      return start + 'm.3.02h.4q.28 0 .28.28v.4q0 .28-.28.28h-.4q-.28 0-.28-.28v-.4q0-.28.28-.28z'
-    case 'Kruhové body':
-      return start + 'm.04.5a.46.46 0 1 0 .92 0a.46.46 0 1 0-.92 0z'
-    case 'Tekutý propojený':
-      return start + 'm.04.5a.46.46 0 1 1 .92 0a.46.46 0 1 1-.92 0z' +
-        (row[x+1] ? start + 'm.5.1h1v.8h-1z' : '') + (below?.[x] ? start + 'm.1.5h.8v1h-.8z' : '')
-    case 'Geometrický':
-      return start + 'm.5 0l.5.5-.5.5-.5-.5z'
-    case 'Minimální pixel':
-      return start + 'm.07.07h.86v.86h-.86z'
-    case 'Organický':
-      return start + ((x + y) % 2
-        ? 'm.05.05h.45q.45 0 .45.45v.45h-.45q-.45 0-.45-.45z'
-        : 'm.95.05v.45q0 .45-.45.45h-.45v-.45q0-.45.45-.45z')
-    default:
-      return start + 'h1v1h-1z'
-  }
-}
-
-function finder(style: QrStyle) {
-  switch (style) {
-    case 'Kruhové body':
-      return '<circle cx="3.5" cy="3.5" r="3" stroke="currentColor" fill="none"/><circle cx="3.5" cy="3.5" r="1.5"/>'
-    case 'Geometrický':
-      return '<path fill-rule="evenodd" d="M1 0H6L7 1V6L6 7H1L0 6V1ZM1.5 1H5.5L6 1.5V5.5L5.5 6H1.5L1 5.5V1.5Z"/><path d="M2.7 2H4.3L5 2.7V4.3L4.3 5H2.7L2 4.3V2.7Z"/>'
-    case 'Organický':
-      return '<path d="M.5 3Q.5.5 3 .5H5.5Q6.5.5 6.5 1.5V4Q6.5 6.5 4 6.5H1.5Q.5 6.5 .5 5.5Z" fill="none" stroke="currentColor"/><path d="M5 2V3.5Q5 5 3.5 5H2V3.5Q2 2 3.5 2Z"/>'
-    case 'Minimální pixel':
-      return '<rect x=".45" y=".45" width="6.1" height="6.1" fill="none" stroke="currentColor" stroke-width=".9"/><rect x="2.1" y="2.1" width="2.8" height="2.8"/>'
-    default: {
-      const radius = style === 'Klasický černý' ? 0 : style === 'Tekutý propojený' ? 2.3 : 1.6
-      return `<rect x=".5" y=".5" width="6" height="6" rx="${radius}" fill="none" stroke="currentColor"/><rect x="2" y="2" width="3" height="3" rx="${radius / 2}"/>`
-    }
-  }
 }
 
 // Larger QR versions can have alignment marks at the center. Move the entire
@@ -151,16 +109,28 @@ export function renderQr(matrix: QrCodeGenerateResult, design: QrDesign) {
   const span = size + 2 * Math.max(design.margin, minimumMargin)
   const viewWidth = span * width / Math.min(width, height)
   const viewHeight = span * height / Math.min(width, height)
-  const logo = style === 'O₂ Signature' ? logoArea(matrix, design.logoSize) : undefined
-  let modules = ''
+  const { body, frame, center, paint, logo: branded, frameColor, centerColor } = design.art ?? {
+    ...presets[style], paint: { layout: 'Jedna barva', colors: [foreground], angle: 45 },
+  }
+  const logo = branded ? logoArea(matrix, design.logoSize) : undefined
+  const stops = paint.layout === 'Jedna barva' ? paint.colors.slice(0, 1) : paint.colors
+  if (![...stops, frameColor ?? stops[0], centerColor ?? stops[0], transparent ? '#FFFFFF' : background].every(isHex)) throw new Error('Neplatná barva.')
+  const defs = gradient(paint, size)
+  const paths = stops.map(() => '')
   data.forEach((row, y) => row.forEach((dark, x) => {
     if (!dark || types[y][x] === QrCodeDataType.Position) return
     if (logo && x >= logo.x && x < logo.x + logo.side && y >= logo.y && y < logo.y + logo.side) return
-    modules += modulePath(x, y, types[y][x] === QrCodeDataType.Data ? style : 'Klasický černý', row, data[y+1])
+    // Do not decorate timing, alignment, version or format modules.
+    const shape = types[y][x] === QrCodeDataType.Data ? body : 'Čtverce'
+    paths[inkIndex(paint, x, y, size)] += modulePath(x, y, shape, data)
   }))
-  const eye = finder(style)
-  const corners = [[0, 0], [size - 7, 0], [0, size - 7]].map(([x,y]) =>
-    `<g transform="translate(${x} ${y})">${eye}</g>`).join('')
+  const modules = paths.map((path, i) => path ?
+    `<path fill="${defs ? 'url(#ink)' : stops[i]}" d="${path}"/>` : '').join('')
+  const corners = [[0, 0, 0], [size - 7, 0, 90], [0, size - 7, -90]].map(([x, y, rotation], i) => {
+    const ink = defs ? stops[i % stops.length] : stops[0]
+    const eye = finder(frame, center, frameColor ?? ink, centerColor ?? frameColor ?? ink)
+    return `<g transform="translate(${x} ${y}) rotate(${rotation} 3.5 3.5)">${eye}</g>`
+  }).join('')
   let brand = ''
   if (logo) {
     const { x, y, side } = logo
@@ -172,8 +142,9 @@ export function renderQr(matrix: QrCodeGenerateResult, design: QrDesign) {
       `<g transform="translate(${x + inset} ${y + inset + 1.5 * scale}) scale(${scale})">${svg}</g>`
   }
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${viewWidth} ${viewHeight}">` +
+    (defs ? `<defs>${defs}</defs>` : '') +
     (transparent ? '' : `<rect width="100%" height="100%" fill="${background}"/>`) +
-    `<g transform="translate(${(viewWidth - size) / 2} ${(viewHeight - size) / 2})" color="${foreground}" fill="${foreground}"><path d="${modules}"/>${corners}${brand}</g></svg>`
+    `<g transform="translate(${(viewWidth - size) / 2} ${(viewHeight - size) / 2})">${modules}${corners}${brand}</g></svg>`
 }
 
 export function qrPreview(svg: string) {
@@ -200,4 +171,30 @@ export async function exportQr(svg: string, format: 'png' | 'svg' | 'webp') {
   const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, type, 1))
   if (blob?.type !== type) throw new Error(`Prohlížeč nepodporuje export ${format.toUpperCase()}.`)
   return blob
+}
+
+// Test the selected export bytes locally. Transparent ink is checked on white.
+// Reducing the raster keeps memory bounded and simulates more than one scan scale.
+export async function readExport(svg: string, format: 'png' | 'svg' | 'webp', payload: string) {
+  const [{ default: decode }, blob] = await Promise.all([import('jsqr'), exportQr(svg, format)])
+  const url = URL.createObjectURL(blob)
+  try {
+    const img = new Image()
+    img.src = url
+    await img.decode()
+    const canvas = document.createElement('canvas')
+    const ctx = canvas.getContext('2d', { willReadFrequently: true })
+    if (!ctx) throw new Error('Nelze načíst obrázek.')
+    const side = Math.min(img.naturalWidth, img.naturalHeight)
+    const expected = new TextEncoder().encode(payload)
+    for (const size of new Set([Math.min(side, 512), Math.min(side, 900), Math.min(side, 360)])) {
+      canvas.width = canvas.height = size
+      ctx.fillStyle = '#fff'
+      ctx.fillRect(0, 0, size, size)
+      ctx.drawImage(img, (img.naturalWidth - side) / 2, (img.naturalHeight - side) / 2, side, side, 0, 0, size, size)
+      const qr = decode(ctx.getImageData(0, 0, size, size).data, size, size, { inversionAttempts: 'dontInvert' })
+      if (qr && qr.binaryData.length === expected.length && qr.binaryData.every((byte, i) => byte === expected[i])) return true
+    }
+    return false
+  } finally { URL.revokeObjectURL(url) }
 }
