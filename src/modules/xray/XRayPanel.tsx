@@ -18,42 +18,45 @@ export function XRayPanel({ subject }: { subject: Subject }) {
     setLayer(undefined)
     setDetail(undefined)
   }
-  function start(initial:Mode = 'Universal') {
-    if (session.current) return
+  function start(follow = false) {
+    if (session.current) stop()
     const control = chrome.runtime.connect({name:'axo-xray-panel'})
     session.current = {control}
-    setActive(true)
-    setMessage('Načítání X-Ray…')
+    if (!follow) {
+      setActive(true)
+      setMessage('Načítání X-Ray…')
+    }
     let connected = false
     control.onDisconnect.addListener(() => {
       void chrome.runtime.lastError
-      if (session.current?.control === control) { stop(); setMessage(connected ? '' : 'X-Ray není pro tuto kartu dostupný.') }
+      if (session.current?.control === control) { stop(); setMessage(connected || follow ? '' : 'X-Ray není pro tuto kartu dostupný.') }
     })
     control.onMessage.addListener(m => {
       if (session.current?.control !== control) return
       connected = true
+      setActive(true)
       setLayer(m.layer)
       setDetail(m.detail)
       setMessage(m.status ?? (m.partial ? 'Částečná data' : ''))
     })
-    control.postMessage({...subject, layer:initial})
+    control.postMessage({...subject, follow})
   }
   useEffect(() => {
-    function signal(m: {type?:string;id?:number;url?:string;layer?:Mode}, sender: chrome.runtime.MessageSender, reply:(ok:boolean)=>void) {
-      if (!sender.tab && sender.id === chrome.runtime.id && m.type === 'AXO_XRAY_ARMED' && m.id === subject.id &&
-          m.url === subject.url && m.layer && Object.hasOwn(names,m.layer)) {
-        stop()
-        start(m.layer)
-        reply(true)
-      }
+    function signal(m: {type?:string;id?:number}, sender: chrome.runtime.MessageSender) {
+      if (!sender.tab && sender.id === chrome.runtime.id && m.type === 'AXO_XRAY_ARMED' && m.id === subject.id) start(true)
     }
+    start(true)
     chrome.runtime.onMessage.addListener(signal)
     return () => { chrome.runtime.onMessage.removeListener(signal); stop() }
   }, [subject])
   const page = new URL(subject.url)
   page.hash = page.search = ''
   return <section aria-label="X-Ray" className="space-y-2">
-    <button className="rounded border px-3 py-2" onClick={active ? () => { stop(); setMessage('') } : () => start()}>
+    <button className="rounded border px-3 py-2" onClick={active ? () => {
+      void chrome.runtime.sendMessage({type:'AXO_XRAY_STOP', id:subject.id})
+      stop()
+      setMessage('')
+    } : () => start()}>
       {active ? 'Vypnout X-Ray' : 'Spustit X-Ray'}</button>
     {layer && <p>Vrstva · {names[layer]}</p>}
     {message && <p role="status">{message}</p>}

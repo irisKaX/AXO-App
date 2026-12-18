@@ -8,7 +8,7 @@ import { NATIVE_APP, patternCovers } from './protocol.js'
 /** @param {(sender?:chrome.runtime.MessageSender)=>boolean} trusted @param {(value:unknown)=>URL|undefined} pageUrl */
 export function installXrayLaunch(trusted, pageUrl) {
   // One owner for both entry paths. Only an already open panel can subscribe to the selection.
-  /** @type {Map<number,{close:()=>void,layer:string}>} */
+  /** @type {Map<number,{close:()=>void,layer:string,url:string,windowId:number,follow:(p:chrome.runtime.Port)=>void,resume:()=>Promise<boolean>}>} */
   const sessions = new Map()
   /** @type {Map<string,Handoff>} */
   const requests = new Map()
@@ -21,7 +21,18 @@ export function installXrayLaunch(trusted, pageUrl) {
     sessions.get(id)?.close()
     /** @type {chrome.runtime.Port | undefined} */
     let port
-    const session = { close, layer: m.layer || 'Universal' }
+    /** @type {unknown} */
+    let latest
+    // A tab-specific Side Panel is unmounted when the user switches tabs. It is a
+    // subscriber, not the owner of the independently connected document.
+    /** @param {chrome.runtime.Port} listener */
+    function follow(listener) {
+      if (panel && panel !== listener) panel.disconnect()
+      panel = listener
+      listener.onDisconnect.addListener(() => { if (panel === listener) panel = undefined })
+      if (latest) listener.postMessage(latest)
+    }
+    const session = { close, url, windowId, follow, resume, layer: m.layer || 'Universal' }
     sessions.set(id, session)
     const unwatch = onAccessRemoved(patterns => {
       if (patterns.some(p => patternCovers(p, url))) close()
@@ -33,7 +44,16 @@ export function installXrayLaunch(trusted, pageUrl) {
       port?.disconnect()
       panel?.disconnect()
     }
-    panel?.onDisconnect.addListener(close)
+    if (panel) follow(panel)
+    async function resume() {
+      const tab = await chrome.tabs.get(id)
+      if (!port || tab.windowId !== windowId || tab.url !== url || tab.incognito || tab.pendingUrl ||
+          tab.status !== 'complete' || !(await accessState(url)).granted || sessions.get(id) !== session) return false
+      await chrome.windows.update(windowId, {focused:true})
+      if (sessions.get(id) !== session) return false
+      await chrome.tabs.update(id, {active:true})
+      return true
+    }
     const active = async () => {
       const tab = await chrome.tabs.get(id)
       return sessions.get(id) === session && tab.active && !tab.incognito && !tab.pendingUrl &&
@@ -53,7 +73,8 @@ export function installXrayLaunch(trusted, pageUrl) {
         if (sessions.get(id) !== session || message.keepAlive) return
         if (!message.open) {
           if (message.layer) session.layer = message.layer
-          panel?.postMessage(message)
+          latest = message
+          try { panel?.postMessage(message) } catch { panel = undefined }
           return
         }
         // This document-bound port is the only route to a one-use Inspector request.
@@ -65,6 +86,7 @@ export function installXrayLaunch(trusted, pageUrl) {
           setTimeout(() => requests.delete(token), 20000)
           const query = new URLSearchParams({tab:String(id), detail:section, item:'xray:' + token})
           await chrome.tabs.create({windowId, url:chrome.runtime.getURL(NATIVE_APP) + '#/inspector?' + query})
+          close() // Detail is an explicit handoff, unlike an ordinary tab switch.
         } catch { requests.delete(token); close() }
       })
       return true
@@ -77,8 +99,9 @@ export function installXrayLaunch(trusted, pageUrl) {
     if (tab.incognito || id === undefined || !url || !pageUrl(url) || tab.pendingUrl) return false
     if (!(await accessState(url)).granted) return false
     await chrome.tabs.update(id, { active: true })
-    const handled = await chrome.runtime.sendMessage({ type:'AXO_XRAY_ARMED', id, url, layer }).catch(() => false)
-    return handled === true || start({ id, url, windowId, layer })
+    if (!await start({ id, url, windowId, layer })) return false
+    void chrome.runtime.sendMessage({ type:'AXO_XRAY_ARMED', id }).catch(() => {})
+    return true
   }
   chrome.commands.onCommand.addListener((command, tab) => {
     if (command === 'start-xray' && tab?.id !== undefined && !tab.incognito && pageUrl(tab.url)) {
@@ -106,7 +129,13 @@ export function installXrayLaunch(trusted, pageUrl) {
       return true
     }
     if (sender.tab && m.type === 'AXO_XRAY_STATUS') reply(sessions.get(m.id)?.layer)
-    if (sender.tab && m.type === 'AXO_XRAY_STOP') { sessions.get(m.id)?.close(); reply(true) }
+    if (sender.tab && m.type === 'AXO_XRAY_RETURN' && Number.isInteger(m.id)) {
+      const session = sessions.get(m.id)
+      if (!session) { reply(false); return }
+      session.resume().then(reply, () => reply(false))
+      return true
+    }
+    if ((sender.tab || panelTabId(sender.url) === m.id) && m.type === 'AXO_XRAY_STOP') { sessions.get(m.id)?.close(); reply(true) }
     if (sender.tab && m.type === 'AXO_XRAY_CONSUME') {
       const request = requests.get(m.token)
       if (!request || request.id !== m.id || request.section !== m.section || request.expires < Date.now()) {
@@ -214,6 +243,12 @@ export function installXrayLaunch(trusted, pageUrl) {
     port.onMessage.addListener(m => {
       if (started || panelTabId(port.sender?.url) !== m.id || !Number.isInteger(m.id) || !pageUrl(m.url)) return port.disconnect()
       started = true
+      if (m.follow) {
+        const session = sessions.get(m.id)
+        if (!session || session.windowId !== m.windowId || session.url !== m.url) return port.disconnect()
+        session.follow(port)
+        return
+      }
       void start(m, port).catch(() => port.disconnect())
     })
   })

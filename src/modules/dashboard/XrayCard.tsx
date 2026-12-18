@@ -1,8 +1,8 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { navigate } from '../../app/routes'
 import { nativeApp } from '../../core/bridge/bridge'
 import { covers } from '../../core/bridge/siteAccess'
-import { XRayLauncher } from '../xray/XRayLauncher'
+import { launchXray } from '../xray/XRayLauncher'
 import { names, type Mode } from '../xray/layers'
 import { Card } from './Card'
 import { short } from './Quick'
@@ -11,7 +11,42 @@ import type { ContentProps } from './Contents'
 export function XrayCard({ tile, selectedTab: tab, page }: ContentProps) {
   const [layer, choose] = useState<Mode>('Universal')
   const [active, setActive] = useState<Mode>()
+  const [busy, setBusy] = useState(false)
+  const [message, setMessage] = useState('')
+  const operation = useRef(0)
   const large = tile.size === 'M'
+  const allowed = tab && covers(page.access, tab.url)
+  useEffect(() => {
+    setActive(undefined)
+    setMessage('')
+    setBusy(false)
+    return () => { operation.current++ }
+  }, [tab?.id, tab?.windowId, tab?.url, tab?.hasQuery])
+
+  useEffect(() => {
+    if (allowed) setMessage('')
+  }, [allowed])
+
+  async function launch() {
+    if (!tab || busy) return
+    const id = ++operation.current
+    setBusy(true)
+    setMessage('')
+    try {
+      // The Bridge checks the current grant before opening its usual site-access dialog.
+      const result = await launchXray(tab, large ? layer : 'Universal', async origin => {
+        if (operation.current !== id || !page.access.managed) return false
+        const granted = await page.access.request([origin])
+        return operation.current === id && granted
+      })
+      if (operation.current === id && result !== 'started')
+        setMessage(result === 'denied' ? 'Přístup zamítnut' : 'Karta nedostupná')
+    } catch {
+      if (operation.current === id) setMessage('Karta nedostupná')
+    } finally {
+      if (operation.current === id) setBusy(false)
+    }
+  }
   useEffect(() => {
     if (!nativeApp || !tab) return
     let disposed = false
@@ -22,27 +57,30 @@ export function XrayCard({ tile, selectedTab: tab, page }: ContentProps) {
     }
     void read()
     const timer = setInterval(read, 1800)
+    document.addEventListener('visibilitychange', read)
     window.addEventListener('focus', read)
     return () => {
       disposed = true
       clearInterval(timer)
+      document.removeEventListener('visibilitychange', read)
       window.removeEventListener('focus', read)
     }
   }, [tab])
+  const status = active ? 'Aktivní · ' + names[active] : busy ? 'Spouštím…' :
+    message || (allowed ? 'Přístup povolen' : 'Bez přístupu')
   const action =
     active && tab ? (
       <button
         className="db-primary"
-        onClick={() =>
-          void chrome.windows
-            .update(tab.windowId!, { focused: true })
-            .then(() => chrome.tabs.update(tab.id, { active: true }))
-        }
+        onClick={() => void chrome.runtime.sendMessage({ type:'AXO_XRAY_RETURN', id:tab.id })
+          .catch(() => false).then(ok => { if (!ok) setActive(undefined) })}
       >
         Přejít na stránku
       </button>
     ) : nativeApp && tab ? (
-      <XRayLauncher compact tab={tab} layer={large ? layer : 'Universal'} />
+      <button className="db-primary" disabled={busy || !page.access.managed} onClick={() => void launch()}>
+        {allowed ? 'Spustit X-Ray' : 'Povolit a spustit'}
+      </button>
     ) : (
       <button className="db-primary" onClick={() => navigate('/xray')}>
         Otevřít X-Ray
@@ -50,10 +88,10 @@ export function XrayCard({ tile, selectedTab: tab, page }: ContentProps) {
     )
   return (
     <Card tile={tile} action={action}>
-      {tile.size === 'XS' && active && <p>Aktivní · {names[active]}</p>}
+      {tile.size === 'XS' && tab && <p role="status">{status}</p>}
       {tile.size !== 'XS' && (
         <div className="db-line">
-          <b>{active ? 'Aktivní · ' + names[active] : tab ? short(tab.url) : 'Vyberte stránku v záhlaví.'}</b>
+          <b title={tab?.url}>{active ? status : tab ? short(tab.url) : 'Vyberte stránku v záhlaví.'}</b>
           {active ? (
             <button
               onClick={() =>
@@ -65,12 +103,12 @@ export function XrayCard({ tile, selectedTab: tab, page }: ContentProps) {
               Vypnout
             </button>
           ) : (
-            tab && <span>{covers(page.access, tab.url) ? 'Přístup povolen' : 'Je třeba povolit přístup'}</span>
+            tab && <span role="status">{status}</span>
           )}
         </div>
       )}
       {large && !active && (
-        <fieldset>
+        <fieldset disabled={busy}>
           <legend>Vyberte vrstvu</legend>
           <div className="db-pair">
             {(Object.keys(names) as Mode[]).map((key) => (

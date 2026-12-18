@@ -1,5 +1,5 @@
 import type { PageMetadata } from '../../core/bridge/bridge'
-import { presentTarget } from '../../core/collector/linkContext'
+import { maskedTarget } from '../../core/collector/linkContext'
 import { privateText } from '../../core/collector/diagnostics'
 import { identifyAsset } from '../../core/data/identity'
 import { isPageContent } from '../../core/collector/relevance'
@@ -51,9 +51,11 @@ export function layersOf(data: PageMetadata, bindings: WeakMap<object, Element>)
   }
   for (const l of data.linkDetails ?? []) {
     const kind = new URL(l.url).origin === location.origin ? 'Interní' : 'Externí'
+    const href = bindings.get(l)?.getAttribute('href')
+    const destination = href ? maskedTarget(href, document.baseURI) : l.display || l.url
     // #36: tooltip, detail and copy present the same safe target, including a plain fragment.
-    add(l, 'Links', kind, l.display || l.url, {
-      title: l.cta ? 'Tlačítko' : 'Odkaz', section: 'Links', facts: [['Cíl', l.display || l.url], ...tracking(bindings.get(l))]
+    add(l, 'Links', kind, destination, {
+      title: l.cta ? 'Tlačítko' : 'Odkaz', section: 'Links', facts: [['Cíl', destination], ...tracking(bindings.get(l))]
     }, 'Text · ' + (l.anchor || '—'), 'rel · ' + (l.rel || '—'), 'target · ' + (l.target || '—'))
   }
   // Occurrences are numbered over the complete evidence, as stored (assets.ts); global ones are not shown.
@@ -62,17 +64,17 @@ export function layersOf(data: PageMetadata, bindings: WeakMap<object, Element>)
     const id = /^https?:\/\//i.test(image.url) ? identifyAsset(new URL(image.url), location.hostname) : undefined
     const element = bindings.get(image)
     const href = element?.closest('a[href]')?.getAttribute('href')
-    const target = href && presentTarget(href, document.baseURI)
-    const source = image.url.startsWith('data:') ? 'Vložený obrázek' : image.url && presentTarget(image.url, document.baseURI)
+    const target = href && maskedTarget(href, document.baseURI)
+    const source = image.url.startsWith('data:') ? 'Vložený obrázek' : image.url && maskedTarget(image.url, document.baseURI)
     const facts: Fact[] = id?.kind === 'real' ? [['ID assetu', id.key]] : [['ID assetu', undefined], ['Zdroj', source || undefined]]
     if (target) facts.push(['Cíl', target])
     else {
       const width = image.width ?? image.renderedWidth
       const height = image.height ?? image.renderedHeight
-      if (image.kind !== 'background') facts.push(['ALT', image.alt === null ? undefined : image.alt || 'Prázdný'])
+      if (image.kind !== 'background') facts.push(['ALT', image.alt === null ? undefined : element?.getAttribute('alt')?.trim() || 'Prázdný'])
       const dimensions = width && height ? Math.round(width) + ' × ' + Math.round(height) + ' px' : undefined
       const type = format(image.url)
-      facts.push([image.width ? 'Rozměry' : 'Vykresleno', [dimensions, type === 'WEBP' ? 'WebP' : type ?? 'formát nezjištěn'].filter(Boolean).join(' · ')])
+      facts.push([image.width ? 'Rozměry' : 'Vykresleno', dimensions], ['Formát', type === 'WEBP' ? 'WebP' : type])
     }
     const card: Card = { section:'Images', title: target ? 'Obrázek s odkazem' : image.kind === 'background' ? 'Pozadí CSS' : 'Obrázek', facts }
     if (id) {

@@ -1,3 +1,4 @@
+import { exposed, toggleDisclosure } from './disclosures'
 import { pdfTargets } from '../../tools/pdf/documents'
 import { overlay } from './overlay'
 import { collectMetadata } from '../../../extension/collect'
@@ -69,7 +70,6 @@ async function inspect(port: chrome.runtime.Port, url: string, initial?: Mode) {
   port.onDisconnect.addListener(() => { void chrome.runtime.lastError; stop() })
   const leave = () => stop()
   window.addEventListener('pagehide', leave, { signal })
-  document.addEventListener('visibilitychange', () => { if (document.hidden) stop() }, { signal })
   const navigation = (window as Window & { navigation?: EventTarget }).navigation
   navigation?.addEventListener('currententrychange', leave, { signal })
   try {
@@ -120,22 +120,21 @@ async function inspect(port: chrome.runtime.Port, url: string, initial?: Mode) {
     single.className = 'box active'
     function render() {
       frame = 0
-      if (location.href !== url || document.hidden || !host.isConnected) return stop()
+      if (location.href !== url || !host.isConnected) return stop()
+      if (document.hidden) return
       const selected = locked ?? hover
       const universal = layer === 'Universal'
       const entries = universal ? (selected ? [selected] : []) : layers[layer]
       const measured = entries.map(entry => {
-        const rect = entry.element.getBoundingClientRect()
-        const hidden = !entry.element.isConnected || !rect.width || !rect.height || rect.bottom < 0 ||
-          rect.top > innerHeight || rect.right < 0 || rect.left > innerWidth ||
-          !entry.element.checkVisibility({ checkVisibilityCSS: true, checkOpacity: true })
+        const rect = exposed(entry.element)
+        const hidden = !rect || rect.bottom < 0 || rect.top > innerHeight || rect.right < 0 || rect.left > innerWidth
         return { entry, rect, hidden }
       })
       single.hidden = !selected
       for (const { entry, rect, hidden } of measured) {
         const box = universal ? single : boxes.get(entry)!
         box.hidden = hidden
-        if (!hidden) {
+        if (rect && !hidden) {
           box.style.cssText = `left:${rect.left}px;top:${rect.top}px;width:${rect.width}px;height:${rect.height}px`
           box.classList.toggle('active', entry === selected)
         }
@@ -156,6 +155,8 @@ async function inspect(port: chrome.runtime.Port, url: string, initial?: Mode) {
       for (const entry of layers[layer]) {
         if (!targets.has(entry.element)) targets.set(entry.element, entry)
         resize?.observe(entry.element)
+        const answer = entry.element.closest('.d3-faq__answer,[role=region],details')
+        if (answer) resize?.observe(answer)
         if (universal) continue
         const box = ui.createElement('div')
         box.className = 'box'
@@ -176,7 +177,7 @@ async function inspect(port: chrome.runtime.Port, url: string, initial?: Mode) {
       const target = beneath(x, y)
       for (let el = target; el; el = el.parentElement ?? undefined) {
         const entry = targets.get(el)
-        if (entry) return entry
+        if (entry && exposed(el)) return entry
       }
     }
     function lock(entry?: Entry) {
@@ -208,7 +209,7 @@ async function inspect(port: chrome.runtime.Port, url: string, initial?: Mode) {
       port.postMessage({ detail, layer, partial })
     }
     function step(direction: number) {
-      const entries = layers[layer].filter(e => shown(e.element))
+      const entries = layers[layer].filter(e => e.layer === 'Links' ? exposed(e.element, true) : shown(e.element))
       if (!entries.length) return
       const index = entries.indexOf((locked ?? hover)!)
       hover = entries[(index < 0 ? (direction > 0 ? 0 : entries.length - 1) : (index + direction + entries.length) % entries.length)]
@@ -224,7 +225,15 @@ async function inspect(port: chrome.runtime.Port, url: string, initial?: Mode) {
     ui.addEventListener('click', e => {
       e.preventDefault()
       e.stopPropagation()
-      if (!view.dismiss()) lock(hit(e.clientX, e.clientY))
+      if (view.dismiss()) return
+      if (e.isTrusted && !document.hidden && (layer === 'Links' || layer === 'Universal') &&
+          toggleDisclosure(beneath(e.clientX, e.clientY))) {
+        locked = hover = undefined
+        publish()
+        queueRefresh()
+        return
+      }
+      lock(hit(e.clientX, e.clientY))
     })
     ui.addEventListener('wheel', e => {
       if (e.ctrlKey) return
@@ -248,6 +257,7 @@ async function inspect(port: chrome.runtime.Port, url: string, initial?: Mode) {
     async function refresh() {
       refreshTimer = 0
       if (signal.aborted || !host.isConnected) return stop()
+      if (document.hidden) return
       const updated = await collectMetadata(url, bindings)
       if (!updated || signal.aborted) return stop()
       const next = layersOf(updated, bindings)
@@ -258,15 +268,36 @@ async function inspect(port: chrome.runtime.Port, url: string, initial?: Mode) {
         e.layer === previous.layer && e.label === previous.label &&
         ((e.value === previous.value && e.identity === previous.identity) ||
           (e.layer === 'Images' && previous.element instanceof HTMLImageElement && !previous.value && e.value)))
+      if (locked && !exposed(locked.element, true)) locked = undefined
+      // Preserve keyboard focus and the expanded value through unrelated page updates.
+      if (previous && locked && previous.identity === locked.identity &&
+          JSON.stringify(previous.facts) === JSON.stringify(locked.facts) &&
+          JSON.stringify(previous.fields) === JSON.stringify(locked.fields)) {
+        next[layer][next[layer].indexOf(locked)] = previous
+        locked = previous
+      }
       hover = undefined
       layers = next
       partial = updated.truncated
       drawLayer()
     }
     function queueRefresh() {
+      if (document.hidden) return
       schedule()
       if (!refreshTimer) refreshTimer = window.setTimeout(() => { void refresh().catch(() => stop()) }, 80)
     }
+    document.addEventListener('visibilitychange', () => {
+      hover = undefined
+      if (document.hidden) {
+        clearTimeout(refreshTimer)
+        refreshTimer = 0
+        cancelAnimationFrame(frame)
+        frame = 0
+      } else {
+        if (locked && !valid(locked)) { locked = undefined; publish() }
+        queueRefresh()
+      }
+    }, {signal})
     changes = new MutationObserver(records => {
       // Text-only changes outside collected headings and links affect layout only.
       const evidenceChanged = records.some(r => r.type === 'attributes' ||
@@ -276,6 +307,7 @@ async function inspect(port: chrome.runtime.Port, url: string, initial?: Mode) {
       else schedule()
     })
     changes.observe(document, { attributes: true, childList: true, characterData: true, subtree: true })
+    document.addEventListener('transitionend', schedule, {capture:true, signal})
     document.addEventListener('load', e => { if (e.target instanceof HTMLImageElement) queueRefresh() }, {capture:true, signal})
     document.addEventListener('focusin', e => {
       if (e.target !== host && host.isConnected) mode.focus({preventScroll:true})

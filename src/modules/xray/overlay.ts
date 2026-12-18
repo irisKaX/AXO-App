@@ -41,7 +41,7 @@ small{font-variant-numeric:tabular-nums;white-space:nowrap;color:#555;font-size:
 .box{position:absolute;border:2px solid var(--layer);pointer-events:none;border-radius:4px}
 .box.active{outline:2px solid white;outline-offset:1px;box-shadow:0 0 0 4px #18181b99}
 .box span{display:block;width:max-content;max-width:min(220px,70vw);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;background:var(--layer);color:white;padding:2px 6px;font-size:12px}
-.tip{z-index:2;width:min(var(--width),calc(100% - 16px));pointer-events:none;overflow:auto;overscroll-behavior:contain;padding:12px 14px}
+.tip{z-index:2;width:max-content;min-width:min(var(--width),calc(100% - 16px));max-width:min(560px,calc(100% - 16px));pointer-events:none;overflow:auto;overscroll-behavior:contain;padding:12px 14px}
 .tip.pinned{pointer-events:auto;border:1.5px solid #18181b;box-shadow:0 12px 32px #10182833,0 2px 6px #10182814}
 .tip:not(.pinned) .facts{gap:5px;padding:7px 0}
 .tip:not(.pinned) header{line-height:1.2}
@@ -55,7 +55,9 @@ header button{background:#fafafb;min-width:24px;min-height:24px;padding:4px}
 .fact{overflow-wrap:anywhere;gap:5px;font-size:12px;font-weight:500}
 .fact div{min-width:0;flex:1;justify-content:space-between;gap:8px}
 .fact small{color:#71717a}
-.fact span{text-align:right}
+.fact span{text-align:right;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fact span.full{white-space:pre-wrap;overflow-wrap:anywhere}
+.fact .expand[aria-expanded=true] svg{transform:rotate(180deg)}
 .fact .mono{font:11.5px/1.35 ui-monospace,monospace;padding:1px 6px;background:#f4f4f5;border-radius:4px}
 .fact button{padding:4px;min-width:22px;min-height:22px;border-radius:5px}
 .fact svg{width:12px;height:12px}
@@ -185,6 +187,7 @@ export function overlay(root: ShadowRoot, actions: Actions) {
   })
   ui.addEventListener('keyup', e => { if (e.key === 'Escape') actions.stop() })
 
+  const expandable: {text: HTMLElement; toggle: HTMLButtonElement}[] = []
   function card(entry: Entry, pin: boolean) {
     const width = entry.section === 'Headings' ? 236 : entry.section === 'Links' ? 344 :
       entry.section === 'Images' ? (entry.title === 'Obrázek s odkazem' ? (pin ? 312 : 284) : 340) : 280
@@ -202,6 +205,8 @@ export function overlay(root: ShadowRoot, actions: Actions) {
       header.append(badge)
     }
     facts.replaceChildren()
+    expandable.length = 0
+    tip.scrollTop = 0
     for (const [label, value] of entry.facts) {
       const row = ui.createElement('div')
       row.className = 'fact'
@@ -225,6 +230,21 @@ export function overlay(root: ShadowRoot, actions: Actions) {
         reset()
         b.setAttribute('aria-label', b.title)
         row.append(b)
+        const toggle = button('', () => {
+          const full = text.classList.toggle('full')
+          toggle.setAttribute('aria-expanded', String(full))
+          toggle.title = (full ? 'Zkrátit · ' : 'Zobrazit celé · ') + label
+          toggle.setAttribute('aria-label', toggle.title)
+          actions.schedule()
+        })
+        toggle.hidden = true
+        toggle.className = 'expand'
+        toggle.innerHTML = icon('M5 9l7 7 7-7')
+        toggle.title = 'Zobrazit celé · ' + label
+        toggle.setAttribute('aria-label', toggle.title)
+        toggle.setAttribute('aria-expanded', 'false')
+        expandable.push({text, toggle})
+        row.append(toggle)
       }
       facts.append(row)
     }
@@ -265,6 +285,12 @@ export function overlay(root: ShadowRoot, actions: Actions) {
     const top = upper ? 6 : bounds.bottom + 8
     const bottom = upper ? bounds.top - 8 : innerHeight - 6
     tip.style.maxHeight = Math.max(36,bottom - top) + 'px'
+    for (const {text, toggle} of expandable) {
+      if (!text.classList.contains('full')) {
+        const extra = toggle.hidden ? 0 : toggle.offsetWidth + 5
+        toggle.hidden = text.scrollWidth <= text.clientWidth + extra
+      }
+    }
     const w = tip.offsetWidth, h = tip.offsetHeight
     let x = rect.left, y = rect.bottom + 12
     if (y + h > bottom) {

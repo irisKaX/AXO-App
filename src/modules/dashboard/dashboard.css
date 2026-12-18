@@ -217,3 +217,8 @@ aside+.db-options .db-sizes small {display:block;padding:0}
   .db-tile[data-size=S][data-id=inspector] .db-content {padding-block:5px;gap:2px}
   .db-tile[data-size=S] .db-stats button {padding:2px}
 }
+
+.db-tile[data-id=xray] h2 {white-space:nowrap;flex-shrink:0}
+.db-tile[data-id=xray] header {flex-wrap:wrap}
+.db-tile[data-id=xray][data-size=XS] .db-content {gap:3px;padding-block:8px}
+.db-tile[data-id=xray][data-size=XS] p {font-size:11px}
