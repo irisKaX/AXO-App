@@ -4,6 +4,7 @@ import type { DashboardTools } from '../../app/dashboardTools'
 import { Screen } from '../../components/shell/Screen'
 import { paintEdits, type ImageEdit, type Point, type Region } from './imageEdits'
 import { centered, type Size } from './editorRegion'
+import { RenameImage } from './RenameImage'
 import { EditorCanvas } from './EditorCanvas'
 import { ColorChoice, dimensions, Parameters, Range, ToolRail, tools, type Tool } from './EditorTools'
 import type { WorkspaceImage } from '../../core/data/imageWorkspace'
@@ -25,6 +26,7 @@ export function Editor({ quick, images, image, onOpen, onSelect, onRemove, onCon
 }) {
   const inputRef = useRef<HTMLInputElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
+  const [names, setNames] = useState<Record<string, string>>({})
   const [histories, setHistories] = useState<Record<string, History>>({})
   const [tool, setTool] = useState<Tool>()
   const [ink, setInk] = useState('#ef4444')
@@ -52,7 +54,12 @@ export function Editor({ quick, images, image, onOpen, onSelect, onRemove, onCon
   const last = history.edits[history.cursor - 1]
   const blur = tool === 'blur' && last?.kind === 'blur' ? last : undefined
   const lines = tool === 'arrow' || tool === 'rectangle' || tool === 'ellipse'
-  const name = image?.original.name ?? image?.outputName ?? 'Obrázek'
+  function label(item: WorkspaceImage) {
+    return names[item.id] ?? (item.input?.file instanceof File ? item.input.file.name :
+      item.original.name ?? item.outputName ?? 'Obrázek')
+  }
+  const name = image ? label(image) : ''
+  const customName = id ? names[id] : undefined
   const long = size && size.height > size.width * 2 && size.height > 540
   const restored = history.edits.slice(0, history.cursor).some(edit => edit.kind === 'original')
 
@@ -165,15 +172,17 @@ export function Editor({ quick, images, image, onOpen, onSelect, onRemove, onCon
     try {
       const file = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'))
       if (!file) throw new Error('Snímek se nepodařilo exportovat.')
-      const name = safeFilename((image.outputName || image.original.name || 'obrazek').replace(/\.[^.]+$/, ''))
+      const stem = customName ?? safeFilename((image.outputName || image.original.name || 'obrazek').replace(/\.[^.]+$/, ''))
       if (toConverter) {
         const metadata = { ...size, format: file.type, bytes: file.size }
+        // Only the rendered PNG gets the new name. The source File stays intact for restore.
+        const input = customName ? new File([file], stem + '.png', { type: file.type }) : file
         onConvert({
-          ...image, id: crypto.randomUUID(), input: { file, metadata }, output: undefined,
-          outputName: webpName(name), currentMetadata: metadata, status: 'ready',
+          ...image, id: crypto.randomUUID(), input: { file: input, metadata }, output: undefined,
+          outputName: webpName(stem), currentMetadata: metadata, status: 'ready',
         })
       } else {
-        downloadImage(file, `${name}-uprava.png`)
+        downloadImage(file, customName ? stem + '.png' : stem + '-uprava.png')
       }
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : 'Snímek se nepodařilo exportovat.')
@@ -186,11 +195,14 @@ export function Editor({ quick, images, image, onOpen, onSelect, onRemove, onCon
     <div>
       <select aria-label="Pracovní obrázek" title={name} className="ui-field" value={id} disabled={exporting}
         onChange={event => onSelect(event.target.value)}>
-        {images.map(item => <option key={item.id} value={item.id}>{item.original.name ?? item.outputName ?? 'Obrázek'}</option>)}
+        {images.map(item => <option key={item.id} value={item.id}>{label(item)}</option>)}
       </select>
+      {!hidden && <RenameImage key={image.id} name={customName ?? name.replace(/\.[^.]+$/, '')} disabled={exporting}
+        save={value => setNames(previous => ({ ...previous, [image.id]: value }))} />}
       {size && <span className="ed-dimensions">{dimensions(size)}</span>}
       <button className="ui-button" disabled={exporting} onClick={() => inputRef.current?.click()}>Otevřít</button>
       <button className="ui-button" title="Odebrat z úprav" disabled={exporting} onClick={() => {
+        setNames(({ [image.id]: _removed, ...others }) => others)
         setHistories(({ [image.id]: _removed, ...others }) => others)
         onRemove(image.id)
       }}>Odebrat</button>

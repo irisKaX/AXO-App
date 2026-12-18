@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { ArrowUpRight, Circle, Crop, FlipHorizontal, Frame, Highlighter, Pipette, RotateCw, Square, Sun, Type } from 'lucide-react'
 import type { Size } from './editorRegion'
 
@@ -10,14 +11,37 @@ export type Tool = keyof typeof tools
 export const dimensions = ({ width, height }: Size) => `${width} × ${height} px`
 
 export function ToolRail({ tool, choose, disabled }: { tool?: Tool; choose: (next: Tool) => void; disabled: boolean }) {
-  return <div className="ed-rail panel" role="group" aria-label="Nástroje pro úpravy">
-    {(Object.keys(tools) as Tool[]).map(key => {
-      const [title, Icon] = tools[key]
-      return <button key={key} type="button" className="ui-button" data-tool={key} title={title}
-        aria-label={title} aria-pressed={key === tool} disabled={disabled} onClick={() => choose(key)}>
-        <Icon size={17} strokeWidth={1.7} />
-      </button>
-    })}
+  const [tip, setTip] = useState<{ key: Tool; top: number }>()
+  function show(key: Tool, button: HTMLButtonElement) {
+    const rect = button.getBoundingClientRect()
+    const rail = button.parentElement!.getBoundingClientRect()
+    const center = rect.top + rect.height / 2
+    setTip(center < rail.top || center > rail.bottom ? undefined : { key, top: center - rail.top })
+  }
+  function hide(key: Tool) {
+    setTip(current => current?.key === key ? undefined : current)
+  }
+  // The rail scrolls on short screens. Its single label sits outside the clipping panel.
+  return <div className="relative min-h-0">
+    <div className="ed-rail panel h-full" role="group" aria-label="Nástroje pro úpravy"
+      onScroll={event => {
+        if (tip) show(tip.key, event.currentTarget.querySelector(`[data-tool="${tip.key}"]`)!)
+      }}>
+      {(Object.keys(tools) as Tool[]).map(key => {
+        const [title, Icon] = tools[key]
+        return <button key={key} type="button" className="ui-button" data-tool={key}
+          aria-label={title} aria-pressed={key === tool} disabled={disabled} onClick={() => choose(key)}
+          onPointerEnter={event => show(key, event.currentTarget)} onPointerLeave={() => hide(key)}
+          onFocus={event => { if (event.currentTarget.matches(':focus-visible')) show(key, event.currentTarget) }}
+          onBlur={() => hide(key)} onKeyDown={event => { if (event.key === 'Escape') hide(key) }}>
+          <Icon size={17} strokeWidth={1.7} />
+        </button>
+      })}
+    </div>
+    {tip && <span role="tooltip" aria-hidden="true" style={{ top: tip.top }}
+      className="pointer-events-none absolute left-full z-10 ml-1 w-max -translate-y-1/2 rounded bg-primary px-2 py-1 text-xs text-primary-foreground">
+      {tools[tip.key][0]}
+    </span>}
   </div>
 }
 

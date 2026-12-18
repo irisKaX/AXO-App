@@ -32,7 +32,7 @@ export function WebpCard({ image, busy, pending, valid, onConvert, onRemove, onR
   const file = input.file
   const error = !file ? 'Chybí vstupní soubor.' : file.size > maxWebpInput ? 'Soubor překračuje limit 40 MB.' : failure
   const preview = output ?? (status !== 'processing' && (!error || (input.metadata.width && file && file.size <= maxWebpInput)) ? file : undefined)
-  const name = original.name ?? outputName ?? 'Obrázek'
+  const name = image.input?.file instanceof File ? image.input.file.name : original.name ?? outputName ?? 'Obrázek'
   const convertLabel = error ? 'Zkusit znovu' : output ? 'Znovu převést' : 'Převést'
   const state = pending === 'waiting' ? 'Čeká' : pending === 'converting' ? 'Převádí se…' :
     status === 'processing' ? 'Načítání…' : error ? 'Chyba' : output ? 'Převedeno' : 'Připraveno'

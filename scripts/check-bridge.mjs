@@ -969,6 +969,30 @@ async function checkEditor(url = appUrl) {
         return node.scrollWidth <= node.clientWidth && node.scrollHeight <= node.clientHeight
       })
   })()`), '1366 × 768 editor tools and actions fit above the dock')
+  const press = async (key, windowsVirtualKeyCode) => {
+    const event = { key, code: key, windowsVirtualKeyCode }
+    await call('Input.dispatchKeyEvent', { ...event, type: 'keyDown', text: key === 'Enter' ? '\r' : '' }, app)
+    await call('Input.dispatchKeyEvent', { ...event, type: 'keyUp' }, app)
+  }
+  const rail = '[data-editor] .ed-rail button'
+  const tip = '[data-editor] [role=tooltip]'
+  for (const mode of ['hover', 'keyboard']) {
+    if (mode === 'keyboard') await evaluate(app, `Array.from(document.querySelectorAll('[data-editor] .ed-actions button')).at(-1).focus()`)
+    for (let i = 0; i < 10; i++) {
+      const button = `document.querySelectorAll('${rail}')[${i}]`
+      if (mode === 'keyboard') await press('Tab', 9)
+      else await call('Input.dispatchMouseEvent', { type: 'mouseMoved', ...await clickPoint(app, button) }, app)
+      assert(await settle(app, `new Promise(resolve => requestAnimationFrame(() => {
+        const button = ${button}, label = document.querySelector('${tip}')
+        const icon = button.getBoundingClientRect(), box = label?.getBoundingClientRect()
+        resolve(Boolean(button.ariaLabel && !button.title && label?.textContent === button.ariaLabel &&
+          box.left >= icon.right && Math.abs(box.top + box.bottom - icon.top - icon.bottom) < 2))
+      }))`), `immediate tool label ${i} on ${mode}`)
+    }
+    if (mode === 'keyboard') await press('Tab', 9)
+    else await call('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 1, y: 1 }, app)
+    await until(() => evaluate(app, `!document.querySelector('${tip}')`), 'tool label hidden on exit')
+  }
   assert.deepEqual(await colorAt(10, 10), [255, 0, 0, 255])
   await click('Převrácení')
   await click('Převrátit vodorovně')
@@ -1092,6 +1116,46 @@ async function checkEditor(url = appUrl) {
   await until(sizeIs(80, 60), 'independent file selection')
   await click('Odebrat')
   await until(sizeIs(120, 80), 'removal returns to restored original')
+  await selectImage(0)
+  await until(async () => await pixels() === annotated, 'return to annotated draft')
+  const selectedName = () => evaluate(app, "document.querySelector('[data-editor] select option:checked').textContent")
+  const rename = async text => {
+    await click('Přejmenovat obrázek')
+    await until(() => evaluate(app, `document.activeElement.matches('dialog[open] input') &&
+      document.activeElement.value === 'editor-original'`), 'rename original stem')
+    await call('Input.insertText', { text }, app)
+  }
+  const closed = () => until(() => evaluate(app, `!document.querySelector('dialog[aria-label="Přejmenovat obrázek"]')`), 'rename closed')
+  await rename('   ')
+  await press('Enter', 13)
+  assert(await evaluate(app, `!!document.querySelector('dialog[open] input[aria-invalid=true]')`))
+  await press('Escape', 27)
+  await closed()
+  assert.equal(await selectedName(), 'editor-original.png')
+  await rename('HBO Max.PNG')
+  await press('Enter', 13)
+  await closed()
+  assert.equal(await selectedName(), 'HBO Max')
+  assert.equal(await pixels(), annotated)
+  await click('Vpřed')
+  await until(sizeIs(80, 60), 'rename retains redo history')
+  await selectImage(1)
+  await until(sizeIs(120, 80), 'other draft with identical source name')
+  assert.equal(await selectedName(), 'editor-original.png')
+  await selectImage(0)
+  await until(sizeIs(80, 60), 'renamed image reselected')
+  assert.equal(await selectedName(), 'HBO Max')
+  await click('Stáhnout výsledek')
+  await until(() => readFile(join(downloads, 'HBO Max.png')).then(bytes => bytes.equals(result), () => false), 'same PNG with custom name')
+  await click('Do WebP konvertoru')
+  const card = `Array.from(document.querySelectorAll('${panel} article')).find(a => a.querySelector('h3')?.textContent === 'HBO Max.png')`
+  await until(() => evaluate(app, `Boolean(${card})`), 'renamed converter input')
+  await click('Převést vše')
+  await until(() => evaluate(app, `${card}.querySelector('input[aria-label="Výstupní název"]')?.value === 'HBO Max'`), 'renamed WebP')
+  await evaluate(app, `${card}.querySelector('button[aria-label="Stáhnout WebP"]').click()`)
+  await until(() => readFile(join(downloads, 'HBO Max.webp')).then(bytes => bytes.toString('ascii', 8, 12) === 'WEBP', () => false), 'named WebP download')
+  await imageTool(app, 'Úpravy')
+  console.log('Verified instant tool labels on hover and Tab, per-image rename, redo and named PNG/WebP downloads.')
   await settle(app, `(async () => {
     const tall = document.createElement('canvas')
     tall.width = 1200
