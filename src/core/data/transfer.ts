@@ -2,7 +2,7 @@ import { AxoDatabase, type StoredPage, type MetaRecord, type AssetRecord, type C
 import { legacySearchMarker, readLegacy, searchStateKey } from './legacyMigration'
 import { storablePage, storableCollection, checkSitemapAddresses } from './identity'
 
-const keys = ['axo.dashboard.layout.v1', 'axo.dashboard.layout.v2', 'axo.color-picker.history'] as const
+const keys = ['axo.dashboard.layout.v1', 'axo.dashboard.layout.v2', 'axo.dashboard.layout.v3', 'axo.color-picker.history'] as const
 const pending = 'transfer.pending-preferences'
 type Preferences = Partial<Record<typeof keys[number], string>>
 type Tables = { pages: StoredPage[]; assets: AssetRecord[]; captures: CaptureRecord[]; occurrences: OccurrenceRecord[]; meta: MetaRecord[]; collections: CollectionRecord[] }

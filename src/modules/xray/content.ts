@@ -17,21 +17,21 @@ declare global {
 }
 
 // A panel connects to this exact document once. Ordinary Collector reads install no listeners.
-function prepare(url: string, nonce: string) {
+function prepare(url: string, nonce: string, layer?: Layer) {
   if (location.href !== url || document.hidden) return false
   function accept(port: chrome.runtime.Port) {
     if (port.name !== nonce || port.sender?.id !== chrome.runtime.id ||
         panelTabId(port.sender.url) === undefined || port.sender.tab) return
     clearTimeout(timer)
     chrome.runtime.onConnect.removeListener(accept)
-    void inspect(port, url)
+    void inspect(port, url, layer)
   }
   const timer = setTimeout(() => chrome.runtime.onConnect.removeListener(accept), 3000)
   chrome.runtime.onConnect.addListener(accept)
   return true
 }
 
-async function inspect(port: chrome.runtime.Port, url: string) {
+async function inspect(port: chrome.runtime.Port, url: string, initial?: Layer) {
   // One expiring identity for the selected X-Ray occurrence. No markup is sent on selection.
   let selection: string | undefined
   function forgetSelection() {
@@ -75,7 +75,7 @@ async function inspect(port: chrome.runtime.Port, url: string) {
     if (!data || signal.aborted || document.hidden || location.href !== url) return stop()
     let partial = data.truncated
     let layers = layersOf(data, bindings)
-    let layer: Layer = 'Assets'
+    let layer: Layer = initial && Object.hasOwn(colors,initial) ? initial : 'Assets'
     let hover: Entry | undefined
     let locked: Entry | undefined
     host.popover = 'manual'
@@ -114,6 +114,7 @@ async function inspect(port: chrome.runtime.Port, url: string) {
     const boxes = new Map<Entry, HTMLElement>()
     const targets = new Map<Element, Entry>()
     for (const name of Object.keys(colors)) select.add(new Option(name, name))
+    select.value = layer
     function render() {
       frame = 0
       if (location.href !== url || document.hidden || !host.isConnected) return stop()

@@ -25,16 +25,18 @@ import { Responsive, renderFindings, idle, type State as RenderState } from './R
 import type { BrowserTab } from '../../core/bridge/bridge'
 import { Outline } from './Outline'
 import { Actions, fromControl } from './Actions'
+import { dashboardResult, type DashboardResult } from './dashboardResult'
 import { ProfileGrid } from './ProfileCard'
 
-type Props = { port?: BridgePort; page: PageCaptureProps; url: string; hasQuery?: boolean; tabId?: number; analyze: () => void
+type Props = { background?:boolean; restored?:DashboardResult; reportResult?:(result:DashboardResult)=>void; port?: BridgePort; page: PageCaptureProps; url: string; hasQuery?: boolean; tabId?: number; analyze: () => void
   responsive: RenderState; tab?: BrowserTab }
 
 export function Preflight(props: Props) {
-  const [profile, setProfile] = useState<Profile>('CMS Preview')
-  const [purpose, setPurpose] = useState<Purpose>('unknown')
-  const [enabled, enable] = useState(false)
-  const [o2, configure] = useState({ avoid: '', required: '', urlPrefix: '' })
+  const [initial] = useState(props.restored)
+  const [profile, setProfile] = useState<Profile>(props.restored?.profile ?? 'CMS Preview')
+  const [purpose, setPurpose] = useState<Purpose>(props.restored?.purpose ?? 'unknown')
+  const [enabled, enable] = useState(!!props.restored?.rules)
+  const [o2, configure] = useState(props.restored?.rules ?? { avoid: '', required: '', urlPrefix: '' })
   const controls = (
     <div data-settings="" className="flex min-w-0 flex-wrap items-center gap-3">
       <label>Hodnotit jako <select className="ui-field max-w-full" value={profile} onChange={e => setProfile(e.target.value as Profile)}><option value="CMS Preview">CMS náhled</option><option value="Live Web">Živý web</option></select></label>
@@ -49,14 +51,16 @@ export function Preflight(props: Props) {
       </fieldset>}
     </div>
   )
-  return <Report key={JSON.stringify([props.tabId, props.url, props.hasQuery])} {...props}
+  return <Report key={JSON.stringify([props.tabId, props.url, props.hasQuery])} {...props} restored={initial}
     profile={profile} purpose={purpose} rules={enabled ? o2 : undefined} controls={controls} />
 }
 
-function Report({ port, page, url, hasQuery, tabId, analyze, controls, profile, purpose, rules, responsive: shared }: Props & {
+function Report({ background, reportResult, restored, port, page, url, hasQuery, tabId, analyze, controls, profile, purpose, rules, responsive: shared }: Props & {
   controls: ReactNode; profile: Profile; purpose: Purpose; rules?: O2Rules
 }) {
-  const [source, setSource] = useState('snapshot')
+  const [source, chooseSource] = useState(restored?.source ?? 'snapshot')
+  const [revision, pin] = useState(restored?.at)
+  function setSource(next:string) { pin(undefined); chooseSource(next) }
   const [stored, setStored] = useState<PageEvidence & { indexed?: StoredPage }>()
   const [storageError, setStorageError] = useState(false)
   const address = pageAddress(url)?.href
@@ -78,7 +82,9 @@ function Report({ port, page, url, hasQuery, tabId, analyze, controls, profile, 
     ? stored?.collections.filter(r => r.channel === 'page' && r.data && (!r.data.finalUrl || covers(page.access, r.data.finalUrl))) ?? [] : []
   const saved = records.find(r => r.method === source)
   const live = source === 'snapshot' ? result : undefined
-  const data = live?.data ?? saved?.data
+  const actual = live ? live.capturedAt : saved?.data?.collectedAt
+  const outdated = revision !== undefined && actual !== revision
+  const data = outdated ? undefined : live?.data ?? saved?.data
   const complete = live ? live.data.truncated === false : saved?.data?.reliability === 'complete'
   const at = live?.capturedAt ?? saved?.data?.collectedAt
   // The regular bridge sync sleeps while AXO is hidden. Keep only the open
@@ -109,6 +115,10 @@ function Report({ port, page, url, hasQuery, tabId, analyze, controls, profile, 
   const social = useSocial(allowed ? data : undefined,page,!!live && !stale)
   const findings = data && allowed ? checkPage(data, complete, profile, purpose, rules, indexedText(saved?.data, stored?.indexed), report, timing.verified)
     .filter(f => f.title !== 'HTTP dostupnost odkazů').concat(timing.findings,renderFindings(responsive),social.findings) : []
+  const summary = reportResult && allowed && address && data && at && !stale && !page.reading
+    ? dashboardResult(findings,{url:address,at,source,profile,purpose,rules,partial:!complete}) : undefined
+  useEffect(()=>{ if(summary) reportResult?.(summary) },[reportResult,JSON.stringify(summary)])
+  if (background) return null
   const locate = (locator?: string) => !stale && nativeApp && tabId !== undefined && live && locator
     ? { tabId, url: live.data.url, locator } : undefined
   // #94 P3: the occurrence a finding refers to, in its context, with Ukázat when the live element can be located.
@@ -179,7 +189,7 @@ function Report({ port, page, url, hasQuery, tabId, analyze, controls, profile, 
     {allowed && <>
       {storageError && <p role="alert">Uloženou evidenci nelze načíst.</p>}
       {page.reading ? <p role="status">Načítání snímku…</p> : (!data || at === undefined)
-        ? <p role="status">Pro tento zdroj chybí snímek. Spusťte kontrolu nebo vyberte uloženou evidenci.</p>
+        ? <p role="status">{outdated ? "Původní výsledek není dostupný." : "Pro tento zdroj chybí snímek."}  Spusťte kontrolu nebo vyberte uloženou evidenci.</p>
         : <>
           <p role="status">{data.url !== address && data.url + ' · '}{live ? 'Živá stránka · snímek DOM' : source === 'served-html' ? 'Uložené HTML ze serveru' : 'Uložený snímek DOM'}
             {' · '}kontrola {new Date(at).toLocaleString('cs')} · {complete ? 'úplný sběr' : 'částečný sběr'}

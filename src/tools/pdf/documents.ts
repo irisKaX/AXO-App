@@ -118,7 +118,12 @@ export function sizeBytes(size?: string) {
 
 /** Older bridges delivered bare addresses. */
 export function normalizeTargets(pdfs: (PdfTarget | string)[] | undefined): PdfTarget[] {
-  return (pdfs ?? []).map(entry => typeof entry === 'string' ? { url: entry } : entry)
+  const unique = new Map<string, PdfTarget>()
+  for (const entry of pdfs ?? []) {
+    const target = typeof entry === 'string' ? { url: entry } : entry
+    if (!unique.has(target.url)) unique.set(target.url, target)
+  }
+  return [...unique.values()]
 }
 
 /** The file name in the address, when it ends in .pdf (shown only when the page gives no name). */

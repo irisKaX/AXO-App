@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { HtmlEvidence } from '../inspector/HtmlEvidence'
 import type { LiveTarget } from './locate'
-import type { Detail, Layer } from './layers'
+import { NATIVE_APP } from '../../../extension/protocol.js'
+import { colors, type Detail, type Layer } from './layers'
 
 type Subject = { id: number; windowId: number; url: string }
 export function XRayPanel({ subject }: { subject: Subject }) {
@@ -19,7 +20,7 @@ export function XRayPanel({ subject }: { subject: Subject }) {
     setLayer(undefined)
     setDetail(undefined)
   }
-  function start() {
+  function start(initial:Layer = 'Assets') {
     if (session.current) return
     const control = chrome.runtime.connect({name:'axo-xray-panel'})
     session.current = {control}
@@ -47,13 +48,13 @@ export function XRayPanel({ subject }: { subject: Subject }) {
         }
       })
     })
-    control.postMessage(subject)
+    control.postMessage({...subject, layer:initial})
   }
   useEffect(() => {
     let live = true
     async function take() {
       const armed = await chrome.runtime.sendMessage({type:'AXO_XRAY_TAKE', ...subject}).catch(() => false)
-      if (live && armed) start()
+      if (live && typeof armed==='string' && Object.hasOwn(colors,armed)) start(armed as Layer)
     }
     function signal(m: {type?:string;id?:number}, sender: chrome.runtime.MessageSender) {
       if (!sender.tab && sender.id === chrome.runtime.id && m.type === 'AXO_XRAY_ARMED' && m.id === subject.id) void take()
@@ -62,10 +63,20 @@ export function XRayPanel({ subject }: { subject: Subject }) {
     void take()
     return () => { live = false; chrome.runtime.onMessage.removeListener(signal); stop() }
   }, [subject])
+  useEffect(() => {
+    function respond(m:{type?:string;id?:number}, sender:chrome.runtime.MessageSender, reply:(s:unknown)=>void) {
+      if (!m || m.id !== subject.id || sender.id !== chrome.runtime.id || !sender.tab || sender.tab.incognito ||
+        sender.frameId !== 0 || sender.url?.split(/[?#]/)[0] !== chrome.runtime.getURL(NATIVE_APP)) return
+      if (m.type === 'AXO_XRAY_STATUS') reply(layer)
+      if (m.type === 'AXO_XRAY_STOP') { stop(); reply(true) }
+    }
+    chrome.runtime.onMessage.addListener(respond)
+    return () => chrome.runtime.onMessage.removeListener(respond)
+  }, [layer,subject])
   const page = new URL(subject.url)
   page.hash = page.search = ''
   return <section aria-label="X-Ray" className="space-y-2">
-    <button className="rounded border px-3 py-2" onClick={active ? () => { stop(); setMessage('') } : start}>
+    <button className="rounded border px-3 py-2" onClick={active ? () => { stop(); setMessage('') } : () => start()}>
       {active ? 'Vypnout X-Ray' : 'Spustit X-Ray'}</button>
     {layer && <p>Vrstva · {layer}</p>}
     {message && <p role="status">{message}</p>}

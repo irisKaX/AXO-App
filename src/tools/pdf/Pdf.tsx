@@ -1,3 +1,4 @@
+import type { PdfAction } from '../../app/dashboardTools'
 import { useLayoutEffect, useRef, useState } from 'react'
 import { Archive, Check, Download, ExternalLink, Info, LoaderCircle, RefreshCw, Search, X } from 'lucide-react'
 import { originPattern } from '../../../extension/protocol.js'
@@ -10,12 +11,13 @@ import { addressName, allowed, archiveLimit, normalizeTargets, pdfName, readPdf,
 
 const description = 'Dokumenty PDF z vybrané stránky, připravené k výběru a stažení'
 
-export function Pdf({ page, refresh }: { page: PageCaptureProps; refresh?: () => void }) {
+export function Pdf({ page, refresh, request, consume }: { request?:PdfAction; consume?:()=>void; page: PageCaptureProps; refresh?: () => void }) {
   const capture = page.capture && 'data' in page.capture ? page.capture : undefined
+  useLayoutEffect(()=>{ if(request) consume?.() },[request,consume])
   // #103 template A, #101: one panel; only the document list scrolls inside it.
   return <Screen title="PDF dokumenty" label="PDF" description={description}>
     <div className="layout-single">
-      {nativeApp && capture ? <PdfList key={capture.data.url} source={capture.data.url} targets={normalizeTargets(capture.pdfs)}
+      {nativeApp && capture ? <PdfList request={request?.capture===capture ? request : undefined} key={capture.data.url} source={capture.data.url} targets={normalizeTargets(capture.pdfs)}
         capturedAt={capture.capturedAt} access={page.access} reading={page.reading} refresh={refresh} /> :
         <div className="panel space-y-4">
           {!nativeApp ? <p>Stahování PDF je dostupné v nativním rozšíření AXO.</p> : <PageCapture {...page}>{() => null}</PageCapture>}
@@ -51,8 +53,8 @@ function PdfIcon() {
   </svg>
 }
 
-export function PdfList({ source, targets, capturedAt, access, reading = false, refresh }: {
-  source: string; targets: PdfTarget[]; capturedAt?: number; access: SiteAccess; reading?: boolean; refresh?: () => void
+export function PdfList({ request, source, targets, capturedAt, access, reading = false, refresh }: {
+  request?: PdfAction; source: string; targets: PdfTarget[]; capturedAt?: number; access: SiteAccess; reading?: boolean; refresh?: () => void
 }) {
   const [selected, select] = useState(new Set<string>())
   const [query, setQuery] = useState('')
@@ -85,6 +87,16 @@ export function PdfList({ source, targets, capturedAt, access, reading = false, 
   const unknownSizes = chosen.length - known.length
   const filtered = !!needle
   const statusColumn = busy || Object.keys(rows).length > 0 || blocked > 0
+
+  // One explicit Dashboard gesture, scoped to this exact captured result.
+  useLayoutEffect(() => {
+    if (!request) return
+    if (request.index === undefined) void download(shownEligible, 'all')
+    else {
+      const row = targets[request.index]
+      if (row && eligible(row)) void download([row], 'single')
+    }
+  }, [request])
 
   function toggle(urls: string[], on: boolean) {
     const next = new Set(selected)

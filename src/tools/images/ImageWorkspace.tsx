@@ -9,7 +9,7 @@ import { webWorkspaceImages, type WorkspaceImage } from '../../core/data/imageWo
 import { Converter } from './Converter'
 import { requestWebImage } from '../../core/bridge/webImageTransfer'
 import { Images } from './Images'
-import type { Shot } from './screenshotFiles'
+import type { DashboardTools } from '../../app/dashboardTools'
 import { Screenshot } from './Screenshot'
 import { Editor } from './Editor'
 
@@ -21,7 +21,8 @@ export type ImageWorkspaceHandle = {
   openEditor: (image: WorkspaceImage) => void
 }
 
-export function ImageWorkspace({ sourceTab, imageHost, hidden, port, url, ref, active, onSelect, ...page }: PageCaptureProps & {
+export function ImageWorkspace({ tools, sourceTab, imageHost, hidden, port, url, ref, active, onSelect, ...page }: PageCaptureProps & {
+  tools: DashboardTools
   sourceTab?: number
   imageHost: HTMLDivElement | null
   active: ImageTab | null
@@ -41,7 +42,7 @@ export function ImageWorkspace({ sourceTab, imageHost, hidden, port, url, ref, a
 
   const [editorImages, setEditorImages] = useState<WorkspaceImage[]>([])
   const [editorId, setEditorId] = useState<string>()
-  const [screenshots, setScreenshots] = useState<Shot[]>([])
+  const { shots: screenshots, setShots: setScreenshots } = tools
   const screenshotPort = supports(page.connection, 'screenshots') ? port : undefined
   const [converterImages, setConverterImages] = useState<WorkspaceImage[]>([])
   const imageVisibility = Boolean(data && (data.images.length > 0
@@ -82,10 +83,10 @@ export function ImageWorkspace({ sourceTab, imageHost, hidden, port, url, ref, a
       images={images} visibilityAvailable={imageVisibility}
       request={request} onImport={importImages} onEdit={openEditor} />
     {/* #103: the dock chooses the image tool; no second tab bar. All three stay mounted, so work survives a switch. */}
-    <Converter hidden={hidden || shown !== 'Konvertor'} images={converterImages} setImages={setConverterImages} onEdit={openEditor} />
-    <Screenshot hidden={hidden || shown !== 'Screenshot'} sourceTab={sourceTab} port={screenshotPort} selected={nativeApp ? Boolean(url) : page.selected} sourceUrl={url || undefined}
+    <Converter quick={tools.converter} hidden={hidden || shown !== 'Konvertor'} images={converterImages} setImages={setConverterImages} onEdit={openEditor} />
+    <Screenshot quick={tools.screenshot} hidden={hidden || shown !== 'Screenshot'} sourceTab={sourceTab} port={screenshotPort} selected={nativeApp ? Boolean(url) : page.selected} sourceUrl={url || undefined}
       images={screenshots} setImages={setScreenshots} onImport={(image) => importImages([image], true)} onEdit={openEditor} />
-    <Editor hidden={hidden || shown !== 'Úpravy'} images={editorImages} image={editorImages.find(({ id }) => id === editorId)}
+    <Editor quick={tools.editor} hidden={hidden || shown !== 'Úpravy'} images={editorImages} image={editorImages.find(({ id }) => id === editorId)}
       onOpen={openEditor} onSelect={setEditorId} onRemove={removeDraft} onConvert={(image) => importImages([image], true)} />
   </>
 }

@@ -1,3 +1,5 @@
+import { useImperativeHandle } from 'react'
+import type { DashboardTools } from '../../app/dashboardTools'
 import { useEffect, useRef, useState, type PointerEvent } from 'react'
 import { Screen } from '../../components/shell/Screen'
 import { paintEdits, selection, type ImageEdit, type Point } from './imageEdits'
@@ -15,7 +17,8 @@ type Tool = keyof typeof tools
 type History = { edits: ImageEdit[]; cursor: number }
 const emptyHistory: History = { edits: [], cursor: 0 }
 
-export function Editor({ images, image, onOpen, onSelect, onRemove, onConvert, hidden }: {
+export function Editor({ quick, images, image, onOpen, onSelect, onRemove, onConvert, hidden }: {
+  quick?: DashboardTools['editor']
   hidden?: boolean
   images: WorkspaceImage[]
   image?: WorkspaceImage
@@ -105,6 +108,8 @@ export function Editor({ images, image, onOpen, onSelect, onRemove, onConvert, h
     setHistories((list) => ({ ...list, [id]: { ...history, cursor } }))
     setDrag(undefined)
   }
+
+  useImperativeHandle(quick, () => ({ open }))
 
   function open(file?: File) {
     if (!file) return

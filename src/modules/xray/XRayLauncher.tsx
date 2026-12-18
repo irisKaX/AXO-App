@@ -3,7 +3,7 @@ import type { BrowserTab } from '../../core/bridge/bridge'
 import { openTabPanel } from '../../../extension/tabPanel.js'
 import { hasUrlVariant } from '../../../extension/protocol.js'
 
-export function XRayLauncher({ tab }: { tab?: BrowserTab }) {
+export function XRayLauncher({ tab, layer, compact }: { tab?: BrowserTab; layer?:string; compact?:boolean }) {
   const [message, setMessage] = useState('')
   async function launch() {
     setMessage('')
@@ -20,10 +20,10 @@ export function XRayLauncher({ tab }: { tab?: BrowserTab }) {
       if (current.incognito || current.pendingUrl || current.windowId !== tab.windowId ||
           address.href !== tab.url || variant !== tab.hasQuery) throw new Error()
       await openTabPanel(tab.id)
-      if (!await chrome.runtime.sendMessage({ type: 'AXO_XRAY_LAUNCH', id: tab.id,
+      if (!await chrome.runtime.sendMessage({ type: 'AXO_XRAY_LAUNCH', layer, id: tab.id,
         url: current.url, windowId: current.windowId })) throw new Error()
     } catch { setMessage('Karta není dostupná. Vyberte živou kartu v horní URL liště.') }
   }
-  return <><button className="ui-button" onClick={() => void launch()}>Spustit X-Ray</button>
+  return <><button className={compact ? 'db-primary' : 'ui-button'} onClick={() => void launch()}>Spustit X-Ray</button>
     {message && <p role="status">{message}</p>}</>
 }

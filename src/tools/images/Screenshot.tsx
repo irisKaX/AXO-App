@@ -1,3 +1,5 @@
+import { useImperativeHandle } from 'react'
+import type { DashboardTools } from '../../app/dashboardTools'
 import { nativeApp, type BridgePort } from '../../core/bridge/bridge'
 import { Screen } from '../../components/shell/Screen'
 import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react'
@@ -20,7 +22,8 @@ const headings = { start: 'Snímek celé stránky, viditelné oblasti, prvku neb
 type View = keyof typeof headings
 type Preview = { key: string; port: BridgePort; file: Blob; width: number; height: number; at: Date }
 
-export function Screenshot({ port, selected, sourceTab, sourceUrl, images, setImages, onImport, onEdit, hidden }: {
+export function Screenshot({ quick, port, selected, sourceTab, sourceUrl, images, setImages, onImport, onEdit, hidden }: {
+  quick?: DashboardTools['screenshot']
   hidden?: boolean
   port?: BridgePort
   selected: boolean
@@ -98,10 +101,23 @@ export function Screenshot({ port, selected, sourceTab, sourceUrl, images, setIm
     }
   }
 
-  function capture(refresh = false) {
+  useImperativeHandle(quick, () => ({ open(action) {
+    if (operation.current) return
+    if (action === 'result') show('result', images[0]?.id)
+    else if (action === 'gallery' || action === 'start') show(action)
+    else {
+      show('start')
+      setMode(action)
+      setSelector('')
+      capture(false, action)
+    }
+  } }))
+
+  function capture(refresh = false, requested?: ScreenshotMode) {
     if (!selected || !port) return
+    const chosen = requested ?? mode
     void run('Otevírání vybrané karty…', async signal => {
-      const result = await takeScreenshot(port, refresh ? 'viewport' : mode, !refresh && mode === 'element' ? selector.trim() : '',
+      const result = await takeScreenshot(port, refresh ? 'viewport' : chosen, !requested && !refresh && chosen === 'element' ? selector.trim() : '',
         signal, setMessage, !refresh && nativeApp ? { hideFixed, countdown } : {})
       const at = new Date()
       if (refresh) {
@@ -112,7 +128,7 @@ export function Screenshot({ port, selected, sourceTab, sourceUrl, images, setIm
       signal.throwIfAborted()
       const id = crypto.randomUUID()
       const name = 'screenshot-' + at.toISOString().replace(/[:.]/g, '-')
-      setImages(list => [{ id, name, at, mode, url: address, original, file: original, width: result.width, height: result.height }, ...list])
+      setImages(list => [{ id, name, at, mode: chosen, url: address, original, file: original, width: result.width, height: result.height }, ...list])
       show('result', id)
     })
   }

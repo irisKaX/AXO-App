@@ -4,12 +4,12 @@ import { patternCovers } from './protocol.js'
 
 /** @param {(sender?:chrome.runtime.MessageSender)=>boolean} trusted @param {(value:unknown)=>URL|undefined} pageUrl */
 export function installXrayLaunch(trusted, pageUrl) {
-  /** @type {Map<number,{id:number,url:string,expires:number}>} */
+  /** @type {Map<number,{id:number,url:string,expires:number,layer?:string}>} */
   const intents = new Map()
-  /** @param {chrome.tabs.Tab} tab */
-  async function arm(tab) {
+  /** @param {chrome.tabs.Tab} tab @param {string} [layer] */
+  async function arm(tab, layer = 'Assets') {
     if (tab.incognito || tab.id === undefined || !tab.url || !pageUrl(tab.url) || tab.pendingUrl) return
-    const intent = { id: tab.id, url: tab.url, expires: Date.now() + 10000 }
+    const intent = { id: tab.id, url: tab.url, layer, expires: Date.now() + 10000 }
     intents.set(tab.windowId, intent)
     setTimeout(() => { if (intents.get(tab.windowId) === intent) intents.delete(tab.windowId) }, 10000)
     await chrome.tabs.update(tab.id, { active: true })
@@ -32,7 +32,7 @@ export function installXrayLaunch(trusted, pageUrl) {
       chrome.tabs.get(m.id).then(async tab => {
         if (tab.windowId !== m.windowId || tab.url !== m.url || tab.incognito || tab.pendingUrl || !pageUrl(tab.url)) return false
         await chrome.windows.update(tab.windowId, { focused: true })
-        await arm(tab)
+        await arm(tab, m.layer)
         return true
       }).then(reply, () => reply(false))
       return true
@@ -49,7 +49,7 @@ export function installXrayLaunch(trusted, pageUrl) {
       const intent = intents.get(m.windowId)
       const match = intent && intent.id === m.id && intent.url === m.url && intent.expires > Date.now()
       if (match) intents.delete(m.windowId)
-      reply(Boolean(match))
+      reply(match ? intent.layer : false)
     }
   })
   /**
@@ -162,7 +162,7 @@ export function installXrayLaunch(trusted, pageUrl) {
         const [loaded] = await chrome.scripting.executeScript({target:{tabId:m.id},files:['app/content.js']})
         const nonce = crypto.randomUUID()
         const [ready] = await chrome.scripting.executeScript({target:{tabId:m.id,documentIds:[loaded.documentId]},
-          func:(url, token) => window.axoContent.prepare(url, token),args:[address,nonce]})
+          func:(url, token, layer) => window.axoContent.prepare(url, token, layer),args:[address,nonce,m.layer ?? "Assets"]})
         if (!ready.result || await accessLost(grant) || !await valid()) return close()
         port.postMessage({ documentId: loaded.documentId, nonce })
       } catch { close() }

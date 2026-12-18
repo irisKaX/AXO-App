@@ -25,7 +25,7 @@ export function useCurrentPage(inspecting: boolean, initialTab?: number, selectO
     if (subject) setSelection({ ...subject })
   }
   const [addressRevision, setAddressRevision] = useState(0)
-  const { status, tabs, capture, port, access, reading } = useBridge(selection, inspecting ? () => setSelection(null) : undefined, id => {
+  const { status, tabs, capture, port, access, reading } = useBridge(selection, inspecting || selectOnly ? () => setSelection(null) : undefined, id => {
     if (subject?.kind === 'tab' && (id === undefined || subject.tabId === id)) setAddressRevision(n => n + 1)
   }, nativeApp ? subject : undefined)
   const configurationKey = JSON.stringify([subject, addressRevision])
