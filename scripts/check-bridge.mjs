@@ -1535,7 +1535,14 @@ async function checkSiteAccess() {
   await evaluate(app, `Array.from(document.querySelectorAll('.url-dialog button')).find(button => button.textContent.includes('Fixture /open')).click()`)
   await openTool(app, 'Page Inspector')
   await until(() => evaluate(app, `!!document.querySelector('header [data-site-access=${JSON.stringify(fixture)}] button') && !${notice(fixture)}`), 'single request in the header')
-  const ask = () => evaluate(app, `document.querySelector('section[aria-label="Page Inspector"] header button').click()`)
+  // The hosted legacy route may still be completing its initial read when the header is ready.
+  // Click Analyze exactly once, in the same turn in which it becomes actionable.
+  const ask = () => until(() => evaluate(app, `(() => {
+    const analyze = document.querySelector('section[aria-label="Page Inspector"] .screen-header button.ui-button-primary')
+    if (!analyze || analyze.disabled) return false
+    analyze.click()
+    return true
+  })()`), 'enabled Inspector action for the consent request')
   const refused = () => until(() => evaluate(app, `!!document.querySelector('header [data-status=denied] a[href="#/settings"]')`), 'refusal offers management in AXO')
 
   // Refused on the access page, then in Chrome's own dialog.
