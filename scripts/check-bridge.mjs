@@ -5240,6 +5240,10 @@ async function checkXray(app, panelView) {
     await until(async () => (await panelText()).includes('Vrstva · ' + names[name]), 'panel layer ' + name)
   }
   const start = async () => {
+    // Removing the page overlay precedes the asynchronous port disconnect
+    // and the panel render, especially after a rejected history change.
+    await until(() => evaluate(app, `[...(${panelView}?.document.querySelectorAll('button') ?? [])]
+      .some(b=>b.textContent==='Spustit X-Ray' && !b.disabled)`), 'X-Ray panel ready to start')
     await panelButton('Spustit X-Ray')
     try { await until(shown, 'X-Ray overlay opened') }
     catch (e) { throw new Error(e.message + ' · ' + await panelText()) }
