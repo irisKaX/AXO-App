@@ -91,7 +91,7 @@ function Row({ label, note, value, guide, mono, children }: { label: string; not
   const scale = guide ? Math.max(guide.scale, length) : 1
   return <div className="ledger-row" data-field={label}>
     <dt><span className="font-semibold">{label}</span>
-      <span className="block text-xs text-muted-foreground tabular-nums">{guide ? `${length}${mayBeCut(value) ? '+' : ''} zn. · orientačně ${guide.min}–${guide.max}` : note}</span></dt>
+      <span className="block text-xs text-muted-foreground tabular-nums">{guide ? <><span className="whitespace-nowrap">{length}{mayBeCut(value) ? '+' : ''} zn.</span> · <span className="whitespace-nowrap">orientačně {guide.min}–{guide.max}</span></> : note}</span></dt>
     <dd className="min-w-0">
       <span className="flex items-start gap-3">
         <span className={'min-w-0 flex-1 [overflow-wrap:anywhere] ' + (mono ? 'font-mono text-xs leading-6' : label === 'Title' ? 'text-lg font-semibold' : 'text-[15px]')}>{value || 'Neuvedeno'}</span>
