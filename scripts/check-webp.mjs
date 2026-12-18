@@ -49,32 +49,43 @@ export async function checkWebpBatch({ app, click, toggle, evaluate, settle, unt
   // The JPEG and both WebP previews share the same label and dimensions. React can
   // commit the output controls before ImagePreview replaces the previous blob URL.
   const first = 'document.querySelector("[data-webp] article")'
-  const preview = first + '.querySelector("img")'
+  async function readyPreview(label, previous = '') {
+    let url
+    await until(async () => {
+      url = await read(`(() => {
+        const card = ${first}
+        const img = card?.querySelector("img")
+        if (!img?.complete || img.alt !== 'photo.jpg' || img.naturalWidth !== 10 || img.currentSrc !== img.src) return
+        const previous = ${JSON.stringify(previous)}
+        if (previous && (img.currentSrc === previous || !card.querySelector("input"))) return
+        return img.currentSrc
+      })()`)
+      return Boolean(url)
+    }, label)
+    return url
+  }
   async function checkResult(previous, preserveExif) {
-    await wait(`(() => {
-      const card = ${first}
-      const img = card.querySelector("img")
-      return card.querySelector("input") && img?.alt === "photo.jpg" &&
-        img.src !== ${JSON.stringify(previous)} && img.complete && img.naturalWidth === 10
-    })()`, preserveExif ? 'batch WebP preview' : 'individual WebP preview')
+    const url = await readyPreview(preserveExif ? 'batch WebP preview' : 'individual WebP preview', previous)
     const result = await settle(app, `(async () => {
-      const img = ${preview}
-      const url = img.src
+      const img = ${first}.querySelector("img")
+      const url = ${JSON.stringify(url)}
       await img.decode()
-      if (img.currentSrc !== url) throw new Error('WebP preview changed during decode')
+      if (!img.isConnected || img.currentSrc !== url || img.src !== url) throw new Error('WebP preview changed during decode')
       const blob = await (await fetch(url)).blob()
       const bitmap = await createImageBitmap(blob)
-      const data = await blob.arrayBuffer()
-      const signature = String.fromCharCode(...new Uint8Array(data, 8, 4))
-      const text = new TextDecoder().decode(data)
-      return [blob.type, signature, bitmap.width, bitmap.height, text.includes('EXIF'), text.includes('AXO')]
+      try {
+        const data = await blob.arrayBuffer()
+        const signature = String.fromCharCode(...new Uint8Array(data, 8, 4))
+        const text = new TextDecoder().decode(data)
+        return [blob.type, signature, bitmap.width, bitmap.height, text.includes('EXIF'), text.includes('AXO')]
+      } finally { bitmap.close() }
     })()`)
     assert.deepEqual(result, ['image/webp', 'WEBP', 10, 16, preserveExif, preserveExif])
+    return url
   }
-  await wait(`${preview}?.naturalWidth === 10`, 'original photo.jpg preview')
-  const original = await read(preview + '.src')
+  const original = await readyPreview('original photo.jpg preview')
   await click('Převést','article')
-  await checkResult(original, false)
+  const individual = await checkResult(original, false)
   await toggle('Zachovat metadata')
   // Hold just the second real encode, and cancel it after the first result commits.
   await read(`(() => {
@@ -86,7 +97,6 @@ export async function checkWebpBatch({ app, click, toggle, evaluate, settle, unt
       original.call(this,blob => { window.finishWebp = () => cb(blob) },...args)
     }
   })()`)
-  const individual = await read(preview + '.src')
   await click('Převést vše')
   await wait('!!window.finishWebp && document.querySelector("[data-webp] progress")?.value === 1', 'true batch progress')
   assert(await read('document.querySelector("#webp-quality").matches(":disabled")'))
