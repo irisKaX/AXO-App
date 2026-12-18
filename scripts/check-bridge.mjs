@@ -117,7 +117,7 @@ const server = createServer((request, response) => {
     response.writeHead(200, { 'Content-Type': 'text/html' })
     response.end(`<!doctype html><title>Screenshot fixture</title><style>
       html, body { margin: 0 }
-      body { height: 1600px; background: linear-gradient(#224488 0 50%, #882244 50%) }
+      body { height: 1600px; background: linear-gradient(#224488 0 45%, #228844 45% 55%, #882244 55%) }
       #target { position:absolute; left:40px; top:80px; width:180px; height:120px; background:#22aa44 }
     </style><div id="target"></div>`)
     return
@@ -1605,9 +1605,76 @@ async function checkScreenshots() {
   assert.deepEqual(await colorAt(60, 100), [34, 170, 68, 255])
   assert.equal(await badge(), '', 'badge cleared after the grant')
 
+  // #105: verify actual pixels independently in the scrollable UI and in files saved by Chrome.
+  const downloads = join(profile, 'screenshots')
+  await mkdir(downloads)
+  await call('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: downloads })
+  const bands = [[34, 68, 136, 255], [34, 136, 68, 255], [136, 34, 68, 255]]
+  async function sample(image, scroll) {
+    await image.decode()
+    const canvas = document.createElement('canvas')
+    canvas.width = image.naturalWidth
+    canvas.height = image.naturalHeight
+    const ctx = canvas.getContext('2d')
+    ctx.drawImage(image, 0, 0)
+    return [30, 800, 1570].map(y => {
+      if (scroll) {
+        const view = image.closest('[role=region]')
+        const offset = image.height * y / image.naturalHeight
+        view.scrollTop = offset - view.clientHeight / 2
+        const local = image.getBoundingClientRect().top + offset - view.getBoundingClientRect().top
+        if (local < 0 || local >= view.clientHeight || view.scrollHeight <= view.clientHeight) {
+          throw new Error('Unreachable screenshot row ' + y)
+        }
+      }
+      return Array.from(ctx.getImageData(300, y, 1, 1).data)
+    })
+  }
+  async function checkFullPreview(selector) {
+    await until(() => evaluate(app, `document.querySelector('${selector}')?.naturalHeight === 1600`), 'full preview decoded')
+    assert.deepEqual(await settle(app, `(${sample})(document.querySelector('${selector}'), true)`), bands)
+  }
+  async function checkFullResult(name) {
+    await checkFullPreview(activePanel + ' article img')
+    await setField(`${activePanel} article input`, name)
+    await click('Stáhnout PNG')
+    const path = join(downloads, name + '.png')
+    await until(() => readFile(path).then(data => data.length > 8, () => false), name + ' PNG on disk')
+    const png = await readFile(path)
+    assert.equal(png.readUInt32BE(20), 1600)
+    assert.deepEqual(await settle(app, `(async () => {
+      const image = new Image()
+      image.src = 'data:image/png;base64,${png.toString('base64')}'
+      return (${sample})(image, false)
+    })()`), bands, name + ' downloaded PNG')
+  }
   await setMode('full')
   await click('Obnovit náhled')
-  await until(() => evaluate(app, 'document.querySelector("[data-shot-preview] img")?.naturalWidth > 0'), 'real preview')
+  await checkFullPreview('[data-shot-preview] img')
+  await setMode('viewport')
+  assert(!await evaluate(app, '!!document.querySelector("[data-shot-preview] img")'), 'full preview hidden in viewport mode')
+  await click('Obnovit náhled')
+  await until(() => evaluate(app, `document.querySelector('[data-shot-preview] img')?.naturalHeight === ${viewportHeight}`), 'viewport refresh')
+  await setMode('full')
+  assert(!await evaluate(app, '!!document.querySelector("[data-shot-preview] img")'), 'no stale viewport in full mode')
+  // The same long content can scroll inside a full-window shell instead of the document.
+  await evaluate(subject, `(() => {
+    const shell = document.createElement('main')
+    shell.id = 'scroll-shell'
+    shell.style.cssText = 'position:fixed;inset:0;overflow:auto'
+    const content = document.createElement('div')
+    content.style.height = '1600px'
+    content.style.backgroundImage = getComputedStyle(document.body).backgroundImage
+    shell.append(content)
+    document.body.style.height = 'auto'
+    document.body.append(shell)
+    shell.scrollTop = 241
+  })()`)
+  await click('Obnovit náhled')
+  await checkFullPreview('[data-shot-preview] img')
+  assert.equal(await evaluate(subject, 'document.querySelector("#scroll-shell").scrollTop'), 241)
+  await evaluate(subject, `document.querySelector('#scroll-shell').remove()
+    document.body.style.removeProperty('height')`)
   assert.equal(await articles(), 1, 'preview does not add a gallery entry')
   await evaluate(subject, `scrollTo(0, 120)
     document.body.insertAdjacentHTML('beforeend','<div id="bar" style="position:fixed;top:0;width:100%;height:64px;background:black;visibility:visible!important"></div>')`)
@@ -1630,6 +1697,7 @@ async function checkScreenshots() {
   assert.equal(await evaluate(subject, 'document.querySelector("#bar").style.getPropertyPriority("visibility")'), 'important')
   assert.equal(await evaluate(subject, 'getComputedStyle(document.querySelector("#bar")).visibility'), 'visible')
   await evaluate(subject, 'document.querySelector("#bar").remove()')
+  await checkFullResult('tool-full')
   await click('1:1')
   await until(() => evaluate(app, `document.querySelector('${activePanel} article img').height === 1600`), 'full resolution tall preview')
   await click('Přizpůsobit')
@@ -1637,6 +1705,21 @@ async function checkScreenshots() {
   assert.deepEqual(await colorAt(300, 1500), [136, 34, 68, 255])
   assert.equal(await evaluate(subject, 'scrollY'), 120)
 
+  for (const full of [true, false]) {
+    await evaluate(app, `document.querySelector('header a[href="#/dashboard"]').click()`)
+    const label = full ? 'Celá stránka' : 'Viditelná část'
+    const widgetButton = `[...document.querySelectorAll('.dashboard [data-id="screenshot"] button')].find(b => b.textContent.trim() === '${label}')`
+    await until(() => evaluate(app, `Boolean(${widgetButton})`), 'Screenshot widget ' + label)
+    await evaluate(app, `(${widgetButton}).click()`)
+    await waitResult(3, full ? undefined : viewportWidth, full ? 1600 : viewportHeight)
+    if (full) await checkFullResult('widget-full')
+    else assert.deepEqual(await colorAt(60, 10), [34, 170, 68, 255], 'widget viewport starts at scrollY 120')
+    assert.equal(await evaluate(subject, 'scrollY'), 120)
+    await click('Smazat snímek')
+    await click('Smazat snímky')
+    await until(async () => await articles() === 2, 'removed only the new widget shot')
+  }
+  console.log('Verified full-page refresh, scroll to top/middle/footer and downloaded PNG from tool and widget, plus viewport only.')
   await evaluate(subject, 'scrollTo(0, 0)')
   await setMode('element')
   await evaluate(app, 'document.querySelector("[data-shot-count] input[type=checkbox]").click()')
@@ -1679,9 +1762,6 @@ async function checkScreenshots() {
   assert.deepEqual(await colorAt(10, 10), [34, 170, 68, 255])
 
   await setField(`${activePanel} article input`, 'vyrez')
-  const downloads = join(profile, 'screenshots')
-  await mkdir(downloads)
-  await call('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: downloads })
   await click('Stáhnout PNG')
   await until(async () => {
     try { return (await readFile(join(downloads, 'vyrez.png'))).length > 8 } catch { return false }

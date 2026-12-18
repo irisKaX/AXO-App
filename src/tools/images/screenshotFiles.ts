@@ -11,6 +11,7 @@ export type Shot = {
   at: Date
   url?: string
   mode: ScreenshotMode
+  scaled?: boolean
   original: Blob
   width: number
   height: number

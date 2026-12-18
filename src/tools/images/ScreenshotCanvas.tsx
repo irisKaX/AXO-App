@@ -3,16 +3,18 @@ import { Maximize, Minus, Plus } from 'lucide-react'
 
 type Point = { x: number; y: number }
 
-export function ScreenshotCanvas({ file, width, height, name, children }: {
-  file: Blob; width: number; height: number; name: string; children?: ReactNode
+export function ScreenshotCanvas({ file, width, height, name, fitWidth = false, children }: {
+  file: Blob; width: number; height: number; name: string; fitWidth?: boolean; children?: ReactNode
 }) {
   const view = useRef<HTMLDivElement>(null)
   const drag = useRef<Point | null>(null)
   const anchor = useRef<Point | null>(null)
   const [url, setUrl] = useState('')
   const [fit, setFit] = useState(1)
-  const [zoom, setZoom] = useState<number>()
-  const scale = zoom ?? fit
+  const [across, setAcross] = useState(1)
+  // Open whole pages at readable width. The existing Fit control still shows the entire image.
+  const [zoom, setZoom] = useState<number | 'width' | undefined>(fitWidth ? 'width' : undefined)
+  const scale = zoom === 'width' ? across : zoom ?? fit
   const max = Math.max(4, fit)
   const min = Math.min(0.1, fit)
   useEffect(() => {
@@ -25,6 +27,7 @@ export function ScreenshotCanvas({ file, width, height, name, children }: {
     const node = view.current!
     const observer = new ResizeObserver(() => {
       if (node.offsetWidth && node.offsetHeight) {
+        setAcross(Math.min(1, node.clientWidth / width))
         setFit(Math.min(node.offsetWidth / width, node.offsetHeight / height, 1))
       }
     })
