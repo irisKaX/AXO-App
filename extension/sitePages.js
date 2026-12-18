@@ -81,7 +81,11 @@ async function allowedByRobots(url, signal) {
   if (!robots || robots.expires < Date.now()) {
     await acquire(signal)
     try {
-      const response = await fetch(`https://${allowedHost}/robots.txt`, { credentials: 'omit', signal })
+      // A network failure is reported like an unavailable robots.txt (#47), never as a silent stop.
+      const response = await fetch(`https://${allowedHost}/robots.txt`, { credentials: 'omit', signal }).catch((error) => {
+        if (signal.aborted) throw error
+        throw new SiteError('robots.txt není dostupný (síťová chyba), sběr je pozastaven.', 'error')
+      })
       if (response.ok) robots = { rules: parseRobots(await response.text()), expires: Date.now() + 3600000 }
       else if (response.status >= 400 && response.status < 500) robots = { rules: [], expires: Date.now() + 3600000 }
       else throw new SiteError('robots.txt není dostupný, sběr je pozastaven.', 'error', response.status)
@@ -149,7 +153,12 @@ export async function fetchSitePage(value, signal) {
   } catch (error) {
     if (error instanceof SiteError) throw error
     if (signal.aborted) throw error
-    throw new SiteError(controller.signal.aborted ? 'Vypršel časový limit.' : 'Síťová chyba.', 'error')
+    if (controller.signal.aborted) throw new SiteError('Vypršel časový limit.', 'error')
+    // #47: a redirect to an address without access fails like a network error. One request that does not follow
+    // redirects tells the two apart; the target itself stays unknown (opaque) and is not read.
+    const redirected = await fetch(url.href, { credentials: 'omit', redirect: 'manual', referrerPolicy: 'no-referrer', signal: controller.signal })
+      .then((response) => response.type === 'opaqueredirect', () => false)
+    throw new SiteError(redirected ? 'Přesměrováno na adresu, kterou AXO nečte (síťová chyba po přesměrování).' : 'Síťová chyba.', 'error')
   } finally {
     clearTimeout(timer)
     signal.removeEventListener('abort', cancel)

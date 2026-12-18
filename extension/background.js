@@ -349,10 +349,12 @@ function serve(port) {
         async (page) => { if (!(await noSiteAccess())) send({ type: 'AXO_SITE_RESULT', id, page }) },
         async (failure) => {
           if (await noSiteAccess()) return
+          // Only a cancelled collection is a stop; any other unexpected failure is reported as one (#47).
+          const stopped = !(failure instanceof SiteError) && signal.aborted
           send({
             type: 'AXO_SITE_RESULT', id,
-            error: failure instanceof SiteError ? failure.message : 'Sběr byl zastaven.',
-            kind: failure instanceof SiteError ? failure.kind : 'stopped',
+            error: failure instanceof SiteError ? failure.message : stopped ? 'Sběr byl zastaven.' : 'Data Bridge stránku nepřečetl.',
+            kind: failure instanceof SiteError ? failure.kind : stopped ? 'stopped' : 'error',
             status: failure instanceof SiteError ? failure.status : undefined,
           })
         },

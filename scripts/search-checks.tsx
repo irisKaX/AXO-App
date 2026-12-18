@@ -13,7 +13,12 @@ export function mount() {
   const posted: { type: string }[] = []
   const listeners = new Set<(message: unknown) => void>()
   const port = {
-    postMessage: (message: { type: string }) => { posted.push(message) },
+    postMessage: (message: { type: string }) => {
+      posted.push(message)
+      // #47: an optional simulated Data Bridge answer to a page request.
+      const answer = view.respond?.(message)
+      if (answer) setTimeout(() => listeners.forEach((listener) => listener(answer)), 10)
+    },
     onMessage: { addListener: (listener: (message: unknown) => void) => listeners.add(listener), removeListener: (listener: (message: unknown) => void) => listeners.delete(listener) },
     onDisconnect: { addListener: () => {}, removeListener: () => {} },
     disconnect: () => {},
@@ -28,5 +33,7 @@ export function mount() {
   render(true)
   const click = (label: string) => Array.from(host.querySelectorAll('button')).find((button) => button.textContent?.startsWith(label))?.click()
   const enabled = (label: string) => Array.from(host.querySelectorAll('button')).some((button) => button.textContent?.startsWith(label) && !button.disabled)
-  return { posted, render, click, enabled, text: () => host.textContent ?? '', unmount: () => { root.unmount(); host.remove() } }
+  const view = { posted, render, click, enabled, respond: undefined as ((message: { type: string }) => unknown) | undefined,
+    text: () => host.textContent ?? '', unmount: () => { root.unmount(); host.remove() } }
+  return view
 }

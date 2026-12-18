@@ -16,6 +16,8 @@ const action = 'ui-button'
 const field = 'ui-field min-w-0'
 const box = 'widget min-w-0 space-y-3'
 const pageSize = 50
+/** Consecutive identical failures at the start of a collection that stop it (#47). */
+const firstFailures = 5
 const defaultOptions: SearchOptions = {
   query: '', wholeWord: false, caseSensitive: false, diacritics: false, urlPart: '', scopes: ['text'],
 }
@@ -167,6 +169,15 @@ export function Search({ hidden, port, connection, access, dashboardSearch, onIn
     setProgress({ ...current })
     let batch: StoredPage[] = []
     let stopMessage = ''
+    // Why the collection ended early without lost access (#47); unlike stopMessage it records nothing for unread pages.
+    let haltMessage = ''
+    const halt = (message: string) => {
+      haltMessage = message
+      controller.current?.abort()
+      cancelSiteFetch(port)
+    }
+    // Failure reasons of this run (#47): the result names them instead of a bare count.
+    const reasons = new Map<string, number>()
     accessStop.current = (message) => { stopMessage = message }
 
     // Pages are stored one by one by the AXO Collector; the list on screen is updated in batches.
@@ -190,6 +201,8 @@ export function Search({ hidden, port, connection, access, dashboardSearch, onIn
             // Stopped because access was lost: the page was not read again, so its evidence is not current.
             // A manual stop is no failed read and records nothing.
             if (stopMessage) await recordFailure(url, 'served-html', stopMessage).catch(() => {})
+            // Neither the user nor lost access stopped it (Data Bridge disconnected): say so, never report it as done (#47).
+            else if (!signal.aborted) halt(`Sběr přerušen: ${error.message}`)
             return
           }
           const message = error instanceof Error ? error.message : 'Stránku se nepodařilo načíst.'
@@ -207,7 +220,16 @@ export function Search({ hidden, port, connection, access, dashboardSearch, onIn
         current.done++
         // A failed fetch keeps earlier content in the index, so success is read from the outcome, not the page.
         if ('page' in outcome && /html/.test(outcome.page.contentType)) current.ok++
-        else current.failed++
+        else {
+          current.failed++
+          const reason = 'page' in outcome ? `Nejde o HTML stránku (${outcome.page.contentType}).` : outcome.error
+          reasons.set(reason, (reasons.get(reason) ?? 0) + 1)
+          // The site refuses every page alike from the start (e.g. HTTP 403): stop instead of repeating the request
+          // for the whole list; the remaining pages stay unread (#47). Pages excluded by robots.txt do not count.
+          if (!current.ok && current.failed === firstFailures && reasons.size === 1 && !('status' in outcome && outcome.status === 'blocked') && !signal.aborted) {
+            halt(`Sběr zastaven: prvních ${firstFailures} stránek selhalo se stejnou chybou (${reason}). Zbylé stránky zůstaly neprohledané.`)
+          }
+        }
         batch.push(page)
         if (batch.length >= 10) await flush()
         setProgress({ ...current })
@@ -222,9 +244,10 @@ export function Search({ hidden, port, connection, access, dashboardSearch, onIn
       await saveState(next)
       setState(next)
       setProgress(undefined)
-      setNotice(stopMessage || (signal.aborted
+      setNotice(stopMessage || haltMessage || (signal.aborted
         ? `Sběr zastaven po ${current.done} z ${current.total} stránek.`
-        : `Hotovo: ${current.ok} načteno, ${current.failed} nedostupných.`))
+        : `Hotovo: ${current.ok} načteno, ${current.failed} nedostupných.` +
+          (reasons.size ? ` Důvody: ${Array.from(reasons, ([reason, count]) => `${reason} (${count}×)`).join(', ')}` : '')))
     }
   }
 
