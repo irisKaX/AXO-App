@@ -28,6 +28,8 @@
 }
 [data-qr-studio] .screen-body { overflow: visible; }
 [data-qr-studio] .panel {
+  /* Keep absolutely positioned screen-reader labels in the scrolling panel. */
+  position: relative;
   border: none;
   border-radius: 18px;
   box-shadow: 2px 4px 12px rgba(0,56,178,.17);
