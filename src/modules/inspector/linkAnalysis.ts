@@ -32,13 +32,26 @@ export function linkRows(data: LinkData, result?: (url: string, detail: Detail) 
     if (url.startsWith('http:')) issues.push('http')
     if (check?.state === 'redirect') issues.push('redirect')
     if (check?.state === 'notfound' || (check?.state === 'error' && check.status && check.status >= 500)) issues.push('broken')
-    return { index, position: detail?.position ?? index, url, display, detail, check, issues, location: detail?.location ?? 'unknown',
+    // #94 I6: a same-page fragment ("Kotva") is its own property and type.
+    // The request address carries no fragment; the presented target keeps it.
+    const target = url && URL.canParse(display) ? new URL(display) : undefined
+    const page = new URL(data.finalUrl || data.url)
+    const anchor = !!target?.hash && target.origin + target.pathname.replace(/\/$/, '') === page.origin + page.pathname.replace(/\/$/, '')
+    return { index, position: detail?.position ?? index, url, display, detail, check, issues, anchor, location: detail?.location ?? 'unknown',
       kind: !url ? 'other' : new URL(url).origin === origin ? 'internal' : 'external' }
   })
   return rows.sort((a,b) => a.position - b.position).map(row => ({ ...row, count: counts.get(row.display) }))
 }
 export type LinkRow = ReturnType<typeof linkRows>[number]
-export const initial = { kind: 'all', place: 'all', issue: 'all', query: '', unique: false }
+export const initial = { kind: 'all', place: 'all', issue: 'all', query: '', unique: false, scope: 'all' as 'content' | 'all' }
+/** #94 I6: link properties offered as a filter beside the Preflight findings. */
+export const properties = { anchor: 'Kotvy na stránce', notext: 'Bez textu', nofollow: 'rel nofollow' }
+function hasProperty(row: LinkRow, issue: string) {
+  if (issue === 'anchor') return row.anchor
+  if (issue === 'notext') return !!row.detail && !row.detail.anchor.trim()
+  if (issue === 'nofollow') return /\bnofollow\b/i.test(row.detail?.rel ?? '')
+  return row.issues.some(key => key === issue)
+}
 
 export function filterRows(rows: LinkRow[], filters: typeof initial) {
   const { kind, place, issue, unique } = filters
@@ -47,7 +60,8 @@ export function filterRows(rows: LinkRow[], filters: typeof initial) {
   return rows.filter(row => {
     if (kind === 'cta' ? !row.detail?.cta : kind !== 'all' && kind !== row.kind) return false
     if (place !== 'all' && (place === 'content' ? !isPageContent(row.detail) : place !== row.location)) return false
-    if (issue === 'any' ? !row.issues.length : issue !== 'all' && !row.issues.some(key => key === issue)) return false
+    if (filters.scope === 'content' && !isPageContent(row.detail)) return false
+    if (issue === 'any' ? !row.issues.length : issue !== 'all' && !hasProperty(row, issue)) return false
     if (query && ![row.display, row.detail?.anchor, row.detail?.cmsId, row.detail?.rel, row.detail?.target]
       .some(value => value?.toLowerCase().includes(query))) return false
     if (unique && (!row.url || seen.has(row.display))) return false

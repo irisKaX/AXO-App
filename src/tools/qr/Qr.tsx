@@ -1,3 +1,5 @@
+import { useImperativeHandle } from 'react'
+import type { DashboardTools } from '../../app/dashboardTools'
 import { useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { Check, ChevronDown, ChevronLeft, ChevronRight, CircleCheck, Copy, Download, PencilLine,
   Link2, Mail, MessageSquare, Phone, QrCode, RotateCcw, SlidersHorizontal, Text, Unlink2 } from 'lucide-react'
@@ -55,7 +57,8 @@ function ColorField({ label, value, onChange, disabled }: {
   </div>
 }
 
-export function Qr({ hidden, url, onEdit }: {
+export function Qr({ quick, hidden, url, onEdit }: {
+  quick?: DashboardTools['qr']
   hidden: boolean
   url: string
   onEdit: (image: WorkspaceImage) => void
@@ -113,6 +116,13 @@ export function Qr({ hidden, url, onEdit }: {
     setStatus('')
     carousel.current?.children[qrStyles.indexOf(next)].scrollIntoView({ block: 'nearest', inline: 'nearest' })
   }
+
+  useImperativeHandle(quick, () => ({ open(next, input) {
+    setType(next)
+    setValues(current => ({...current, [next]:input}))
+    reset()
+    setStatus('')
+  } }))
 
   function reset() {
     chooseStyle(qrStyles[0])

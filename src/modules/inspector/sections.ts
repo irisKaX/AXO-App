@@ -3,7 +3,9 @@
  * (`#/inspector?detail=Headings`, older `detail=SEO`, Preflight links, saved Dashboard assignments) keep working;
  * the user sees the Czech labels (D1, abbreviations kept).
  */
-export const sections = ['Overview', 'Metadata', 'Headings', 'Links', 'Images', 'Offers', 'Structured Data', 'Social', 'Display', 'Assets', 'Components'] as const
+// #94 I12 (Iris 17. 12. 2026): ten sections; the separate Components section is gone. Its collection, the X-Ray layer and
+// the component IDs in Assets stay; an older `detail=Components` link opens Assets.
+export const sections = ['Overview', 'Metadata', 'Headings', 'Links', 'Images', 'Offers', 'Structured Data', 'Social', 'Display', 'Assets'] as const
 export type Section = typeof sections[number]
 
 export const labels: Record<Section, string> = {
@@ -17,11 +19,11 @@ export const labels: Record<Section, string> = {
   Social: 'Social (OG)',
   Display: 'Zobrazení',
   Assets: 'Assety',
-  Components: 'Komponenty',
 }
 
 /** The section a deep link names; older Preflight links name Metadata `SEO`. Unknown values open the overview. */
 export function sectionOf(detail: string | null | undefined): Section {
   if (detail === 'SEO') return 'Metadata'
+  if (detail === 'Components') return 'Assets'
   return sections.find(s => s === detail) ?? 'Overview'
 }

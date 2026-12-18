@@ -1,73 +1,64 @@
 import { useEffect, useRef, useState } from 'react'
 import { HtmlEvidence } from '../inspector/HtmlEvidence'
 import type { LiveTarget } from './locate'
-import type { Detail, Layer } from './layers'
+import { names, type Detail, type Mode } from './layers'
 
 type Subject = { id: number; windowId: number; url: string }
 export function XRayPanel({ subject }: { subject: Subject }) {
   const [active, setActive] = useState(false)
-  const [layer, setLayer] = useState<Layer>()
+  const [layer, setLayer] = useState<Mode>()
   const [detail, setDetail] = useState<Detail & { target?: LiveTarget }>()
   const [message, setMessage] = useState('')
-  const session = useRef<{ control: chrome.runtime.Port; document?: chrome.runtime.Port }>(undefined)
+  const session = useRef<{ control: chrome.runtime.Port }>(undefined)
   function stop() {
     const current = session.current
     session.current = undefined
-    current?.document?.disconnect()
     current?.control.disconnect()
     setActive(false)
     setLayer(undefined)
     setDetail(undefined)
   }
-  function start() {
-    if (session.current) return
+  function start(follow = false) {
+    if (session.current) stop()
     const control = chrome.runtime.connect({name:'axo-xray-panel'})
     session.current = {control}
-    setActive(true)
-    setMessage('Načítání X-Ray…')
+    if (!follow) {
+      setActive(true)
+      setMessage('Načítání X-Ray…')
+    }
+    let connected = false
     control.onDisconnect.addListener(() => {
       void chrome.runtime.lastError
-      if (session.current?.control === control) { stop(); setMessage('X-Ray není pro tuto kartu dostupný.') }
+      if (session.current?.control === control) { stop(); setMessage(connected || follow ? '' : 'X-Ray není pro tuto kartu dostupný.') }
     })
-    control.onMessage.addListener(({nonce,documentId}) => {
+    control.onMessage.addListener(m => {
       if (session.current?.control !== control) return
-      const view = chrome.tabs.connect(subject.id, {name:nonce, documentId})
-      session.current.document = view
-      view.onMessage.addListener(m => {
-        if (session.current?.document !== view) return
-        setLayer(m.layer)
-        setDetail(m.detail)
-        setMessage(m.status ?? (m.partial ? 'Částečná data' : ''))
-      })
-      view.onDisconnect.addListener(() => {
-        const failed = chrome.runtime.lastError
-        if (session.current?.document === view) {
-          stop()
-          setMessage(previous => failed ? 'X-Ray se odpojil.' : previous === 'Načítání X-Ray…' ? '' : previous)
-        }
-      })
+      connected = true
+      setActive(true)
+      setLayer(m.layer)
+      setDetail(m.detail)
+      setMessage(m.status ?? (m.partial ? 'Částečná data' : ''))
     })
-    control.postMessage(subject)
+    control.postMessage({...subject, follow})
   }
   useEffect(() => {
-    let live = true
-    async function take() {
-      const armed = await chrome.runtime.sendMessage({type:'AXO_XRAY_TAKE', ...subject}).catch(() => false)
-      if (live && armed) start()
-    }
     function signal(m: {type?:string;id?:number}, sender: chrome.runtime.MessageSender) {
-      if (!sender.tab && sender.id === chrome.runtime.id && m.type === 'AXO_XRAY_ARMED' && m.id === subject.id) void take()
+      if (!sender.tab && sender.id === chrome.runtime.id && m.type === 'AXO_XRAY_ARMED' && m.id === subject.id) start(true)
     }
+    start(true)
     chrome.runtime.onMessage.addListener(signal)
-    void take()
-    return () => { live = false; chrome.runtime.onMessage.removeListener(signal); stop() }
+    return () => { chrome.runtime.onMessage.removeListener(signal); stop() }
   }, [subject])
   const page = new URL(subject.url)
   page.hash = page.search = ''
   return <section aria-label="X-Ray" className="space-y-2">
-    <button className="rounded border px-3 py-2" onClick={active ? () => { stop(); setMessage('') } : start}>
+    <button className="rounded border px-3 py-2" onClick={active ? () => {
+      void chrome.runtime.sendMessage({type:'AXO_XRAY_STOP', id:subject.id})
+      stop()
+      setMessage('')
+    } : () => start()}>
       {active ? 'Vypnout X-Ray' : 'Spustit X-Ray'}</button>
-    {layer && <p>Vrstva · {layer}</p>}
+    {layer && <p>Vrstva · {names[layer]}</p>}
     {message && <p role="status">{message}</p>}
     {detail && <div className="widget break-words"><h2 className="font-semibold">{detail.label}</h2>
       <p>{detail.value || 'Hodnota nedostupná'}</p>{detail.fields.map(f => <p key={f}>{f}</p>)}

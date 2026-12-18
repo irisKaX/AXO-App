@@ -9,9 +9,10 @@ let nextId = 0
 export function takeScreenshot(port: chrome.runtime.Port, mode: ScreenshotMode, selector: string,
   signal: AbortSignal, onStatus: (message: string) => void, options: { hideFixed?: boolean; countdown?: boolean } = {}) {
   const id = ++nextId
-  return new Promise<{ file: Blob; width: number; height: number }>((resolve, reject) => {
+  return new Promise<{ file: Blob; width: number; height: number; scaled?: boolean }>((resolve, reject) => {
     signal.throwIfAborted()
-    const image = screenshotImage()
+    // Long pages can fit in CSS pixels but exceed the canvas budget at Retina resolution.
+    const image = screenshotImage({ fit: mode === 'full' })
     let queue = Promise.resolve()
     let settled = false
 
@@ -99,6 +100,10 @@ export function screenshotImage({ fit = false } = {}) {
       if (!canvas && fit) {
         const [w, h] = [region.width * scaleX, region.height * scaleY]
         factor = Math.min(1, 16384 / w, 16384 / h, Math.sqrt(32_000_000 / (w * h)))
+        // Rounding both dimensions up can put the fitted canvas back over the limit.
+        if (Math.round(w * factor) * Math.round(h * factor) > 32_000_000) {
+          factor = Math.min(Math.floor(w * factor) / w, Math.floor(h * factor) / h)
+        }
       }
       const pixelX = (value: number) => Math.round(value * scaleX * factor)
       const pixelY = (value: number) => Math.round(value * scaleY * factor)
@@ -138,7 +143,7 @@ export function screenshotImage({ fit = false } = {}) {
     const file = await new Promise<Blob | null>((done) => result.toBlob(done, 'image/png'))
     if (!file) throw new Error('Snímek se nepodařilo uložit.')
     if (closed) return
-    return { file, width, height }
+    return { file, width, height, scaled: factor < 1 }
   }
   function dispose() {
     closed = true

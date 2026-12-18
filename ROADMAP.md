@@ -2,7 +2,7 @@
 
 Stav 16. 12. 2026. Skutečné dokončení pouze podle doložených výsledků.
 
-**Aktuální priorita (18. 12. 2026):** stabilní [v0.6.17](https://github.com/irisKaX/AXO-App/releases/tag/v0.6.17). Společný Basic UI v0.6.35 [připraven k praktickému převzetí](https://github.com/irisKaX/AXO-App/issues/118#issuecomment-7846248979), Codex [draft #120](https://github.com/irisKaX/AXO-App/pull/120) `d57ab0b`, oba CI PASS. Obsahuje samostatně převzaté #105 Dashboard, #114 X-Ray, #116 Editor a nově ověřené #118 Nastavení/#119 a #94 Inspector/Preflight/#113. [P1 I12 re-review PASS](https://github.com/irisKaX/AXO-App/issues/94#issuecomment-7845481666), [Preflight UX prozatímně převzato s výhradami](https://github.com/irisKaX/AXO-App/issues/94#issuecomment-7845076843) a další UX kolo odloženo. Společná automatizovaná ověření navigace, rozsahu Preflightu, výskytů a přístupu PASS; živé I8/macOS a praktické převzetí jednoho ZIPu zbývají. [Autorizace pouze testovací větve](https://github.com/irisKaX/AXO-App/issues/118#issuecomment-7845224921), žádný merge do sdílené větve `f15b967`, main ani publikace. #47/#77 pozastaveny, #107 testový dluh, #80 mimo rozsah. Důkazy a omezení v PROJECT_STATE.md.
+**18. 12. 2026** · Společný Basic UI v0.6.35 pro Dashboard, X-Ray, Editor, Nastavení, Inspector a Preflight Iris [převzala](https://github.com/irisKaX/AXO-App/issues/118#issuecomment-7846735266) a [schválila k vydání](https://github.com/irisKaX/AXO-App/issues/118#issuecomment-7846775784). #120 integrován. Přepracování UX Preflightu odloženo, #47/#77 pozastaveny, #107 a #80 mimo rozsah. Stav publikace v PROJECT_STATE.md.
 
 | Verze | Milník | Rozsah |
 |---|---|---|

@@ -1,242 +1,317 @@
-import { useRef, useState, type PointerEvent } from 'react'
-import { linkTo, type AppPath } from '../../app/routes'
-import { XRayLauncher } from '../xray/XRayLauncher'
-import { nativeApp, type BrowserTab, type BridgeStatus } from '../../core/bridge/bridge'
-import { readPreference, savePreference } from '../../core/data/preferences'
-import type { SearchIndex } from '../../tools/search/siteSearch'
-import { GlobalSearch, Office, searchIndexSummary, toolWidgets } from './DashboardPanels'
-import { Widget } from './Widget'
-import { WidgetToolButton } from './WidgetToolButton'
+import { useLayoutEffect, useRef, useState, type PointerEvent } from 'react'
+import { GripVertical, Maximize2, MoreHorizontal, Move, Plus, RotateCcw, Settings2, Trash2 } from 'lucide-react'
+import { Screen } from '../../components/shell/Screen'
+import { savePreference } from '../../core/data/preferences'
+import { catalog, cells, defaults, fits, key, move, position, readLayout, type Tile } from './layout'
+import { Fixed } from './Fixed'
+import { Library } from './Library'
+import { GlobalSearch } from './DashboardPanels'
+import { Contents, type DashboardProps } from './Contents'
+import './dashboard.css'
 
-type DashboardWidget = { title: string; path?: AppPath; action?: string; detail?: string }
+type Popup =
+  | { kind: 'menu'; x: number; y: number; tile?: Tile }
+  | { kind: 'library'; target?: Tile; cell?: number }
+  | { kind: 'reset' }
+const order = (a: Tile, b: Tile) => a.cell - b.cell
 
-const catalog = {
-  webBrain: { title: 'Web Brain', path: '/tools/search', action: 'Otevřít lokální index' },
-  xray: { title: 'X-Ray', detail: 'Inspekce prvků stránky' },
-  radar: { title: 'Content Radar', detail: 'Kontrola problémů v obsahu' },
-  impact: { title: 'Impact', detail: 'Dopady změn na webu' },
-  intelligence: { title: 'SEO Intelligence', detail: 'Analýza výkonu ve vyhledávání' },
-  preflight: { title: 'Preflight', path: '/preflight', action: 'Otevřít předpublikační kontrolu' },
-  metadata: { title: 'Metadata', path: '/tools/seo/metadata' },
-  og: { title: 'Open Graph', path: '/tools/seo/og' },
-  headings: { title: 'Nadpisy', path: '/tools/seo/headings' },
-  links: { title: 'Odkazy', path: '/tools/seo/links' },
-  jsonLd: { title: 'Strukturovaná data', path: '/tools/seo/structured-data' },
-  webImages: { title: 'Obrázky z webu', path: '/tools/images/web' },
-  ...toolWidgets,
-} satisfies Record<string, DashboardWidget>
-
-type ToolId = keyof typeof catalog
-type Assignment = ToolId | null
-
-const positions = ['Widget 02', 'Widget 03', 'Widget 04', 'Widget 05', 'Widget 06', 'Widget 07']
-const defaultLayout: Assignment[] = ['webBrain', 'xray', 'radar', 'impact', 'intelligence', 'preflight']
-const storageKey = 'axo.dashboard.layout.v2'
-const iconButton = 'grid size-6 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground'
-
-function readLayout(): Assignment[] {
-  const saved = readPreference(storageKey)
-  const legacy = Array.isArray(saved) && saved.length === positions.length
-    ? saved : readPreference('axo.dashboard.layout.v1')
-  if (!Array.isArray(legacy) || ![positions.length, positions.length - 1].includes(legacy.length)) return defaultLayout
-
-  return defaultLayout.map((fallback, index) => {
-    if (index >= legacy.length) return fallback
-    const id: unknown = legacy[index]
-    return typeof id === 'string' && Object.hasOwn(catalog, id) ? id as ToolId : null
-  })
-}
-
-function Icon({ path }: { path: string }) {
-  return (
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-      strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d={path} />
-    </svg>
-  )
-}
-
-export function Dashboard({ selectedTab, connection, searchIndex, onSearch }: {
-  selectedTab?: BrowserTab
-  connection: BridgeStatus
-  searchIndex: SearchIndex
-  onSearch: (query: string) => void
-}) {
-  const [layout, setLayout] = useState(readLayout)
-  const [editing, setEditing] = useState(false)
-  const [moving, setMoving] = useState<number | null>(null)
-  const [drag, setDrag] = useState<{ from: number; over: number }>()
-  const [catalogPosition, setCatalogPosition] = useState<number | null>(null)
-  const [saveError, setSaveError] = useState(false)
+export function Dashboard(props: DashboardProps) {
+  const [saved, save] = useState(readLayout)
+  const [draft, edit] = useState<Tile[]>()
+  const [popup, show] = useState<Popup>()
+  const [moving, pick] = useState<Tile>()
+  const [over, highlight] = useState<number>()
+  const [error, warn] = useState('')
   const dialog = useRef<HTMLDialogElement>(null)
-  const gesture = useRef<{ pointerId: number; from: number; x: number; y: number; moved: boolean } | null>(null)
-  const ignoreClick = useRef(false)
-  const modeLabel = editing ? 'Uložit rozložení' : 'Upravit dashboard'
-
-  function swap(from: number, to: number) {
-    if (from === to) return
-    setLayout((current) => current.map((tool, index) => {
-      if (index === from) return current[to]
-      if (index === to) return current[from]
-      return tool
-    }))
+  const drag = useRef<{ x: number; y: number; started: boolean }>(undefined)
+  const layout = draft ?? saved
+  const editing = !!draft
+  const close = () => show(undefined)
+  function change(next?: Tile[]) {
+    pick(undefined)
+    highlight(undefined)
+    edit(next)
+    close()
+    warn('')
   }
-
-  function selectMove(index: number) {
-    if (moving === null) {
-      setMoving(index)
-    } else {
-      swap(moving, index)
-      setMoving(null)
+  function commit(next: Tile[]) {
+    if (!savePreference(key, next)) {
+      warn('Rozložení se nepodařilo uložit. Zkontrolujte úložiště prohlížeče.')
+      close()
+      return
     }
+    save(next)
+    change()
   }
-
-  function startDrag(event: PointerEvent<HTMLButtonElement>, index: number) {
-    if (event.button !== 0 || gesture.current) return
-    event.currentTarget.setPointerCapture(event.pointerId)
-    ignoreClick.current = false
-    gesture.current = { pointerId: event.pointerId, from: index, x: event.clientX, y: event.clientY, moved: false }
+  function select(from: Tile, cell: number) {
+    const next = move(layout, from, cell)
+    if (next) change(next.sort(order))
+    else pick(moving === from ? undefined : from)
   }
-
-  function positionAt(event: PointerEvent<HTMLElement>) {
-    const position = document.elementFromPoint(event.clientX, event.clientY)
-      ?.closest<HTMLElement>('.widget-grid > [data-position]')?.dataset.position
-    return position ? positions.indexOf(position) : -1
+  function menu(el: HTMLElement, tile?: Tile) {
+    const rect = el.getBoundingClientRect()
+    show({ kind: 'menu', x: rect.right - 230, y: rect.bottom + 4, tile })
   }
-
-  function moveDrag(event: PointerEvent<HTMLElement>) {
-    const current = gesture.current
-    if (!current || current.pointerId !== event.pointerId) return
-    if (!current.moved) {
-      if (Math.hypot(event.clientX - current.x, event.clientY - current.y) < 6) return
-      current.moved = true
-      setMoving(null)
+  useLayoutEffect(() => {
+    const d = dialog.current
+    if (!d || !popup) return
+    d.showModal()
+    if (popup.kind === 'menu') {
+      d.style.left = Math.max(6, Math.min(innerWidth - d.offsetWidth - 6, popup.x)) + 'px'
+      d.style.top = Math.max(6, Math.min(innerHeight - d.offsetHeight - 6, popup.y)) + 'px'
     }
-    const over = positionAt(event)
-    setDrag((previous) => previous?.over === over ? previous : { from: current.from, over })
-  }
+    return () => d.close()
+  }, [popup])
 
-  function finishDrag(event: PointerEvent<HTMLElement>) {
-    const current = gesture.current
-    if (!current || current.pointerId !== event.pointerId) return
-    gesture.current = null
-    if (current.moved) {
-      ignoreClick.current = true
-      const target = event.type === 'pointerup' ? positionAt(event) : -1
-      if (target >= 0) swap(current.from, target)
-    }
-    setDrag(undefined)
+  function dropAt(e: PointerEvent<HTMLButtonElement>, t: Tile) {
+    const target = document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>('[data-cell]')
+    const cell = Number(target?.dataset.cell)
+    return move(layout, t, cell) ? cell : undefined
   }
-
-  function openCatalog(index: number) {
-    setCatalogPosition(index)
-    setMoving(null)
-    dialog.current?.showModal()
+  function library(cell?: number, target?: Tile) {
+    if (!editing) edit(saved)
+    pick(undefined)
+    show({ kind: 'library', cell, target })
   }
-
-  function assign(tool: Assignment) {
-    setLayout((current) => current.map((value, index) => index === catalogPosition ? tool : value))
-    dialog.current?.close()
-  }
-
-  function toggleEditing() {
-    if (editing) {
-      if (!savePreference(storageKey, layout)) {
-        setSaveError(true)
-        return
-      }
-      setMoving(null)
-      gesture.current = null
-      setDrag(undefined)
-      setSaveError(false)
-    }
-    setEditing(!editing)
-  }
-
+  const action = popup?.kind === 'menu' ? popup.tile : undefined
+  const status = props.page.connection
   return (
-    <section className="dashboard" aria-label="Dashboard"
-      onPointerMove={moveDrag} onPointerUp={finishDrag} onPointerCancel={finishDrag} onLostPointerCapture={finishDrag}>
-      <button type="button" className={`${iconButton} dashboard-edit-control absolute end-0`}
-        aria-label={modeLabel} title={modeLabel} onClick={toggleEditing}>
-        <Icon path={editing ? 'm5 12 4 4L19 6' : 'M4 20l5-1L20 8l-4-4L5 15zM13 7l4 4'} />
-      </button>
-      {editing && (
-        <button type="button" className={`${iconButton} dashboard-edit-control absolute end-7`}
-          aria-label="Obnovit výchozí rozložení" title="Obnovit výchozí rozložení"
-          onClick={() => { setLayout(defaultLayout); setMoving(null); setDrag(undefined) }}>
-          <Icon path="M4 11a8 8 0 1 1 2 6M4 5v6h6" />
-        </button>
-      )}
-      {saveError && <p role="alert" className="dashboard-edit-control absolute end-14 bg-muted text-xs">
-        Rozložení se nepodařilo uložit.
-      </p>}
-      <div className="dashboard-top">
-        <Office connection={connection} />
-        <GlobalSearch onSearch={onSearch} />
-      </div>
-      <div className="widget-grid">
-        {positions.map((position, index) => {
-          const id = layout[index]
-          const tool: DashboardWidget | undefined = id ? catalog[id] : undefined
-          const action = tool?.path
-            ? <WidgetToolButton href={linkTo(tool.path)}
-                label={tool.action ?? `Otevřít ${tool.title}`} />
-            : undefined
-          return (
-            <Widget key={position} title={tool?.title ?? 'Prázdná pozice'} action={action}
-              data-position={position}
-              data-move-source={moving === index || drag?.from === index ? '' : undefined}
-              data-drop-target={drag?.over === index && drag.from !== index ? '' : undefined}>
-              {id === 'webBrain' && (
-                <div className="dashboard-detail space-y-1">
-                  <p aria-live="polite">{searchIndexSummary(searchIndex)}</p>
-                  <p>Rozšířený index je v přípravě.</p>
+    <Screen
+      title="Dashboard"
+      label="Přehled AXO"
+      actions={<GlobalSearch onSearch={props.onSearch} index={props.searchIndex} />}
+    >
+      <section
+        className="dashboard"
+        data-edit={editing}
+        onContextMenu={(e) => {
+          if (!editing && !(e.target as Element).closest('[data-cell],button,input,a')) {
+            e.preventDefault()
+            show({ kind: 'menu', x: e.clientX, y: e.clientY })
+          }
+        }}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape' && !popup) {
+            e.preventDefault()
+            if (moving) pick(undefined)
+            else change()
+          }
+        }}
+      >
+        <div className="widget-grid">
+          <Fixed
+            editing={editing}
+            open={menu}
+            bridge={
+              'Data Bridge · ' +
+              (status.label === 'Connected'
+                ? 'Připojený · v' + status.version
+                : status.label === 'Not connected'
+                  ? 'Nepřipojený'
+                  : 'Vyžaduje aktualizaci')
+            }
+          />
+          {layout.map((t) => {
+            const name = catalog[t.id][0]
+            const possible = moving && !!move(layout, moving, t.cell)
+            return (
+              <section
+                className="db-tile"
+                key={t.id}
+                data-id={t.id}
+                data-size={t.size}
+                style={position(t.cell, t.size)}
+                data-cell={t.cell}
+                data-move-source={moving === t || undefined}
+                data-drop-target={over === t.cell || undefined}
+                aria-label={'Widget ' + name}
+              >
+                <div className="db-content" inert={editing}>
+                  <Contents {...props} tile={t} />
                 </div>
-              )}
-              {id === 'xray' && nativeApp && <XRayLauncher key={selectedTab?.id} tab={selectedTab} />}
-              {tool?.detail && (id !== 'xray' || !nativeApp) && (
-                <div className="dashboard-detail space-y-1">
-                  <p>{tool.detail}</p>
-                  <p className="font-medium">{id === 'xray' ? 'Dostupné v nativním rozšíření' : 'V přípravě'}</p>
-                </div>
-              )}
-              {editing && (
-                <div className="absolute end-1 bottom-1 flex gap-1">
-                  <button type="button" aria-pressed={moving === index}
-                    className={`${iconButton} touch-none cursor-grab select-none active:cursor-grabbing aria-pressed:bg-accent`}
-                    aria-label={`Přesunout ${position}`} title={`Přesunout ${position}`}
-                    onClick={(event) => { if (!ignoreClick.current || event.detail === 0) selectMove(index) }}
-                    onPointerDown={(event) => startDrag(event, index)}>
-                    <Icon path="M9 5h.01M15 5h.01M9 12h.01M15 12h.01M9 19h.01M15 19h.01" />
+                {editing && (
+                  <>
+                    <button
+                      className="db-grip"
+                      aria-pressed={moving === t}
+                      aria-label={'Přesunout ' + name}
+                      onClick={(e) => {
+                        if (!e.detail || !drag.current?.started) select(moving ?? t, t.cell)
+                      }}
+                      onPointerDown={(e) => {
+                        if (e.button !== 0) return
+                        drag.current = { x: e.clientX, y: e.clientY, started: false }
+                        e.currentTarget.setPointerCapture(e.pointerId)
+                      }}
+                      onPointerMove={(e) => {
+                        const d = drag.current
+                        if (
+                          !d ||
+                          !e.currentTarget.hasPointerCapture(e.pointerId) ||
+                          (!d.started && Math.hypot(e.clientX - d.x, e.clientY - d.y) < 5)
+                        )
+                          return
+                        d.started = true
+                        pick(t)
+                        highlight(dropAt(e, t))
+                      }}
+                      onPointerCancel={() => {
+                        drag.current = undefined
+                        pick(undefined)
+                        highlight(undefined)
+                      }}
+                      onPointerUp={(e) => {
+                        if (!drag.current?.started) return
+                        const cell = dropAt(e, t)
+                        if (cell !== undefined) select(t, cell)
+                        else {
+                          pick(undefined)
+                          highlight(undefined)
+                        }
+                      }}
+                    >
+                      <GripVertical />
+                    </button>
+                    <button
+                      className="db-corner"
+                      aria-label={'Možnosti ' + name}
+                      onClick={(e) => menu(e.currentTarget, t)}
+                    >
+                      <MoreHorizontal />
+                    </button>
+                    {possible && (
+                      <button className="db-target" onClick={() => select(moving, t.cell)}>
+                        Prohodit<span className="sr-only"> s {name}</span>
+                      </button>
+                    )}
+                  </>
+                )}
+              </section>
+            )
+          })}
+          {editing &&
+            cells
+              .filter((c) => fits(layout, c, 'XS'))
+              .map((c) => {
+                const possible = moving && move(layout, moving, c)
+                return (
+                  <button
+                    key={c}
+                    className="db-empty"
+                    data-cell={c}
+                    style={position(c, 'XS')}
+                    data-drop-target={over === c || undefined}
+                    disabled={!!moving && !possible}
+                    onClick={() => (moving ? select(moving, c) : library(c))}
+                  >
+                    <Plus />
+                    {moving ? 'Přesunout sem' : 'Přidat widget'}
+                    <span className="sr-only"> na pozici {c + 1}</span>
                   </button>
-                  <button type="button" className={iconButton}
-                    aria-label={`Změnit widget pro ${position}`} title="Změnit widget" onClick={() => openCatalog(index)}>
-                    <Icon path="M4 7h15m-4-4 4 4-4 4M20 17H5m4-4-4 4 4 4" />
-                  </button>
-                </div>
-              )}
-            </Widget>
-          )
-        })}
-      </div>
-      {editing && (
-        <dialog ref={dialog} aria-labelledby="dashboard-catalog-title"
-          className="m-auto max-h-[85dvh] w-[min(24rem,calc(100%-2rem))] overflow-auto rounded-lg border border-border bg-card p-4 text-sm backdrop:bg-black/25">
-          <h2 id="dashboard-catalog-title" className="mb-2 font-semibold">Změnit widget</h2>
-          <div className="grid gap-1">
-            <button type="button" className="nav-item justify-items-start aria-pressed:bg-accent"
-              aria-pressed={catalogPosition !== null && layout[catalogPosition] === null} onClick={() => assign(null)}>
-              Prázdná pozice
+                )
+              })}
+        </div>
+        {editing && (
+          <div className="db-toolbar">
+            <span role="status">{moving ? 'Přesunout · ' + catalog[moving.id][0] : 'Úprava rozložení'}</span>
+            <button onClick={() => library()}>Přidat widget</button>
+            <button onClick={() => change()}>Zrušit</button>
+            <button className="db-primary" onClick={() => commit(layout)}>
+              Uložit změny
             </button>
-            {Object.entries(catalog).map(([id, { title }]) => (
-              <button key={id} type="button" className="nav-item justify-items-start aria-pressed:bg-accent"
-                aria-pressed={catalogPosition !== null && layout[catalogPosition] === id}
-                onClick={() => assign(id as ToolId)}>{title}</button>
-            ))}
           </div>
-          <button type="button" className="nav-item mt-3" onClick={() => dialog.current?.close()}>Zrušit</button>
-        </dialog>
-      )}
-    </section>
+        )}
+        {error && <p role="alert">{error}</p>}
+        {popup && (
+          <dialog
+            key={popup.kind}
+            className={'db-dialog db-' + (popup.kind === 'library' ? 'catalog' : popup.kind)}
+            ref={dialog}
+            onCancel={close}
+            aria-label={
+              popup.kind === 'menu'
+                ? 'Možnosti'
+                : popup.kind === 'reset'
+                  ? 'Obnovit výchozí rozložení'
+                  : popup.target
+                    ? 'Změnit velikost widgetu'
+                    : 'Knihovna widgetů'
+            }
+            onClick={(e) => {
+              const r = e.currentTarget.getBoundingClientRect()
+              if (
+                e.target === e.currentTarget &&
+                (e.clientX < r.left || e.clientY < r.top || e.clientX > r.right || e.clientY > r.bottom)
+              )
+                close()
+            }}
+          >
+            {popup.kind === 'menu' &&
+              (action ? (
+                <>
+                  <button
+                    onClick={() => {
+                      pick(action)
+                      close()
+                    }}
+                  >
+                    <Move />
+                    Přesunout
+                  </button>
+                  <button onClick={() => library(undefined, action)}>
+                    <Maximize2 />
+                    Změnit velikost
+                  </button>
+                  <button onClick={() => change(layout.filter((t) => t !== action))}>
+                    <Trash2 />
+                    Odebrat z Dashboardu
+                  </button>
+                </>
+              ) : (
+                <>
+                  <button onClick={() => change(saved)}>
+                    <Settings2 />
+                    Přizpůsobit Dashboard
+                  </button>
+                  <button onClick={() => library()}>
+                    <Plus />
+                    Přidat widget
+                  </button>
+                  <button onClick={() => show({ kind: 'reset' })}>
+                    <RotateCcw />
+                    Obnovit výchozí rozložení
+                  </button>
+                </>
+              ))}
+            {popup.kind === 'library' && (
+              <Library
+                layout={layout}
+                target={popup.target}
+                preferred={popup.cell}
+                close={close}
+                apply={(tile) => change([...layout.filter((t) => t.id !== tile.id), tile].sort(order))}
+              />
+            )}
+            {popup.kind === 'reset' && (
+              <>
+                <div>
+                  <h2>Obnovit výchozí rozložení?</h2>
+                  <p>
+                    Vlastní rozmístění a velikosti widgetů se nahradí výchozí sestavou. Vaše data i dock zůstanou beze
+                    změny.
+                  </p>
+                </div>
+                <footer>
+                  <button onClick={close}>Zrušit</button>
+                  <button className="db-primary" onClick={() => commit(defaults)}>
+                    Obnovit rozložení
+                  </button>
+                </footer>
+              </>
+            )}
+          </dialog>
+        )}
+      </section>
+    </Screen>
   )
 }

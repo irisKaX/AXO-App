@@ -1,3 +1,5 @@
+import { useImperativeHandle } from 'react'
+import type { DashboardTools } from '../../app/dashboardTools'
 import { nativeApp, type BridgePort } from '../../core/bridge/bridge'
 import { Screen } from '../../components/shell/Screen'
 import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react'
@@ -18,9 +20,11 @@ const icons = { full: PanelsTopLeft, viewport: Monitor, element: MousePointer2, 
 const panels = 'layout-sidebar min-h-0 flex-1 [block-size:auto]'
 const headings = { start: 'Snímek celé stránky, viditelné oblasti, prvku nebo vlastního výřezu', gallery: 'Galerie snímků', result: 'Výsledek snímání', crop: 'Ořez screenshotu' }
 type View = keyof typeof headings
-type Preview = { key: string; port: BridgePort; file: Blob; width: number; height: number; at: Date }
+type Preview = { scaled?: boolean; mode: 'viewport' | 'full'; key: string; port: BridgePort; file: Blob; width: number; height: number; at: Date }
 
-export function Screenshot({ port, selected, sourceTab, sourceUrl, images, setImages, onImport, onEdit, hidden }: {
+export function Screenshot({ storage, quick, port, selected, sourceTab, sourceUrl, images, setImages, onImport, onEdit, hidden }: {
+  storage: Pick<DashboardTools, 'cacheRevision' | 'setPreviewSize' | 'fileRevision'>
+  quick?: DashboardTools['screenshot']
   hidden?: boolean
   port?: BridgePort
   selected: boolean
@@ -51,7 +55,9 @@ export function Screenshot({ port, selected, sourceTab, sourceUrl, images, setIm
   const address = selected && sourceUrl ? pageAddress(sourceUrl)?.href : undefined
   const ready = selected && !!port
   const key = JSON.stringify([sourceTab, sourceUrl, selected])
-  const current = preview?.key === key && port === preview.port ? preview : undefined
+  // Element/area require an interactive selection. Their setup still shows the visible page.
+  const previewMode = mode === 'full' ? 'full' : 'viewport'
+  const current = preview?.mode === previewMode && preview.key === key && port === preview.port ? preview : undefined
   useEffect(() => () => operation.current?.abort(), [])
   useEffect(() => {
     setPreview(undefined)
@@ -62,6 +68,21 @@ export function Screenshot({ port, selected, sourceTab, sourceUrl, images, setIm
     port.onMessage.addListener(invalidate)
     return () => port.onMessage.removeListener(invalidate)
   }, [key, sourceTab, port])
+
+  useEffect(() => {
+    storage.setPreviewSize(preview?.file.size ?? 0)
+  }, [storage.setPreviewSize, preview])
+  useEffect(() => {
+    if (storage.cacheRevision) setPreview(undefined)
+  }, [storage.cacheRevision])
+  useEffect(() => {
+    if (!storage.fileRevision) return
+    operation.current?.abort()
+    setView('start')
+    setActive('')
+    setChecked(new Set())
+    setDeleting(new Set())
+  }, [storage.fileRevision])
 
   function show(next: View, id = '') {
     setView(next)
@@ -98,21 +119,35 @@ export function Screenshot({ port, selected, sourceTab, sourceUrl, images, setIm
     }
   }
 
-  function capture(refresh = false) {
+  useImperativeHandle(quick, () => ({ open(action) {
+    if (operation.current) return
+    if (action === 'result') show('result', images[0]?.id)
+    else if (action === 'gallery' || action === 'start') show(action)
+    else {
+      show('start')
+      setMode(action)
+      setSelector('')
+      capture(false, action)
+    }
+  } }))
+
+  function capture(refresh = false, requested?: ScreenshotMode) {
     if (!selected || !port) return
+    const chosen = refresh ? previewMode : requested ?? mode
+    setPreview(undefined)
     void run('Otevírání vybrané karty…', async signal => {
-      const result = await takeScreenshot(port, refresh ? 'viewport' : mode, !refresh && mode === 'element' ? selector.trim() : '',
+      const result = await takeScreenshot(port, chosen, !requested && !refresh && chosen === 'element' ? selector.trim() : '',
         signal, setMessage, !refresh && nativeApp ? { hideFixed, countdown } : {})
       const at = new Date()
       if (refresh) {
-        setPreview({ ...result, at, key, port })
+        setPreview({ ...result, at, key, port, mode: previewMode })
         return
       }
       const original = await encode(result.file, webp ? 'image/webp' : 'image/png')
       signal.throwIfAborted()
       const id = crypto.randomUUID()
       const name = 'screenshot-' + at.toISOString().replace(/[:.]/g, '-')
-      setImages(list => [{ id, name, at, mode, url: address, original, file: original, width: result.width, height: result.height }, ...list])
+      setImages(list => [{ id, name, at, mode: chosen, scaled: result.scaled, url: address, original, file: original, width: result.width, height: result.height }, ...list])
       show('result', id)
     })
   }
@@ -152,7 +187,7 @@ export function Screenshot({ port, selected, sourceTab, sourceUrl, images, setIm
           onChange={event => update(item.id, { name: event.target.value })}
           onBlur={() => update(item.id, { name: filename(item).replace(/\.[^.]+$/, '') })} /></label>
       <div className="space-y-1 text-xs text-muted-foreground">
-        <p>{width} × {height} px · {format} · {bytes(item.file.size)}</p>
+        <p>{width} × {height} px · {format} · {bytes(item.file.size)}{item.scaled && ' · Zmenšeno kvůli limitu velikosti'}</p>
         <p>{modes[item.mode]} · {item.at.toLocaleString('cs-CZ')}</p>
         {!compact && <p className="break-all">{item.url || 'Zdroj není dostupný'}</p>}
       </div>
@@ -188,12 +223,16 @@ export function Screenshot({ port, selected, sourceTab, sourceUrl, images, setIm
               </div>
               <button className="ui-button" disabled={!ready} onClick={() => capture(true)}><RefreshCw size={15} />Obnovit náhled</button>
             </div>
-            <div data-shot-preview className="grid min-h-44 flex-1 place-content-center rounded bg-muted text-center [&_img]:h-auto [&_img]:max-h-[36dvh]">
+            <div data-shot-preview tabIndex={current?.mode === 'full' ? 0 : undefined}
+              role={current ? 'region' : undefined} aria-label={current ? 'Náhled vybrané stránky' : undefined}
+              className={current?.mode === 'full'
+                ? 'h-44 flex-auto overflow-auto rounded bg-muted [contain:size] [&_img]:h-auto'
+                : 'grid min-h-44 flex-1 place-content-center rounded bg-muted text-center [&_img]:h-auto [&_img]:max-h-[36dvh]'}>
               {current ? <ImagePreview file={current.file} label="Náhled vybrané stránky" /> :
                 <div className="max-w-80 space-y-2 p-4 text-muted-foreground"><Monitor className="mx-auto" size={30} />
                   <p>{ready ? 'Obnovte náhled nebo rovnou pořiďte snímek.' : 'Náhled bude k dispozici po výběru a připojení stránky.'}</p></div>}
             </div>
-            {current && <p className="text-xs text-muted-foreground">{current.width} × {current.height} px · Náhled z {current.at.toLocaleTimeString('cs-CZ')}</p>}
+            {current && <p className="text-xs text-muted-foreground">{current.width} × {current.height} px · {modes[current.mode]} · Náhled z {current.at.toLocaleTimeString('cs-CZ')}{current.scaled && ' · Zmenšeno kvůli limitu velikosti'}</p>}
           </div>
           <div className="widget space-y-2">
             <h3 className="font-semibold">Poslední snímky</h3>
@@ -231,11 +270,11 @@ export function Screenshot({ port, selected, sourceTab, sourceUrl, images, setIm
           <button className="ui-button ui-button-primary min-h-11 w-full" disabled={!ready} onClick={() => capture()}><Camera size={18} />Pořídit snímek</button>
           <p className="text-xs leading-relaxed text-muted-foreground">{!selected ? 'Nejprve vyberte URL v horní liště.' : !port ?
             'Pro snímání připojte Data Bridge 0.4.3 nebo novější.' :
-            'Náhled i snímek otevřou vybranou kartu. Při výzvě nebo odznaku ! potvrďte ikonou AXO či zkratkou rozšíření (výchozí Alt + Shift + S). Návrat do AXO čekání zruší. Během snímání použijte Esc.'}</p>
+            'Chrome může i při povoleném čtení webu vyžádat potvrzení snímání. Na vybrané kartě při výzvě nebo odznaku ! potvrďte ikonou AXO či zkratkou rozšíření (výchozí Alt + Shift + S). Návrat do AXO čekání zruší. Během snímání použijte Esc.'}</p>
         </div>
       </div>}
       {view === 'result' && shot && <article className={panels}>
-        <ScreenshotCanvas key={shot.id} file={shot.file} width={shot.crop?.width ?? shot.width} height={shot.crop?.height ?? shot.height} name={filename(shot)} />
+        <ScreenshotCanvas key={shot.id} fitWidth={shot.mode === 'full' && !shot.crop} file={shot.file} width={shot.crop?.width ?? shot.width} height={shot.crop?.height ?? shot.height} name={filename(shot)} />
         {details(shot)}
       </article>}
       {view === 'crop' && shot && <div className={panels}>

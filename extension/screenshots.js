@@ -166,7 +166,7 @@ async function capture(source, workspaceId, workspaceWindow, message, controller
     const [result] = await chrome.scripting.executeScript({
       target: { tabId: /** @type {number} */ (targetId), ...(documentId ? { documentIds: [documentId] } : {}) },
       func: screenshotPage,
-      args: [/** @type {string} */ (expectedUrl), command],
+      args: [/** @type {string} */ (expectedUrl), mode === 'full' ? { ...command, mode } : command],
     })
     documentId ??= result?.documentId
     return result?.result
