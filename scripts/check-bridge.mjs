@@ -5112,10 +5112,13 @@ async function checkUniversalXray(app, panelView) {
 
   // #114: two independently controlled nested answers. Only the mobile instructions contain a real link.
   const mobile = '#pridat-hbo-max', web = '#x-a461299'
-  const state = async (first, second) => {
+  const base = 'https://www.o2.cz' + faqPath
+  const state = async (first, second, fragment) => {
     await until(async () => await evaluate(target,`[...document.querySelectorAll('.d3-faq__question__content')]
       .map(e=>e.getAttribute('aria-hidden')).join() === '${!first},${!second}'`) &&
       await counts() === (first ? '' : '1 odkaz') && await external() === first, 'O₂ FAQ state ' + [first,second])
+    await until(async () => await evaluate(target,'location.href') === base + fragment, 'O₂ FAQ fragment ' + fragment)
+    assert(await inside("root.querySelector('.bar').getClientRects().length > 0 && root.querySelector('.mode').textContent === 'Odkazy'"))
     if (!first) assert(await inside(`(() => {
       const badge = root.querySelector('.faq-count:not([hidden])').getBoundingClientRect()
       const header = document.querySelector('${mobile} .d3-faq__question__inner')
@@ -5128,45 +5131,67 @@ async function checkUniversalXray(app, panelView) {
     })()`), 'count belongs to mobile question and overlaps neither text nor arrow')
   }
   for (const hash of ['', mobile]) {
-    const address = 'https://www.o2.cz' + faqPath + hash
+    const address = base + hash
     await call('Page.navigate',{url:address},target)
     await until(() => settle(app,`chrome.tabs.get(${tab.id}).then(t=>t.status==='complete' && t.url===${JSON.stringify(address)})`), 'fresh O₂ FAQ navigation')
     await launch('Links',address)
-    await state(Boolean(hash),false)
-    if (hash) { await input(mobile+' h3'); await state(false,false) }
-    await input(web+' svg')
-    await state(false,true)
+    await state(Boolean(hash),false,hash)
+    if (!hash) {
+      await input(mobile+' h3')
+      await state(true,false,mobile)
+    }
+    await input(mobile+' h3')
+    await state(false,false,mobile)
     await input(mobile+' svg')
-    await state(true,true)
+    await state(true,false,mobile)
+    await input(web+' svg')
+    await state(true,true,web)
+    await input(mobile+' h3')
+    await state(false,true,web)
+    await input(mobile+' svg')
+    await state(true,true,mobile)
+    await delay(250) // Let history events and the debounced Collector refresh finish.
     await input(web+' strong')
     await input(mobile+' img')
-    await state(true,true)
+    await state(true,true,mobile)
     await input(mobile+' a strong')
     await until(async () => (await tip()).includes('Odepnout') && (await tip()).includes('https://moje.o2.cz/dl/sluzby'), 'pin actual Moje O₂ link via strong')
     assert.equal(await evaluate(target,'window.answerClicks'),0,'no original link, lightbox or text click')
-    assert.equal(await evaluate(target,'location.href'),address)
+    await input('.fact button:not(.expand)',true)
+    await until(() => inside("root.querySelector('.fact button').title === 'Zkopírováno'"), 'copy FAQ link')
+    await call('Page.bringToFront',{},app)
+    await until(() => evaluate(app,'document.hasFocus()'),'AXO clipboard reader focused')
+    assert.equal(await settle(app,'navigator.clipboard.readText()'),'https://moje.o2.cz/dl/sluzby')
+    assert(await settle(app,`chrome.runtime.sendMessage({type:'AXO_XRAY_RETURN',id:${tab.id}})`),'resume at the updated FAQ URL')
+    await until(() => evaluate(target,'!document.hidden'),'return to FAQ')
+    await state(true,true,mobile)
     await input('footer .unpin',true)
     await input(web+' h3')
-    await state(true,false)
+    await state(true,false,mobile)
     await input(mobile+' h3')
-    await state(false,false)
+    await state(false,false,mobile)
     await input(web+' h3')
-    await state(false,true)
+    await state(false,true,web)
     await input(web+' svg')
-    await state(false,false)
-    await input(mobile+' h3')
-    await state(true,false)
-    await input(mobile+' svg')
-    await state(false,false)
-    await input('.close',true)
-    await until(async () => !await evaluate(target,`!!document.querySelector('${host}')`),'O₂ FAQ overlay removed')
+    await state(false,false,web)
+    await input(web+' h3')
+    await state(false,true,web)
+    // Even a valid FAQ ID is not a reason to follow an unrelated history entry.
+    if (!hash) await evaluate(target, `history.pushState(null,'','${mobile}')`)
+    else {
+      // Correct question and ID, but a different query during the click itself.
+      await evaluate(target, `document.querySelector('${mobile} .d3-faq__question__inner').onclick =
+        () => history.pushState(null,'','?changed=1${mobile}')`)
+      await input(mobile+' h3')
+    }
+    await until(async () => !await evaluate(target,`!!document.querySelector('${host}')`),'unrequested navigation ends X-Ray')
     if (!hash) {
       // Ensure the next navigation loads a new document with the fragment already present.
       await call('Page.navigate',{url:'about:blank'},target)
       await until(() => evaluate(target,"location.href === 'about:blank'"),'between FAQ entries')
     }
   }
-  console.log('Verified nested O₂ FAQ, direct fragment and normal entry, titles, SVG arrows and safe strong link pin.')
+  console.log('Verified nested O₂ FAQ hash changes, repeated/alternate openings, Links toolbar, pin, copy, resume and unrelated navigation.')
   await settle(app,`chrome.tabs.remove(${tab.id})`)
   console.log('Verified standalone X-Ray, universal pin, masked copy, changed target and exact live Inspector occurrence.')
 }

@@ -50,6 +50,7 @@ h3 { margin:0 }
 </main>
 <script>
 window.answerClicks = 0
+const delayed = Boolean(location.hash)
 for (const question of document.querySelectorAll('.d3-faq__question')) {
   const panel = question.querySelector('.d3-faq__question__content')
   function show(open) {
@@ -61,7 +62,16 @@ for (const question of document.querySelectorAll('.d3-faq__question')) {
     }
   }
   show(location.hash === '#' + question.id)
-  question.querySelector('.d3-faq__question__inner').onclick = () => show(panel.getAttribute('aria-hidden') === 'true')
+  question.querySelector('.d3-faq__question__inner').onclick = () => {
+    const opening = panel.getAttribute('aria-hidden') === 'true'
+    show(opening)
+    // #114 / 7842019354: opening writes the fragment, closing leaves it intact.
+    // Exercise both a native hash change and a history write (even for the same ID).
+    if (!opening) return
+    if (question.id !== 'pridat-hbo-max') history.replaceState(null, '', '#' + question.id)
+    else if (delayed && location.hash !== '#' + question.id) setTimeout(() => { location.hash = question.id }, 180)
+    else location.hash = question.id
+  }
   panel.onclick = () => window.answerClicks++
 }
 </script>

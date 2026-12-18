@@ -17,7 +17,8 @@ export function installXrayLaunch(trusted, pageUrl) {
 
   /** @param {{id:number,url:string,windowId:number,layer?:string}} m @param {chrome.runtime.Port} [panel] */
   async function start(m, panel) {
-    const { id, url, windowId } = m
+    const { id, windowId } = m
+    let url = m.url
     sessions.get(id)?.close()
     /** @type {chrome.runtime.Port | undefined} */
     let port
@@ -32,7 +33,7 @@ export function installXrayLaunch(trusted, pageUrl) {
       listener.onDisconnect.addListener(() => { if (panel === listener) panel = undefined })
       if (latest) listener.postMessage(latest)
     }
-    const session = { close, url, windowId, follow, resume, layer: m.layer || 'Universal' }
+    const session = { close, get url() { return url }, windowId, follow, resume, layer: m.layer || 'Universal' }
     sessions.set(id, session)
     const unwatch = onAccessRemoved(patterns => {
       if (patterns.some(p => patternCovers(p, url))) close()
@@ -71,6 +72,14 @@ export function installXrayLaunch(trusted, pageUrl) {
       port.onDisconnect.addListener(() => { void chrome.runtime.lastError; close() })
       port.onMessage.addListener(async message => {
         if (sessions.get(id) !== session || message.keepAlive) return
+        // Only the connected document may report an O₂ FAQ expansion. Keep
+        // the original origin, path and query for resume, panel and Inspector.
+        if (message.faqFragment !== undefined) {
+          const id = message.faqFragment
+          if (new URL(url).hostname !== 'www.o2.cz' || typeof id !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(id)) return close()
+          url = url.split('#')[0] + '#' + id
+          return
+        }
         if (!message.open) {
           if (message.layer) session.layer = message.layer
           latest = message

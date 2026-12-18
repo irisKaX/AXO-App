@@ -38,7 +38,7 @@ function headerOf(question: Element) {
 
 // Only a deliberate click on a disclosure may operate the page. Never forward a
 // click through to an arbitrary element, a link, a form or a control inside the answer.
-export function toggleDisclosure(target?: Element) {
+export function toggleDisclosure(target: Element | undefined, beforeOpen: (question: HTMLElement) => void) {
   if (!target || target.closest('a,area,[role=link],form,input,select,textarea,label,[contenteditable],[inert],' +
       '[disabled],[aria-disabled=true],[aria-haspopup],[form],[formaction],[popovertarget],[commandfor]')) return false
   const toggle = target.closest('details > summary, .d3-faq__question')
@@ -58,6 +58,7 @@ export function toggleDisclosure(target?: Element) {
   if (header || answer) {
     if (!answer || !header?.contains(target) || !exposed(header)) return false
     // Do not replay clicks on arbitrary descendants (including the lightbox in the answer).
+    if (answer.getAttribute('aria-hidden') === 'true') beforeOpen(toggle)
     header.click()
     return true
   }

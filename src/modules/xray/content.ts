@@ -71,8 +71,29 @@ async function inspect(port: chrome.runtime.Port, url: string, initial?: Mode) {
   const leave = () => stop()
   window.addEventListener('pagehide', leave, { signal })
   const navigation = (window as Window & { navigation?: EventTarget }).navigation
-  navigation?.addEventListener('currententrychange', leave, { signal })
   try {
+    // O₂ writes the question ID into history when expanding a nested answer.
+    // Allow one matching push/replace, including a delayed write after animation.
+    let opening: { question: HTMLElement; id: string; until: number } | undefined
+    function expectFragment(question: HTMLElement) {
+      const id = question.id
+      if (/^[A-Za-z0-9_-]{1,128}$/.test(id) && document.getElementById(id) === question)
+        opening = { question, id, until: performance.now() + 1500 }
+    }
+    navigation?.addEventListener('currententrychange', event => {
+      const pending = opening
+      opening = undefined
+      const type = (event as Event & { navigationType?: string }).navigationType
+      if (!pending || !event.isTrusted || (type !== 'push' && type !== 'replace') ||
+          document.hidden || performance.now() > pending.until ||
+          document.getElementById(pending.id) !== pending.question ||
+          location.href !== url.split('#')[0] + '#' + pending.id) return stop()
+      url = location.href
+      port.postMessage({faqFragment:pending.id})
+      // A delayed history write changes document.baseURI after the DOM refresh.
+      // Rebuild link identities even when there is no further DOM mutation.
+      queueRefresh()
+    }, { signal })
     const bindings = new WeakMap<object, Element>()
     const data = await collectMetadata(url, bindings)
     if (!data || signal.aborted || document.hidden || location.href !== url) return stop()
@@ -236,9 +257,12 @@ async function inspect(port: chrome.runtime.Port, url: string, initial?: Mode) {
     ui.addEventListener('click', e => {
       e.preventDefault()
       e.stopPropagation()
+      opening = undefined
+      if (location.href !== url) return stop()
       if (view.dismiss()) return
       if (e.isTrusted && !document.hidden && (layer === 'Links' || layer === 'Universal') &&
-          toggleDisclosure(beneath(e.clientX, e.clientY))) {
+          toggleDisclosure(beneath(e.clientX, e.clientY), expectFragment)) {
+        if (signal.aborted) return
         locked = hover = undefined
         publish()
         queueRefresh()
@@ -300,6 +324,7 @@ async function inspect(port: chrome.runtime.Port, url: string, initial?: Mode) {
     document.addEventListener('visibilitychange', () => {
       hover = undefined
       if (document.hidden) {
+        opening = undefined
         clearTimeout(refreshTimer)
         refreshTimer = 0
         cancelAnimationFrame(frame)
