@@ -1,4 +1,4 @@
-import { exposed, linkCounts, toggleDisclosure } from './disclosures'
+import { answerSelector, exposed, linkCounts, nestedAnswer, toggleDisclosure } from './disclosures'
 import { pdfTargets } from '../../tools/pdf/documents'
 import { overlay } from './overlay'
 import { collectMetadata } from '../../../extension/collect'
@@ -129,16 +129,24 @@ async function inspect(port: chrome.runtime.Port, url: string, initial?: Mode) {
       const measured = entries.map(entry => {
         const rect = exposed(entry.element, false, entry.layer === 'Links')
         const hidden = !rect || rect.bottom < 0 || rect.top > innerHeight || rect.right < 0 || rect.left > innerWidth
-        return { entry, rect, hidden }
+        // A short inline link (e.g. Moje O₂) must stay readable. Put its
+        // label in the FAQ margin when available, otherwise keep the outline.
+        const answer = layer === 'Links' && !hidden ? entry.element.closest(nestedAnswer) : null
+        return { entry, rect, hidden, margin: answer?.getBoundingClientRect().left }
       })
       showCounts?.()
       single.hidden = !selected
-      for (const { entry, rect, hidden } of measured) {
+      for (const { entry, rect, hidden, margin } of measured) {
         const box = universal ? single : boxes.get(entry)!
         box.hidden = hidden
         if (rect && !hidden) {
           box.style.cssText = `left:${rect.left}px;top:${rect.top}px;width:${rect.width}px;height:${rect.height}px`
           box.classList.toggle('active', entry === selected)
+          if (margin !== undefined) {
+            const label = box.firstElementChild as HTMLElement
+            label.hidden = margin < 72
+            label.style.cssText = `position:absolute;right:${rect.right - margin + 6}px;top:-2px`
+          }
         }
       }
       const active = measured.find(m => m.entry === selected && !m.hidden)
@@ -157,7 +165,7 @@ async function inspect(port: chrome.runtime.Port, url: string, initial?: Mode) {
       for (const entry of layers[layer]) {
         if (!targets.has(entry.element)) targets.set(entry.element, entry)
         resize?.observe(entry.element)
-        const answer = entry.element.closest('.d3-faq__answer,[role=region],details')
+        const answer = entry.element.closest(answerSelector + ', [role=region]')
         if (answer) resize?.observe(answer)
         if (universal) continue
         const box = ui.createElement('div')

@@ -27,6 +27,15 @@ export function exposed(element: Element, scrolling = false, clipBadge = false):
   if (bottom > top && right > left) return clipBadge ? new DOMRect(left, top, right - left, bottom - top) : rect
 }
 
+// O₂ nests the answer inside the question. The sibling header alone expands it.
+// A different layout has an answer next to the question; keep the two paths separate.
+export const nestedAnswer = '.d3-faq__question__content'
+export const answerSelector = nestedAnswer + ', .d3-faq__answer, details'
+
+function headerOf(question: Element) {
+  return question.querySelector<HTMLDivElement>(':scope > div.d3-faq__question__inner')
+}
+
 // Only a deliberate click on a disclosure may operate the page. Never forward a
 // click through to an arbitrary element, a link, a form or a control inside the answer.
 export function toggleDisclosure(target?: Element) {
@@ -43,7 +52,16 @@ export function toggleDisclosure(target?: Element) {
   // ARIA attributes alone do not prove that a page control is safe to activate.
   if (location.hostname !== 'www.o2.cz' || !toggle.matches('.d3-faq__question')) return false
   const group = toggle.closest('.d3-faq__item__container, .d3-faq__item, .d3-faq')
-  if (!group?.querySelector('.d3-faq__answer')) return false
+  if (!group) return false
+  const header = headerOf(toggle)
+  const answer = toggle.querySelector(':scope > ' + nestedAnswer)
+  if (header || answer) {
+    if (!answer || !header?.contains(target) || !exposed(header)) return false
+    // Do not replay clicks on arbitrary descendants (including the lightbox in the answer).
+    header.click()
+    return true
+  }
+  if (!group.querySelector('.d3-faq__answer')) return false
   toggle.click()
   return true
 }
@@ -53,6 +71,10 @@ export function toggleDisclosure(target?: Element) {
 function questionFor(answer: Element) {
   if (answer instanceof HTMLDetailsElement) return answer.querySelector(':scope > summary')
   if (location.hostname !== 'www.o2.cz') return
+  if (answer.matches(nestedAnswer)) {
+    const owner = answer.parentElement
+    return owner?.matches('.d3-faq .d3-faq__question') ? headerOf(owner) : undefined
+  }
   const group = answer.closest('.d3-faq') ?? answer.closest('.d3-faq__item, .d3-faq__item__container')
   if (!group) return
   const parts = [...group.querySelectorAll('.d3-faq__question, .d3-faq__answer')]
@@ -67,7 +89,7 @@ function questionFor(answer: Element) {
 function placeCount(badge: HTMLElement, question: Element, rect: DOMRect) {
   const width = badge.offsetWidth, height = badge.offsetHeight
   const left = Math.max(4, rect.left), right = Math.min(innerWidth - 4, rect.right - 42)
-  const occupied = [...question.querySelectorAll('button,a,input,[role=button],svg,img,i,:empty')]
+  const occupied = [...question.querySelectorAll('button,a,input,[role=button],.d3-btn,svg,img,i,:empty')]
     .map(node => node.getBoundingClientRect())
   const text: DOMRect[] = []
   const range = document.createRange()
@@ -99,7 +121,7 @@ function placeCount(badge: HTMLElement, question: Element, rect: DOMRect) {
 export function linkCounts(links: Iterable<Element>, outlines: HTMLElement, resize?: ResizeObserver) {
   const counts = new Map<Element, Element[]>()
   for (const link of links) {
-    const answer = link.closest('.d3-faq__answer,details')
+    const answer = link.closest(answerSelector)
     if (!answer || link.closest('summary')) continue
     const group = counts.get(answer)
     if (group) group.push(link)

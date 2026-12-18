@@ -1,0 +1,67 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>O₂ FAQ · X-Ray</title>
+<!-- Rendered DOM from #114, comment 7841486861. Nonessential copy, analytics and image requests
+     omitted. The style and handler below reproduce the observed states, not the site's source. -->
+<style>
+main { margin: 20px 96px; font: 16px Arial }
+.d3-faq__question__inner { display:flex; align-items:center; justify-content:space-between; padding:24px 12px; gap:8px }
+h3 { margin:0 }
+.d3-btn { display:grid; place-items:center; flex:none; width:34px; height:34px; border-radius:50%; background:#0050ff }
+.d3-btn__icon,svg { display:block }
+.d3-faq__question__content { overflow:hidden }
+.d3-faq__question__content[aria-hidden=true] { height:0 }
+</style>
+<svg width="0" height="0"><symbol id="o3-support-arrow" viewBox="0 0 12 7"><path d="M1 1L6 6L11 1" stroke="white" fill="none"/></symbol></svg>
+<main>
+<div class="d3-faq d3-typo--break-word d3-faq--initialized" id="m-aktivace-hbo-a-max-a293269">
+  <div id="pridat-hbo-max" tabindex="0" class="d3-faq__question">
+    <div class="d3-faq__question__inner">
+      <h3 class="d3-typo--h3 d3-faq__question__inner__title">Jak si aktivovat HBO&nbsp;Max v&nbsp;mobilní aplikaci Moje&nbsp;O₂?</h3>
+      <span class="d3-btn d3-btn--circle d3-btn--icon"><span class="d3-btn__icon">
+        <svg width="20" height="7" fill="none" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 12 7"><use href="#o3-support-arrow"></use></svg>
+      </span></span>
+    </div>
+    <div class="d3-faq__question__content" aria-hidden="true">
+      <div class="d3-faq__question__content__inner">
+        <div class="insite-only d3-text">
+          <ol><li>Přihlaste&nbsp;se do&nbsp;<a href="https://moje.o2.cz/dl/sluzby" tabindex="-1"><strong>Moje&nbsp;O₂</strong></a>&nbsp;v&nbsp;mobilní aplikaci.</li></ol>
+          <p><img alt="Moje O2" width="60" height="24" class="d3-text-image-lightbox--initialized" data-open-modal="lightbox"></p>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div id="x-a461299" tabindex="0" class="d3-faq__question">
+    <div class="d3-faq__question__inner">
+      <h3 class="d3-typo--h3 d3-faq__question__inner__title">Jak si aktivovat HBO Max na webu Moje&nbsp;O₂?</h3>
+      <span class="d3-btn d3-btn--circle d3-btn--icon"><span class="d3-btn__icon">
+        <svg width="20" height="7" fill="none" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 12 7"><use href="#o3-support-arrow"></use></svg>
+      </span></span>
+    </div>
+    <div class="d3-faq__question__content" aria-hidden="true">
+      <div class="d3-faq__question__content__inner">
+        <div class="insite-only d3-text">
+          <ol><li><p>Přihlaste&nbsp;se do&nbsp;<strong>Moje&nbsp;O₂</strong> na&nbsp;webu.</p></li></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+</main>
+<script>
+window.answerClicks = 0
+for (const question of document.querySelectorAll('.d3-faq__question')) {
+  const panel = question.querySelector('.d3-faq__question__content')
+  function show(open) {
+    question.classList.toggle('d3-faq__question--open', open)
+    panel.setAttribute('aria-hidden', String(!open))
+    for (const link of panel.querySelectorAll('a')) {
+      if (open) link.removeAttribute('tabindex')
+      else link.tabIndex = -1
+    }
+  }
+  show(location.hash === '#' + question.id)
+  question.querySelector('.d3-faq__question__inner').onclick = () => show(panel.getAttribute('aria-hidden') === 'true')
+  panel.onclick = () => window.answerClicks++
+}
+</script>
