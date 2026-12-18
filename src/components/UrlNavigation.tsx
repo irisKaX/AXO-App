@@ -1,10 +1,11 @@
-import { useRef, useState, type FormEvent } from 'react'
+import { useRef, useState, type ReactNode, type FormEvent } from 'react'
 
 import type { BrowserTab, PageSelection } from '../core/bridge/bridge'
 
 export type IndexStatus = `${'index' | 'noindex'}/${'follow' | 'nofollow'}` | 'Neznámý stav'
 
-export function UrlNavigation({ url, indexStatus, tabs, onSelectPage }: {
+export function UrlNavigation({ status, url, indexStatus, tabs, onSelectPage }: {
+  status?: ReactNode
   url: string
   indexStatus: IndexStatus
   tabs: BrowserTab[]
@@ -48,6 +49,7 @@ export function UrlNavigation({ url, indexStatus, tabs, onSelectPage }: {
       </button>
       <span className="index-dot" data-index-status={indexStatus} role="img"
         aria-label={indexStatus} title={indexStatus} />
+      {status}
       <dialog ref={dialog} className="url-dialog" aria-labelledby="url-picker-title">
         <h2 id="url-picker-title">Choose URL</h2>
         <h3 className="mb-1 text-sm font-medium">Open tabs</h3>

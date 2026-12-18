@@ -25,7 +25,7 @@ export type WorkspaceImage = {
 }
 
 /** `number`: 1-based order of this file's use over the complete capture, global uses included. */
-type ImageOccurrence = ImageMetadata & { visible?: boolean; kind?: 'image' | 'background'; number?: number; global?: boolean }
+type ImageOccurrence = ImageMetadata & { index: number; visible?: boolean; kind?: 'image' | 'background'; number?: number; global?: boolean }
 
 export type WebWorkspaceImage = WorkspaceImage & {
   captureIndex: number
@@ -48,7 +48,7 @@ export function webWorkspaceImages(data: PageMetadata, everywhere = false): WebW
     uses.set(id, number)
     // Global images stay in the capture (and its indexes for Data Bridge) and in the numbering, but are not listed (#32).
     if (!everywhere && !isPageContent({ global })) return
-    const occurrence = { ...metadata, visible, kind, number, ...(global ? { global } : {}) }
+    const occurrence = { ...metadata, index, visible, kind, number, ...(global ? { global } : {}) }
     const group = groups.get(id)
     if (group) {
       if (visible && !group.occurrences.some((entry) => entry.visible)) {

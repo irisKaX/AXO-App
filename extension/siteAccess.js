@@ -13,13 +13,13 @@
 // - `endedAccess`: patterns of an ended session that Chrome has not confirmed as removed yet. They
 //   count as no access and their removal is retried whenever the service worker starts.
 // storage.session.accessSession marks a running browser session (it is empty after a restart).
-import { ACCESS_BATCH, originPattern, webOrigin } from './protocol.js'
+import { ACCESS_BATCH, originPattern, patternCovers, webOrigin } from './protocol.js'
 
 const accessPage = 'access.html'
 
 /** @type {Set<(grants: import('./protocol.js').AccessGrant[]) => void>} */
 const listeners = new Set()
-/** @type {Map<string, { patterns: string[], windowId?: number, resolve: (granted: boolean) => void }>} */
+/** @type {Map<string, { patterns: string[], persistent?: boolean, windowId?: number, resolve: (granted: boolean) => void }>} */
 const pending = new Map()
 
 /** @param {string} pattern */
@@ -173,10 +173,16 @@ export async function accessLost(start) {
  */
 export async function requestAccess(origins) {
   if (!origins.length || origins.length > ACCESS_BATCH || origins.some((origin) => webOrigin(origin) !== origin)) return false
-  const patterns = Array.from(new Set(origins.map(originPattern)))
-  if (await allGranted(patterns)) return true
-  // One decision at a time: a newer request replaces an open one.
-  for (const id of pending.keys()) void finish(id)
+  const requested = Array.from(new Set(origins.map(originPattern)))
+  if (await allGranted(requested)) return true
+  const granted = await accessGrants().catch(() => [])
+  const patterns = requested.filter(p => !granted.some(g => patternCovers(g.pattern, p.slice(0, -1))))
+  // A second tool must not replace a decision already in progress.
+  if (!patterns.length) return allGranted(requested)
+  for (const [other, request] of pending) {
+    if (patterns.length === request.patterns.length && patterns.every(p => request.patterns.includes(p))) return false
+    void finish(other, false)
+  }
   const id = crypto.randomUUID()
   return new Promise((resolve) => {
     pending.set(id, { patterns, resolve })
@@ -194,36 +200,60 @@ export async function requestAccess(origins) {
 /**
  * Ends a request with what Chrome reports, also when the page closed before reporting the decision.
  * Session entries stay until the session ends (see the bookkeeping note above).
- * @param {string} id
+ * @param {string} id @param {boolean} [confirmed]
  */
-async function finish(id) {
+async function finish(id, confirmed) {
   const request = pending.get(id)
   if (!request) return
   pending.delete(id)
   if (request.windowId !== undefined) void chrome.windows.remove(request.windowId).catch(() => {})
-  request.resolve(await allGranted(request.patterns))
+  const granted = confirmed !== false && await allGranted(request.patterns)
+  // Never promote an interrupted, superseded or denied request, even if another
+  // window has just granted the same host for this session.
+  if (granted && confirmed && request.persistent) {
+    await recordChoice(request.patterns, true, true).catch(() => false)
+  }
+  request.resolve(granted)
 }
 
 /**
- * Records the user's choice before Chrome's dialog opens. "For this session" marks every pattern that is
- * not already persistent; "persistently" turns session and ended access into persistent access.
+ * Stage new grants as session-only until a persistent choice is confirmed by Chrome.
  * @param {string} id @param {boolean} persistent
  */
 function prepare(id, persistent) {
   const request = pending.get(id)
   if (!request) return Promise.resolve(false)
-  return startSession().then((started) => started && locked(async () => {
+  request.persistent = persistent
+  return recordChoice(request.patterns, false, false)
+}
+
+/**
+ * Only the trusted native Settings screen can edit an existing grant. For new grants,
+ * record the exact session scope before Chrome is asked, as on access.html.
+ * @param {unknown} origins @param {unknown} persistent @param {boolean} edit
+ */
+export async function settingsAccess(origins, persistent, edit) {
+  if (!Array.isArray(origins) || !origins.length || origins.length > ACCESS_BATCH ||
+      origins.some(origin => typeof origin !== 'string' || webOrigin(origin) !== origin) ||
+      typeof persistent !== 'boolean' || (edit && origins.length !== 1)) return false
+  return recordChoice(origins.map(originPattern), edit && persistent, edit)
+}
+
+/** @param {string[]} patterns @param {boolean} persistent @param {boolean} edit */
+async function recordChoice(patterns, persistent, edit) {
+  if (!await startSession()) return false
+  return locked(async () => {
     const granted = await grantedPatterns()
-    await updateLists(({ session, ended }) => {
-      const chosen = persistent ? [] : request.patterns.filter((pattern) =>
-        !granted.includes(pattern) || session.includes(pattern) || ended.includes(pattern))
-      return {
-        session: [...session.filter((pattern) => !request.patterns.includes(pattern)), ...chosen],
-        ended: ended.filter((pattern) => !request.patterns.includes(pattern)),
-      }
-    })
+    const { session, ended } = await lists()
+    // Never un-block an expired grant. A fresh request cannot silently change
+    // the lifetime of an already granted host, even in a mixed batch.
+    if (patterns.some(p => ended.includes(p) || (edit && !granted.includes(p)))) return false
+    const changes = patterns.filter(p => edit || !granted.includes(p))
+    const next = session.filter(p => !changes.includes(p))
+    if (!persistent) next.push(...changes)
+    await chrome.storage.local.set({ sessionAccess: Array.from(new Set(next)) })
     return true
-  }))
+  })
 }
 
 /** Removes access; persistent and session access alike. @param {string} pattern */
@@ -250,7 +280,7 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
     prepare(message.request, message.persistent === true).then(reply, () => reply(false))
     return true
   }
-  if (message.type === 'AXO_ACCESS_DECIDED' && request) void finish(message.request)
+  if (message.type === 'AXO_ACCESS_DECIDED' && request) void finish(message.request, message.granted === true)
 })
 
 chrome.windows.onRemoved.addListener((windowId) => {

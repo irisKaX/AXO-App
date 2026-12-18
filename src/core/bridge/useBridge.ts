@@ -7,7 +7,7 @@ import {
   type PageSelection,
 } from './bridge'
 
-export function useBridge(selection: PageSelection | null, onInvalidate?: () => void, onAddressChange?: (tabId?: number) => void, context?: PageSelection | null) {
+export function useBridge(selection: PageSelection | null, onInvalidate?: () => void, onAddressChange?: (tabId?: number) => void, context?: PageSelection | null, onRevoke = onInvalidate) {
   const [status, setStatus] = useState<BridgeStatus>({ label: 'Not connected' })
   const [port, setPort] = useState<chrome.runtime.Port>()
   const [tabs, setTabs] = useState<BrowserTab[]>([])
@@ -62,17 +62,12 @@ export function useBridge(selection: PageSelection | null, onInvalidate?: () => 
       const address = selection?.kind === 'url' ? selection.url : tabs.find(tab => tab.id === selection?.tabId)?.url
       const capture = resultRef.current?.selection === selection ? resultRef.current?.capture : undefined
       const resultUrl = capture && 'data' in capture ? capture.data.url : undefined
-      if (onInvalidate && [address, resultUrl].some(url => url && !message.grants.some(({ pattern }) => patternCovers(pattern, url)))) {
+      if (onRevoke && [address, resultUrl].some(url => url && !message.grants.some(({ pattern }) => patternCovers(pattern, url)))) {
         request(channel, null)
-        onInvalidate()
+        onRevoke()
         return
       }
-      // A page that failed for lack of access is read again once the user has granted it.
-      const failed = resultRef.current?.selection === selection ? resultRef.current?.capture : undefined
-      const missing = failed && 'access' in failed ? failed.access : undefined
-      if (!onInvalidate && missing && selection && message.grants.some(({ pattern }) => patternCovers(pattern, missing + '/'))) {
-        request(channel, selection)
-      }
+      // A changed grant alone is not consent to run an analysis. The initiating action resumes it.
     }
     if (message.type === 'AXO_ACCESS_RESULT') {
       accessRequests.current.get(message.id)?.(message.granted)

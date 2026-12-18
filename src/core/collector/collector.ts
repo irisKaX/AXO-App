@@ -77,6 +77,8 @@ export type Collection = {
   alts?: string[]
   /** served-html: components under the domain adapter's rules, with real, derived or unknown identity. */
   components?: (ComponentIdentity & { type?: string })[]
+  /** rendered-dom (#94 I12): the stored occurrences of this read carry their component link; absent in older evidence. */
+  imageComponents?: true
   /** rendered-dom (#74): buttons and button-like elements, read only; absent in older evidence. */
   controls?: PageMetadata['controls']
   /** rendered-dom (#74): visible tariff/offer cards as read (structuredDataAnalysis.ts pairs them with JSON-LD). */
@@ -136,6 +138,7 @@ export async function collectRendered(data: PageMetadata, capturedAt: number) {
       ...(data.controls ? ['controls' as const] : []), ...(data.offerCards ? ['offers' as const] : [])],
     ...(data.components ? { components: data.components } : {}),
     ...(data.controls ? { controls: data.controls } : {}),
+    ...(data.imageComponents ? { imageComponents: true as const } : {}),
     ...(data.offerCards?.length ? { offerCards: data.offerCards } : {}),
     title: data.title, metaTitle: data.metaTitle, description: data.description, canonical: storableCanonical(data.canonical) ?? '',
     robots: data.robots, headings: data.headings, links: data.links, linkDetails: data.linkDetails, otherLinks: data.otherLinks, openGraph: data.openGraph, structured: data.structured,

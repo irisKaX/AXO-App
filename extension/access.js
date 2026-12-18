@@ -35,7 +35,7 @@ for (const button of buttons) {
       allowed = await chrome.permissions.request({ origins: patterns }).catch(() => false)
     }
     status.textContent = allowed ? 'Přístup povolen.' : 'Přístup nebyl povolen.'
-    await chrome.runtime.sendMessage({ type: 'AXO_ACCESS_DECIDED', request }).catch(() => {})
+    await chrome.runtime.sendMessage({ type: 'AXO_ACCESS_DECIDED', request, granted: allowed }).catch(() => {})
     window.close()
   })
 }

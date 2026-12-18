@@ -1,3 +1,5 @@
+import { useImperativeHandle } from 'react'
+import type { DashboardTools } from '../../app/dashboardTools'
 import { useRef, useState, type Dispatch, type SetStateAction } from 'react'
 import { Screen } from '../../components/shell/Screen'
 import { ArrowRight, FileArchive, ImagePlus, Plus, Trash2 } from 'lucide-react'
@@ -17,7 +19,8 @@ function total(images: WorkspaceImage[]) {
   return images.reduce((sum, image) => sum + ((image.input ?? image.original).file?.size ?? 0), 0)
 }
 
-export function Converter({ images, setImages, onEdit, hidden }: {
+export function Converter({ quick, images, setImages, onEdit, hidden }: {
+  quick?: DashboardTools['converter']
   hidden?: boolean
   images: WorkspaceImage[]
   setImages: Dispatch<SetStateAction<WorkspaceImage[]>>
@@ -89,8 +92,10 @@ export function Converter({ images, setImages, onEdit, hidden }: {
     }
   }
 
+  useImperativeHandle(quick, () => ({ add }))
+
   function add(files: FileList) {
-    if (operation.current || !files.length) return
+    if (operation.current || !files.length) return false
     const added = Array.from(files, (file): WorkspaceImage => ({
       id: crypto.randomUUID(), source: 'local',
       original: { name: file.name, file, metadata: { bytes: file.size, format: file.type || file.name.match(/\.([a-z0-9]{1,8})$/i)?.[1] } },
@@ -98,6 +103,7 @@ export function Converter({ images, setImages, onEdit, hidden }: {
     }))
     setImages(current => [...current, ...added])
     void process('loading', added)
+    return true
   }
 
   function remove(id?: string) {
