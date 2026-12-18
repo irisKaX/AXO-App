@@ -190,3 +190,10 @@ Podle [schválení Iris zaznamenaného Claudem](https://github.com/irisKaX/AXO-A
 ## 18. 12. 2026 – Nově autorizované UX po vydání v0.6.35
 - [Iris převzala společný balík](https://github.com/irisKaX/AXO-App/issues/118#issuecomment-7846735266) a [výslovně schválila vydání přesného ZIPu](https://github.com/irisKaX/AXO-App/issues/118#issuecomment-7846775784); vydáno jako v0.6.35. Předchozí odklad UX Preflightu byl následně nahrazen novým [schváleným zadáním #94](https://github.com/irisKaX/AXO-App/issues/94#issuecomment-7847708050): Claude má volnost návrhu i implementace Inspectoru a Preflightu nad vydaným základem. Srovnaná navigace a obsah, čitelné krátké popisky, použitelná galerie uložených obrázků, ověření rozporů ALT a jednoznačný tok kontroly před publikací. [Oprava překrývání checkboxů při posunu galerie](https://github.com/irisKaX/AXO-App/issues/94#issuecomment-7847735792) ve stejném balíku. Zachovat pravidla, důkazy, oprávnění a návaznosti; jeden ZIP/PR/snímky, bez Side Panelu, merge či publikace.
 - [#107](https://github.com/irisKaX/AXO-App/pull/107#issuecomment-7847968739): cílené ověření testu WebP na novém základu a analýza nejvýše tří návrhů zrychlení CI; žádné změny workflow bez dalšího schválení, bez aplikačního kódu či nového ZIPu.
+
+## 18. 12. 2026 · AXO Design System a [galerie widgetů #125](https://github.com/irisKaX/AXO-App/issues/125)
+
+- Iris zvolila O₂ Light jako hlavní světlý režim pro celé AXO. Pozadí i karty #FFFFFF, oddělení karet stínem `2px 4px 12px rgba(0,56,178,.17)` bez rámečku, modrá #0050FF, text #00001E. Vyhnout se vybledlým barevným plochám.
+- Dark mode je odložený. Pro pozdější návrh Iris preferuje Orbit Graphite s fialovou místo azurové. Finální tmavá paleta zatím není schválená.
+- V [AXO Motion](https://github.com/irisKaX/AXO-App/issues/105#issuecomment-7848916125) zachovat funkce, velikosti a stavy skutečných widgetů. Animovat jejich vlastní ovládací prvky podle vzoru Screenshotu a WebP ve verzi 04. Glossy ikony z docku ve widgetech neopakovat.
+- Schválený rozsah pro Claude je samostatná interaktivní galerie v O₂ Light. Nasazení do aplikace vyžaduje samostatné rozhodnutí.
