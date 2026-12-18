@@ -8,7 +8,7 @@ Audit 18. 12. 2026 · [Pravidla](AGENTS.md) · [Rozhodnutí](DECISIONS.md) · [P
 
 ### Nejbližší výsledek
 
-[Claude převzala #128](https://github.com/irisKaX/AXO-App/issues/128#issuecomment-7849951929). Na větvi `claude/visual-identity-128` je [společný základ f274863](https://github.com/irisKaX/AXO-App/commit/f274863645493fa8545082311380858bb0c9eede) z `axo-0.3-polish` (47a14ef), #124 a #127. Společný manifest uvádí 0.7.0. V této revizi má aplikace stále původní základní téma. Dokončení vizuální změny, PR a předání výsledného ZIPu čekají na Claude.
+[Claude převzala #128](https://github.com/irisKaX/AXO-App/issues/128#issuecomment-7849951929). Na větvi `claude/visual-identity-128` je [společný základ f274863](https://github.com/irisKaX/AXO-App/commit/f274863645493fa8545082311380858bb0c9eede) z `axo-0.3-polish` (47a14ef), #124 a #127. Společný manifest uvádí 0.7.0. **Vizuální změna implementována v draft [PR #129](https://github.com/irisKaX/AXO-App/pull/129) na `c1fcf59`; ověření blokováno.** [Handoff Claude](https://github.com/irisKaX/AXO-App/issues/128#issuecomment-7850844178) dokládá O₂ Light, písma, shell, Glossy dock a animace skutečných widgetů; lokální build/package PASS. [PR CI](https://github.com/irisKaX/AXO-App/actions/runs/50369512904) i [push CI](https://github.com/irisKaX/AXO-App/actions/runs/50369465658) FAIL: package a screenshots-rollback PASS, panel-bridge selhal na barvě indikátoru „Neznámý stav“ (`rgb(105, 105, 112)` vs `rgb(115, 115, 115)`, `check-bridge.mjs:2669`). QR v PR logu prošlo dílčí kontrolou 45 náhledů a 27 stažení; lokální timeout QR není příčinou tohoto CI FAIL. Finální artefakt AXO-native-review nevznikl; lokální ZIP nebyl PM ověřen. [Důkaz a další krok #128](https://github.com/irisKaX/AXO-App/issues/128#issuecomment-7850953002): Claude vyhodnotí rozdíl vůči schválené identitě, napraví příčinu, doloží úplné CI a společný ZIP s SHA-256. Praktické převzetí zatím neproběhlo.
 
 Schválená je implementace a jeden společný test. Zachovat funkce, data, oprávnění a vlastní rozložení. Bez změny sdílených větví vývojářem, merge PR, release pinu či publikace. Vydání vyžaduje samostatný souhlas Iris ke konkrétní verzi a SHA-256 podle [AGENTS.md](AGENTS.md).
 
@@ -27,7 +27,7 @@ Schválená je implementace a jeden společný test. Zachovat funkce, data, opr�
 
 ## Otevřená práce a rozhodnutí
 
-Při auditu zůstává otevřeno sedm issues a pět PR. Stav PR sám o sobě neurčuje, co už uživatel má.
+Při auditu zůstává otevřeno sedm issues a šest PR. Stav PR sám o sobě neurčuje, co už uživatel má.
 
 - **[#94](https://github.com/irisKaX/AXO-App/issues/94) / [#124](https://github.com/irisKaX/AXO-App/pull/124)** · 890839c, testovací v0.6.36. [Ověřeno](https://github.com/irisKaX/AXO-App/issues/94#issuecomment-7849074934), [Iris převzala s výhradami](https://github.com/irisKaX/AXO-App/issues/94#issuecomment-7849214981). V #128 zachovat výsledky, další velké UX kolo odloženo.
 - **[#126](https://github.com/irisKaX/AXO-App/issues/126) / [#127](https://github.com/irisKaX/AXO-App/pull/127)** · 538a378, testovací v0.6.37. [Codex předal](https://github.com/irisKaX/AXO-App/issues/126#issuecomment-7849972044) 20 stylů, 20 vzorů, 16 palet, úpravu rohů, log a lokální kontrolu exportu. [PR CI](https://github.com/irisKaX/AXO-App/actions/runs/50361875004) a [push CI](https://github.com/irisKaX/AXO-App/actions/runs/50361865682) prošly. U vlastní kombinace Sloupky / Polštář / Čtverec při 450 px jednou selhalo čtení jsQR. Průhlednost testována na bílé. Telefon, tisk a praktické převzetí QR zůstávají otevřené.
@@ -39,7 +39,7 @@ Při auditu zůstává otevřeno sedm issues a pět PR. Stav PR sám o sobě neu
 
 ## Podmínky jednoho společného převzetí
 
-1. Claude doloží výslednou revizi, PR, jeden instalační ZIP, jeho SHA-256, snímky a neověřené scénáře. Ověřit společný výsledek v reálném rozšíření.
+1. Claude vyřeší blokaci CI #129 a doloží výslednou revizi, PR, jeden instalační ZIP, jeho SHA-256, snímky a neověřené scénáře. Ověřit společný výsledek v reálném rozšíření.
 2. Dashboard při 1366 × 768 bez scrollu, zachované uživatelské rozložení a stavy. Screenshot má obě volby, WebP funkční přetažení. Zkontrolovat fokus, omezený pohyb a dlouhé české texty.
 3. Zkontrolovat návaznosti po spojení větví. Jedna žádost o přístup, správný výskyt z X-Ray, galerie bez překryvu, stejný rozsah a verdikt Preflightu po návratu z Dashboardu.
 4. U QR zkontrolovat předání z Dashboardu, čitelnost skutečného exportu telefonem v cílové velikosti a známou kombinaci při 450 px. Tisk evidovat samostatně podle skutečného ověření. Nepovažovat CI za praktické převzetí.
