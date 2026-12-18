@@ -16,17 +16,16 @@ import { XRayLauncher } from '../xray/XRayLauncher'
 import { useOfferReport } from '../preflight/Offers'
 import { InspectorOffers } from './InspectorOffers'
 import { InspectorDisplay } from './InspectorDisplay'
-import { Responsive, idle, type State as RenderState } from '../preflight/Responsive'
+import { idle, type State as RenderState } from '../preflight/Responsive'
 import { schema } from '../preflight/schema'
 import { InspectorAssets } from './InspectorComponents'
 import { InspectorOverview, topTypes } from './InspectorOverview'
 import { SummaryContext } from './summary'
 import { InspectorHeadings } from './InspectorHeadings'
 import { InspectorLinks } from './InspectorLinks'
-import { InspectorMetadata, LengthMeter } from './InspectorMetadata'
+import { InspectorMetadata } from './InspectorMetadata'
 import { InspectorSocial } from './InspectorSocial'
 import { linkRows } from './linkAnalysis'
-import { guides } from './metadataRules'
 import { labels, sectionOf, sections, type Section } from './sections'
 
 type Props = {
@@ -55,12 +54,12 @@ export function PageInspector(props: Props) {
       {url && <AccessNotice access={page.access} origins={requiredOrigins}>Pro analýzu povolte přístup k webu</AccessNotice>}
       {failure && <p role="alert">{failure.error}</p>}
     </>} /> : null
-  const description = <span className="screen-context" data-page-context="">
+  const description = <span className="screen-context" data-page-context="" title={address || undefined}>
     {allowed && live?.title && <span className="sr-only" data-page-title="">{live.title} · </span>}
     <span className="[overflow-wrap:anywhere]">{address || 'Vyberte webovou kartu nebo zadejte adresu v horní URL liště.'}</span>
     <span role="status"> · AXO Data Bridge · {page.connection.label}{'version' in page.connection && ' · v' + page.connection.version}</span>
   </span>
-  return <Screen title={props.gallery ? 'Obrázky z webu' : 'Page Inspector'} description={description} data-detail={props.detail}
+  return <Screen title={props.gallery ? 'Obrázky z webu' : 'Page Inspector'} label="Page Inspector" description={description} data-detail={props.detail}
     actions={<>
       <button className="ui-button ui-button-primary" disabled={!allowed || page.reading}
         onClick={() => { setRefresh(true); props.analyze() }}>{page.reading ? 'Probíhá analýza…' : 'Analyzovat'}</button>
@@ -169,7 +168,6 @@ function Profile({ collected, currentLive, saved, stored, record, at, source, se
       noAlt: occurrences && new Set(occurrences.filter(o => o.kind !== 'background' && o.alt == null).map(o => o.assetId)).size,
       noAltOccurrences: occurrences?.filter(o => o.kind !== 'background' && o.alt == null).length }
   const cards = collected.offerCards
-  const visibleCards = cards?.filter(c => c.visible).length
   const counts: Partial<Record<Section, number | undefined>> = {
     Headings: collected.headings.length, Links: links.length, Images: images.unique, Offers: cards || timing.amounts.length ? timing.amounts.length : undefined,
     'Structured Data': collected.structured.length, Social: collected.openGraph.length,
@@ -179,10 +177,7 @@ function Profile({ collected, currentLive, saved, stored, record, at, source, se
   const headingsComplete = collected.diagnostics?.incomplete ? !collected.diagnostics.incomplete.includes('headings') : complete
   const robots = robotsState(collected.robots, 'robotsHeader' in collected ? collected.robotsHeader : undefined,
     collected.diagnostics?.incomplete ? !collected.diagnostics.incomplete.includes('robots') : complete)
-  const canonical = pageAddress(collected.canonical)
   const pageId = data.components?.find(c => c.type === 'page' && c.kind === 'real')
-  const level = (n: number) => collected.headings.filter(h => h.level === n).length
-  const h1 = collected.headings.filter(h => h.level === 1 && isPageContent(h))
   // #103 review: the filters stick to the top of the list only while the rows keep enough room below them.
   // In a small or zoomed window they scroll away with the content, so rows and focused controls stay readable.
   const scrollArea = useRef<HTMLDivElement>(null)
@@ -238,9 +233,9 @@ function Profile({ collected, currentLive, saved, stored, record, at, source, se
       <article className="inspector-section min-w-0 break-words" data-inspector-section={section}>
         {/* #94 Basic UI: the section title and, on its right, which evidence it shows (source, time, completeness). */}
         <header className="inspector-section-head">
-          <h2 className="flex flex-wrap items-baseline gap-x-3 text-lg font-semibold">{labels[section]}
-            {(summary || (section === 'Images' && web)) && <span className="text-xs font-normal text-muted-foreground" data-section-summary="">
-              {summary || `${images.unique} unikátních · ${images.occurrences} výskytů`}</span>}</h2>
+          <div className="flex min-w-0 flex-wrap items-baseline gap-x-3"><h2 className="text-lg font-semibold">{labels[section]}</h2>
+            {(summary || (section === 'Images' && web)) && <span className="text-xs text-muted-foreground" data-section-summary="">
+              {summary || `${images.unique} unikátních · ${images.occurrences} výskytů`}</span>}</div>
           <div className="text-xs text-muted-foreground" data-evidence-line="">{evidence}{error && <p role="alert">Uloženou evidenci nelze načíst.</p>}</div>
         </header>
         {/* Each section keeps its own scroll: a new section opens at its start, a Preflight link then moves to its item. */}

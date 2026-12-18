@@ -91,7 +91,7 @@ function Row({ label, note, value, guide, mono, children }: { label: string; not
   const scale = guide ? Math.max(guide.scale, length) : 1
   return <div className="ledger-row" data-field={label}>
     <dt><span className="font-semibold">{label}</span>
-      <span className="block text-xs text-muted-foreground tabular-nums">{guide ? `${length}${mayBeCut(value) ? '+' : ''} zn. (${guide.min}–${guide.max})` : note}</span></dt>
+      <span className="block text-xs text-muted-foreground tabular-nums">{guide ? `${length}${mayBeCut(value) ? '+' : ''} zn. · orientačně ${guide.min}–${guide.max}` : note}</span></dt>
     <dd className="min-w-0">
       <span className="flex items-start gap-3">
         <span className={'min-w-0 flex-1 [overflow-wrap:anywhere] ' + (mono ? 'font-mono text-xs leading-6' : label === 'Title' ? 'text-lg font-semibold' : 'text-[15px]')}>{value || 'Neuvedeno'}</span>
@@ -123,7 +123,8 @@ export function InspectorMetadata({ data, method, complete, evidence }: { data: 
       {distinct ? title : <div data-field="Meta Title">{title}</div>}
       {distinct && <Row label="Meta Title" value={data.metaTitle} guide={guides.title} />}
       <Row label="Description" value={data.description} guide={guides.description} />
-      <Row label="Canonical" note={relation} value={data.canonical} mono />
+      <Row label="Canonical" note={relation} value={data.canonical} mono>
+        <span className="block pt-1 text-xs text-muted-foreground">Preferovaná adresa stránky pro vyhledávače při více adresách se stejným obsahem. Je to doporučení, nikoli záruka indexace.</span></Row>
       <details className="ledger-evidence" data-meta-evidence="">
         <summary><Code2 className="size-4" aria-hidden />HTML důkaz</summary>
         <div className="space-y-2 pt-2 text-sm">

@@ -6,6 +6,7 @@ import { Download, ExternalLink } from 'lucide-react'
 import { downloadImage } from '../../core/services/webp'
 import { ImageLightbox } from '../../tools/images/ImageLightbox'
 import { CopyIcon } from './InspectorMetadata'
+import { useSectionSummary } from './summary'
 
 const basic = ['og:title', 'og:description', 'og:image', 'og:url', 'og:type']
 const names: Record<string, string> = { 'og:title': 'Titulek', 'og:description': 'Popis', 'og:type': 'Typ', 'og:url': 'Adresa stránky', 'og:image': 'Obrázek',
@@ -23,6 +24,7 @@ export function InspectorSocial({ data, page }: { data: Pick<Collection, 'openGr
   const present = new Set(data.openGraph.map(p => p.name.toLowerCase()))
   const missing = basic.filter(name => !present.has(name))
   const [size, setSize] = useState<{ width: number; height: number }>()
+  useSectionSummary(data.openGraph.length ? 'Open Graph · ' + data.openGraph.length : '')
   return <div className="ledger" data-social="">
     <div className="min-w-0">
       {data.openGraph.length ? <dl>

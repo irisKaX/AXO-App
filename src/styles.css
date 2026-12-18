@@ -676,6 +676,10 @@
   .image-card-check { position: absolute; z-index: 1; inset-block-start: 8px; inset-inline-start: 8px; display: grid; place-items: center;
     padding: 2px; border-radius: 4px; background: color-mix(in oklab, var(--card) 85%, transparent); }
   .image-card-open { display: block; inline-size: 100%; text-align: start; }
+  /* #94 I7: a scrolled gallery settles on a whole row of cards, also in the short list area of a 600 px window. */
+  .inspector-scroll:has(.image-grid:not(.image-grid-narrow)) { scroll-snap-type: y proximity; }
+  .image-grid:not(.image-grid-narrow) > .image-card { scroll-snap-align: start; }
+  .inspector-scroll:has(.image-grid:not(.image-grid-narrow)) > :first-child { scroll-snap-align: start; }
   .image-card-open:focus-visible { outline: 2px solid var(--foreground); outline-offset: -2px; }
   .image-card-thumb { position: relative; display: block; aspect-ratio: 16 / 10; background: var(--muted); border-block-end: 1px solid var(--border); }
   .image-badge { position: absolute; inset-block-start: 8px; inset-inline-end: 8px; display: inline-flex; align-items: center; padding: 1px 6px;

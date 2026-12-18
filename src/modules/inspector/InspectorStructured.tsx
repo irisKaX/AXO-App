@@ -9,6 +9,7 @@ type Data = Pick<PageMetadata, 'structured' | 'offerCards' | 'url' | 'diagnostic
 type Entity = Record<string, unknown>
 type Entry = { type: string; name: string; content: string; source: string; products?: ProductView[]; other?: OtherEntity; description?: string }
 
+const checkText: Record<Status, string> = { match: 'Shoda', mismatch: 'Nesoulad', warning: 'K ověření', unknown: 'Neověřeno' }
 const statusText: Record<Status, string> = { match: 'Shoda s webem', mismatch: 'Nesoulad s webem', warning: 'K ověření', unknown: 'Neověřeno' }
 const availability: Record<string, string> = { InStock: 'Dostupné', OutOfStock: 'Nedostupné', PreOrder: 'Předobjednávka', PreSale: 'Předprodej',
   LimitedAvailability: 'Omezená dostupnost', OnlineOnly: 'Jen online', InStoreOnly: 'Jen na prodejně', SoldOut: 'Vyprodáno', Discontinued: 'Ukončeno', BackOrder: 'Na objednávku' }
@@ -17,6 +18,11 @@ const czech = (n: number, one: string, few: string, many: string) => `${n} ${n =
 const list = (value: unknown) => (Array.isArray(value) ? value : value === undefined || value === null ? [] : [value]) as Entity[]
 const pretty = (source: string) => { try { return JSON.stringify(JSON.parse(source), null, 2) } catch { return source } }
 const productChecks = (p: ProductView) => [...p.checks, ...p.offers.flatMap(o => o.checks), ...p.properties.flatMap(x => x.checks)]
+const problem = (status: Status) => status === 'mismatch' || status === 'warning'
+/** Every comparison of one product with its card, each labelled by the offer or property it belongs to. */
+const labelledChecks = (p: ProductView): Check[] => [...p.checks,
+  ...p.offers.flatMap(({ name, checks }) => checks.map(check => ({ ...check, label: `${check.label} – ${name}` }))),
+  ...p.properties.flatMap(({ name, checks }) => checks.map(check => ({ ...check, label: `${check.label} – ${name}` })))]
 
 function contentOf(other: OtherEntity) {
   const e = other.entity
@@ -48,17 +54,28 @@ export function InspectorStructured({ data, complete, stored, onOffers }: { data
     return result
   }, [report])
   const [open, setOpen] = useState<number>()
+  const [onlyProblems, setOnlyProblems] = useState(false)
+  const problems = report.counts.mismatch + report.counts.warning
   useSectionSummary(data.structured.length ? `${czech(data.structured.length, 'blok', 'bloky', 'bloků')} JSON-LD · ${czech(entries.length, 'entita', 'entity', 'entit')}` : '')
   if (!data.structured.length) return <p>Stránka neobsahuje žádná strukturovaná data JSON-LD.</p>
   if (open !== undefined && entries[open]) return <EntityDetail entry={entries[open]} onBack={() => setOpen(undefined)} onOffers={onOffers} />
   return <div className="space-y-3 text-sm" data-structured="">
-    {!report.cardsAvailable && report.products.length > 0 && <p className="text-xs text-muted-foreground">{stored
+    {!report.cardsAvailable && <p className="text-xs text-muted-foreground">{stored
       ? 'Uložená evidence neobsahuje obsah produktových karet. Porovnání s kartami je dostupné při aktuální analýze.'
       : 'Viditelný obsah karet není k dispozici. Porovnání s webem vyžaduje AXO Data Bridge 0.4.8 nebo novější.'}</p>}
     {data.diagnostics?.invalidJson ? <p className="text-xs">Neplatné bloky JSON-LD · {data.diagnostics.invalidJson}</p> : null}
+    {report.products.length > 0 && <div aria-label="Souhrn kontroly" className="flex flex-wrap items-center gap-x-5 gap-y-2">
+      <dl className="flex flex-wrap gap-x-5 gap-y-1">
+        <div><dt className="inline text-muted-foreground">Kontroly s webem · </dt><dd className="inline font-semibold">{report.products.length} {report.products.length === 1 ? 'produkt' : report.products.length < 5 ? 'produkty' : 'produktů'}</dd></div>
+        {(['match', 'mismatch', 'warning', 'unknown'] as const).map(status => <div key={status} className="flex items-center gap-1.5">
+          <dt className="text-muted-foreground">{checkText[status]}</dt><dd className="font-semibold" data-count={status}>{report.counts[status]}</dd></div>)}
+      </dl>
+      <button type="button" className={'ui-button ui-button-sm ms-auto' + (onlyProblems ? ' ui-button-primary' : '')} aria-pressed={onlyProblems}
+        onClick={() => setOnlyProblems(!onlyProblems)}>Jen problémy ({problems})</button>
+    </div>}
     <table className="link-table" aria-label="Entity strukturovaných dat">
       <thead><tr><th className="w-44">Typ</th><th>Název</th><th className="w-56">Obsah</th><th className="w-24 text-right">Detail</th></tr></thead>
-      <tbody>{entries.map((entry, index) => <tr key={index} data-entity={entry.type}>
+      <tbody>{entries.map((entry, index) => (!onlyProblems || entry.products?.some(p => productChecks(p).some(c => problem(c.status)))) && <tr key={index} data-entity={entry.type}>
         <td className="py-3"><span className="type-badge font-mono">{entry.type}</span></td>
         <td className="pe-3 font-semibold"><span className="block truncate">{entry.name || 'Bez názvu'}</span></td>
         <td className="text-muted-foreground">{entry.content}</td>
@@ -119,15 +136,36 @@ function Products({ entry }: { entry: Entry }) {
         <ul className="divide-y divide-border border-y border-border">{product.offers.map((offer, i) => <li key={i} className="flex flex-wrap items-center gap-x-4 gap-y-1 py-2.5">
           <span className="min-w-0 flex-1"><span className="block font-semibold">{offer.tags.join(' · ') || offer.name || 'Nabídka'}</span>
             <span className="block text-xs text-muted-foreground">{offer.name}</span></span>
-          <b className="tabular-nums">{offer.price}{offer.currency && offer.currency !== 'CZK' ? ' ' + offer.currency : offer.price ? ' Kč' : ''}</b>
+          <b className="tabular-nums">{/^[\d\s.,]+$/.test(offer.price) ? offer.price + (offer.currency && offer.currency !== 'CZK' ? ' ' + offer.currency : ' Kč') : offer.price}</b>
           <span className="w-28 text-xs">{offer.validThrough ? 'Do ' + offer.validThrough : 'Platnost neuvedena'}</span>
           <span className="w-32 text-xs">{availability[offer.availability] ?? (offer.availability || 'Dostupnost neuvedena')}</span>
           <span className="w-32 text-xs text-muted-foreground">{statusText[worst(offer.checks)]}</span>
         </li>)}</ul>
       </section>
+      <ProductChecks checks={labelledChecks(product)} />
       {entry.description && products.length > 1 && <p className="text-xs text-muted-foreground">Skupina · {entry.description}</p>}
     </div>}
   </div>
+}
+
+/** Problems stay in view with both values side by side; every comparison is one click away (parity with v0.6.8). */
+function ProductChecks({ checks }: { checks: Check[] }) {
+  if (!checks.length) return null
+  const shown = checks.filter(c => problem(c.status))
+  return <section className="space-y-2"><h4 className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Porovnání s kartou na webu</h4>
+    {shown.length ? <ul className="space-y-1 text-xs">{shown.map((check, i) => <li key={i} data-check={check.status} className="[overflow-wrap:anywhere]">
+      <span className="status-chip me-2">{checkText[check.status]}</span>
+      <b className="font-medium">{check.label}:</b>{' '}
+      {check.web !== undefined && <>web <b className="font-medium">{check.web}</b> · </>}
+      {check.data !== undefined && <>data <b className="font-medium">{check.data}</b></>}
+      {check.note && <span className="text-muted-foreground"> – {check.note}</span>}</li>)}</ul>
+      : <p className="text-xs text-muted-foreground">Bez nesouladu s kartou na webu.</p>}
+    <details className="text-xs"><summary className="cursor-pointer font-medium">Všechny kontroly ({checks.length})</summary>
+      <table className="link-table mt-2"><thead><tr><th>Atribut</th><th>Web</th><th>Strukturovaná data</th><th>Výsledek</th></tr></thead>
+        <tbody>{checks.map((check, i) => <tr key={i} data-check={check.status}><td className="py-1.5 pe-3">{check.label}</td>
+          <td className="pe-3 [overflow-wrap:anywhere]">{check.web ?? '–'}</td><td className="pe-3 [overflow-wrap:anywhere]">{check.data ?? '–'}</td>
+          <td className="text-muted-foreground">{check.note ?? checkText[check.status]}</td></tr>)}</tbody></table></details>
+  </section>
 }
 
 function Readable({ other }: { other: OtherEntity }) {

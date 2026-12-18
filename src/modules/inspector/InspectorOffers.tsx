@@ -142,7 +142,7 @@ function OfferDetail({ product, timing, item, onBack }: { product: Product; timi
   const notes = card?.priceNotes ?? []
   const cardText = card ? [card.title, card.subtitle, ...card.lines,
     ...card.prices.map(p => 'Cena · ' + [p.label, p.current || 'bez částky', p.old && 'původně ' + p.old].filter(Boolean).join(' · ') + (p.visible === false ? ' · skrytá' : '')),
-    ...card.priceNotes.map(n => 'Poznámka · ' + n), ...card.features.map(f => f.label + ' · ' + (f.value || '—'))].filter(Boolean).join('\n') : ''
+    ...card.priceNotes.map(n => 'Poznámka · ' + n), ...card.features.map(f => f.label + ' · ' + (f.value || '—') + (f.source === 'html' ? ' (animovaný čítač, hodnota ze zdrojového HTML)' : ''))].filter(Boolean).join('\n') : ''
   const json = offers.map(r => r.evidence).filter((v, i, a) => v && a.indexOf(v) === i).join('\n\n')
   return <div className="space-y-4 text-sm" data-offer-detail="" {...(item ? { 'data-item': item, tabIndex: -1 } : {})}>
     <header className="flex flex-wrap items-center gap-3">

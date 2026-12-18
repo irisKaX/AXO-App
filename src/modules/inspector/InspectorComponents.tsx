@@ -22,7 +22,7 @@ export function describe(c: Component) {
 }
 
 type Row = { key: string; kind: 'image' | 'component'; name: string; id?: string; idNote: string; type: string; place: string; count: number
-  thumbnail?: string; uses: { label: string; note?: string }[] }
+  thumbnail?: string; uses: { ordinal?: number; label: string; note?: string }[] }
 const bare = (address: string) => address.split(/[?#]/)[0]
 const filters = { all: 'Vše', image: 'Obrázky', component: 'Komponenty a sekce' }
 
@@ -48,7 +48,7 @@ export function InspectorAssets({ assets, occurrences, components, ids, previews
     return { key: a.id, kind: 'image' as const, name: alt || file || a.key, id: a.identity === 'real' ? a.key : undefined,
       idNote: a.identity === 'real' ? 'ID ze zdroje · ' + source(a.identitySource) : 'Odvozeno z adresy, není CMS ID', type: 'Obrázek',
       place: uses.some(o => !o.global) ? 'Obsah stránky' : 'Globální prvek', count: uses.length, thumbnail: previews.find(p => bare(p) === bare(a.url)) ?? a.url, first: uses[0]?.position ?? Infinity,
-      uses: uses.map(o => ({ label: o.kind === 'background' ? 'Pozadí CSS' : 'ALT · ' + (o.alt === null ? 'chybí' : o.alt || 'prázdný'),
+      uses: uses.map(o => ({ ordinal: o.ordinal, label: o.kind === 'background' ? 'Pozadí CSS' : 'ALT · ' + (o.alt === null ? 'chybí' : o.alt || 'prázdný'),
         note: [o.visible === false ? 'skrytý' : o.visible ? 'viditelný' : '', o.width && o.height ? o.width + ' × ' + o.height + ' px' : '', o.variant ? 'varianta ' + o.variant : ''].filter(Boolean).join(' · ') })) }
   }).sort((a, b) => a.first - b.first) : []
   const parts: Row[] = Array.from(ids, ([id, c]) => {
@@ -98,7 +98,7 @@ export function InspectorAssets({ assets, occurrences, components, ids, previews
               <p className="mb-1 flex flex-wrap items-center gap-2 text-xs"><span className="font-medium uppercase tracking-wide text-muted-foreground">Použití na stránce · {row.uses.length} {row.uses.length === 1 ? 'výskyt' : row.uses.length < 5 ? 'výskyty' : 'výskytů'}</span>
                 <span className="ms-auto text-muted-foreground">{row.kind === 'image' ? 'CMS ID obrázku' : 'ID komponenty'} · {row.id ?? row.idNote}</span></p>
               <ol className="divide-y divide-border">{row.uses.map((use, n) => <li key={n} className="flex flex-wrap gap-x-2 py-1.5 text-xs">
-                <span className="font-mono text-muted-foreground">{n + 1}.</span><span className="font-medium">{use.label}</span>{use.note && <span className="text-muted-foreground">· {use.note}</span>}</li>)}</ol>
+                <span className="font-mono text-muted-foreground">{use.ordinal !== undefined ? 'Výskyt ' + (use.ordinal + 1) : (n + 1) + '.'}</span><span className="font-medium">{use.label}</span>{use.note && <span className="text-muted-foreground">· {use.note}</span>}</li>)}</ol>
             </td></tr>}
           </Fragment> })}</tbody>
       </table>}
