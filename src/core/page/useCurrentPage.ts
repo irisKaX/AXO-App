@@ -2,6 +2,7 @@ import { hasUrlVariant } from '../../../extension/protocol.js'
 import { useEffect, useState } from 'react'
 import type { Channel } from '../data/database'
 import { nativeApp, type PageSelection } from '../bridge/bridge'
+import { covers } from '../bridge/siteAccess'
 import { useBridge } from '../bridge/useBridge'
 import { collectRendered, recordFailure } from '../collector/collector'
 
@@ -19,13 +20,14 @@ export function useCurrentPage(inspecting: boolean, initialTab?: number, selectO
   }
   function selectPage(source: PageSelection) {
     setSubject(source)
-    setSelection(inspecting || selectOnly ? null : source)
+    const address = source.kind === 'url' ? source.url : tabs.find(tab => tab.id === source.tabId)?.url
+    setSelection(inspecting || selectOnly || (nativeApp && (!address || !access.managed || !covers(access, address))) ? null : source)
   }
   function analyze() {
     if (subject) setSelection({ ...subject })
   }
   const [addressRevision, setAddressRevision] = useState(0)
-  const { status, tabs, capture, port, access, reading } = useBridge(selection, inspecting || selectOnly ? () => setSelection(null) : undefined, id => {
+  const { status, tabs, capture, port, access, reading } = useBridge(selection, inspecting || selectOnly || nativeApp ? () => setSelection(null) : undefined, id => {
     if (subject?.kind === 'tab' && (id === undefined || subject.tabId === id)) setAddressRevision(n => n + 1)
   }, nativeApp ? subject : undefined)
   const configurationKey = JSON.stringify([subject, addressRevision])
@@ -56,6 +58,6 @@ export function useCurrentPage(inspecting: boolean, initialTab?: number, selectO
     : 'Neznámý stav' as const
 
   const pendingPage = !inspecting && !selection && url ? { url, analyze } : undefined
-  return { selectPage, analyze, configurationKey, selectedTab, tabId: selectedTab?.id, hasQuery, tabs, port, url, indexStatus, access,
+  return { selectPage, clear: () => setSelection(null), analyze, configurationKey, selectedTab, tabId: selectedTab?.id, hasQuery, tabs, port, url, indexStatus, access,
     page: { connection: status, access, selected: Boolean(selection), pendingPage, reading, capture } }
 }

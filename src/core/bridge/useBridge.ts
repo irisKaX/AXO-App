@@ -67,12 +67,7 @@ export function useBridge(selection: PageSelection | null, onInvalidate?: () => 
         onInvalidate()
         return
       }
-      // A page that failed for lack of access is read again once the user has granted it.
-      const failed = resultRef.current?.selection === selection ? resultRef.current?.capture : undefined
-      const missing = failed && 'access' in failed ? failed.access : undefined
-      if (!onInvalidate && missing && selection && message.grants.some(({ pattern }) => patternCovers(pattern, missing + '/'))) {
-        request(channel, selection)
-      }
+      // A changed grant alone is not consent to run an analysis. The initiating action resumes it.
     }
     if (message.type === 'AXO_ACCESS_RESULT') {
       accessRequests.current.get(message.id)?.(message.granted)

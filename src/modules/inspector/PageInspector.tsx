@@ -1,3 +1,4 @@
+import type { SiteAction } from '../../core/bridge/useSiteAction'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { liveQuery } from 'dexie'
 import { AccessNotice } from '../../components/AccessNotice'
@@ -26,6 +27,7 @@ import { guides } from './metadataRules'
 import { labels, sectionOf, sections, type Section } from './sections'
 
 type Props = {
+  site: SiteAction
   revision?: string | null; detail: string | null; item?: string | null; source: string | null; tabId?: number; tab?: BrowserTab; page: PageCaptureProps
   url: string; hasQuery?: boolean; analyze: () => void; onImageHost: (host: HTMLDivElement | null) => void; responsive: RenderState
 }
@@ -34,7 +36,7 @@ export function PageInspector(props: Props) {
   const { page, url } = props
   const [refresh, setRefresh] = useState(false)
   const failure = page.capture && 'error' in page.capture ? page.capture : undefined
-  const requiredOrigins = missingOrigins(page.access, failure?.access ? [url, failure.access] : [url])
+  const requiredOrigins = missingOrigins(page.access, url && failure?.access && new URL(failure.access).origin !== new URL(url).origin ? [failure.access] : [])
   const allowed = url && page.connection.label === 'Connected' && covers(page.access, url)
   const live = page.capture && 'data' in page.capture ? page.capture.data : undefined
   // #94 I1: one context bar; the Data Bridge status stays quiet while connected.
@@ -43,15 +45,15 @@ export function PageInspector(props: Props) {
     notice={<>
       <p role="status" className={'text-xs' + (page.connection.label === 'Connected' ? ' text-muted-foreground' : ' font-medium')}>AXO Data Bridge · {page.connection.label}
         {'version' in page.connection && ' · v' + page.connection.version}</p>
-      {url && <AccessNotice access={page.access} origins={requiredOrigins}>Pro analýzu povolte přístup k webu</AccessNotice>}
+      {url && <AccessNotice key={JSON.stringify([props.tabId,url,failure?.access])} onGranted={props.analyze} access={page.access} origins={requiredOrigins}>Přesměrování vede na další web</AccessNotice>}
       {failure && <p role="alert">{failure.error}</p>}
     </>} />
   return <Screen title="Page Inspector" description="Fakta o vybrané stránce: metadata, struktura, odkazy, obrázky a nabídky" data-detail={props.detail}
     actions={<>
-      <button className="ui-button ui-button-primary" disabled={!allowed || page.reading}
+      <button className="ui-button ui-button-primary" disabled={!url || page.connection.label !== 'Connected' || page.reading || props.site.status === 'asking'}
         onClick={() => { setRefresh(true); props.analyze() }}>{page.reading ? 'Probíhá analýza…' : 'Analyzovat'}</button>
       <a className="ui-button" href={'#/preflight' + (props.tabId === undefined ? '' : '?tab=' + props.tabId)}>Preflight</a>
-      {props.tab && <XRayLauncher tab={props.tab} />}
+      {props.tab && <XRayLauncher site={props.site} tab={props.tab} />}
     </>}>
     {allowed ? <InspectorEvidence key={JSON.stringify([props.tabId,url,props.hasQuery,props.detail,props.item,props.source,props.revision,refresh])} {...props}
       context={context} revision={refresh ? null : props.revision} source={refresh ? null : props.source} />

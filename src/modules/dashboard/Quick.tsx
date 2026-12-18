@@ -192,9 +192,9 @@ export function PdfCard({ tile, page, tools, analyze, url, selectedTab }: Conten
       : undefined
   const targets = capture && normalizeTargets(capture.pdfs)
   const can = (i: number) => !!capture && !!targets && allowed(page.access, capture.data.url, targets[i].url)
-  function start() {
+  async function start() {
     if (!url) return pickPage()
-    if (!capture && !page.reading) analyze()
+    if (!capture && !page.reading && !await analyze()) return
     navigate('/tools/pdf')
   }
   function download(index?: number) {

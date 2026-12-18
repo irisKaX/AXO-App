@@ -22,7 +22,8 @@ const headings = { start: 'Snímek celé stránky, viditelné oblasti, prvku neb
 type View = keyof typeof headings
 type Preview = { scaled?: boolean; mode: 'viewport' | 'full'; key: string; port: BridgePort; file: Blob; width: number; height: number; at: Date }
 
-export function Screenshot({ quick, port, selected, sourceTab, sourceUrl, images, setImages, onImport, onEdit, hidden }: {
+export function Screenshot({ storage, quick, port, selected, sourceTab, sourceUrl, images, setImages, onImport, onEdit, hidden }: {
+  storage: Pick<DashboardTools, 'cacheRevision' | 'setPreviewSize' | 'fileRevision'>
   quick?: DashboardTools['screenshot']
   hidden?: boolean
   port?: BridgePort
@@ -67,6 +68,21 @@ export function Screenshot({ quick, port, selected, sourceTab, sourceUrl, images
     port.onMessage.addListener(invalidate)
     return () => port.onMessage.removeListener(invalidate)
   }, [key, sourceTab, port])
+
+  useEffect(() => {
+    storage.setPreviewSize(preview?.file.size ?? 0)
+  }, [storage.setPreviewSize, preview])
+  useEffect(() => {
+    if (storage.cacheRevision) setPreview(undefined)
+  }, [storage.cacheRevision])
+  useEffect(() => {
+    if (!storage.fileRevision) return
+    operation.current?.abort()
+    setView('start')
+    setActive('')
+    setChecked(new Set())
+    setDeleting(new Set())
+  }, [storage.fileRevision])
 
   function show(next: View, id = '') {
     setView(next)
@@ -254,7 +270,7 @@ export function Screenshot({ quick, port, selected, sourceTab, sourceUrl, images
           <button className="ui-button ui-button-primary min-h-11 w-full" disabled={!ready} onClick={() => capture()}><Camera size={18} />Pořídit snímek</button>
           <p className="text-xs leading-relaxed text-muted-foreground">{!selected ? 'Nejprve vyberte URL v horní liště.' : !port ?
             'Pro snímání připojte Data Bridge 0.4.3 nebo novější.' :
-            'Náhled i snímek otevřou vybranou kartu. Při výzvě nebo odznaku ! potvrďte ikonou AXO či zkratkou rozšíření (výchozí Alt + Shift + S). Návrat do AXO čekání zruší. Během snímání použijte Esc.'}</p>
+            'Chrome může i při povoleném čtení webu vyžádat potvrzení snímání. Na vybrané kartě při výzvě nebo odznaku ! potvrďte ikonou AXO či zkratkou rozšíření (výchozí Alt + Shift + S). Návrat do AXO čekání zruší. Během snímání použijte Esc.'}</p>
         </div>
       </div>}
       {view === 'result' && shot && <article className={panels}>

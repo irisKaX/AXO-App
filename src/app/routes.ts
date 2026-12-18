@@ -1,3 +1,4 @@
+import { readPreference } from '../core/data/preferences'
 import { useSyncExternalStore } from 'react'
 import type { ImageTab } from '../tools/images/ImageWorkspace'
 
@@ -9,6 +10,12 @@ export const sections = [
   { path: '/xray', label: 'X-Ray' },
   { path: '/workspace', label: 'Workspace' },
 ] as const
+
+export const startupKey = 'axo.startup'
+export function startup() {
+  const saved = readPreference(startupKey)
+  return sections.find(s => s.path === saved) ?? sections[0]
+}
 
 export const tools = [
   { path: '/tools/images', label: 'Obrázky' },
@@ -74,7 +81,7 @@ function activeTab<T extends string>(tabs: Record<T, string>, path: AppPath): T 
 
 export function useRoute() {
   const hash = useSyncExternalStore(subscribe, currentHash)
-  const [route, query] = hash.slice(1).split('?')
+  const [route, query] = (hash ? hash.slice(1) : startup().path).split('?')
   const params = new URLSearchParams(query)
   const context = route === '/inspector' || route === '/preflight'
   const tab = context ? params.get('tab') : null

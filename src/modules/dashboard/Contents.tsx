@@ -1,3 +1,4 @@
+import type { SiteAction } from '../../core/bridge/useSiteAction'
 import { useEffect, useState } from 'react'
 import { liveQuery } from 'dexie'
 import { LoaderCircle } from 'lucide-react'
@@ -19,10 +20,12 @@ import type { Tile } from './layout'
 
 export type DashboardProps = Pick<
   ReturnType<typeof useCurrentPage>,
-  'page' | 'url' | 'hasQuery' | 'selectedTab' | 'selectPage' | 'analyze'
+  'page' | 'url' | 'hasQuery' | 'selectedTab' | 'selectPage'
 > & {
   preflightRead: boolean
-  check: () => void
+  site: SiteAction
+  analyze: () => Promise<boolean>
+  check: () => Promise<boolean>
   tools: DashboardTools
   searchIndex: SearchIndex
   onSearch: (query: string) => void
@@ -79,15 +82,14 @@ function Analysis({
       : undefined
   const reading = page.reading && pre === preflightRead
   const failure = pre === preflightRead && page.capture && 'error' in page.capture ? page.capture : undefined
-  const denied = !!url && (!allowed || !!failure?.access)
   const saved = hasQuery === false ? available.find((r) => r.url === address) : undefined
   const { size } = tile
   const big = size === 'M' || size === 'L'
   const xs = size === 'XS'
   const route = pre ? '/preflight' : '/inspector'
-  function start() {
+  async function start() {
     if (pre) setRestore(undefined)
-    if (allowed && !denied && !reading) (pre ? check : analyze)()
+    if (url && connected && !reading && !await (pre ? check : analyze)()) return
     navigate(route)
   }
   const action = (title: string, fn = () => navigate(route)) => (
@@ -123,10 +125,10 @@ function Analysis({
         {!xs && <p>{short(url)}</p>}
       </Card>
     )
-  if (url && (denied || failure))
+  if (url && allowed && failure && !failure.access)
     return (
-      <Card tile={tile} action={denied ? action('Povolit přístup') : action('Zkusit znovu', start)}>
-        <p role="status">{denied ? 'Je třeba povolit přístup.' : failure?.error}</p>
+      <Card tile={tile} action={action('Zkusit znovu', start)}>
+        <p role="status">{failure.error}</p>
         {!xs && <p>{short(url)}</p>}
         {!pre && size === 'L' && saved && (
           <>
@@ -266,10 +268,17 @@ function Analysis({
   return (
     <Card tile={tile} action={launch}>
       {url ? (
-        <>
-          <b>{short(url)}</b>
-          {big && <p>Pro tuto stránku zatím nemáte analýzu.</p>}
-        </>
+        big ? <>
+          <div className="db-line db-inspector-target"><b>{short(url)}</b></div>
+          <div>
+            <p>Co Inspector analyzuje</p>
+            <div className="db-areas">
+              {['Metadata a OG', 'Nadpisy a struktura', 'Odkazy a CTA', 'Obrázky a assety', 'Ceny a nabídky', 'Strukturovaná data']
+                .map(area => <span key={area}>{area}</span>)}
+            </div>
+          </div>
+          <p>Pro tuto stránku zatím nemáte analýzu.</p>
+        </> : <b>{short(url)}</b>
       ) : !xs && available.length ? (
         <div className="db-history">{available.slice(0, big ? 3 : 1).map(history)}</div>
       ) : big ? (

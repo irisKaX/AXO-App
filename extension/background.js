@@ -7,7 +7,7 @@ import { attachResponsive } from './responsive.js'
 import { readImage } from './webImages.js'
 import { fetchSitePage, SiteError, siteOrigin } from './sitePages.js'
 import { CAPABILITIES, HOSTED_APP, isHostedApp, NATIVE_APP, parseAppMessage, PORT_NAME, PROTOCOL } from './protocol.js'
-import { accessLost, accessState, missingAccess, onAccessRemoved, requestAccess, revokeAccess, watchAccess } from './siteAccess.js'
+import { settingsAccess, accessLost, accessState, missingAccess, onAccessRemoved, requestAccess, revokeAccess, watchAccess } from './siteAccess.js'
 import { patternCovers } from './protocol.js'
 
 const nativeAppUrl = new URL(chrome.runtime.getURL(NATIVE_APP))
@@ -191,7 +191,12 @@ chrome.runtime.onMessageExternal.addListener((message, sender, reply) => {
   if (isAppSender(sender) && isHello(message)) reply(hello)
 })
 chrome.runtime.onMessage.addListener((message, sender, reply) => {
-  if (isNativeAppSender(sender) && isHello(message)) reply(hello)
+  if (!isNativeAppSender(sender)) return
+  if (isHello(message)) reply(hello)
+  if (sender.tab && message?.type === 'AXO_SETTINGS_ACCESS') {
+    settingsAccess(message.origins, message.persistent, message.edit === true).then(reply, () => reply(false))
+    return true
+  }
 })
 chrome.runtime.onConnectExternal.addListener((port) => {
   if (port.name !== PORT_NAME || !isAppSender(port.sender)) port.disconnect()

@@ -8,7 +8,7 @@ import { Card } from './Card'
 import { short } from './Quick'
 import type { ContentProps } from './Contents'
 
-export function XrayCard({ tile, selectedTab: tab, page }: ContentProps) {
+export function XrayCard({ site, tile, selectedTab: tab, page }: ContentProps) {
   const [layer, choose] = useState<Mode>('Universal')
   const [active, setActive] = useState<Mode>()
   const [busy, setBusy] = useState(false)
@@ -36,7 +36,7 @@ export function XrayCard({ tile, selectedTab: tab, page }: ContentProps) {
       // The Bridge checks the current grant before opening its usual site-access dialog.
       const result = await launchXray(tab, large ? layer : 'Universal', async origin => {
         if (operation.current !== id || !page.access.managed) return false
-        const granted = await page.access.request([origin])
+        const granted = site.origin === origin && await site.ask()
         return operation.current === id && granted
       })
       if (operation.current === id && result !== 'started')
@@ -67,7 +67,7 @@ export function XrayCard({ tile, selectedTab: tab, page }: ContentProps) {
     }
   }, [tab])
   const status = active ? 'Aktivní · ' + names[active] : busy ? 'Spouštím…' :
-    message || (allowed ? 'Přístup povolen' : 'Bez přístupu')
+    message || names[large ? layer : 'Universal']
   const action =
     active && tab ? (
       <button
@@ -79,7 +79,7 @@ export function XrayCard({ tile, selectedTab: tab, page }: ContentProps) {
       </button>
     ) : nativeApp && tab ? (
       <button className="db-primary" disabled={busy || !page.access.managed} onClick={() => void launch()}>
-        {allowed ? 'Spustit X-Ray' : 'Povolit a spustit'}
+        Spustit X-Ray
       </button>
     ) : (
       <button className="db-primary" onClick={() => navigate('/xray')}>

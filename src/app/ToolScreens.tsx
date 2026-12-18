@@ -28,7 +28,7 @@ export function ToolScreens({ tools, sourceTab, imageHost, route, page, url, por
     <>
       <ImageWorkspace tools={tools} sourceTab={sourceTab} imageHost={imageHost} {...page} ref={imageWorkspace} url={url} port={port} hidden={route.tool !== '/tools/images'}
         active={route.imageTab} onSelect={selectImageTab} />
-      {route.tool === '/tools/pdf' && <Pdf request={tools.pdf} consume={()=>tools.setPdf(undefined)} page={page} refresh={analyze} />}
+      {route.tool === '/tools/pdf' && <Pdf address={url} request={tools.pdf} consume={()=>tools.setPdf(undefined)} page={page} refresh={analyze} />}
       <Qr quick={tools.qr} url={url} hidden={route.tool !== '/tools/qr'} onEdit={(image) => imageWorkspace.current?.openEditor(image)} />
       <Search hidden={route.tool !== '/tools/search'} port={port} connection={page.connection} access={page.access}
         dashboardSearch={dashboardSearch} onIndexChange={onIndexChange} />

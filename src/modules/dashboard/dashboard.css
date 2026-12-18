@@ -222,3 +222,12 @@ aside+.db-options .db-sizes small {display:block;padding:0}
 .db-tile[data-id=xray] header {flex-wrap:wrap}
 .db-tile[data-id=xray][data-size=XS] .db-content {gap:3px;padding-block:8px}
 .db-tile[data-id=xray][data-size=XS] p {font-size:11px}
+
+/* #105, state 07: fit the six areas alongside the selected address in M/L. */
+.db-content:has(.db-inspector-target) > * { flex-shrink: 0; }
+@media (max-height: 820px) {
+  .db-content:has(.db-inspector-target) { gap: 4px; padding-block: 9px; }
+  .db-content .db-inspector-target { padding-block: 4px; }
+  .db-inspector-target + div .db-areas { gap: 4px; margin-top: 3px; }
+  .db-inspector-target + div .db-areas span { padding-block: 3px; }
+}

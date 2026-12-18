@@ -171,6 +171,7 @@ export function Editor({ quick, images, image, onOpen, onSelect, onRemove, onCon
     setExporting(true)
     try {
       const file = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'))
+      if (canvasRef.current !== canvas) return
       if (!file) throw new Error('Snímek se nepodařilo exportovat.')
       const stem = customName ?? safeFilename((image.outputName || image.original.name || 'obrazek').replace(/\.[^.]+$/, ''))
       if (toConverter) {

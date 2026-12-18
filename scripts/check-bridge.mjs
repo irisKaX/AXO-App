@@ -718,7 +718,7 @@ async function checkHeaderClock() {
     const section = { QR: 'QR generátor', 'Obrázky': 'WebP Konvertor', Settings: 'Nastavení AXO', Dashboard: 'Přehled AXO' }[screen] ?? screen
     if (['Workspace', 'Settings', 'Dashboard'].includes(screen)) {
       await evaluate(app, `Array.from(document.querySelectorAll('.app-header a.nav-item'))
-        .find(link => link.textContent.trim() === ${JSON.stringify(screen)}).click()`)
+        .find(link => link.textContent.trim() === ${JSON.stringify(screen === 'Settings' ? 'Nastavení' : screen)}).click()`)
     } else await openTool(app, screen)
     await until(() => evaluate(app, `document.querySelector('main > section:not([hidden])')?.getAttribute('aria-label') === ${JSON.stringify(section)}`),
       `visible ${screen}`)
@@ -1496,9 +1496,9 @@ async function checkSiteAccess() {
   await until(() => evaluate(app, 'document.querySelector(".url-dialog")?.textContent.includes("Fixture /open")'), 'fixture in URL picker')
   await evaluate(app, `Array.from(document.querySelectorAll('.url-dialog button')).find(button => button.textContent.includes('Fixture /open')).click()`)
   await openTool(app, 'Page Inspector')
-  await until(() => evaluate(app, `Boolean(${notice(fixture)})`), 'metadata asks for access to the fixture site')
-  const ask = () => evaluate(app, `${notice(fixture)}.querySelector('button').click()`)
-  const refused = () => until(async () => (await panelText()).includes('Přístup nebyl povolen.'), 'refusal shown in AXO')
+  await until(() => evaluate(app, `!!document.querySelector('header [data-site-access=${JSON.stringify(fixture)}] button') && !${notice(fixture)}`), 'single request in the header')
+  const ask = () => evaluate(app, `document.querySelector('section[aria-label="Page Inspector"] header button').click()`)
+  const refused = () => until(() => evaluate(app, `!!document.querySelector('header [data-status=denied] a[href="#/settings"]')`), 'refusal offers management in AXO')
 
   // Refused on the access page, then in Chrome's own dialog.
   await ask()
@@ -1551,15 +1551,15 @@ async function checkSiteAccess() {
   // Settings: session and persistent access; a new start of the extension ends the session access.
   await evaluate(app, `document.querySelector('header a[href="#/settings"]').click()`)
   const grant = (pattern) => evaluate(app, `document.querySelector('[data-pattern=${JSON.stringify(pattern)}]')?.textContent ?? ''`)
-  await until(async () => (await grant('http://127.0.0.1/*')).includes('jen pro tuto relaci') &&
-    (await grant('http://localhost/*')).includes('trvale'), 'settings list session and persistent access')
+  await until(async () => (await grant('http://127.0.0.1/*')).includes('Jen pro tuto relaci') &&
+    (await grant('http://localhost/*')).includes('Trvale'), 'settings list session and persistent access')
   // Loading the extension again starts it like a new browser session: storage.session is empty, granted
   // permissions remain.
   await call('Extensions.loadUnpacked', { path: resolve('extension') })
   await call('Page.bringToFront', {}, app)
   await until(async () => {
     await evaluate(app, 'window.dispatchEvent(new Event("focus"))')
-    return !(await grant('http://127.0.0.1/*')) && (await grant('http://localhost/*')).includes('trvale')
+    return !(await grant('http://127.0.0.1/*')) && (await grant('http://localhost/*')).includes('Trvale')
   }, 'session access ended, persistent access kept')
 
   // Removal in AXO while an image and a page of the site are still loading, and access granted again before
@@ -1588,7 +1588,7 @@ async function checkSiteAccess() {
   })()`)
   await until(() => evaluate(app, 'window.axoRemoval.imageStarted === true'), 'slow image requested')
   await delay(400)
-  await evaluate(app, `document.querySelector('[data-pattern="http://localhost/*"] button').click()`)
+  await evaluate(app, `document.querySelector('[data-pattern="http://localhost/*"] .st-remove').click()`)
   await until(() => evaluate(app, `document.querySelector('[data-access-grants="0"]')?.textContent.includes('nemá přístup')`), 'access removed')
   await allowSite(app, other, 'persistent')
   assert.equal(await evaluate(app, 'Boolean(window.axoRemoval.image || window.axoRemoval.page)'), false, 'access granted again while both still load')
@@ -1596,7 +1596,7 @@ async function checkSiteAccess() {
   const removal = await evaluate(app, 'window.axoRemoval')
   assert.deepEqual([removal.image.image, removal.image.access], [undefined, other], 'image not delivered after removal and new grant')
   assert.deepEqual([removal.page.data, removal.page.access], [undefined, other], 'page not delivered after removal and new grant')
-  await evaluate(app, `document.querySelector('[data-pattern="http://localhost/*"] button').click()`)
+  await evaluate(app, `document.querySelector('[data-pattern="http://localhost/*"] .st-remove').click()`)
   await until(() => evaluate(app, `Boolean(document.querySelector('[data-access-grants="0"]'))`), 'access removed again')
 
   // The request straight from AXO packaged in the extension: Chrome's dialog, refusal, then access and reading.
@@ -1610,20 +1610,48 @@ async function checkSiteAccess() {
   await evaluate(native, 'document.querySelector(".url-trigger").click()')
   await until(() => evaluate(native, 'document.querySelector(".url-dialog")?.textContent.includes("Fixture /open")'), 'native URL picker')
   await evaluate(native, `Array.from(document.querySelectorAll('.url-dialog button')).find(button => button.textContent.includes('Fixture /open')).click()`)
-  const nativeNotice = `document.querySelector('${panel} [data-access=${JSON.stringify(nativeSite)}]')`
+  const nativeNotice = `document.querySelector('header [data-site-access=${JSON.stringify(nativeSite)}]')`
+  const nativeAnalyze = `document.querySelector('section[aria-label="Page Inspector"] header button')`
   await until(() => evaluate(native, `Boolean(${nativeNotice})`), 'native AXO asks for access')
-  await evaluate(native, `${nativeNotice}.querySelector('button').click()`)
+  await evaluate(native, `${nativeAnalyze}.click()`)
   await (await accessPage(bridgeId)).choose('session')
   await answerChromeDialog(false)
   await until(() => evaluate(native, `${nativeNotice}?.textContent.includes('Přístup nebyl povolen.')`), 'native AXO shows the refusal')
-  await evaluate(native, `${nativeNotice}.querySelector('button').click()`)
+  await evaluate(native, `${nativeAnalyze}.click()`)
   await (await accessPage(bridgeId)).choose('persistent')
   await answerChromeDialog(true)
   await until(() => evaluate(native, `document.querySelector('${panel}')?.textContent.includes('Metadata /open')`), 'native AXO read the page after access')
   await evaluate(native, `document.querySelector('header a[href="#/settings"]').click()`)
-  await until(() => evaluate(native, `document.querySelector('[data-pattern="http://native.localhost/*"]')?.textContent.includes('trvale')`), 'native settings list access')
-  await evaluate(native, `document.querySelector('[data-pattern="http://native.localhost/*"] button').click()`)
+  await until(() => evaluate(native, `document.querySelector('[data-pattern="http://native.localhost/*"]')?.textContent.includes('Trvale')`), 'native settings list access')
+  await evaluate(native, `document.querySelector('[data-pattern="http://native.localhost/*"] .st-remove').click()`)
   await until(() => evaluate(native, `Boolean(document.querySelector('[data-access-grants="0"]'))`), 'native removal')
+  // The new native Settings path uses the same session journal as the separate access page.
+  await call('Page.bringToFront', {}, native)
+  await trustedClick(native, "document.querySelector('.st-sites .ui-button-primary')")
+  const input = "document.querySelector('dialog.settings-dialog[open] .ui-field')"
+  await until(() => evaluate(native, `Boolean(${input})`), 'Add website')
+  const setDomain = name => evaluate(native, `((input) => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,${JSON.stringify(name)})
+    input.dispatchEvent(new Event('input',{bubbles:true}))
+  })(${input})`)
+  const submit = "document.querySelector('.settings-dialog button[type=submit]')"
+  await setDomain('*.example.net')
+  assert(await evaluate(native, `${submit}.disabled`), 'no wildcard')
+  await setDomain('settings.example.net')
+  await evaluate(native, "document.querySelector('.settings-dialog input[type=checkbox]').click()")
+  assert(await evaluate(native, `${submit}.disabled`), 'no implicit subdomains')
+  await evaluate(native, "document.querySelector('.settings-dialog input[type=checkbox]').click()")
+  await trustedClick(native, submit)
+  await answerChromeDialog(true)
+  const row = `document.querySelector('[data-pattern="https://settings.example.net/*"]')`
+  await until(() => evaluate(native, `${row}?.querySelector('.st-badge').textContent === 'Jen pro tuto relaci'`), 'Settings grant')
+  await trustedClick(native, `${row}.querySelector('.st-menu-button')`)
+  await trustedClick(native, `${row}.querySelector('.st-menu button')`)
+  await until(() => evaluate(native, `${row}?.querySelector('.st-badge').textContent === 'Trvale'`), 'change lifetime')
+  await evaluate(native, `${row}.querySelector('.st-remove').click()`)
+  await until(() => evaluate(native, `!${row}`), 'Settings revocation')
+  assert(!await accessPageOpen(bridgeId))
+  console.log('Verified exact-host Settings grant in Chrome, no wildcard, change of lifetime and removal.')
   // The native tab stays as a blank page: closing it would leave another AXO tab in front of its window,
   // and the color picker checks find the AXO window by its title.
   await call('Page.navigate', { url: 'about:blank' }, native)
@@ -2608,7 +2636,7 @@ async function run() {
   assert(await evaluate(app, 'Boolean(document.querySelector("main .dashboard"))'), 'native Dashboard retains its route')
   await header('Page Inspector')
   assert.equal(await evaluate(app, `Array.from(document.querySelectorAll('.app-header nav a'), link => link.textContent.trim()).join('|')`), 'Dashboard|Inspector|Preflight|X-Ray|Workspace')
-  assert.equal(await evaluate(app, `document.querySelector('.header-actions a[href="#/settings"]').textContent`), 'Settings')
+  assert.equal(await evaluate(app, `document.querySelector('.header-actions a[href="#/settings"]').textContent`), 'Nastavení')
   assert.equal(await evaluate(app, `document.querySelector('[data-captured]')`), null)
   const analyze = `document.querySelector('section[aria-label="Page Inspector"] header button:enabled')`
   await until(() => evaluate(app, `Boolean(${analyze})`), 'selected tab awaits explicit analysis')
@@ -4518,7 +4546,7 @@ async function checkSiteAccessLifecycle() {
     await until(async () => state.opened.length === 1, 'persistent access page')
     await bridge.message({ type: 'AXO_ACCESS_CHOICE', request: requestId(state), persistent: true })
     state.granted.add('http://d.test/*')
-    await bridge.message({ type: 'AXO_ACCESS_DECIDED', request: requestId(state) })
+    await bridge.message({ type: 'AXO_ACCESS_DECIDED', request: requestId(state), granted: true })
     assert.equal(await persistent, true)
     const refused = bridge.module.requestAccess(['http://e.test'])
     await until(async () => state.opened.length === 2, 'refused access page')
@@ -4529,6 +4557,29 @@ async function checkSiteAccessLifecycle() {
     bridge = await restart(state, true)
     assert.deepEqual(await bridge.module.accessGrants(), [{ pattern: 'http://d.test/*', persistent: true }])
     assert.deepEqual([state.local.sessionAccess, state.local.endedAccess], [[], []], 'the refused session record ended with the session')
+
+    // A denied persistent decision in a second window must not elevate an outstanding session choice.
+    {
+      const shared = fresh()
+      const a = await start(shared)
+      const origin = 'https://www.o2.cz'
+      const pattern = originPattern(origin)
+      assert.equal(await a.module.settingsAccess(['https://*.o2.cz'], true, false), false)
+      assert.equal(await a.module.settingsAccess(['https://o2.cz/path'], true, false), false)
+      assert.equal(await a.module.settingsAccess([origin], true, true), false)
+      assert(await a.module.settingsAccess([origin], false, false))
+      assert(await a.module.settingsAccess([origin], true, false))
+      shared.granted.add(pattern)
+      assert.deepEqual(await a.module.accessGrants(), [{ pattern, persistent: false }])
+      const b = await restart(shared, true)
+      assert.deepEqual(await b.module.accessGrants(), [])
+      shared.granted.add(pattern)
+      assert(await b.module.settingsAccess([origin], false, true))
+      assert.deepEqual(await b.module.accessGrants(), [{ pattern, persistent: false }])
+      assert(await b.module.settingsAccess([origin], true, true))
+      assert.deepEqual(await (await restart(shared, true)).module.accessGrants(), [{ pattern, persistent: true }])
+      globalThis.chrome = bridge.chrome
+    }
 
     // Requests name single hosts only, at most ACCESS_BATCH of them; anything else is refused without a page.
     const opened = state.opened.length
@@ -4769,7 +4820,7 @@ async function checkSiteAccessHeadless(app, extensionId) {
   await evaluate(app, `const input = document.querySelector('#manual-url')
     input.value = ${JSON.stringify(other + '/open')}; input.form.requestSubmit()`)
   await openTool(app, 'Page Inspector')
-  await until(() => evaluate(app, `document.querySelector('[data-access=${JSON.stringify(other)}] button')?.textContent.includes('Povolit přístup')`),
+  await until(() => evaluate(app, `document.querySelector('header [data-site-access=${JSON.stringify(other)}] button')?.textContent.includes('Povolit přístup')`),
     'metadata offers access to the other site')
   await evaluate(app, 'document.querySelector(".url-trigger").click()')
   await until(() => evaluate(app, 'document.querySelector(".url-dialog")?.textContent.includes("Access fixture")'), 'access fixture in URL picker')
@@ -4799,7 +4850,7 @@ async function checkSiteAccessHeadless(app, extensionId) {
   assert(await evaluate(app, `Array.from(document.querySelectorAll('[aria-label="Hledání"] button'))
     .find(button => button.textContent.trim() === 'Načíst URL ze sitemap').disabled`), 'collecting waits for access')
   await evaluate(app, `document.querySelector('header a[href="#/settings"]').click()`)
-  await until(() => evaluate(app, `document.querySelector('[data-pattern="http://127.0.0.1/*"]')?.textContent.includes('trvale')`), 'settings list the granted site')
+  await until(() => evaluate(app, `document.querySelector('[data-pattern="http://127.0.0.1/*"]')?.textContent.includes('Trvale')`), 'settings list the granted site')
   await call('Target.closeTarget', { targetId: subjectTarget })
   console.log('Site access: no default access; missing access reported for pages, cross-origin images and site search; refusal and closed request; paths, wildcard hosts and oversized requests refused; 21 sites asked for in batches; AXO offers access and lists grants.')
 }
@@ -5785,7 +5836,45 @@ async function checkXray(app, panelView) {
   await start()
   await settle(app,"chrome.permissions.remove({origins:['https://www.o2.cz/*']})")
   await until(async () => !await shown() && (await panelText()).includes('Povolit přístup'),'permission removal ends inspection')
-  await until(async () => !(await text()).includes('Fresh Preflight title') && await evaluate(inspector, `document.querySelector('${module} header button').disabled`), 'revocation hides Preflight evidence')
+  await until(async () => !(await text()).includes('Fresh Preflight title') && await evaluate(inspector, `!!document.querySelector('header [data-site-access] button') &&
+    !document.querySelector('${module} [data-access]') && !document.querySelector('${module} header button').disabled`), 'revocation hides Preflight evidence and allows a new explicit request')
+  // Run an action on the O₂ tab from the Dashboard. Switch the selected tab
+  // during the decision and verify that neither page is analyzed by the stale intent.
+  await call('Page.bringToFront', {}, app)
+  const dashboardSelect = async part => {
+    await evaluate(app, "document.querySelector('.url-trigger').click()")
+    const row = `[...document.querySelectorAll('.url-dialog[open] button')].find(b=>b.innerText.includes(${JSON.stringify(part)}))`
+    await until(() => evaluate(app, `Boolean(${row})`), 'Dashboard target ' + part)
+    await evaluate(app, `${row}.click()`)
+    await until(() => evaluate(app, `document.querySelector('.url-trigger').title.includes(${JSON.stringify(part)})`), 'selection ' + part)
+  }
+  await dashboardSelect('/xray-fixture')
+  const analyzeWidget = `document.querySelector('.dashboard [data-id="inspector"] .db-primary')`
+  await until(() => evaluate(app, `!!${analyzeWidget} && !!document.querySelector('header [data-site-access="https://www.o2.cz"] button')`), 'one O₂ access action')
+  assert(!await accessPageOpen(bridgeId))
+  await evaluate(app, `${analyzeWidget}.click()`)
+  const firstDecision = await accessPage(bridgeId)
+  await dashboardSelect('127.0.0.1')
+  await firstDecision.choose('session')
+  await until(() => settle(app, "chrome.permissions.contains({origins:['https://www.o2.cz/*']})"), 'reinstated O₂ permission')
+  await until(async () => !await accessPageOpen(bridgeId), 'permission decision closed')
+  assert(await evaluate(app, "!!document.querySelector('.dashboard') && document.querySelector('.url-trigger').title.includes('127.0.0.1')"))
+  await settle(app, "chrome.permissions.remove({origins:['https://www.o2.cz/*']})")
+  await dashboardSelect('/xray-fixture')
+  await until(() => evaluate(app, `!!document.querySelector('header [data-site-access] button')`), 'O₂ access missing')
+  await evaluate(app, `${analyzeWidget}.click()`)
+  await (await accessPage(bridgeId)).choose('session')
+  await until(() => evaluate(app, `!!document.querySelector('[aria-label="Page Inspector"] article') &&
+    !!document.querySelector('header [data-status=allowed]')`), 'Inspector widget continues on O₂')
+  await evaluate(app, "location.hash='#/preflight'")
+  await until(() => evaluate(app, "!!document.querySelector('section[aria-label=Preflight] header button')"), 'Preflight on same site')
+  await evaluate(app, "document.querySelector('section[aria-label=Preflight] header button').click()")
+  await until(() => evaluate(app, "!!document.querySelector('#profile-Images')"), 'shared access in Preflight')
+  assert(!await accessPageOpen(bridgeId))
+  await evaluate(app, "location.hash='#/dashboard'")
+  await until(() => evaluate(app, `!!${primary}`), 'Dashboard back after O₂')
+  await settle(app, "chrome.permissions.remove({origins:['https://www.o2.cz/*']})")
+  console.log('Verified O₂ fixture widget consent, selection change, continuation, shared grant and revocation.')
   // Chrome may silently restore an optional host permission previously granted in
   // this profile. Exercise a genuine first request on a fresh intercepted origin.
   await call('Page.navigate',{url:'https://xray.example.org/xray-grant'},target)
@@ -5796,7 +5885,12 @@ async function checkXray(app, panelView) {
   await until(() => evaluate(app,`Boolean(${fresh})`),'fresh target in header')
   await trustedClick(app, fresh)
   await until(() => evaluate(app,`document.querySelector('.url-trigger')?.title.includes('/xray-grant') &&
-    ${primary}?.textContent === 'Povolit a spustit'`), 'Dashboard offers access directly')
+    ${primary}?.textContent === 'Spustit X-Ray' &&
+    document.querySelectorAll('header [data-site-access] button').length === 1 &&
+    !/Povolit|Je třeba povolit/.test(document.querySelector('.dashboard').innerText)`), 'Dashboard offers access directly')
+  assert(await evaluate(app, `document.querySelectorAll('[data-id=inspector] .db-areas span').length === 6 &&
+    !document.querySelector('[data-id=inspector] .db-stats') && !document.querySelector('[data-id=inspector]').innerText.includes('xray-fixture')`),
+    'switching from analyzed A to B shows only Inspector areas for B')
   await trustedClick(app, primary)
   const prompt = await accessPage(bridgeId)
   assert.equal(await evaluate(prompt.session, "document.querySelector('#hosts').textContent.trim()"), 'https://xray.example.org')
@@ -6154,8 +6248,9 @@ async function checkSidePanel() {
   await settle(app, "chrome.permissions.remove({ origins: ['http://127.0.0.1/*'] })")
   await until(() => has('Povolit přístup'), 'panel observed permission removal')
   assert.equal(await has('Obnovit z karty'), false)
-  await until(async () => (await inspectorText()).includes('Povolit přístup'), 'Inspector observes permission removal')
-  assert(await evaluate(inspector, `document.querySelector('[aria-label="Page Inspector"] header button').disabled`))
+  await until(() => evaluate(inspector, `!!document.querySelector('header [data-site-access] button') &&
+    !document.querySelector('[aria-label="Page Inspector"] article')`), 'Inspector hides evidence after permission removal')
+  assert(await evaluate(inspector, `!document.querySelector('[aria-label="Page Inspector"] header button').disabled`))
   await checkXray(app, panelView)
   console.log('Verified packaged Chrome Side Panel, shortcut, permission grant/removal, refresh, tab switch and navigation.')
 }
@@ -6176,7 +6271,131 @@ async function checkPhase(name, seconds, checks) {
   }
 }
 
+/** #118: exercise the same controls on isolated data only, at the end of the suite. */
+async function checkSettings(url) {
+  const app = await newPage(url + '#/settings', url === appUrl)
+  const wait = (expr, name) => until(() => evaluate(app, expr), name)
+  const click = selector => evaluate(app, `document.querySelector(${JSON.stringify(selector)}).click()`)
+  const settings = () => wait("!!document.querySelector('.settings-grid .st-actions button:not(:disabled) + button:not(:disabled)')", 'settings and usage')
+  await settings()
+  await setViewport(app, { width: 1366, height: 768 })
+  assert.deepEqual(await evaluate(app, "Array.from(document.querySelectorAll('.settings-grid h2'), h=>h.innerText)"),
+    ['Povolení','Obecné','Data a úložiště','O aplikaci'])
+  assert(await evaluate(app, `!document.querySelector('.header-actions [aria-label^=Profil]') &&
+    document.querySelector('.settings-grid').getBoundingClientRect().bottom <= document.querySelector('.app-footer').getBoundingClientRect().top`))
+  const dialog = 'dialog.settings-dialog[open]'
+  const close = async () => {
+    await click(dialog + ' footer button')
+    await wait(`!document.querySelector('${dialog}')`, 'settings dialog closed')
+  }
+  await click('.st-stack .st-menu-button')
+  await wait("!!document.querySelector('.st-menu:popover-open')", 'custom home menu')
+  await click('.st-menu:popover-open button:nth-child(2)')
+  await wait("localStorage.getItem('axo.startup') === JSON.stringify('/inspector')", 'saved default screen')
+  await evaluate(app, "history.replaceState(null, '', location.pathname)")
+  await call('Page.reload', {}, app)
+  await wait(`!!document.querySelector('main > section[aria-label="Page Inspector"]')`, 'startup opens saved screen')
+  await click('header a[href="#/settings"]')
+  await settings()
+  await click('.st-stack .panel:last-child .ui-button')
+  await wait(`document.querySelector('${dialog} h2')?.textContent === 'Klávesové zkratky'`, 'shortcuts')
+  if (url === nativeUrl) await wait(`document.querySelectorAll('${dialog} .st-row').length >= 3`, 'Chrome commands')
+  await close()
+  await click('.st-stack .st-actions button')
+  await wait(`document.querySelector('${dialog} h2')?.textContent === 'Přenos dat AXO'`, 'transfer dialog')
+  if (url === nativeUrl) assert(await evaluate(app, "!!document.querySelector('#settings-file')"))
+  await close()
+  if (url === nativeUrl) {
+    await evaluate(app, "location.hash='#/dashboard'")
+    await wait("!!document.querySelector('.dashboard')", 'Dashboard for settings')
+    await click('.url-trigger')
+    await evaluate(app, `(() => {
+      const field = document.querySelector('#manual-url')
+      field.value='https://www.o2.cz/osobni/oneplay/hbo-a-max?private=hidden#test'
+      field.form.requestSubmit()
+    })()`)
+    await wait("!!document.querySelector('.db-inspector-target')", 'Inspector empty selection')
+    assert(await evaluate(app, `(() => {
+      const box = document.querySelector('.dashboard [data-id=inspector] .db-content')
+      return box.scrollHeight <= box.clientHeight && box.scrollWidth <= box.clientWidth &&
+        !/private|hidden|#test|Povolit/.test(box.innerText) && box.querySelectorAll('.db-areas span').length === 6 &&
+        box.querySelector('.db-inspector-target').innerText === 'www.o2.cz/osobni/oneplay/hbo-a-max'
+    })()`), '1366x768 Inspector overview, no variant, duplicate prompt or overflow')
+    assert(!await accessPageOpen(bridgeId))
+  }
+  await imageTool(app, 'Úpravy')
+  await evaluate(app, `(() => {
+    const dt = new DataTransfer()
+    dt.items.add(new File([Uint8Array.from(atob('${fixturePng.toString('base64')}'), ch=>ch.charCodeAt(0))], 'preserve.png', {type:'image/png'}))
+    document.querySelector('[data-editor] .widget').dispatchEvent(new DragEvent('drop',{dataTransfer:dt,bubbles:true}))
+  })()`)
+  const file = "document.querySelector('[data-editor] select')?.title === 'preserve.png'"
+  await wait(file, 'file present')
+  const insert = () => settle(app, `new Promise((resolve,reject) => {
+    const open = indexedDB.open('axo')
+    open.onsuccess = () => {
+      const db = open.result
+      const tx = db.transaction(['captures','meta'],'readwrite')
+      tx.objectStore('captures').put({pageUrl:'https://test.example/',replacedAt:1})
+      tx.objectStore('meta').put({key:'settings-test-keep', value:true})
+      tx.oncomplete = () => { db.close(); resolve(true) }
+      tx.onabort = () => reject(tx.error)
+    }
+  })`)
+  const grants = () => url === nativeUrl ? settle(app, 'chrome.permissions.getAll()') : null
+  const before = await grants()
+  const hasCache = async () => (await readDatabase(app, 'axo', ['captures'])).captures.some(c => c.pageUrl === 'https://test.example/')
+  await insert()
+  await click('header a[href="#/settings"]')
+  await settings()
+  const clear = async () => {
+    await click('.st-stack .st-actions button:nth-child(2)')
+    await wait(`!!document.querySelector('${dialog} [data-total]')`, 'clear choices')
+    assert.deepEqual(await evaluate(app, `Array.from(document.querySelectorAll('${dialog} input'), i=>i.checked)`), [true,false,false])
+  }
+  const toggle = i => click(dialog + ' .st-choice:nth-child(' + i + ') input')
+  const total = () => evaluate(app, `Number(document.querySelector('${dialog} [data-total]').dataset.total)`)
+  const confirm = async () => {
+    await click(dialog + ' footer button:last-child')
+    await wait(`!document.querySelector('${dialog}')`, 'clear confirmed')
+  }
+  await clear()
+  const cache = await total()
+  assert(cache > 0)
+  await toggle(2)
+  assert.equal(await total(), cache + fixturePng.length)
+  await close()
+  assert(await hasCache())
+  await clear()
+  await confirm()
+  assert(!await hasCache())
+  assert(await evaluate(app, file + " && !!localStorage.getItem('axo.startup')"))
+  await insert()
+  await clear()
+  await toggle(1)
+  assert.equal(await total(), 0)
+  assert(await evaluate(app, `document.querySelector('${dialog} footer button:last-child').disabled`))
+  await toggle(3)
+  await confirm()
+  assert(await hasCache())
+  assert(await evaluate(app, file + " && !localStorage.getItem('axo.startup')"))
+  await clear()
+  await toggle(1)
+  await toggle(2)
+  await confirm()
+  assert(await hasCache())
+  assert(!await evaluate(app, file))
+  assert((await readDatabase(app, 'axo', ['meta'])).meta.some(m=>m.key==='settings-test-keep'))
+  assert.deepEqual(await grants(), before)
+  console.log('Verified Settings home after restart, shortcuts, transfer, cancellation, exact totals and isolated cache/files/layout deletion.')
+}
+
 function focusedChecks() {
+  if (process.env.AXO_SETTINGS_ONLY) return async () => {
+    await checkSiteAccessLifecycle()
+    await checkSettings(appUrl)
+    await checkLayout()
+  }
   if (process.env.AXO_RC_STAGE) return () => checkReleaseProfile({ root: process.env.AXO_RC_ROOT, stage: process.env.AXO_RC_STAGE,
     nativeUrl, bridgeId, version: manifest.version, trustedClick, newTab, newPage, call, evaluate, settle, until, allowSite, readDatabase })
   if (process.env.AXO_COLOR_SAFE_ONLY) return checkMacColorHistory
@@ -6189,7 +6408,8 @@ function focusedChecks() {
     await checkTransfer()
     await checkConverter(nativeUrl)
     await checkEditor(nativeUrl)
-    return checkQr({ appUrl: nativeUrl, profile, newPage, evaluate, call, until, trustedClick, openTool })
+    await checkQr({ appUrl: nativeUrl, profile, newPage, evaluate, call, until, trustedClick, openTool })
+    await checkSettings(nativeUrl)
   }
   if (process.env.AXO_LEGACY_BRIDGE) return checkLegacyVisibility
   if (process.env.AXO_PUBLIC_IMAGES) return checkPublicImages

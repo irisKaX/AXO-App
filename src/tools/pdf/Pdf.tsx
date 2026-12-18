@@ -11,7 +11,7 @@ import { addressName, allowed, archiveLimit, normalizeTargets, pdfName, readPdf,
 
 const description = 'Dokumenty PDF z vybrané stránky, připravené k výběru a stažení'
 
-export function Pdf({ page, refresh, request, consume }: { request?:PdfAction; consume?:()=>void; page: PageCaptureProps; refresh?: () => void }) {
+export function Pdf({ page, refresh, request, consume, address }: { address?: string; request?:PdfAction; consume?:()=>void; page: PageCaptureProps; refresh?: () => void }) {
   const capture = page.capture && 'data' in page.capture ? page.capture : undefined
   useLayoutEffect(()=>{ if(request) consume?.() },[request,consume])
   // #103 template A, #101: one panel; only the document list scrolls inside it.
@@ -20,7 +20,7 @@ export function Pdf({ page, refresh, request, consume }: { request?:PdfAction; c
       {nativeApp && capture ? <PdfList request={request?.capture===capture ? request : undefined} key={capture.data.url} source={capture.data.url} targets={normalizeTargets(capture.pdfs)}
         capturedAt={capture.capturedAt} access={page.access} reading={page.reading} refresh={refresh} /> :
         <div className="panel space-y-4">
-          {!nativeApp ? <p>Stahování PDF je dostupné v nativním rozšíření AXO.</p> : <PageCapture {...page}>{() => null}</PageCapture>}
+          {!nativeApp ? <p>Stahování PDF je dostupné v nativním rozšíření AXO.</p> : <PageCapture {...page} address={address} retry={refresh}>{() => null}</PageCapture>}
         </div>}
     </div>
   </Screen>

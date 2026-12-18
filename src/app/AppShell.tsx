@@ -1,14 +1,17 @@
 import { useEffect, useRef, type ReactNode } from 'react'
-import { Bell, CircleUserRound, Settings as SettingsIcon, SunMoon, type LucideIcon } from 'lucide-react'
+import { Bell, Settings as SettingsIcon, type LucideIcon } from 'lucide-react'
 import { linkTo, sections, type Route } from './routes'
 import type { BrowserTab, PageSelection } from '../core/bridge/bridge'
 import type { ColorBridge } from '../core/bridge/colorBridge'
 import { ColorPicker } from '../tools/color-picker/ColorPicker'
+import { SiteStatus } from '../components/SiteStatus'
+import type { SiteAction } from '../core/bridge/useSiteAction'
 import { HeaderClock } from '../components/HeaderClock'
 import { QuickToolsDock } from '../components/shell/QuickToolsDock'
 import { UrlNavigation, type IndexStatus } from '../components/UrlNavigation'
 
 interface AppShellProps {
+  site: SiteAction
   colorBridge: ColorBridge
   colorAction: HTMLDivElement | null
   route: Route
@@ -21,7 +24,7 @@ interface AppShellProps {
   children: ReactNode
 }
 
-export function AppShell({ colorBridge, colorAction, route, url, indexStatus, tabs, onSelectPage, rail, children }: AppShellProps) {
+export function AppShell({ site, colorBridge, colorAction, route, url, indexStatus, tabs, onSelectPage, rail, children }: AppShellProps) {
   const { section } = route
   // #103: after a switch of screens the title of the new one takes focus, so the change is announced.
   const first = useRef(true)
@@ -42,17 +45,15 @@ export function AppShell({ colorBridge, colorAction, route, url, indexStatus, ta
               href={linkTo(path)} aria-current={section === path ? 'page' : undefined}>{label}</a>
           ))}
         </nav>
-        <UrlNavigation url={url} indexStatus={indexStatus} tabs={tabs} onSelectPage={onSelectPage} />
+        <UrlNavigation url={url} indexStatus={indexStatus} tabs={tabs} onSelectPage={onSelectPage} status={<SiteStatus site={site} />} />
         <div className="header-actions">
           <ColorPicker bridge={colorBridge} actionHost={colorAction} />
-          <Unavailable icon={SunMoon} label="Světlý a tmavý režim" />
           <Unavailable icon={Bell} label="Upozornění" />
-          <a className="nav-item header-icon-button" href={linkTo('/settings')} title="Settings"
+          <a className="nav-item header-icon-button" href={linkTo('/settings')} aria-label="Nastavení"
             aria-current={section === '/settings' ? 'page' : undefined}>
             <SettingsIcon strokeWidth={1.5} aria-hidden="true" />
-            <span className="sr-only">Settings</span>
+            <span className="header-tip" aria-hidden="true">Nastavení</span>
           </a>
-          <Unavailable icon={CircleUserRound} label="Profil" />
           <HeaderClock />
         </div>
       </header>

@@ -1,3 +1,4 @@
+import type { SiteAction } from '../../core/bridge/useSiteAction'
 import { useState } from 'react'
 import type { BrowserTab } from '../../core/bridge/bridge'
 import { hasUrlVariant } from '../../../extension/protocol.js'
@@ -17,7 +18,7 @@ export async function launchXray(tab: BrowserTab, layer?:string, allow?: (origin
   return started ? 'started' : 'unavailable'
 }
 
-export function XRayLauncher({ tab }: { tab?: BrowserTab }) {
+export function XRayLauncher({ site, tab }: { site: SiteAction; tab?: BrowserTab }) {
   const [message, setMessage] = useState('')
   async function launch() {
     setMessage('')
@@ -26,9 +27,10 @@ export function XRayLauncher({ tab }: { tab?: BrowserTab }) {
       return
     }
     try {
-      if (await launchXray(tab) !== 'started') setMessage('Zkontrolujte přístup k webu v Inspectoru.')
+      const result = await launchXray(tab, undefined, site.ask)
+      if (result !== 'started') setMessage(result === 'denied' ? 'Přístup zamítnut' : 'Karta není dostupná.')
     } catch { setMessage('Karta není dostupná. Vyberte živou kartu v horní URL liště.') }
   }
-  return <><button className="ui-button" onClick={() => void launch()}>Spustit X-Ray</button>
+  return <><button className="ui-button" disabled={site.status === 'asking'} onClick={() => void launch()}>Spustit X-Ray</button>
     {message && <p role="status">{message} {tab && <a className="underline" href={'#/inspector?tab=' + tab.id}>Inspector</a>}</p>}</>
 }

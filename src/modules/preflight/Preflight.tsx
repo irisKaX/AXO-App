@@ -106,7 +106,7 @@ function Report({ background, reportResult, restored, port, page, url, hasQuery,
   }, [allowed, port, data])
   const report = useMemo(() => schema(data?.structured ?? []), [data?.structured])
   const timing = useOfferReport(data, report, complete, profile)
-  const requiredOrigins = missingOrigins(page.access, failure?.access ? [url, failure.access] : [url])
+  const requiredOrigins = missingOrigins(page.access, url && failure?.access && new URL(failure.access).origin !== new URL(url).origin ? [failure.access] : [])
   const newer = live && records.some(r => r.method === 'rendered-dom' && r.attempt.at > live.capturedAt)
   const stale = newer || saved?.current === false
   // #94 I11: the renders are shared with Page Inspector; they belong to the current live capture only.
@@ -167,7 +167,7 @@ function Report({ background, reportResult, restored, port, page, url, hasQuery,
   // #103 template A: the title band carries Preflight and its actions; one panel holds context, verdict and findings.
   return <Screen title="Preflight" description="Připravenost stránky k publikaci: verdikt a nálezy podle priority"
     actions={<>
-      <button className="ui-button ui-button-primary" disabled={!allowed || page.reading || responsive.busy}
+      <button className="ui-button ui-button-primary" disabled={!address || !page.access.managed || page.reading || responsive.busy}
         onClick={() => { setSource('snapshot'); analyze() }}>{page.reading ? 'Probíhá kontrola…' : data ? 'Zkontrolovat znovu' : 'Spustit kontrolu'}</button>
       <a className="ui-button" href={'#/inspector' + (tabId === undefined ? '' : '?tab=' + tabId)}>Page Inspector</a>
     </>}>
@@ -183,7 +183,7 @@ function Report({ background, reportResult, restored, port, page, url, hasQuery,
       </>}
       notice={<>
         {page.connection.label !== 'Connected' || !page.access.managed ? <p role="status">Vyžaduje AXO Data Bridge s přístupem na vyžádání · {page.connection.label}</p>
-          : <AccessNotice access={page.access} origins={requiredOrigins}>Pro kontrolu povolte přístup k webu</AccessNotice>}
+          : <AccessNotice key={JSON.stringify([tabId,url,failure?.access])} onGranted={analyze} access={page.access} origins={requiredOrigins}>Přesměrování vede na další web</AccessNotice>}
         {failure && <p role="alert">{failure.error}</p>}
       </>} />
     {allowed && <>

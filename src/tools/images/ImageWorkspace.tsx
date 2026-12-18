@@ -40,11 +40,10 @@ export function ImageWorkspace({ tools, sourceTab, imageHost, hidden, port, url,
   // Image files are read by Data Bridge; without access to their site they load only if the site allows it.
   const blocked = useMemo(() => missingOrigins(page.access, data?.images.map(({ url }) => url) ?? []), [page.access, data])
 
-  const [editorImages, setEditorImages] = useState<WorkspaceImage[]>([])
+  const { editorImages, setEditorImages, converterImages, setConverterImages } = tools
   const [editorId, setEditorId] = useState<string>()
   const { shots: screenshots, setShots: setScreenshots } = tools
   const screenshotPort = supports(page.connection, 'screenshots') ? port : undefined
-  const [converterImages, setConverterImages] = useState<WorkspaceImage[]>([])
   const imageVisibility = Boolean(data && (data.images.length > 0
     ? data.images.some(({ visible }) => typeof visible === 'boolean')
     : data.imageVisibility === true ||
@@ -79,14 +78,14 @@ export function ImageWorkspace({ tools, sourceTab, imageHost, hidden, port, url,
       <AccessNotice access={page.access} origins={blocked}>Obrázky se bez přístupu načtou, jen pokud to jejich web dovolí. Bez přístupu:</AccessNotice>, imageHost)}
     {/* A change of access loads the previews and file details again. */}
     <Images host={imageHost}
-      key={JSON.stringify([imageCapture, data?.url, page.capture && 'capturedAt' in page.capture && page.capture.capturedAt, blocked])}
+      key={JSON.stringify([tools.fileRevision, imageCapture, data?.url, page.capture && 'capturedAt' in page.capture && page.capture.capturedAt, blocked])}
       images={images} visibilityAvailable={imageVisibility}
       request={request} onImport={importImages} onEdit={openEditor} />
     {/* #103: the dock chooses the image tool; no second tab bar. All three stay mounted, so work survives a switch. */}
     <Converter quick={tools.converter} hidden={hidden || shown !== 'Konvertor'} images={converterImages} setImages={setConverterImages} onEdit={openEditor} />
-    <Screenshot quick={tools.screenshot} hidden={hidden || shown !== 'Screenshot'} sourceTab={sourceTab} port={screenshotPort} selected={nativeApp ? Boolean(url) : page.selected} sourceUrl={url || undefined}
+    <Screenshot storage={tools} quick={tools.screenshot} hidden={hidden || shown !== 'Screenshot'} sourceTab={sourceTab} port={screenshotPort} selected={nativeApp ? Boolean(url) : page.selected} sourceUrl={url || undefined}
       images={screenshots} setImages={setScreenshots} onImport={(image) => importImages([image], true)} onEdit={openEditor} />
-    <Editor quick={tools.editor} hidden={hidden || shown !== 'Úpravy'} images={editorImages} image={editorImages.find(({ id }) => id === editorId)}
+    <Editor key={tools.fileRevision} quick={tools.editor} hidden={hidden || shown !== 'Úpravy'} images={editorImages} image={editorImages.find(({ id }) => id === editorId)}
       onOpen={openEditor} onSelect={setEditorId} onRemove={removeDraft} onConvert={(image) => importImages([image], true)} />
   </>
 }

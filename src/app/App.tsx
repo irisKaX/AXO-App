@@ -18,6 +18,7 @@ import { ToolScreens } from './ToolScreens'
 import { navigate, useRoute } from './routes'
 import { useResponsive } from '../modules/preflight/Responsive'
 import { supports } from '../core/bridge/capabilities'
+import { useSiteAction } from '../core/bridge/useSiteAction'
 import { covers } from '../core/bridge/siteAccess'
 
 export function App() {
@@ -25,18 +26,24 @@ export function App() {
   const route = useRoute()
   // Old bookmarks retain the tool’s live refresh after an explicit URL selection.
   const inspecting = (!route.legacy && route.section === '/inspector') || route.section === '/preflight'
-  const selectOnly = nativeApp && (route.section === '/dashboard' || route.section === '/xray')
-  const { selectPage, analyze, configurationKey, selectedTab, tabId, hasQuery, tabs, port, url, indexStatus, page } = useCurrentPage(inspecting, route.inspectorTab, selectOnly)
+  const selectOnly = nativeApp && (route.section === '/dashboard' || route.section === '/xray' || route.section === '/settings')
+  const { selectPage, clear, analyze, configurationKey, selectedTab, tabId, hasQuery, tabs, port, url, indexStatus, page: current } = useCurrentPage(inspecting, route.inspectorTab, selectOnly)
+  const site = useSiteAction(current.access, url, selectedTab, configurationKey, port)
+  const page = { ...current, pendingPage: current.pendingPage && { url, analyze: inspect } }
   const [checking, setChecking] = useState<string>()
   const preflightRead = checking === configurationKey && page.selected
-  function check() {
+  async function check() {
+    if (!site.allowed && !await site.ask()) return false
     setChecking(configurationKey)
     analyze()
+    return true
   }
-  function inspect() {
+  async function inspect() {
+    if (!site.allowed && !await site.ask()) return false
     setChecking(undefined)
     setRestore(undefined)
     analyze()
+    return true
   }
   const [results,setResults] = useState<DashboardResult[]>([])
   const [restore,setRestore] = useState<DashboardResult>()
@@ -72,22 +79,29 @@ export function App() {
     selectPage(source)
     if (inspecting) {
       window.location.hash = route.section + (source.kind === 'tab' ? '?tab=' + source.tabId : '')
-    } else if ((route.section === '/dashboard' && !nativeApp) || route.section === '/settings') navigate('/inspector')
+    } else if (route.section === '/dashboard' && !nativeApp) navigate('/inspector')
   }
 
   return (
-    <AppShell colorBridge={colorBridge} colorAction={colorAction} route={route} url={url} tabs={tabs}
+    <AppShell site={site} colorBridge={colorBridge} colorAction={colorAction} route={route} url={url} tabs={tabs}
       onSelectPage={onSelectPage} indexStatus={indexStatus}>
-      {route.section === '/dashboard' && <Dashboard {...{tools,results,setRestore,selectedTab,selectPage:onSelectPage,url,hasQuery,page,analyze:inspect,check,preflightRead,searchIndex}} onSearch={searchFromDashboard} />}
+      {route.section === '/dashboard' && <Dashboard {...{site,tools,results,setRestore,selectedTab,selectPage:onSelectPage,url,hasQuery,page,analyze:inspect,check,preflightRead,searchIndex}} onSearch={searchFromDashboard} />}
       {(route.section === '/preflight' || preflightRead) &&
         <Preflight key={configurationKey} reportResult={reportResult} background={route.section !== '/preflight'}
           restored={restore && restore.url === pageAddress(url)?.href &&
             (restore.source === 'snapshot' ? restore.at === live?.capturedAt : hasQuery === false) ? restore : undefined} {...{url,hasQuery,tabId,page,port,responsive}} analyze={check} tab={selectedTab} />}
-      {route.section === '/inspector' && <PageInspector key={route.revision} detail={route.detail} item={route.item} source={route.source} revision={route.revision} tabId={tabId} tab={selectedTab} onImageHost={setImageHost} url={url} hasQuery={hasQuery} page={page} analyze={inspect} responsive={responsive} />}
-      {route.section === '/xray' && <XRayScreen tab={selectedTab} />}
+      {route.section === '/inspector' && <PageInspector site={site} key={route.revision} detail={route.detail} item={route.item} source={route.source} revision={route.revision} tabId={tabId} tab={selectedTab} onImageHost={setImageHost} url={url} hasQuery={hasQuery} page={page} analyze={inspect} responsive={responsive} />}
+      {route.section === '/xray' && <XRayScreen site={site} tab={selectedTab} />}
       {route.section === '/workspace' && <Workspace />}
-      {route.section === '/settings' && <Screen title="Nastavení" description="Přístup k webům a přenos dat AXO" label="Nastavení AXO">
-        <div className="panel"><Settings connection={page.connection} access={page.access} /></div></Screen>}
+      {route.section === '/settings' && <Screen title="Nastavení" label="Nastavení AXO">
+        <Settings connection={page.connection} access={page.access} tools={tools} origin={site.origin} clearCache={() => {
+          clear()
+          setChecking(undefined)
+          setRestore(undefined)
+          setResults([])
+          tools.setPdf(undefined)
+          tools.clearPreview()
+        }} /></Screen>}
       <ToolScreens tools={tools} sourceTab={tabId} imageHost={imageHost} route={route} page={page} url={url} port={port} analyze={inspect} colorAction={setColorAction}
         dashboardSearch={dashboardSearch} onIndexChange={setSearchIndex} />
     </AppShell>
