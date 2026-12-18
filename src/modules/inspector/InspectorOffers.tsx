@@ -1,8 +1,11 @@
-import { useMemo, useState } from 'react'
-import { ArrowLeft, ArrowRight, Check, CircleHelp, CircleMinus, CircleSlash, LayoutGrid, Table2, X } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { ArrowLeft, ArrowRight, Camera, Check, CircleHelp, Download, Square, CircleMinus, CircleSlash, LayoutGrid, Table2, X } from 'lucide-react'
 import { CardDiagnostics, Declaration, Declared, Properties, features, products, said, variants, type Data, type Group, type Row, type Timing } from '../preflight/Offers'
 import { safe, scalar } from '../preflight/schema'
 import { CodeView } from './CodeView'
+import type { BridgePort } from '../../core/bridge/bridge'
+import { takeScreenshot } from '../../core/bridge/screenshot'
+import { downloadImage } from '../../core/services/webp'
 import { Segmented } from './InspectorHeadings'
 import { useSectionSummary } from './summary'
 
@@ -41,7 +44,7 @@ const label = (plan: string) => plan === 'O2 Spolu' ? 'O₂ Spolu' : plan
  * package (Samostatně/O₂ Spolu) choice. A product opens a detail with three tabs: prices and validity per variant,
  * product parameters, and the source data (card text and JSON-LD side by side). The comparison logic is shared with Preflight.
  */
-export function InspectorOffers({ data, timing, item }: { data: Data; timing: Timing; item?: string }) {
+export function InspectorOffers({ data, timing, item, screenshots }: { data: Data; timing: Timing; item?: string; screenshots?: BridgePort }) {
   const [, itemPlan = '', itemRole = '', itemProduct] = item?.match(/^offer:([^/]*)\/([^/]*)\/(.*)$/) ?? []
   const all: Product[] = useMemo(() => products(data.offerCards ?? [], timing.amounts).map(group => ({ ...group, buckets: variants(group) })), [data.offerCards, timing.amounts])
   const linked = itemProduct ? all.findIndex(g => g.title === itemProduct || g.card?.title === itemProduct) : -1
@@ -59,7 +62,7 @@ export function InspectorOffers({ data, timing, item }: { data: Data; timing: Ti
   useSectionSummary(all.length ? `${all.length} ${all.length === 1 ? 'produktová karta' : all.length < 5 ? 'produktové karty' : 'produktových karet'} · ${timing.amounts.length} nabídek v JSON-LD` : '')
   if (!all.length) return <CardDiagnostics data={data} />
   if (open !== undefined && all[open]) return <OfferDetail product={all[open]} timing={timing} item={open === linked ? item : undefined}
-    onBack={() => setOpen(undefined)} />
+    onBack={() => setOpen(undefined)} screenshots={screenshots} />
   const validity = (product: Product, bucket?: Bucket) => {
     const row = bucket?.rows[0]
     const period = (row && (timing.results.get(row) ?? timing.pricePeriods.get(row))) ?? (product.card && timing.results.get(product.card))
@@ -129,7 +132,7 @@ export function InspectorOffers({ data, timing, item }: { data: Data; timing: Ti
 
 const tabs = { prices: 'Ceny a platnost', params: 'Parametry produktu', source: 'Zdrojová data' }
 
-function OfferDetail({ product, timing, item, onBack }: { product: Product; timing: Timing; item?: string; onBack: () => void }) {
+function OfferDetail({ product, timing, item, onBack, screenshots }: { product: Product; timing: Timing; item?: string; onBack: () => void; screenshots?: BridgePort }) {
   const [tab, setTab] = useState<keyof typeof tabs>('prices')
   const { card, offers, buckets } = product
   const results = buckets.map(resultOf)
@@ -183,6 +186,7 @@ function OfferDetail({ product, timing, item, onBack }: { product: Product; timi
     </div>}
     {tab === 'params' && <div role="tabpanel" className="space-y-3"><Properties row={offers[0]} card={card} neutral /></div>}
     {tab === 'source' && <div role="tabpanel" className="grid gap-4 lg:grid-cols-2">
+      {card && <CardShot id={card.id} title={card.title} port={screenshots} />}
       {card ? <CodeView title="Text karty produktu na stránce" code={cardText} copyLabel="text karty" />
         : <p className="text-xs text-muted-foreground">Karta na stránce k této nabídce nebyla nalezena.</p>}
       {json ? <CodeView title="JSON-LD nabídka (Offer)" code={json} copyLabel="JSON-LD" highlight />
@@ -191,3 +195,53 @@ function OfferDetail({ product, timing, item, onBack }: { product: Product; timi
   </div>
 }
 
+
+/**
+ * #94 I8 (approved by Iris 18. 12. 2026): the real card, as a screenshot of its element in the live tab, taken only on
+ * request with the existing element screenshot (same grant, foreground tab and stop). Kept in this view only, never stored.
+ * A card without its own element ID cannot be located reliably, so it offers no screenshot.
+ */
+function CardShot({ id, title, port }: { id: string; title: string; port?: BridgePort }) {
+  const [shot, setShot] = useState<{ url: string; file: Blob; width: number; height: number }>()
+  const [status, setStatus] = useState('')
+  const [error, setError] = useState('')
+  const operation = useRef<AbortController | null>(null)
+  useEffect(() => () => operation.current?.abort(), [])
+  useEffect(() => () => { if (shot) URL.revokeObjectURL(shot.url) }, [shot])
+  const locatable = /^[A-Za-z][\w-]{0,199}$/.test(id)
+  async function take() {
+    if (!port || operation.current) return
+    const controller = new AbortController()
+    operation.current = controller
+    setError('')
+    setStatus('Otevírání karty na stránce…')
+    try {
+      const result = await takeScreenshot(port, 'element', '#' + CSS.escape(id), controller.signal, setStatus)
+      setShot({ ...result, url: URL.createObjectURL(result.file) })
+    } catch (failure) {
+      setError(controller.signal.aborted ? 'Snímání bylo zrušeno.' : failure instanceof Error ? failure.message : 'Snímek karty se nepodařilo pořídit.')
+    } finally {
+      operation.current = null
+      setStatus('')
+    }
+  }
+  return <section className="space-y-2 lg:col-span-2" data-card-shot="">
+    <header className="flex flex-wrap items-center gap-2">
+      <h4 className="text-sm font-semibold">Karta na stránce</h4>
+      {shot && <span className="text-xs text-muted-foreground">{shot.width} × {shot.height} px · jen v tomto zobrazení</span>}
+      <span className="ms-auto flex gap-2">
+        {status ? <button type="button" className="ui-button ui-button-sm" onClick={() => operation.current?.abort()}><Square className="size-4" aria-hidden />Zastavit</button>
+          : <button type="button" className="ui-button ui-button-sm" disabled={!port || !locatable} onClick={() => void take()}>
+            <Camera className="size-4" aria-hidden />{shot ? 'Pořídit znovu' : 'Snímek karty ze stránky'}</button>}
+        {shot && !status && <button type="button" className="ui-button ui-button-sm" onClick={() => downloadImage(shot.file, 'karta-' + id + '.png')}>
+          <Download className="size-4" aria-hidden />Stáhnout PNG</button>}
+      </span>
+    </header>
+    {status && <p role="status" className="text-xs">{status}</p>}
+    {error && <p role="alert" className="text-xs">{error}</p>}
+    {shot ? <img src={shot.url} alt={'Karta ' + title + ' na stránce'} className="card-shot" width={shot.width} height={shot.height} />
+      : !status && <p className="text-xs text-muted-foreground">{!locatable ? 'Karta nemá vlastní ID prvku, snímek ji nemůže spolehlivě najít.'
+        : !port ? 'Snímek karty je dostupný v nativním AXO u aktuální analýzy otevřené karty.'
+        : 'Snímek pořídí AXO z otevřené karty prohlížeče (karta se přepne do popředí). Neukládá se.'}</p>}
+  </section>
+}

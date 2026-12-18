@@ -78,6 +78,8 @@ export type OccurrenceRecord = {
   visible?: boolean
   /** Outside the page's own content (src/core/collector/relevance.ts); kept as evidence, not presented. */
   global?: boolean
+  /** #94 I12: CMS ID of the component that contains the element (PageImage `component`); absent in older records. */
+  component?: string
   width?: number
   height?: number
   renderedWidth?: number

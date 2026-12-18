@@ -22,7 +22,7 @@ export function describe(c: Component) {
 }
 
 type Row = { key: string; kind: 'image' | 'component'; name: string; id?: string; idNote: string; type: string; place: string; count: number
-  thumbnail?: string; uses: { ordinal?: number; label: string; note?: string }[] }
+  thumbnail?: string; uses: { ordinal?: number; label: string; note?: string; component?: string }[]; images?: { name: string; count: number }[] }
 const bare = (address: string) => address.split(/[?#]/)[0]
 const filters = { all: 'Vše', image: 'Obrázky', component: 'Komponenty a sekce' }
 
@@ -41,6 +41,9 @@ export function InspectorAssets({ assets, occurrences, components, ids, previews
   const [open, setOpen] = useState(new Set<string>())
   const [failed, setFailed] = useState(new Set<string>())
   const own = components?.find(c => c.type === 'page' && c.kind === 'real')
+  // #94 I12: the component of an occurrence is the one the Collector recorded (0.6.25+); older records have none.
+  const typeOf = (id: string) => { const c = components?.find(x => x.kind === 'real' && x.id === id); return c?.type === 'module' ? 'sekce' : c?.type }
+  const linked = !!occurrences?.some(o => o.component)
   const images: Row[] = assets && occurrences ? assets.map(a => {
     const uses = occurrences.filter(o => o.assetId === a.id).sort((x, y) => x.position - y.position)
     const alt = uses.find(o => o.alt?.trim())?.alt
@@ -48,14 +51,15 @@ export function InspectorAssets({ assets, occurrences, components, ids, previews
     return { key: a.id, kind: 'image' as const, name: alt || file || a.key, id: a.identity === 'real' ? a.key : undefined,
       idNote: a.identity === 'real' ? 'ID ze zdroje · ' + source(a.identitySource) : 'Odvozeno z adresy, není CMS ID', type: 'Obrázek',
       place: uses.some(o => !o.global) ? 'Obsah stránky' : 'Globální prvek', count: uses.length, thumbnail: previews.find(p => bare(p) === bare(a.url)) ?? a.url, first: uses[0]?.position ?? Infinity,
-      uses: uses.map(o => ({ ordinal: o.ordinal, label: o.kind === 'background' ? 'Pozadí CSS' : 'ALT · ' + (o.alt === null ? 'chybí' : o.alt || 'prázdný'),
-        note: [o.visible === false ? 'skrytý' : o.visible ? 'viditelný' : '', o.width && o.height ? o.width + ' × ' + o.height + ' px' : '', o.variant ? 'varianta ' + o.variant : ''].filter(Boolean).join(' · ') })) }
+      uses: uses.map(o => ({ ordinal: o.ordinal, component: o.component, label: o.kind === 'background' ? 'Pozadí CSS' : 'ALT · ' + (o.alt === null ? 'chybí' : o.alt || 'prázdný'),
+        note: [o.component ? 'v komponentě ' + o.component + (typeOf(o.component) ? ' (' + typeOf(o.component) + ')' : '') : linked ? 'mimo komponentu s CMS ID' : '', o.visible === false ? 'skrytý' : o.visible ? 'viditelný' : '', o.width && o.height ? o.width + ' × ' + o.height + ' px' : '', o.variant ? 'varianta ' + o.variant : ''].filter(Boolean).join(' · ') })) }
   }).sort((a, b) => a.first - b.first) : []
   const parts: Row[] = Array.from(ids, ([id, c]) => {
     const matching = components?.filter(x => x.kind === 'real' && x.id === id) ?? []
     return { key: 'c:' + id, kind: 'component' as const, name: c.type === 'module' ? 'Sekce (modul)' : 'Komponenta ' + (c.type ?? '—'), id,
       idNote: 'ID ze zdroje · ' + source(c.source), type: c.type === 'module' ? 'Sekce' : 'Komponenta', place: matching.some(x => !x.global) ? 'Obsah stránky' : 'Globální prvek',
-      count: c.count, uses: matching.map(x => ({ label: describe(x) })) }
+      count: c.count, uses: matching.map(x => ({ label: describe(x) })),
+      images: images.flatMap(image => { const count = image.uses.filter(u => u.component === id).length; return count ? [{ name: image.name, count }] : [] }) }
   })
   const needle = query.trim().toLocaleLowerCase('cs')
   const rows = [...(filter !== 'component' ? images : []), ...(filter !== 'image' ? parts : [])]
@@ -99,10 +103,17 @@ export function InspectorAssets({ assets, occurrences, components, ids, previews
                 <span className="ms-auto text-muted-foreground">{row.kind === 'image' ? 'CMS ID obrázku' : 'ID komponenty'} · {row.id ?? row.idNote}</span></p>
               <ol className="divide-y divide-border">{row.uses.map((use, n) => <li key={n} className="flex flex-wrap gap-x-2 py-1.5 text-xs">
                 <span className="font-mono text-muted-foreground">{use.ordinal !== undefined ? 'Výskyt ' + (use.ordinal + 1) : (n + 1) + '.'}</span><span className="font-medium">{use.label}</span>{use.note && <span className="text-muted-foreground">· {use.note}</span>}</li>)}</ol>
+              {row.kind === 'component' && linked && <div className="mt-2 text-xs" data-component-images="">
+                <p className="font-medium uppercase tracking-wide text-muted-foreground">Obrázky v komponentě · {row.images?.length ?? 0}</p>
+                {row.images?.length ? <ul className="divide-y divide-border">{row.images.map((image, n) => <li key={n} className="flex gap-2 py-1.5">
+                  <ImageIcon className="size-3.5 flex-none text-muted-foreground" aria-hidden /><span className="min-w-0 truncate" title={image.name}>{image.name}</span>
+                  <span className="ms-auto tabular-nums text-muted-foreground">{image.count}×</span></li>)}</ul>
+                  : <p className="py-1.5 text-muted-foreground">Žádný obrázek není v této komponentě přímo ani v jejích částech bez vlastního CMS ID.</p>}
+              </div>}
             </td></tr>}
           </Fragment> })}</tbody>
       </table>}
     <p className="text-xs text-muted-foreground">Asset je jeden soubor nebo jedno CMS ID; výskyty jsou jeho použití na stránce. Obrázky jsou v pořadí prvního výskytu, komponenty a sekce v pořadí v DOM.
-      Komponentu, ve které je obrázek umístěn, sběr nedokládá. Odvozenou identitu (z adresy nebo pozice v modulu) AXO nevydává za CMS ID.</p>
+      {linked ? 'U obrázku je komponenta s CMS ID, která ho na stránce obsahuje (nejbližší nadřazená); ' : 'Tento sběr vazbu obrázku na komponentu neobsahuje, doplní ji nová analýza. '}Odvozenou identitu (z adresy nebo pozice v modulu) AXO nevydává za CMS ID.</p>
   </div>
 }

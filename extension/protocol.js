@@ -51,8 +51,10 @@ export const CAPABILITIES = Object.freeze(['metadata', 'tabs', 'images', 'screen
  * @typedef {{
  *   url: string, alt: string | null, visible?: boolean, kind?: 'image' | 'background',
  *   width?: number, height?: number, renderedWidth?: number, renderedHeight?: number, loading?: 'lazy' | 'eager',
- *   global?: boolean, failed?: boolean, responsive?: boolean,
+ *   global?: boolean, failed?: boolean, responsive?: boolean, component?: string,
  * }} PageImage
+ * `component` (#94 I12, 0.6.27): CMS ID of the nearest enclosing component with a real ID (domain rules); absent
+ * when there is none or in older evidence. Never inferred from position.
  * `failed` (#74): loading finished without an image. `responsive` (#74): the element offers srcset or picture sources.
  */
 /**

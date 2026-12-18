@@ -4,7 +4,7 @@ import { AccessNotice } from '../../components/AccessNotice'
 import { PageContext } from '../../components/PageContext'
 import { Screen } from '../../components/shell/Screen'
 import type { PageCaptureProps } from '../../components/PageCapture'
-import { nativeApp, type BrowserTab, type PageMetadata } from '../../core/bridge/bridge'
+import { nativeApp, type BridgePort, type BrowserTab, type PageMetadata } from '../../core/bridge/bridge'
 import { covers, missingOrigins } from '../../core/bridge/siteAccess'
 import { captureOccurrences, readPage, type Collection, type PageEvidence } from '../../core/collector/collector'
 import { cmsAssets, isPageContent, pageContent } from '../../core/collector/relevance'
@@ -33,6 +33,8 @@ type Props = {
   url: string; hasQuery?: boolean; analyze: () => void; onImageHost: (host: HTMLDivElement | null) => void; responsive: RenderState
   /** #94 I7: Quick Tools "Obrázky z webu" open the Inspector image gallery without the section navigation. */
   gallery?: boolean
+  /** #94 I8: port for an on-demand screenshot of a product card in the live tab; absent where screenshots are unavailable. */
+  screenshots?: BridgePort
 }
 
 export function PageInspector(props: Props) {
@@ -72,7 +74,7 @@ function Single({ children }: { children: ReactNode }) {
   return <div className="layout-single"><div className="panel space-y-4" data-inspector-single="">{children}</div></div>
 }
 
-function InspectorEvidence({ url, hasQuery, page, onImageHost, gallery, detail, item, source: initialSource, revision, analyze, tabId, responsive, context }: Props & { context: ReactNode }) {
+function InspectorEvidence({ url, hasQuery, page, onImageHost, gallery, detail, item, source: initialSource, revision, analyze, tabId, responsive, context, screenshots }: Props & { context: ReactNode }) {
   const [section, choose] = useState<Section>(sectionOf(detail))
   const [linked, unlink] = useState(item ?? undefined)
   const select = (next: Section) => { unlink(undefined); choose(next) }
@@ -133,11 +135,12 @@ function InspectorEvidence({ url, hasQuery, page, onImageHost, gallery, detail, 
   // #94 P3: the item of a Preflight finding belongs to the section it was linked from and to the pinned capture only.
   return <Profile {...{ collected, currentLive, saved, stored, record, at, source, section, select, evidence, error, tabId, page, onImageHost, context, gallery }}
     item={pinned ? linked : undefined}
-    responsive={currentLive && nativeApp ? responsive : idle} />
+    responsive={currentLive && nativeApp ? responsive : idle} screenshots={currentLive ? screenshots : undefined} />
 }
 
 type StoredRecord = PageEvidence['collections'][number]
-function Profile({ collected, currentLive, saved, stored, record, at, source, section, select, evidence, error, tabId, page, onImageHost, responsive, item, context, gallery }: {
+function Profile({ collected, currentLive, saved, stored, record, at, source, section, select, evidence, error, tabId, page, onImageHost, responsive, item, context, gallery, screenshots }: {
+  screenshots?: BridgePort
   gallery?: boolean; item?: string; context: ReactNode; collected: Collection | PageMetadata; currentLive?: PageMetadata; saved?: Collection
   stored?: PageEvidence; record?: StoredRecord; at: number; source: string; section: Section; select: (s: Section) => void; evidence: ReactNode
   error: boolean; tabId?: number; page: PageCaptureProps; onImageHost: (host: HTMLDivElement | null) => void; responsive: RenderState
@@ -254,7 +257,7 @@ function Profile({ collected, currentLive, saved, stored, record, at, source, se
           </>}
         </>}
         {section === 'Offers' && (cards?.length || timing.amounts.length
-          ? <InspectorOffers data={collected} timing={timing} item={item ?? undefined} />
+          ? <InspectorOffers data={collected} timing={timing} item={item ?? undefined} screenshots={screenshots} />
           : <p>{cards ? 'Na stránce nejsou rozpoznané karty nabídek ani ceny ve strukturovaných datech.' : 'Tento zdroj neobsahuje sběr karet nabídek. Ceny získáte analýzou otevřené stránky.'}</p>)}
         {section === 'Structured Data' && <InspectorStructured key={at} data={data} stored={!currentLive} complete={complete} onOffers={() => select('Offers')} />}
         {section === 'Social' && <InspectorSocial data={data} page={page} />}

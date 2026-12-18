@@ -2668,6 +2668,8 @@ async function run() {
   await evaluate(app, `[...document.querySelectorAll('${panel} [data-tariff]')].find(c => c.textContent.includes('69'))?.querySelector('footer button').click()`)
   await click('b.getAttribute("role") === "tab" && b.textContent === "Zdrojová data"')
   await until(() => hasText('Televizních kanálů · 69 (animovaný čítač, hodnota ze zdrojového HTML)'), 'card parameters keep the source of an animated counter')
+  // #94 I8: the real card is offered as an on-demand screenshot of its element (never stored), next to its text.
+  assert(await evaluate(app, `(c => !!c && c.textContent.includes('Karta na stránce') && !c.querySelector('img'))(document.querySelector('${panel} [data-card-shot]'))`), 'card screenshot offered, not taken')
   await click('b.textContent.trim() === "Zpět na přehled"')
   // #94 I8: the Inspector states facts; the Preflight verdict colour is not used there.
   assert.equal(await evaluate(app,`document.querySelectorAll('${panel} [data-tariffs] .text-destructive').length`),0)
@@ -5129,6 +5131,15 @@ async function checkXray(app, panelView) {
     && document.querySelector('[data-assets]').textContent.includes('ID stránky v CMS · a7001')`), 'Inspector Assets lists the real component CMS ID')
   // Derived identities are never offered as a CMS ID.
   assert(!(await evaluate(inspector, `document.querySelector('[aria-label="Page Inspector"]').innerText.includes('a1234/d3-card#0')`)), 'derived component identity is not a CMS ID')
+  // #94 I12 (approved 18. 12. 2026): each occurrence keeps the CMS ID of the nearest component with a real ID that
+  // contains it; the derived d3-card in between is skipped, the closed global menu has none.
+  const stored = (await readDatabase(app, 'axo', ['occurrences'])).occurrences.filter(o => o.pageUrl === 'https://www.o2.cz/xray-fixture' && o.assetId.includes('"a4321"'))
+  assert.deepEqual([...new Set(stored.filter(o => o.alt === 'First' || o.alt === 'Second').map(o => o.component))], ['a1234'], 'occurrences inside the banner keep its CMS ID')
+  assert(stored.filter(o => o.alt === 'Menu offer').every(o => o.component === undefined), 'an image outside any component has none')
+  assert(await evaluate(inspector, `document.querySelector('[data-assets] .link-detail').textContent.includes('v komponentě a1234 (d3-banner)')`), 'image use names its component')
+  await evaluate(inspector, `[...document.querySelectorAll('tr[data-asset=component]')].find(r => r.textContent.includes('a1234')).querySelector('button[aria-expanded]').click()`)
+  await until(() => evaluate(inspector, `(d => !!d && /Obrázky v komponentě · 2/i.test(d.textContent) && d.textContent.includes('First2×') && d.textContent.includes('Other1×'))([...document.querySelectorAll('[data-component-images]')].pop())`),
+    'component lists the images it contains')
   await checkHeadingLocation(app, inspector, target, id, inspectButton)
   // Continue with the same tab/variant and its in-memory Collector response.
   await evaluate(inspector, `document.querySelector('[aria-label="Page Inspector"] a[href*=preflight]').click()`)

@@ -70,12 +70,13 @@ export async function applyPageAssets(db: AxoDatabase, data: PageMetadata, captu
     }
     const ordinal = ordinals.get(id) ?? 0
     ordinals.set(id, ordinal + 1)
-    const { visible, global, kind: elementKind, alt, width, height, renderedWidth, renderedHeight, loading } = image
+    const { visible, global, kind: elementKind, alt, width, height, renderedWidth, renderedHeight, loading, component } = image
     occurrences.push({
       pageUrl: page.href, channel, assetId: id, ordinal, position, domain, kind: elementKind ?? 'image', alt,
       ...(variant === undefined ? {} : { variant }),
       ...(visible === undefined ? {} : { visible }),
       ...(global ? { global } : {}),
+      ...(typeof component === 'string' && component ? { component } : {}),
       ...(width === undefined ? {} : { width }),
       ...(height === undefined ? {} : { height }),
       ...(renderedWidth === undefined ? {} : { renderedWidth }),

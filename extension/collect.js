@@ -16,9 +16,12 @@ import { privateEvidence, concealment, controlOf, controlSelector, isCtaLink } f
  */
 export async function collectMetadata(expectedUrl, bindings, remember) {
   if (location.href !== expectedUrl) return null
+  /** Element of each collected row, only inside this read (#94 I12: the component that contains an image). */
+  const elementOf = new WeakMap()
 
   /** @template {object} T @param {Element} element @param {T} row @returns {T} */
   function bind(element, row) {
+    elementOf.set(row, element)
     bindings?.set(row, element)
     remember?.(row, element)
     return row
@@ -482,13 +485,25 @@ export async function collectMetadata(expectedUrl, bindings, remember) {
     })
   }, Infinity)))
 
+  /** @type {Map<Element, string>} */
+  const componentOf = new Map()
   const components = componentElements ? componentsOf(document, location.hostname, {
     elements: componentElements, limit: maxItems + 1, bind: (row, element) => {
+      if (row.kind === 'real' && row.id) componentOf.set(element, row.id)
       bindings?.set(row, element)
       if (scope(element).global) row.global = true
     },
   }) : undefined
   if (components && components.length > maxItems) cuts++
+  // #94 I12: the CMS ID of the nearest component with a real ID that contains the image (or is its element); never
+  // inferred from position. Rows without such a component carry no `component`.
+  const allImages = [...images, ...backgrounds.slice(0, maxItems)]
+  if (components) for (const row of allImages) {
+    for (let node = elementOf.get(row); node; node = node.parentElement) {
+      const id = componentOf.get(node)
+      if (id) { /** @type {any} */ (row).component = id; break }
+    }
+  }
   const canonical = canonicalOf(document, document.baseURI, diagnostics)
   return {
     diagnostics: { ...diagnostics, offers, images: {
@@ -519,7 +534,7 @@ export async function collectMetadata(expectedUrl, bindings, remember) {
       ...scope(element),
     }))),
     links: linkDetails.map(link => link.url), linkDetails, otherLinks,
-    images: [...images, ...backgrounds.slice(0, maxItems)],
+    images: allImages,
     imageVisibility: /** @type {const} */ (true),
     openGraph: measure('social', () => collect('head meta[property^="og:" i], head meta[name^="og:" i]', (element) => {
       const name = text(element.getAttribute('property') || element.getAttribute('name'))
