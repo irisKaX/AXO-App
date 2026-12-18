@@ -1290,6 +1290,8 @@ a {
       align-content: start;
       overflow: auto;
       overscroll-behavior: contain;
+      /* #128: keyboard focus, ring included, stops clear of the header and the dock (no sub-pixel touch). */
+      scroll-padding-block: 1rem;
     }
 
     .screen {

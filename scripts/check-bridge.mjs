@@ -2664,9 +2664,10 @@ async function run() {
   const captured = () => evaluate(app, `document.querySelector('[data-captured]')?.dataset.captured`)
   const indicator = () => evaluate(app, 'document.querySelector(".index-dot")?.title')
   const indicatorColor = () => evaluate(app, 'getComputedStyle(document.querySelector(".index-dot")).backgroundColor')
+  // #128: AXO status colours: unknown #696970, noindex error #C51634, indexable success #007441.
   await until(() => evaluate(app, 'Boolean(document.querySelector("main .dashboard"))'), 'dashboard')
   assert.equal(await indicator(), 'Neznámý stav')
-  assert.equal(await indicatorColor(), 'rgb(115, 115, 115)')
+  assert.equal(await indicatorColor(), 'rgb(105, 105, 112)')
   assert(await evaluate(app, `(() => {
     const dot = document.querySelector('.index-dot').getBoundingClientRect()
     const url = document.querySelector('.url-trigger').getBoundingClientRect()
@@ -2862,7 +2863,7 @@ async function run() {
   assert(await hasText('Metadata /open'))
   assert(!(await hasText('Obrázky (')))
   assert.equal(await indicator(), 'noindex/follow')
-  assert.equal(await indicatorColor(), 'rgb(185, 28, 28)')
+  assert.equal(await indicatorColor(), 'rgb(197, 22, 52)')
   assert(!(await hasText('private=omit')))
   console.log('Tab selection used the rendered DOM through native extension messaging.')
 
@@ -2874,11 +2875,11 @@ async function run() {
   assert(await hasText('Metadata /changed'))
   assert(!(await hasText('Metadata /open')))
   assert.equal(await indicator(), 'noindex/nofollow')
-  assert.equal(await indicatorColor(), 'rgb(185, 28, 28)')
+  assert.equal(await indicatorColor(), 'rgb(197, 22, 52)')
 
   await call('Page.navigate', { url: fixture + '/nofollow' }, existing)
   await until(async () => await indicator() === 'index/nofollow', 'nofollow without an indexing restriction')
-  assert.equal(await indicatorColor(), 'rgb(21, 128, 61)')
+  assert.equal(await indicatorColor(), 'rgb(0, 116, 65)')
 
   await navigate('OG')
   await call('Page.navigate', { url: fixture + '/canonical' }, existing)
@@ -2900,7 +2901,7 @@ async function run() {
   await call('Page.bringToFront', {}, app)
 
   assert.equal(await indicator(), 'index/follow')
-  assert.equal(await indicatorColor(), 'rgb(21, 128, 61)')
+  assert.equal(await indicatorColor(), 'rgb(0, 116, 65)')
 
   await navigateToImages()
   await click('b.classList.contains("url-trigger")')
@@ -2908,7 +2909,7 @@ async function run() {
     input.value = ${JSON.stringify(fixture + '/redirect')}; input.form.requestSubmit()`)
   await until(async () => await indicator() === 'Neznámý stav', 'robots indicator reset while loading')
   assert(!(await listed(fixture + '/image/canonical?variant=original')))
-  assert.equal(await indicatorColor(), 'rgb(115, 115, 115)')
+  assert.equal(await indicatorColor(), 'rgb(105, 105, 112)')
   await until(() => listed(fixture + '/image/manual?variant=original'), 'updated images after changing the selected URL')
   assert.equal(await evaluate(app, `document.querySelector('${activeSection}').getAttribute('aria-label')`), 'Page Inspector')
   await navigate('OG')
@@ -2922,7 +2923,7 @@ async function run() {
   assert(await hasText('Metadata /manual'))
   assert(!(await hasText('Metadata /canonical')))
   assert.equal(await indicator(), 'index/follow')
-  assert.equal(await indicatorColor(), 'rgb(21, 128, 61)')
+  assert.equal(await indicatorColor(), 'rgb(0, 116, 65)')
   assert(!(await hasText('private=omit')))
   const { targetInfos } = await call('Target.getTargets')
   assert(!targetInfos.some((target) => target.url.startsWith(fixture + '/manual')))
@@ -3217,10 +3218,10 @@ async function checkInspectorScroll(app, click, navigate) {
     await call('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 }, app)
     await call('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 }, app)
     const focus = await evaluate(app, `(() => { const r = document.activeElement.getBoundingClientRect(), d = document.querySelector('.app-footer').getBoundingClientRect()
-      return { inMain: !!document.activeElement.closest('main'), top: r.top, bottom: r.bottom, dockTop: d.top, dockBottom: d.bottom, height: innerHeight } })()`)
+      return { label: (document.activeElement.ariaLabel || document.activeElement.textContent).trim().slice(0, 40), scrollTop: document.querySelector('main').scrollTop, inMain: !!document.activeElement.closest('main'), top: r.top, bottom: r.bottom, dockTop: d.top, dockBottom: d.bottom, height: innerHeight } })()`)
     if (!focus.inMain) break
     tabbed++
-    assert(!(focus.bottom > focus.dockTop && focus.top < focus.dockBottom), 'keyboard focus never sits under the dock')
+    assert(!(focus.bottom > focus.dockTop && focus.top < focus.dockBottom), `keyboard focus never sits under the dock: ${JSON.stringify(focus)}`)
     assert(focus.top >= 64 && focus.bottom <= focus.dockTop, 'keyboard focus is in view between header and dock')
   }
   assert(tabbed >= 10, 'keyboard moved through the link rows')
