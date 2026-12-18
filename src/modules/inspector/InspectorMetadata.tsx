@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from 'react'
+import { Check, Code2, Copy as CopyGlyph } from 'lucide-react'
 import type { Collection } from '../../core/collector/collector'
 import { robotsState } from '../../core/collector/profile'
 import { pageAddress } from '../../core/data/identity'
@@ -70,73 +71,87 @@ export function SerpPreview({ data }: { data: Pick<Collection, 'url' | 'title' |
   </figure>
 }
 
-function Help({ children }: { children: ReactNode }) {
-  return <details className="text-xs text-muted-foreground">
-    <summary className="w-fit cursor-pointer" aria-label="Vysvětlení hodnoty">?</summary>
-    <div className="mt-1 max-w-prose">{children}</div>
-  </details>
+/** #94 I4 Basic UI: an icon that copies one value and shows a check for a moment after it succeeds. */
+export function CopyIcon({ label, value }: { label: string; value: string }) {
+  const [state, setState] = useState<'' | 'done' | 'failed'>('')
+  if (!value) return null
+  async function copy() {
+    try { await navigator.clipboard.writeText(value); setState('done') } catch { setState('failed') }
+    setTimeout(() => setState(''), 1500)
+  }
+  return <button type="button" className="icon-button" aria-label={'Kopírovat ' + label} title={state === 'failed' ? 'Kopírování se nezdařilo' : 'Kopírovat ' + label} onClick={copy}>
+    {state === 'done' ? <Check className="size-4" aria-hidden /> : <CopyGlyph className="size-4" aria-hidden />}
+    <span className="sr-only" aria-live="polite">{state === 'done' ? 'Zkopírováno' : state === 'failed' ? 'Kopírování se nezdařilo' : ''}</span>
+  </button>
 }
 
-function Field({ label, value, guide, help, children }: { label: string; value: string; guide?: LengthGuide; help?: ReactNode; children?: ReactNode }) {
-  return <div className="space-y-1" data-field={label}>
-    <div className="flex flex-wrap items-center justify-between gap-2">
-      <dt className="font-semibold">{label}</dt>
-      <Copy label={label} value={value} />
-    </div>
-    <dd className="space-y-1 [overflow-wrap:anywhere]">
-      <p>{value || 'Neuvedeno'}</p>
-      {guide && <LengthMeter label={label} value={value} guide={guide} />}
+/** One aligned row of the ledger: label and its measure on the left, the value with its meter and copy on the right. */
+function Row({ label, note, value, guide, mono, children }: { label: string; note?: ReactNode; value: string; guide?: LengthGuide; mono?: boolean; children?: ReactNode }) {
+  const length = characters(value)
+  const scale = guide ? Math.max(guide.scale, length) : 1
+  return <div className="ledger-row" data-field={label}>
+    <dt><span className="font-semibold">{label}</span>
+      <span className="block text-xs text-muted-foreground tabular-nums">{guide ? `${length}${mayBeCut(value) ? '+' : ''} zn. (${guide.min}–${guide.max})` : note}</span></dt>
+    <dd className="min-w-0">
+      <span className="flex items-start gap-3">
+        <span className={'min-w-0 flex-1 [overflow-wrap:anywhere] ' + (mono ? 'font-mono text-xs leading-6' : label === 'Title' ? 'text-lg font-semibold' : 'text-[15px]')}>{value || 'Neuvedeno'}</span>
+        <CopyIcon label={label} value={value} />
+      </span>
+      {guide && value && <span className="ledger-meter" role="meter" aria-label={label + ' · délka'} aria-valuemin={0} aria-valuemax={scale} aria-valuenow={length}
+        aria-valuetext={`${length} znaků, orientační rozsah ${guide.min}–${guide.max}`}>
+        <span className="ledger-range" style={{ left: guide.min / scale * 100 + '%', width: (guide.max - guide.min) / scale * 100 + '%' }} />
+        <span className="ledger-value" style={{ width: Math.min(100, length / scale * 100) + '%' }} /></span>}
       {children}
-      {help && <Help>{help}</Help>}
     </dd>
   </div>
 }
 
-/** #94 I4: all metadata values of the page as facts, with measurements, previews and evidence. No results. */
+/** #94 I4: all metadata values of the page as facts, with measurements, previews and evidence. No results. Variant 2 (Iris 17. 12. 2026). */
 export function InspectorMetadata({ data, method, complete, evidence }: { data: Data; method?: 'served-html' | 'rendered-dom'; complete: boolean; evidence?: string[] }) {
-  const same = data.metaTitle === data.title
-  const source = method === 'served-html' ? 'v HTML ze serveru' : 've vykresleném DOM (včetně změn skriptem)'
   const canonical = pageAddress(data.canonical)
   const page = pageAddress(data.url)
-  const relation = !data.canonical ? 'Značka canonical chybí.' : !canonical ? 'Hodnota není platná webová adresa.'
-    : canonical.href === page?.href ? 'Odkazuje na tuto adresu.' : 'Odkazuje na jinou adresu.'
+  const relation = !data.canonical ? 'Značka chybí' : !canonical ? 'Neplatná adresa' : canonical.href === page?.href ? 'Shodná s URL' : 'Jiná adresa než URL'
   const known = data.diagnostics?.incomplete ? !data.diagnostics.incomplete.includes('robots') : complete
   const robots = robotsState(data.robots, data.robotsHeader, known)
-  const describe = (directive: string, explicit: boolean) => directive === 'unknown' ? 'nezjištěno' :
-    directive + (explicit ? ' (explicitní)' : robots.header === 'unavailable' ? ' (výchozí podle meta, hlavička nezjištěna)' : ' (výchozí)')
-  return <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,26rem)]">
-    <dl className="min-w-0 space-y-4">
-      <Field label="Title" value={data.title} guide={guides.title}
-        help={<>Text elementu &lt;title&gt; {source}; vyhledávače jej obvykle používají jako titulek výsledku. Délky jsou orientační, nikoli pevné limity vyhledávačů; zkrácení závisí na šířce textu.</>} />
-      <Field label="Meta Title" value={data.metaTitle} guide={same ? undefined : guides.title}
-        help={<>Hodnota &lt;meta name="title"&gt;, kterou používají některé CMS; není standardem vyhledávačů. Když značka chybí, AXO zobrazuje Title, proto shoda může znamenat chybějící značku i stejnou hodnotu.</>}>
-        {same && data.title && <p className="text-xs text-muted-foreground">Shodný s Title</p>}
-      </Field>
-      <Field label="Description" value={data.description} guide={guides.description}
-        help="Popis může sloužit jako úryvek ve výsledku vyhledávání. Vyhledávač jej může nahradit jiným textem stránky." />
-      <Field label="Canonical" value={data.canonical}
-        help="Preferovaná adresa stránky pro vyhledávače při více adresách se stejným obsahem. Je to doporučení, nikoli záruka indexace.">
-        <p className="text-xs text-muted-foreground">{relation}</p>
-      </Field>
-      <div className="space-y-1" data-field="Robots">
-        <dt className="font-semibold">Robots</dt>
-        <dd>
-          <dl className="grid grid-cols-[minmax(7rem,auto)_minmax(0,1fr)] gap-x-3 gap-y-1 text-sm">
-            <dt>Meta robots</dt><dd>{data.robots.length ? data.robots.map(r => r.name + ' · ' + (r.content || 'prázdná direktiva')).join(' / ') : 'Značka chybí (vyhledávače použijí výchozí chování)'}</dd>
-            <dt>X-Robots-Tag</dt><dd>{robots.header === 'unavailable' ? 'Nezjištěno · HTTP hlavička není součástí snímku DOM' : data.robotsHeader || 'Neuveden'}</dd>
-            <dt>Direktivy</dt><dd>{describe(robots.index, robots.explicitIndex)} · {describe(robots.follow, robots.explicitFollow)}</dd>
-          </dl>
-          <Help>Direktivy nedokládají skutečný stav ve vyhledávači. Hodnocení podle režimu CMS náhled nebo Živý web provádí Preflight.</Help>
-        </dd>
-      </div>
-      <Field label="URL" value={data.url} />
+  // The collector falls back to Title when <meta name="title"> is missing: only the masked HTML proves the tag.
+  const metaTag = evidence ? evidence.some(tag => /^<meta\b[^>]*\bname="title"/i.test(tag)) ? 'přítomna' : 'chybí' : 'nezjištěno'
+  const distinct = data.metaTitle !== data.title && metaTag !== 'chybí'
+  const directive = (value: string, explicit: boolean) => value === 'unknown' ? 'nezjištěno' : value + (explicit ? ' · explicitní' : ' · výchozí')
+  const title = <Row label="Title" value={data.title} guide={guides.title} />
+  return <div className="ledger" data-source={method === 'served-html' ? 'served-html' : 'rendered-dom'}>
+    <dl className="min-w-0">
+      {distinct ? title : <div data-field="Meta Title">{title}</div>}
+      {distinct && <Row label="Meta Title" value={data.metaTitle} guide={guides.title} />}
+      <Row label="Description" value={data.description} guide={guides.description} />
+      <Row label="Canonical" note={relation} value={data.canonical} mono />
+      <details className="ledger-evidence" data-meta-evidence="">
+        <summary><Code2 className="size-4" aria-hidden />HTML důkaz</summary>
+        <div className="space-y-2 pt-2 text-sm">
+          <p className="text-xs text-muted-foreground">Meta Title · {metaTag} · {method === 'served-html' ? 'HTML ze serveru' : 'vykreslený DOM'}</p>
+          {evidence?.length ? <div className="relative"><pre className="max-h-56 overflow-auto whitespace-pre-wrap rounded bg-muted p-3 pe-10 text-xs [overflow-wrap:anywhere]">{evidence.join('\n')}</pre>
+            <span className="absolute end-1 top-1"><CopyIcon label="HTML důkaz" value={evidence.join('\n')} /></span></div>
+            : <p className="text-xs">HTML značek je dostupné jen pro aktuální analýzu otevřené karty. Hodnoty jsou maskované.</p>}
+        </div>
+      </details>
     </dl>
-    <div className="min-w-0 space-y-3">
-      <SerpPreview data={data} />
-      {!!evidence?.length && <details className="text-sm">
-        <summary className="cursor-pointer underline">HTML důkaz · maskované značky</summary>
-        <pre className="max-h-44 overflow-auto whitespace-pre-wrap rounded bg-muted p-2 text-xs">{evidence.join('\n')}</pre>
-      </details>}
-    </div>
+    <aside className="ledger-side">
+      <figure className="space-y-2" data-serp="">
+        <figcaption className="text-xs text-muted-foreground">Orientační SERP náhled</figcaption>
+        <div className="serp-card">
+          <p className="truncate font-mono text-xs text-muted-foreground">{page ? [page.hostname.replace(/^www\./, ''), ...page.pathname.split('/').filter(Boolean)].join(' › ') : data.url}</p>
+          <p className="serp-title">{data.title || 'Titulek nedoložen'}</p>
+          <p className="text-sm text-muted-foreground">{data.description || 'Popis nedoložen'}</p>
+        </div>
+      </figure>
+      <div data-field="Robots">
+        <p className="mb-1 text-xs text-muted-foreground">Robots</p>
+        <dl className="robots-table">
+          <dt>Indexace</dt><dd>{directive(robots.index, robots.explicitIndex)}</dd>
+          <dt>Sledování odkazů</dt><dd>{directive(robots.follow, robots.explicitFollow)}</dd>
+          <dt>Meta robots</dt><dd className="[overflow-wrap:anywhere]">{data.robots.length ? data.robots.map(r => r.name + ': ' + (r.content || 'prázdná direktiva')).join(' / ') : 'nenalezeno'}</dd>
+          <dt>X-Robots-Tag</dt><dd>{robots.header === 'unavailable' ? 'nezjištěno' : data.robotsHeader || 'neuveden'}</dd>
+        </dl>
+      </div>
+    </aside>
   </div>
 }

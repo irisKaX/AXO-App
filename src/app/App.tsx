@@ -54,7 +54,7 @@ export function App() {
       {route.section === '/dashboard' && <Screen title="Dashboard" label="Přehled AXO">
         <Dashboard selectedTab={selectedTab} connection={page.connection} searchIndex={searchIndex} onSearch={searchFromDashboard} /></Screen>}
       {route.section === '/preflight' && <Preflight key={configurationKey} {...{url,hasQuery,tabId,page,analyze,port,responsive}} tab={selectedTab} />}
-      {route.section === '/inspector' && <PageInspector key={route.revision} detail={route.detail} item={route.item} source={route.source} revision={route.revision} tabId={tabId} tab={selectedTab} onImageHost={setImageHost} url={url} hasQuery={hasQuery} page={page} analyze={analyze} responsive={responsive} />}
+      {route.section === '/inspector' && <PageInspector key={route.revision} detail={route.detail} item={route.item} source={route.source} revision={route.revision} tabId={tabId} tab={selectedTab} onImageHost={setImageHost} gallery={route.legacy === 'Images'} url={url} hasQuery={hasQuery} page={page} analyze={analyze} responsive={responsive} />}
       {route.section === '/xray' && <XRayScreen tab={selectedTab} />}
       {route.section === '/workspace' && <Workspace />}
       {route.section === '/settings' && <Screen title="Nastavení" description="Přístup k webům a přenos dat AXO" label="Nastavení AXO">

@@ -1,5 +1,6 @@
 import { createPortal } from 'react-dom'
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Check, ChevronLeft, ChevronRight, Copy, Download, ExternalLink, EyeOff, FileArchive, LayoutGrid, List, Pencil, Search, Send, SlidersHorizontal, X } from 'lucide-react'
 import { ImageLightbox } from './ImageLightbox'
 import type { ImageMetadata, WebWorkspaceImage, WorkspaceImage } from '../../core/data/imageWorkspace'
 import { requestWebImage } from '../../core/bridge/webImageTransfer'
@@ -44,6 +45,7 @@ const occurrenceFilters: Partial<Record<Filter, (o: Occurrence) => boolean>> = {
   noSize: o => o.kind !== 'background' && (!o.width || !o.height),
 }
 
+
 function altLabel(alt?: string | null) {
   return alt === null ? 'Chybí' : alt || 'Prázdný'
 }
@@ -52,129 +54,168 @@ function visibility(visible?: boolean) {
   return visible === undefined ? 'Neznámá' : visible ? 'Viditelný' : 'Skrytý'
 }
 
-function LoadingHint({ loading }: Pick<ImageMetadata, 'loading'>) {
-  const id = useId()
-  const [visible, setVisible] = useState(false)
-  if (loading !== 'lazy' && loading !== 'eager') return <>Neznámé</>
-  return (
-    <span className="relative inline-block cursor-help underline decoration-dotted underline-offset-4"
-      tabIndex={0} aria-describedby={id} onFocus={() => setVisible(true)} onBlur={() => setVisible(false)}
-      onMouseEnter={() => setVisible(true)} onMouseLeave={() => setVisible(false)}
-      onKeyDown={event => { if (event.key === 'Escape') setVisible(false) }}>
-      {loading === 'lazy' ? 'Lazy' : 'Eager'}
-      <span id={id} role="tooltip" hidden={!visible}
-        className="absolute bottom-full left-0 z-10 w-40 rounded bg-primary p-2 text-xs break-normal text-primary-foreground">
-        {loading === 'lazy' ? 'Prohlížeč může načtení odložit, než se k obrázku přiblížíte.'
-          : 'Načíst i mimo viditelnou část stránky.'}
-      </span>
-    </span>
-  )
+type Info = Pick<ImageMetadata, 'format' | 'bytes'>
+const formatNames: Record<string, string> = { jpeg: 'JPG', jpg: 'JPG', png: 'PNG', webp: 'WebP', gif: 'GIF', 'svg+xml': 'SVG', svg: 'SVG', avif: 'AVIF', 'x-icon': 'ICO', ico: 'ICO', bmp: 'BMP' }
+/** #94 I7: the file format from Data Bridge, else from the address's extension; undefined when neither documents it. */
+function formatOf(image: WebWorkspaceImage, info?: Info) {
+  if (info?.format) return formatNames[info.format.split('/')[1]] ?? info.format.split('/')[1]?.toUpperCase()
+  if (image.sourceUrl?.startsWith('data:')) return formatNames[image.sourceUrl.slice(11).split(/[;,]/)[0]]
+  const extension = image.original.name?.match(/\.([a-z0-9]{2,5})$/i)?.[1].toLowerCase()
+  return extension ? formatNames[extension] : undefined
+}
+function sizeLabel(bytes?: number) {
+  return bytes === undefined ? 'Neznámá' : bytes < 1000 ? bytes + ' B' : Math.round(bytes / 1000).toLocaleString('cs-CZ') + ' kB'
+}
+const sizes = { small: 'Do 100 kB', medium: '100–500 kB', large: 'Nad 500 kB', unknown: 'Neznámá' }
+function sizeOf(bytes?: number): keyof typeof sizes {
+  return bytes === undefined ? 'unknown' : bytes < 100_000 ? 'small' : bytes <= 500_000 ? 'medium' : 'large'
+}
+const plural = (n: number, one: string, few: string, many: string) => n === 1 ? one : n > 1 && n < 5 ? few : many
+
+/** The occurrence a card describes: the first matching the active filters, else the first visible one. */
+function shownOccurrence(image: WebWorkspaceImage, view: { visibility: string; alt: string; extra?: Filter }) {
+  const test = (o: Occurrence) => (view.visibility === 'all' || o.visible === (view.visibility === 'visible'))
+    && (view.alt === 'all' || (view.alt === 'hasAlt' ? o.kind !== 'background' && !!o.alt?.trim() : occurrenceFilters[view.alt as Filter]?.(o) !== false))
+    && (!view.extra || !occurrenceFilters[view.extra] || occurrenceFilters[view.extra]!(o))
+  return image.occurrences.find(test) ?? image.occurrences.find(({ visible }) => visible) ?? image.occurrences[0]
 }
 
-function WebImageRow({ image, filter, checked, onCheck, name, onRename, request, onDownload, onEdit, onCopy, busy }: {
-  image: WebWorkspaceImage
-  filter: Filter
-  checked: boolean
-  onCheck: (value: boolean) => void
-  name: string
-  onRename: (value: string) => void
-  request?: Request
-  onDownload: () => void
-  onEdit: () => void
-  onCopy: () => void
-  busy: boolean
-}) {
-  const [fileInfo, setFileInfo] = useState<Pick<ImageMetadata, 'format' | 'bytes'>>({})
-  const [previewDimensions, setPreviewDimensions] = useState<{ width: number; height: number }>()
-  const [previewFailed, setPreviewFailed] = useState(false)
-  const row = useRef<HTMLElement>(null)
-
+/** Requests the file facts (format, size) of an image once its card is near the view. */
+function useFileInfo(image: WebWorkspaceImage, request: Request | undefined, known: boolean, onInfo: (info: Info) => void) {
+  const element = useRef<HTMLElement>(null)
   useEffect(() => {
-    const element = row.current
-    if (!element || !request || !image.sourceUrl) return
+    const node = element.current
+    if (!node || !request || !image.sourceUrl || known) return
     const controller = new AbortController()
     const observer = new IntersectionObserver(([entry]) => {
       if (!entry.isIntersecting) return
       observer.disconnect()
-      void request(image.captureIndex, 'metadata', controller.signal).then(
-        ({ format, bytes }) => setFileInfo({ format, bytes }),
-        () => {},
-      )
+      void request(image.captureIndex, 'metadata', controller.signal).then(({ format, bytes }) => onInfo({ format, bytes }), () => {})
     })
-    observer.observe(element)
-    return () => {
-      observer.disconnect()
-      controller.abort()
-    }
-  }, [image.captureIndex, image.sourceUrl, request])
-
-  const test = occurrenceFilters[filter]
-  const occurrence = (test ? image.occurrences.find(test) : filter === 'all' || filter === 'noSource' ? undefined : image.occurrences.find(({ visible }) => visible === (filter === 'visible')))
-    ?? image.occurrences.find(({ visible }) => visible) ?? image.occurrences[0]
-  const { alt, width, height, renderedWidth, renderedHeight, loading, visible, kind } = occurrence
-  const inline = image.sourceUrl?.startsWith('data:')
-  return (
-    <article ref={row} className="grid gap-3 rounded border border-border p-2 sm:grid-cols-[7rem_minmax(0,1fr)]">
-      {image.sourceUrl && !previewFailed
-        ? <ImageLightbox src={image.sourceUrl} label={alt || image.original.name || 'Obrázek z webu'}>
-          <img src={image.sourceUrl} alt={alt ?? ''} loading="lazy" referrerPolicy="no-referrer"
-            onError={() => setPreviewFailed(true)} onLoad={({ currentTarget }) =>
-              setPreviewDimensions({ width: currentTarget.naturalWidth, height: currentTarget.naturalHeight })}
-            className="h-20 w-full rounded bg-muted object-contain" />
-        </ImageLightbox>
-        : <p className="grid h-20 place-items-center rounded bg-muted p-2 text-sm">Náhled není dostupný</p>}
-      <div className="min-w-0 space-y-2">
-        <label className="flex items-start gap-2 break-all font-semibold">
-          <input type="checkbox" className="mt-1 shrink-0" checked={checked} disabled={busy}
-            onChange={(event) => onCheck(event.target.checked)} />
-          {image.original.name ?? 'Neznámý původní název'}
-        </label>
-        {/* #94 I7: the facts most used for review in one compact grid; the rest one click away. */}
-        <dl className="grid gap-x-4 gap-y-0.5 break-all text-sm sm:grid-cols-[auto_minmax(0,1fr)_auto_minmax(0,1fr)]">
-          {kind === 'background' && <><dt>Typ</dt><dd>Pozadí CSS</dd></>}
-          {occurrence.global && <><dt>Umístění</dt><dd>Globální prvek</dd></>}
-          <dt>ALT</dt><dd>{kind === 'background' ? 'Nepoužívá se' : altLabel(alt)}</dd>
-          <dt>Viditelnost</dt><dd>{visibility(visible)}</dd>
-          <dt>Formát</dt><dd>{fileInfo.format ?? 'Neznámý'}</dd>
-          <dt>Velikost souboru</dt><dd>{fileInfo.bytes === undefined ? 'Neznámá' : `${fileInfo.bytes.toLocaleString('cs-CZ')} B`}</dd>
-          <dt>Originální rozměry</dt><dd>{dimensions(width ?? previewDimensions?.width, height ?? previewDimensions?.height)}</dd>
-          <dt>Vykreslené rozměry</dt><dd>{dimensions(renderedWidth, renderedHeight)}</dd>
-        </dl>
-        <p className="break-all text-xs text-muted-foreground">{inline ? 'Vložený obrázek (data:)' : image.sourceUrl ?? 'Zdrojová URL nedostupná'}</p>
-        <details className="text-sm">
-          <summary className="w-fit cursor-pointer">Další údaje a výstupní název</summary>
-          <dl className="mt-1 grid gap-x-4 gap-y-1 break-all sm:grid-cols-[auto_minmax(0,1fr)]">
-            <dt>Načítání</dt><dd><LoadingHint loading={loading} /></dd>
-            <dt>Zdrojová URL</dt><dd>{inline ? 'Vložený obrázek (data:)' : image.sourceUrl ?? 'Nedostupná'}</dd>
-          </dl>
-        {image.occurrences.length > 1 && (
-          <details className="mt-1 text-sm">
-            <summary className="cursor-pointer">Výskyty ({image.occurrences.length})</summary>
-            <ul className="mt-1 space-y-1">
-              {image.occurrences.map((entry, order) => (
-                <li key={order}>{entry.number ?? order + 1}. {visibility(entry.visible)} · {entry.kind === 'background' ? 'Pozadí CSS' : `ALT: ${altLabel(entry.alt)}`} · {dimensions(entry.renderedWidth, entry.renderedHeight)}</li>
-              ))}
-            </ul>
-          </details>
-        )}
-        <label className="mt-1 flex flex-wrap items-center gap-2 text-sm">
-          Výstupní název
-          <input className={field} value={name} disabled={busy} onChange={(event) => onRename(event.target.value)} />
-        </label>
-        </details>
-        <div className="flex flex-wrap gap-2">
-          <button type="button" className={action + ' ui-button-sm'} disabled={busy || !request || !image.sourceUrl} onClick={onDownload}>Stáhnout</button>
-          <button type="button" className={action + ' ui-button-sm'} disabled={busy || !request || !image.sourceUrl} onClick={onEdit}>Upravit obrázek</button>
-          {image.sourceUrl && <>
-            <button type="button" className={action + ' ui-button-sm'} onClick={onCopy}>Kopírovat URL</button>
-            {!inline && <a className={action + ' ui-button-sm'} href={image.sourceUrl} target="_blank" rel="noopener noreferrer">Otevřít originál</a>}
-          </>}
-        </div>
-      </div>
-    </article>
-  )
+    observer.observe(node)
+    return () => { observer.disconnect(); controller.abort() }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [image.captureIndex, image.sourceUrl, request, known])
+  return element
 }
 
+function Thumbnail({ image, alt, className }: { image: WebWorkspaceImage; alt: string; className: string }) {
+  const [failed, setFailed] = useState(false)
+  return image.sourceUrl && !failed
+    ? <img src={image.sourceUrl} alt={alt} loading="lazy" referrerPolicy="no-referrer" onError={() => setFailed(true)} className={className} />
+    : <span className={className + ' grid place-items-center p-2 text-center text-xs text-muted-foreground'}>{image.sourceUrl ? 'Náhled se nenačetl' : 'Bez zdrojové URL'}</span>
+}
+
+type CardProps = {
+  image: WebWorkspaceImage
+  occurrence: Occurrence
+  info?: Info
+  request?: Request
+  onInfo: (info: Info) => void
+  checked: boolean
+  onCheck: (value: boolean) => void
+  active: boolean
+  onOpen: () => void
+  busy: boolean
+}
+
+function ImageCard({ image, occurrence, info, request, onInfo, checked, onCheck, active, onOpen, busy }: CardProps) {
+  const element = useFileInfo(image, request, !!info, onInfo)
+  const name = image.original.name ?? 'Neznámý název'
+  const format = formatOf(image, info)
+  const width = occurrence.width, height = occurrence.height
+  return <article ref={element} className={'image-card' + (checked || active ? ' image-card-selected' : '')} data-image-card="" aria-current={active || undefined}>
+    <label className="image-card-check"><input type="checkbox" checked={checked} disabled={busy} aria-label={'Vybrat ' + name}
+      onChange={event => onCheck(event.target.checked)} /></label>
+    <button type="button" className="image-card-open" onClick={onOpen} aria-label={'Detail obrázku ' + name}>
+      <span className="image-card-thumb"><Thumbnail image={image} alt={occurrence.kind === 'background' ? '' : occurrence.alt ?? ''} className="size-full object-contain" />
+        {format && <span className="image-badge">{format}</span>}
+        {occurrence.visible === false && <span className="image-badge image-badge-start" title="Skrytý"><EyeOff className="size-3" aria-hidden /><span className="sr-only">skrytý</span></span>}</span>
+      <span className="block truncate px-2 pt-2 text-sm font-medium" title={name}>{name}</span>
+      <span className="flex justify-between gap-2 px-2 pb-2 font-mono text-xs text-muted-foreground">
+        <span>{occurrence.kind === 'background' ? 'Pozadí CSS' : width && height ? `${width} × ${height}` : 'Rozměry neznámé'}</span><span>{info?.bytes !== undefined ? sizeLabel(info.bytes) : ''}</span></span>
+    </button>
+  </article>
+}
+
+function ImageListRow({ image, occurrence, info, request, onInfo, checked, onCheck, active, onOpen, busy }: CardProps) {
+  const element = useFileInfo(image, request, !!info, onInfo)
+  const name = image.original.name ?? 'Neznámý název'
+  return <tr ref={element as never} data-image-card="" className={active ? 'image-row-active' : ''}>
+    <td className="w-8 ps-2"><input type="checkbox" checked={checked} disabled={busy} aria-label={'Vybrat ' + name} onChange={event => onCheck(event.target.checked)} /></td>
+    <td className="w-16 py-1.5"><Thumbnail image={image} alt="" className="h-10 w-14 rounded bg-muted object-contain" /></td>
+    <td className="py-1.5 pe-3"><button type="button" className="block max-w-full truncate text-left font-medium underline-offset-2 hover:underline" onClick={onOpen}>{name}</button>
+      <span className="block truncate font-mono text-xs text-muted-foreground">{image.sourceUrl?.startsWith('data:') ? 'Vložený obrázek (data:)' : image.sourceUrl ?? 'Zdrojová URL nedostupná'}</span></td>
+    <td className="w-16 text-xs">{formatOf(image, info) ?? '—'}</td>
+    <td className="w-28 font-mono text-xs">{occurrence.width && occurrence.height ? `${occurrence.width} × ${occurrence.height}` : '—'}</td>
+    <td className="w-20 text-xs">{info?.bytes !== undefined ? sizeLabel(info.bytes) : '—'}</td>
+    <td className="w-40 truncate pe-2 text-xs">{occurrence.kind === 'background' ? 'Pozadí CSS' : 'ALT · ' + altLabel(occurrence.alt)}</td>
+  </tr>
+}
+
+function Fact({ label, children }: { label: string; children: ReactNode }) {
+  return <div className="image-fact"><dt>{label}</dt><dd>{children}</dd></div>
+}
+
+function ImageDetail({ image, occurrence, info, position, total, name, onRename, busy, request, onClose, onMove, onDownload, onEdit, onCopy }: {
+  image: WebWorkspaceImage; occurrence: Occurrence; info?: Info; position: number; total: number; name: string; onRename: (value: string) => void
+  busy: boolean; request?: Request; onClose: () => void; onMove: (step: number) => void; onDownload: () => void; onEdit: () => void; onCopy: () => void
+}) {
+  const inline = image.sourceUrl?.startsWith('data:')
+  const title = image.original.name ?? 'Neznámý název'
+  const close = useRef<HTMLButtonElement>(null)
+  useEffect(() => { close.current?.focus({ preventScroll: true }) }, [image.id])
+  return <aside className="image-detail" aria-label={'Detail obrázku ' + title} data-image-detail="">
+    <header className="flex items-center gap-2">
+      <h3 className="min-w-0 flex-1 truncate font-semibold" title={title}>{title}</h3>
+      <span className="text-xs text-muted-foreground">{position + 1} / {total}</span>
+      <button type="button" className="icon-button" disabled={position === 0} aria-label="Předchozí obrázek" title="Předchozí obrázek (←)" onClick={() => onMove(-1)}><ChevronLeft className="size-4" aria-hidden /></button>
+      <button type="button" className="icon-button" disabled={position === total - 1} aria-label="Další obrázek" title="Další obrázek (→)" onClick={() => onMove(1)}><ChevronRight className="size-4" aria-hidden /></button>
+      <button ref={close} type="button" className="icon-button" aria-label="Zavřít detail" title="Zavřít (Esc)" onClick={onClose}><X className="size-4" aria-hidden /></button>
+    </header>
+    {image.sourceUrl
+      ? <ImageLightbox src={image.sourceUrl} label={occurrence.alt || title}>
+        <Thumbnail key={image.id} image={image} alt={occurrence.kind === 'background' ? '' : occurrence.alt ?? ''} className="image-detail-preview" /></ImageLightbox>
+      : <span className="image-detail-preview grid place-items-center text-sm">Náhled není dostupný</span>}
+    <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+      <button type="button" className="ui-button ui-button-sm ui-button-primary" disabled={busy || !request || !image.sourceUrl} onClick={onDownload}><Download className="size-4" aria-hidden />Stáhnout</button>
+      <button type="button" className="ui-button ui-button-sm" disabled={busy || !request || !image.sourceUrl} onClick={onEdit}><SlidersHorizontal className="size-4" aria-hidden />Upravit</button>
+      <button type="button" className="ui-button ui-button-sm" disabled={!image.sourceUrl} onClick={onCopy}><Copy className="size-4" aria-hidden />Kopírovat URL</button>
+      {image.sourceUrl && !inline ? <a className="ui-button ui-button-sm" href={image.sourceUrl} target="_blank" rel="noopener noreferrer"><ExternalLink className="size-4" aria-hidden />Originál</a>
+        : <button type="button" className="ui-button ui-button-sm" disabled title="Obrázek nemá samostatnou adresu"><ExternalLink className="size-4" aria-hidden />Originál</button>}
+    </div>
+    <dl className="image-facts">
+      <Fact label="ALT">{occurrence.kind === 'background' ? 'Nepoužívá se (pozadí CSS)' : altLabel(occurrence.alt)}</Fact>
+      <Fact label="Původní / vykreslené"><span className="font-mono">{dimensions(occurrence.width, occurrence.height)} · {dimensions(occurrence.renderedWidth, occurrence.renderedHeight)}</span></Fact>
+      <Fact label="Formát">{formatOf(image, info) ?? 'Neznámý'}</Fact>
+      <Fact label="Velikost souboru">{info?.bytes === undefined ? 'Neznámá' : `${sizeLabel(info.bytes)} (${info.bytes.toLocaleString('cs-CZ')} B)`}</Fact>
+      <Fact label="Viditelnost">{visibility(occurrence.visible)}</Fact>
+      <Fact label="Načítání">{occurrence.loading === 'lazy' ? 'Lazy (odložené)' : occurrence.loading === 'eager' ? 'Eager' : 'Neznámé'}</Fact>
+      <Fact label="Umístění">{occurrence.global ? 'Globální prvek' : 'Obsah stránky'}</Fact>
+      <Fact label="Zdrojová URL"><span className="break-all font-mono text-xs">{inline ? 'Vložený obrázek (data:)' : image.sourceUrl ?? 'Nedostupná'}</span></Fact>
+    </dl>
+    <label className="grid gap-1 text-sm">Výstupní název
+      <input className={field} value={name} disabled={busy} onChange={event => onRename(event.target.value)} /></label>
+    <section aria-label="Výskyty obrázku" className="space-y-1 text-sm">
+      <h4 className="font-semibold">Výskyty · {image.occurrences.length}</h4>
+      <ol className="divide-y divide-border">
+        {image.occurrences.map((entry, order) => <li key={order} className="py-1 text-xs">
+          #{entry.number ?? order + 1} · {visibility(entry.visible)} · {entry.kind === 'background' ? 'Pozadí CSS' : 'ALT · ' + altLabel(entry.alt)} · {dimensions(entry.renderedWidth, entry.renderedHeight)}{entry.global ? ' · globální' : ''}
+        </li>)}
+      </ol>
+    </section>
+  </aside>
+}
+
+const visibilities = { all: 'Viditelnost: Vše', visible: 'Viditelné', hidden: 'Skryté' }
+const alts = { all: 'ALT: Vše', hasAlt: 'S ALT', noAlt: 'Bez ALT', emptyAlt: 'Prázdný ALT', background: 'Pozadí CSS' }
+const extras: Partial<Record<Filter, string>> = { failed: filters.failed, noSize: filters.noSize, noSource: filters.noSource }
+
+/**
+ * #94 I7 Basic UI: the gallery of the page's images. Statistics are filters; search, format, size, visibility and ALT
+ * narrow the gallery or list; a selection is downloaded, sent to the WebP Konvertor or renamed together. The detail
+ * opens beside the gallery (←/→ move, Esc closes). Quick Tools open the same gallery without the Inspector navigation.
+ */
 export function Images({ host, images, visibilityAvailable, request, onImport, onEdit }: {
   host: HTMLDivElement | null
   images: WebWorkspaceImage[]
@@ -183,39 +224,86 @@ export function Images({ host, images, visibilityAvailable, request, onImport, o
   onImport: (images: WorkspaceImage[], activate: boolean) => void
   onEdit: (image: WorkspaceImage) => void
 }) {
-  const [filter, setFilter] = useState<Filter>('visible')
+  const [view, setView] = useState({ visibility: 'all', alt: 'all', extra: undefined as Filter | undefined, format: 'all', size: 'all', query: '' })
+  const [layout, setLayout] = useState<'gallery' | 'list'>('gallery')
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [names, setNames] = useState<Record<string, string>>({})
   const [prefix, setPrefix] = useState('')
+  const [renaming, setRenaming] = useState(false)
+  const [info, setInfo] = useState<Record<string, Info>>({})
+  const [open, setOpen] = useState<string>()
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
   const currentOperation = useRef<AbortController | null>(null)
   useEffect(() => () => currentOperation.current?.abort(), [])
+  const remember = (id: string) => (facts: Info) => setInfo(previous => ({ ...previous, [id]: facts }))
 
-  const matching = (key: Filter) => {
-    if (key === 'noSource') return images.filter(({ sourceUrl }) => !sourceUrl)
-    const test = occurrenceFilters[key]
-    if (test) return images.filter(({ occurrences }) => occurrences.some(test))
-    return key === 'all' ? images : !visibilityAvailable ? [] : images.filter(({ occurrences }) =>
-      occurrences.some(({ visible }) => visible === (key === 'visible')))
-  }
-  const listed = matching(filter)
-  const occurrences = images.reduce((sum, image) => sum + image.occurrences.length, 0)
-  // #94 review B2: unique images and their occurrences are named apart; Preflight counts occurrences.
-  const both = (key: Filter) => matching(key).length + ' (výskyty · ' + images.flatMap(i => i.occurrences).filter(occurrenceFilters[key]!).length + ')'
   // #94 P3: a Preflight finding opens the Inspector with the filter of its images.
   useEffect(() => {
-    const requested = host?.dataset.filter
-    if (requested && requested in filters) { setFilter(requested as Filter); setSelected(new Set()) }
+    const requested = host?.dataset.filter as Filter | undefined
+    if (!requested || !(requested in filters)) return
+    setView(v => ({ ...v, ...(requested === 'visible' || requested === 'hidden' ? { visibility: requested }
+      : requested === 'noAlt' || requested === 'emptyAlt' || requested === 'background' ? { alt: requested }
+      : requested === 'all' ? {} : { extra: requested }) }))
+    setSelected(new Set())
   }, [host])
-  const selection = listed.filter(({ id }) => selected.has(id))
+
+  const has = (image: WebWorkspaceImage, test: (o: Occurrence) => boolean) => image.occurrences.some(test)
+  const byVisibility = (key: string) => (image: WebWorkspaceImage) => key === 'all' || (visibilityAvailable && has(image, o => o.visible === (key === 'visible')))
+  const byAlt = (key: string) => (image: WebWorkspaceImage) => key === 'all'
+    || (key === 'hasAlt' ? has(image, o => o.kind !== 'background' && !!o.alt?.trim()) : has(image, occurrenceFilters[key as Filter]!))
+  const byExtra = (key?: Filter) => (image: WebWorkspaceImage) => !key || (key === 'noSource' ? !image.sourceUrl : has(image, occurrenceFilters[key]!))
+  const needle = view.query.trim().toLocaleLowerCase('cs')
+  const listed = useMemo(() => images.filter(image => byVisibility(view.visibility)(image) && byAlt(view.alt)(image) && byExtra(view.extra)(image)
+    && (view.format === 'all' || (formatOf(image, info[image.id]) ?? 'unknown') === view.format)
+    && (view.size === 'all' || sizeOf(info[image.id]?.bytes) === view.size)
+    && (!needle || [image.original.name, image.sourceUrl, ...image.occurrences.map(o => o.alt)].some(v => v?.toLocaleLowerCase('cs').includes(needle))))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  , [images, view, info, needle, visibilityAvailable])
+  const formats = [...new Set(images.map(image => formatOf(image, info[image.id]) ?? 'unknown'))].sort()
+
+  // Size and format filters need every file's facts, not just those of the cards seen so far.
+  const needsInfo = view.size !== 'all' || view.format !== 'all'
+  useEffect(() => {
+    if (!needsInfo || !request) return
+    const controller = new AbortController()
+    void (async () => {
+      for (const image of images) {
+        if (controller.signal.aborted) return
+        if (info[image.id] || !image.sourceUrl) continue
+        try { const { format, bytes } = await request(image.captureIndex, 'metadata', controller.signal); remember(image.id)({ format, bytes }) } catch { /* Stays unknown. */ }
+      }
+    })()
+    return () => controller.abort()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [needsInfo, request, images])
+
+  const occurrences = images.reduce((sum, image) => sum + image.occurrences.length, 0)
+  const both = (key: Filter) => images.filter(byAlt(key)).length + ' (výskyty · ' + images.flatMap(i => i.occurrences).filter(occurrenceFilters[key]!).length + ')'
+  const selection = images.filter(({ id }) => selected.has(id))
+  const outside = selection.filter(image => !listed.includes(image)).length
+  const detail = listed.findIndex(image => image.id === open)
+  const current = detail >= 0 ? listed[detail] : undefined
+  const filtered = JSON.stringify({ ...view, query: needle }) !== JSON.stringify({ visibility: 'all', alt: 'all', extra: undefined, format: 'all', size: 'all', query: '' })
+
+  // ←/→ move in the detail, Esc closes it; not while typing in a field.
+  useEffect(() => {
+    if (!current) return
+    const keys = (event: KeyboardEvent) => {
+      if ((event.target as HTMLElement)?.closest?.('input, select, textarea, dialog')) return
+      if (event.key === 'Escape') { setOpen(undefined); event.preventDefault() }
+      if (event.key === 'ArrowLeft' && detail > 0) { setOpen(listed[detail - 1].id); event.preventDefault() }
+      if (event.key === 'ArrowRight' && detail < listed.length - 1) { setOpen(listed[detail + 1].id); event.preventDefault() }
+    }
+    window.addEventListener('keydown', keys)
+    return () => window.removeEventListener('keydown', keys)
+  }, [current, detail, listed])
 
   function renameSelected() {
     if (!prefix.trim()) return
-    setNames((previous) => ({
-      ...previous,
-      ...Object.fromEntries(selection.map(({ id }, order) => [id, `${prefix.trim()}-${order + 1}`])),
-    }))
+    setNames(previous => ({ ...previous, ...Object.fromEntries(selection.map(({ id }, order) => [id, `${prefix.trim()}-${order + 1}`])) }))
+    setRenaming(false)
+    setMessage(`Výstupní názvy nastaveny: ${selection.length}.`)
   }
 
   async function process(items: WebWorkspaceImage[], operation: 'download' | 'zip' | 'import' | 'edit') {
@@ -282,64 +370,88 @@ export function Images({ host, images, visibilityAvailable, request, onImport, o
     }
   }
 
+  const check = (id: string) => (checked: boolean) => setSelected(previous => {
+    const next = new Set(previous)
+    if (checked) next.add(id); else next.delete(id)
+    return next
+  })
+  const stat = (label: string, count: number | string, pressed: boolean, onClick: () => void, disabled = false) =>
+    <button type="button" className="stat-filter" aria-pressed={pressed} disabled={disabled || busy} onClick={onClick}><span>{label}</span><b>{count}</b></button>
+  const set = (patch: Partial<typeof view>) => setView(v => ({ ...v, ...patch }))
+  const cardProps = (image: WebWorkspaceImage): CardProps => ({ image, occurrence: shownOccurrence(image, view), info: info[image.id], request, onInfo: remember(image.id),
+    checked: selected.has(image.id), onCheck: check(image.id), active: open === image.id, onOpen: () => setOpen(open === image.id ? undefined : image.id), busy })
+
   // Keep the user's filter, selection and filenames across tool switches. Only the live
   // Inspector host mounts previews and their metadata requests.
   if (!host) return null
   return createPortal(
-    <section className="space-y-3">
-      <h2 className="font-semibold">Obrázky{(visibilityAvailable || filter === 'all' || filter in occurrenceFilters) && ` (${listed.length})`}</h2>
-      {/* #94 B2: every number says what it counts; the same numbers as the Inspector overview. */}
+    <section className="space-y-3" aria-label="Galerie obrázků" data-image-gallery="">
+      {/* #94 B2: unique images and their occurrences are named apart; the same numbers as the Inspector overview. */}
       {host.dataset.scope === 'all' && <p className="text-sm font-medium" data-image-scope="">Přechod z nálezu Preflightu · včetně globálních prvků celé stránky · globální výskyty · {images.flatMap(i => i.occurrences).filter(o => o.global).length}</p>}
-      <p className="text-sm" data-image-summary="">Unikátní obrázky v {host.dataset.scope === 'all' ? 'celé stránce' : 'obsahu stránky'} · {images.length} · výskyty · {occurrences}
-        {visibilityAvailable && ' · viditelné · ' + matching('visible').length + ' · skryté · ' + matching('hidden').length}
-        {' · unikátní bez ALT · '}{both('noAlt')}{' · s prázdným ALT · '}{both('emptyAlt')}{' · pozadí CSS · '}{both('background')}</p>
-      <div className="inspector-filters space-y-2">
-      <label className="flex items-center gap-2 text-sm">
-        Zobrazit
-        <select className={field} disabled={busy} value={filter} onChange={(event) => {
-          setFilter(event.target.value as Filter)
-          setSelected(new Set())
-        }}>
-          {Object.entries(filters).map(([value, label]) => <option key={value} value={value} disabled={!visibilityAvailable && (value === 'visible' || value === 'hidden')}>{label}</option>)}
-        </select>
-      </label>
-      {!visibilityAvailable && (
-        <p role="status" className="text-sm">Viditelnost nelze určit. Připojený Data Bridge neposlal údaje
-          o viditelnosti. Aktualizujte rozšíření na 0.4.5 nebo novější. Ve filtru Všechny obrázky
-          zůstávají dostupné záznamy bez ověřené viditelnosti.</p>
-      )}
-      {!request && images.length > 0 && <p className="text-sm">Pro úplná metadata a práci se soubory použijte Data Bridge 0.4.2 nebo novější.</p>}
-      {listed.length > 0 && (
-        <div className="flex flex-wrap items-center gap-2">
-          <button type="button" className={action} disabled={busy}
-            onClick={() => setSelected(selection.length === listed.length ? new Set() : new Set(listed.map(({ id }) => id)))}>
-            {selection.length === listed.length ? 'Zrušit výběr' : 'Vybrat vše'}
-          </button>
-          <button type="button" className={action} disabled={busy || !request || selection.length === 0}
-            onClick={() => void process(selection, 'zip')}>Stáhnout ZIP</button>
-          <button type="button" className={action} disabled={busy || !request || selection.length === 0}
-            onClick={() => void process(selection, 'import')}>Odeslat do konvertoru</button>
-          <label className="flex flex-wrap items-center gap-2 text-sm">
-            Hromadný název
-            <input className={field} value={prefix} disabled={busy} onChange={(event) => setPrefix(event.target.value)} />
-          </label>
-          <button type="button" className={action} disabled={busy || !prefix.trim() || selection.length === 0}
-            onClick={renameSelected}>Přejmenovat vybrané</button>
+      <div className="inspector-filters space-y-3">
+        <div role="group" aria-label="Počty obrázků · filtr" className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-6">
+          {stat('Unikátní obrázky', images.length, !filtered, () => { setView({ visibility: 'all', alt: 'all', extra: undefined, format: 'all', size: 'all', query: '' }) })}
+          {stat('Viditelné', visibilityAvailable ? images.filter(byVisibility('visible')).length : '—', view.visibility === 'visible', () => set({ visibility: view.visibility === 'visible' ? 'all' : 'visible' }), !visibilityAvailable)}
+          {stat('Skryté', visibilityAvailable ? images.filter(byVisibility('hidden')).length : '—', view.visibility === 'hidden', () => set({ visibility: view.visibility === 'hidden' ? 'all' : 'hidden' }), !visibilityAvailable)}
+          {stat('Bez ALT', images.filter(byAlt('noAlt')).length, view.alt === 'noAlt', () => set({ alt: view.alt === 'noAlt' ? 'all' : 'noAlt' }))}
+          {stat('Prázdný ALT', images.filter(byAlt('emptyAlt')).length, view.alt === 'emptyAlt', () => set({ alt: view.alt === 'emptyAlt' ? 'all' : 'emptyAlt' }))}
+          {stat('CSS pozadí', images.filter(byAlt('background')).length, view.alt === 'background', () => set({ alt: view.alt === 'background' ? 'all' : 'background' }))}
         </div>
-      )}
+        <div className="flex flex-wrap items-center gap-2">
+          <label className="search-field"><Search className="size-4" aria-hidden />
+            <input type="search" className="ui-field" placeholder="Název, ALT, URL…" aria-label="Hledat v obrázcích" value={view.query} onChange={e => set({ query: e.target.value })} /></label>
+          <select className="ui-field ui-select" aria-label="Formát" value={view.format} disabled={busy} onChange={e => set({ format: e.target.value })}>
+            <option value="all">Formát: Vše</option>{formats.map(f => <option key={f} value={f}>{f === 'unknown' ? 'Neznámý' : f}</option>)}</select>
+          <select className="ui-field ui-select" aria-label="Velikost souboru" value={view.size} disabled={busy || !request} onChange={e => set({ size: e.target.value })}>
+            <option value="all">Velikost: Vše</option>{Object.entries(sizes).map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select>
+          <select className="ui-field ui-select" aria-label="Viditelnost" value={view.visibility} disabled={busy || !visibilityAvailable} onChange={e => set({ visibility: e.target.value })}>
+            {Object.entries(visibilities).map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select>
+          <select className="ui-field ui-select" aria-label="ALT" value={view.alt} disabled={busy} onChange={e => set({ alt: e.target.value })}>
+            {Object.entries(alts).map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select>
+          {view.extra && <span className="ui-button ui-button-sm" data-image-extra="">{extras[view.extra]}
+            <button type="button" aria-label={'Zrušit filtr ' + extras[view.extra]} onClick={() => set({ extra: undefined })}><X className="size-3.5" aria-hidden /></button></span>}
+          <span className="segmented ms-auto" role="group" aria-label="Zobrazení">
+            <button type="button" aria-pressed={layout === 'gallery'} onClick={() => setLayout('gallery')}><LayoutGrid className="size-4" aria-hidden />Galerie</button>
+            <button type="button" aria-pressed={layout === 'list'} onClick={() => setLayout('list')}><List className="size-4" aria-hidden />Seznam</button>
+          </span>
+        </div>
+        {selection.length > 0 ? <div className="selection-bar" data-image-selection="">
+          <span className="text-sm font-medium">Vybráno: {selection.length} {plural(selection.length, 'obrázek', 'obrázky', 'obrázků')}{outside ? ` · ${outside} mimo filtr` : ''}</span>
+          <button type="button" className="text-sm underline" disabled={busy} onClick={() => setSelected(new Set())}>Zrušit výběr</button>
+          <span className="ms-auto flex flex-wrap items-center gap-2">
+            {renaming ? <>
+              <input className={field} aria-label="Hromadný název" placeholder="např. hbo-max" value={prefix} disabled={busy} autoFocus
+                onChange={e => setPrefix(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') renameSelected(); if (e.key === 'Escape') setRenaming(false) }} />
+              <button type="button" className="ui-button ui-button-sm" disabled={!prefix.trim()} onClick={renameSelected}><Check className="size-4" aria-hidden />Použít</button>
+            </> : <>
+              <button type="button" className="ui-button ui-button-sm ui-button-primary" disabled={busy || !request} onClick={() => void process(selection, 'zip')}><FileArchive className="size-4" aria-hidden />Stáhnout ZIP</button>
+              <button type="button" className="ui-button ui-button-sm" disabled={busy || !request} onClick={() => void process(selection, 'import')}><Send className="size-4" aria-hidden />Odeslat do WebP Konvertoru</button>
+              <button type="button" className="ui-button ui-button-sm" disabled={busy} onClick={() => setRenaming(true)}><Pencil className="size-4" aria-hidden />Přejmenovat</button>
+            </>}
+          </span>
+        </div> : null}
       </div>
+      {!visibilityAvailable && <p role="status" className="text-sm">Viditelnost nelze určit. Připojený Data Bridge neposlal údaje
+        o viditelnosti. Aktualizujte rozšíření na 0.4.5 nebo novější.</p>}
+      {!request && images.length > 0 && <p className="text-sm">Pro úplná metadata a práci se soubory použijte Data Bridge 0.4.2 nebo novější.</p>}
+      <p className="flex flex-wrap items-center gap-x-3 text-xs text-muted-foreground" data-image-summary="">
+        <span role="status">Zobrazeno {listed.length} z {images.length}</span>
+        <span>Unikátní obrázky v {host.dataset.scope === 'all' ? 'celé stránce' : 'obsahu stránky'} · {images.length} · výskyty · {occurrences}
+          {' · bez ALT · '}{both('noAlt')}{' · prázdný ALT · '}{both('emptyAlt')}{' · pozadí CSS · '}{both('background')}</span>
+        {listed.length > 0 && <button type="button" className="underline" disabled={busy}
+          onClick={() => setSelected(new Set([...selected, ...listed.map(({ id }) => id)]))}>{filtered ? 'Vybrat vše zobrazené' : 'Vybrat vše'}</button>}
+      </p>
       {message && <p role="status" className="text-sm">{message}</p>}
-      {listed.map((image) => (
-        <WebImageRow key={image.id} image={image} filter={filter} checked={selected.has(image.id)} busy={busy}
-          request={request} name={names[image.id] ?? image.outputName ?? ''} onRename={(name) => setNames({ ...names, [image.id]: name })}
-          onCheck={(checked) => setSelected((previous) => {
-            const next = new Set(previous)
-            if (checked) next.add(image.id)
-            else next.delete(image.id)
-            return next
-          })}
-          onDownload={() => void process([image], 'download')} onEdit={() => void process([image], 'edit')} onCopy={() => void copy(image.sourceUrl ?? '')} />
-      ))}
+      {!listed.length ? <p>{images.length ? 'Filtrům neodpovídá žádný obrázek.' : 'Na stránce nejsou žádné obrázky.'}</p>
+        : <div className={current ? 'image-split' : undefined}>
+          {layout === 'gallery'
+            ? <div className={'image-grid' + (current ? ' image-grid-narrow' : '')}>{listed.map(image => <ImageCard key={image.id} {...cardProps(image)} />)}</div>
+            : <table className="link-table" aria-label="Obrázky"><tbody>{listed.map(image => <ImageListRow key={image.id} {...cardProps(image)} />)}</tbody></table>}
+          {current && <ImageDetail image={current} occurrence={shownOccurrence(current, view)} info={info[current.id]} position={detail} total={listed.length}
+            name={names[current.id] ?? current.outputName ?? ''} onRename={value => setNames({ ...names, [current.id]: value })} busy={busy} request={request}
+            onClose={() => setOpen(undefined)} onMove={step => setOpen(listed[detail + step]?.id)}
+            onDownload={() => void process([current], 'download')} onEdit={() => void process([current], 'edit')} onCopy={() => void copy(current.sourceUrl ?? '')} />}
+        </div>}
     </section>, host
   )
 }

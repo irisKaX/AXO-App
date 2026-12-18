@@ -11,12 +11,15 @@ import { cmsAssets, isPageContent, pageContent } from '../../core/collector/rele
 import { robotsState } from '../../core/collector/profile'
 import { webWorkspaceImages } from '../../core/data/imageWorkspace'
 import { pageAddress } from '../../core/data/identity'
-import { StructuredData } from '../../tools/seo/StructuredData'
+import { InspectorStructured } from './InspectorStructured'
 import { XRayLauncher } from '../xray/XRayLauncher'
-import { Offers, useOfferReport } from '../preflight/Offers'
+import { useOfferReport } from '../preflight/Offers'
+import { InspectorOffers } from './InspectorOffers'
 import { Responsive, idle, type State as RenderState } from '../preflight/Responsive'
 import { schema } from '../preflight/schema'
-import { InspectorComponents, InspectorAssets } from './InspectorComponents'
+import { InspectorAssets } from './InspectorComponents'
+import { InspectorOverview, topTypes } from './InspectorOverview'
+import { SummaryContext } from './summary'
 import { InspectorHeadings } from './InspectorHeadings'
 import { InspectorLinks } from './InspectorLinks'
 import { InspectorMetadata, LengthMeter } from './InspectorMetadata'
@@ -28,6 +31,8 @@ import { labels, sectionOf, sections, type Section } from './sections'
 type Props = {
   revision?: string | null; detail: string | null; item?: string | null; source: string | null; tabId?: number; tab?: BrowserTab; page: PageCaptureProps
   url: string; hasQuery?: boolean; analyze: () => void; onImageHost: (host: HTMLDivElement | null) => void; responsive: RenderState
+  /** #94 I7: Quick Tools "Obrázky z webu" open the Inspector image gallery without the section navigation. */
+  gallery?: boolean
 }
 
 export function PageInspector(props: Props) {
@@ -39,14 +44,22 @@ export function PageInspector(props: Props) {
   const live = page.capture && 'data' in page.capture ? page.capture.data : undefined
   // #94 I1: one context bar; the Data Bridge status stays quiet while connected.
   // #103: template D. The title band carries the module and its actions; the page context opens the content panel.
-  const context = <PageContext title={allowed ? live?.title : undefined} address={pageAddress(url)?.href ?? url}
+  // #94 Basic UI (Stitch): the title band names the page and the Data Bridge state; the content panel opens with the
+  // section. Access, connection and capture problems still appear in the panel, where they need attention.
+  const address = pageAddress(url)?.href ?? url
+  const attention = (url && requiredOrigins.length > 0) || failure || page.connection.label !== 'Connected'
+  const context = attention ? <PageContext address={address}
     notice={<>
-      <p role="status" className={'text-xs' + (page.connection.label === 'Connected' ? ' text-muted-foreground' : ' font-medium')}>AXO Data Bridge · {page.connection.label}
-        {'version' in page.connection && ' · v' + page.connection.version}</p>
+      {page.connection.label !== 'Connected' && <p role="status" className="text-xs font-medium">AXO Data Bridge · {page.connection.label}</p>}
       {url && <AccessNotice access={page.access} origins={requiredOrigins}>Pro analýzu povolte přístup k webu</AccessNotice>}
       {failure && <p role="alert">{failure.error}</p>}
-    </>} />
-  return <Screen title="Page Inspector" description="Fakta o vybrané stránce: metadata, struktura, odkazy, obrázky a nabídky" data-detail={props.detail}
+    </>} /> : null
+  const description = <span className="screen-context" data-page-context="">
+    {allowed && live?.title && <span className="sr-only" data-page-title="">{live.title} · </span>}
+    <span className="[overflow-wrap:anywhere]">{address || 'Vyberte webovou kartu nebo zadejte adresu v horní URL liště.'}</span>
+    <span role="status"> · AXO Data Bridge · {page.connection.label}{'version' in page.connection && ' · v' + page.connection.version}</span>
+  </span>
+  return <Screen title={props.gallery ? 'Obrázky z webu' : 'Page Inspector'} description={description} data-detail={props.detail}
     actions={<>
       <button className="ui-button ui-button-primary" disabled={!allowed || page.reading}
         onClick={() => { setRefresh(true); props.analyze() }}>{page.reading ? 'Probíhá analýza…' : 'Analyzovat'}</button>
@@ -55,16 +68,16 @@ export function PageInspector(props: Props) {
     </>}>
     {allowed ? <InspectorEvidence key={JSON.stringify([props.tabId,url,props.hasQuery,props.detail,props.item,props.source,props.revision,refresh])} {...props}
       context={context} revision={refresh ? null : props.revision} source={refresh ? null : props.source} />
-      : <Single>{context}</Single>}
+      : <Single>{context ?? <p className="text-sm text-muted-foreground">Vyberte webovou kartu nebo zadejte adresu v horní URL liště.</p>}</Single>}
   </Screen>
 }
 
 /** #103 template A for the states before a section list exists: one panel with the page context on top. */
 function Single({ children }: { children: ReactNode }) {
-  return <div className="layout-single"><div className="panel space-y-4">{children}</div></div>
+  return <div className="layout-single"><div className="panel space-y-4" data-inspector-single="">{children}</div></div>
 }
 
-function InspectorEvidence({ url, hasQuery, page, onImageHost, detail, item, source: initialSource, revision, analyze, tabId, responsive, context }: Props & { context: ReactNode }) {
+function InspectorEvidence({ url, hasQuery, page, onImageHost, gallery, detail, item, source: initialSource, revision, analyze, tabId, responsive, context }: Props & { context: ReactNode }) {
   const [section, choose] = useState<Section>(sectionOf(detail))
   const [linked, unlink] = useState(item ?? undefined)
   const select = (next: Section) => { unlink(undefined); choose(next) }
@@ -123,14 +136,14 @@ function InspectorEvidence({ url, hasQuery, page, onImageHost, detail, item, sou
     {record && !record.current && <span> · poslední pokus · {record.attempt.outcome === 'failed' ? 'sběr selhal' : 'částečná data'}</span>}
   </>
   // #94 P3: the item of a Preflight finding belongs to the section it was linked from and to the pinned capture only.
-  return <Profile {...{ collected, currentLive, saved, stored, record, at, source, section, select, evidence, error, tabId, page, onImageHost, context }}
+  return <Profile {...{ collected, currentLive, saved, stored, record, at, source, section, select, evidence, error, tabId, page, onImageHost, context, gallery }}
     item={pinned ? linked : undefined}
     responsive={currentLive && nativeApp ? responsive : idle} />
 }
 
 type StoredRecord = PageEvidence['collections'][number]
-function Profile({ collected, currentLive, saved, stored, record, at, source, section, select, evidence, error, tabId, page, onImageHost, responsive, item, context }: {
-  item?: string; context: ReactNode; collected: Collection | PageMetadata; currentLive?: PageMetadata; saved?: Collection
+function Profile({ collected, currentLive, saved, stored, record, at, source, section, select, evidence, error, tabId, page, onImageHost, responsive, item, context, gallery }: {
+  gallery?: boolean; item?: string; context: ReactNode; collected: Collection | PageMetadata; currentLive?: PageMetadata; saved?: Collection
   stored?: PageEvidence; record?: StoredRecord; at: number; source: string; section: Section; select: (s: Section) => void; evidence: ReactNode
   error: boolean; tabId?: number; page: PageCaptureProps; onImageHost: (host: HTMLDivElement | null) => void; responsive: RenderState
 }) {
@@ -160,7 +173,6 @@ function Profile({ collected, currentLive, saved, stored, record, at, source, se
     Headings: collected.headings.length, Links: links.length, Images: images.unique, Offers: cards || timing.amounts.length ? timing.amounts.length : undefined,
     'Structured Data': collected.structured.length, Social: collected.openGraph.length,
     Display: responsive.frames.length || undefined, Assets: occurrences && assets ? assets.length + componentIds.size : undefined,
-    Components: data.components?.length,
   }
   const locate = (locator?: string) => nativeApp && tabId !== undefined && locator ? { tabId, url: data.url, locator } : undefined
   const headingsComplete = collected.diagnostics?.incomplete ? !collected.diagnostics.incomplete.includes('headings') : complete
@@ -170,13 +182,10 @@ function Profile({ collected, currentLive, saved, stored, record, at, source, se
   const pageId = data.components?.find(c => c.type === 'page' && c.kind === 'real')
   const level = (n: number) => collected.headings.filter(h => h.level === n).length
   const h1 = collected.headings.filter(h => h.level === 1 && isPageContent(h))
-  const tile = (target: Section, body: ReactNode) => <li><button className="widget flex h-full w-full flex-col items-stretch justify-start gap-1 text-left hover:border-primary focus-visible:outline-2"
-    aria-label={labels[target] + ' · otevřít sekci'} onClick={() => select(target)}>
-    <span className="block font-semibold">{labels[target]}</span>{body}</button></li>
-  const fact = (label: string, value: ReactNode) => <span className="block text-sm"><span className="text-muted-foreground">{label} · </span>{value}</span>
   // #103 review: the filters stick to the top of the list only while the rows keep enough room below them.
   // In a small or zoomed window they scroll away with the content, so rows and focused controls stay readable.
   const scrollArea = useRef<HTMLDivElement>(null)
+  const [summary, setSummary] = useState<ReactNode>('')
   useEffect(() => {
     const area = scrollArea.current
     if (!area) return
@@ -215,70 +224,32 @@ function Profile({ collected, currentLive, saved, stored, record, at, source, se
     return () => cancelAnimationFrame(frame)
   }, [item])
   // #103 template D: the 240 px section navigation and one content panel that scrolls on its own.
-  return <div className="layout-nav">
+  return <div className={gallery ? 'layout-single' : 'layout-nav'} data-image-tool={gallery ? '' : undefined}>
       {/* #94 I2: on narrow screens a horizontal strip, in the 240 px column a list. */}
-      <nav aria-label="Sekce Page Inspectoru" className="panel inspector-nav flex min-w-0 gap-1">
+      {!gallery && <nav aria-label="Sekce Page Inspectoru" className="panel inspector-nav flex min-w-0 gap-1">
         {sections.map(name => <button key={name} data-section={name} className="nav-item flex shrink-0 items-center justify-between gap-2 whitespace-nowrap text-left"
           aria-current={section === name ? 'page' : undefined} onClick={() => select(name)}>
           {labels[name]}{counts[name] !== undefined && <span className="text-xs text-muted-foreground">{counts[name]}</span>}</button>)}
-      </nav>
+      </nav>}
       {/* #103: page context, evidence and the section title stay; only the section's own content scrolls. */}
       <div className="panel inspector-content" data-inspector-content="">
       {context}
-      <div className="text-sm" data-evidence-line="">{evidence}{error && <p role="alert">Uloženou evidenci nelze načíst.</p>}</div>
-      <article className="inspector-section min-w-0 border-t border-border pt-4 break-words" data-inspector-section={section}>
-        <h2 className="text-lg font-semibold">{labels[section]}</h2>
+      <article className="inspector-section min-w-0 break-words" data-inspector-section={section}>
+        {/* #94 Basic UI: the section title and, on its right, which evidence it shows (source, time, completeness). */}
+        <header className="inspector-section-head">
+          <h2 className="flex flex-wrap items-baseline gap-x-3 text-lg font-semibold">{labels[section]}
+            {(summary || (section === 'Images' && web)) && <span className="text-xs font-normal text-muted-foreground" data-section-summary="">
+              {summary || `${images.unique} unikátních · ${images.occurrences} výskytů`}</span>}</h2>
+          <div className="text-xs text-muted-foreground" data-evidence-line="">{evidence}{error && <p role="alert">Uloženou evidenci nelze načíst.</p>}</div>
+        </header>
         {/* Each section keeps its own scroll: a new section opens at its start, a Preflight link then moves to its item. */}
+        <SummaryContext.Provider value={setSummary}>
         <div key={section} ref={scrollArea} className="inspector-scroll space-y-3" data-inspector-scroll="">
-        {section === 'Overview' && <>
-          <p className="text-sm">Fakta o stránce z vybrané evidence. Hodnocení připravenosti k publikaci dělá Preflight.</p>
-          <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3" data-overview="">
-            {tile('Metadata', <>
-              {fact('Title', collected.title || 'neuveden')}
-              <LengthMeter compact={false} label="Title" value={collected.title} guide={guides.title} />
-              {fact('Description', collected.description ? collected.description.length + ' znaků' : 'neuvedena')}
-              {fact('Canonical', !collected.canonical ? 'neuveden' : !canonical ? 'neplatná adresa' : canonical.href === pageAddress(collected.url)?.href ? 'tato adresa' : 'jiná adresa')}
-              {fact('Robots', [robots.index, robots.follow].map(d => d === 'unknown' ? 'nezjištěno' : d).join(', '))}
-              {fact('ID stránky v CMS', pageId?.id ?? 've sběru nedostupné')}
-            </>)}
-            {tile('Headings', <>
-              {fact('H1 v obsahu', h1.length ? h1.length + ' · ' + h1[0].text : headingsComplete ? 'žádný' : 'nezjištěno (částečná data)')}
-              {fact('Úrovně', [1,2,3,4,5,6].map(n => 'H' + n + ' ' + level(n)).join(' · '))}
-              {!headingsComplete && fact('Sběr', 'částečný')}
-            </>)}
-            {tile('Links', <>
-              {fact('Odkazy na stránce', links.length)}
-              {fact('V obsahu stránky', links.filter(r => isPageContent(r.detail)).length)}
-              {fact('CTA odkazy', links.filter(r => r.detail?.cta).length)}
-            </>)}
-            {tile('Images', <>
-              {fact('Unikátní obrázky v obsahu', images.unique ?? 'nedostupné')}
-              {fact('Výskyty', images.occurrences ?? 'nedostupné')}
-              {fact('Unikátní bez atributu ALT', images.noAlt === undefined ? 'nedostupné' : images.noAlt + ' (výskyty · ' + images.noAltOccurrences + ')')}
-            </>)}
-            {tile('Offers', cards ? <>
-              {fact('Viditelné karty nabídek', visibleCards)}
-              {fact('Nabídky s cenou ve strukturovaných datech', timing.amounts.length)}
-            </> : fact('Karty nabídek', 'tento zdroj je nesbírá'))}
-            {tile('Structured Data', <>
-              {fact('Bloky JSON-LD', collected.structured.length)}
-              {fact('Typy', [...report.counts.keys()].slice(0, 4).join(', ') || 'žádné')}
-            </>)}
-            {tile('Social', <>
-              {fact('Značky Open Graph', collected.openGraph.length)}
-              {fact('og:image', (() => { const t = collected.openGraph.find(p => p.name.trim().toLowerCase() === 'og:image'); return !t ? 'neuveden' : t.invalid ? 'uveden · není absolutní webová adresa' : 'uveden' })())}
-            </>)}
-            {tile('Display', <>
-              {fact('Meta viewport', collected.diagnostics?.viewport || 'neuveden')}
-              {fact('Náhledy šířek', responsive.frames.length ? responsive.frames.length + ' v této relaci' : 'nepořízeny')}
-            </>)}
-            {tile('Components', <>
-              {fact('Komponenty', data.components ? data.components.length : 'nedostupné')}
-              {fact('Skutečná CMS ID', componentIds.size)}
-            </>)}
-          </ul>
-          <p><a className="underline" href={'#/preflight' + (tabId === undefined ? '' : '?tab=' + tabId)}>Zkontrolovat připravenost v Preflightu</a></p>
-        </>}
+        {section === 'Overview' && <InspectorOverview collected={collected} robots={robots} pageId={pageId?.id} headingsComplete={headingsComplete}
+          links={links} images={{ ...images, thumbnails: web?.filter(i => i.sourceUrl && i.occurrences.some(o => o.kind !== 'background'))
+            .slice(0, 3).map(i => ({ url: i.sourceUrl!, alt: '' })) ?? [] }}
+          cards={cards} structuredOffers={timing.amounts.length} types={topTypes(collected.structured)} frames={responsive.frames} busy={responsive.busy}
+          assets={occurrences && assets ? { images: assets.length, components: componentIds.size } : undefined} select={select} />}
         {section === 'Metadata' && <InspectorMetadata data={collected} method={currentLive ? 'rendered-dom' : saved?.method} complete={complete} evidence={currentLive?.metaEvidence} />}
         {section === 'Headings' && <InspectorHeadings headings={collected.headings} complete={headingsComplete} item={item}
           locate={locate(currentLive?.headingLocator)} />}
@@ -292,17 +263,17 @@ function Profile({ collected, currentLive, saved, stored, record, at, source, se
           </>}
         </>}
         {section === 'Offers' && (cards?.length || timing.amounts.length
-          ? <Offers data={collected} timing={timing} neutral item={item} />
+          ? <InspectorOffers data={collected} timing={timing} item={item ?? undefined} />
           : <p>{cards ? 'Na stránce nejsou rozpoznané karty nabídek ani ceny ve strukturovaných datech.' : 'Tento zdroj neobsahuje sběr karet nabídek. Ceny získáte analýzou otevřené stránky.'}</p>)}
-        {section === 'Structured Data' && <StructuredData key={at} data={data} stored={!currentLive} complete={complete} onOffers={() => select('Offers')} />}
+        {section === 'Structured Data' && <InspectorStructured key={at} data={data} stored={!currentLive} complete={complete} onOffers={() => select('Offers')} />}
         {section === 'Social' && <InspectorSocial data={data} page={page} />}
         {section === 'Display' && <>
           <p className="text-sm">Náhledy šířek patří k této analýze a relaci; AXO je neukládá. Pořízené náhledy uvidíte i v Preflightu.</p>
           <Responsive diagnostics={collected.diagnostics} state={responsive} />
         </>}
         {section === 'Assets' && <InspectorAssets assets={assets} occurrences={occurrences} components={data.components} ids={componentIds} />}
-        {section === 'Components' && <InspectorComponents components={data.components} complete={complete} />}
         </div>
+        </SummaryContext.Provider>
       </article>
       </div>
   </div>
