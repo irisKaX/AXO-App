@@ -25,8 +25,8 @@ export function App() {
   const route = useRoute()
   // Old bookmarks retain the tool’s live refresh after an explicit URL selection.
   const inspecting = (!route.legacy && route.section === '/inspector') || route.section === '/preflight'
-  const nativeDashboard = nativeApp && route.section === '/dashboard'
-  const { selectPage, analyze, configurationKey, selectedTab, tabId, hasQuery, tabs, port, url, indexStatus, page } = useCurrentPage(inspecting, route.inspectorTab, nativeDashboard)
+  const selectOnly = nativeApp && (route.section === '/dashboard' || route.section === '/xray')
+  const { selectPage, analyze, configurationKey, selectedTab, tabId, hasQuery, tabs, port, url, indexStatus, page } = useCurrentPage(inspecting, route.inspectorTab, selectOnly)
   const [checking, setChecking] = useState<string>()
   const preflightRead = checking === configurationKey && page.selected
   function check() {

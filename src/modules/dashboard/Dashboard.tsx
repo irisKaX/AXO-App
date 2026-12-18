@@ -124,7 +124,7 @@ export function Dashboard(props: DashboardProps) {
                 data-cell={t.cell}
                 data-move-source={moving === t || undefined}
                 data-drop-target={over === t.cell || undefined}
-                aria-label={name}
+                aria-label={'Widget ' + name}
               >
                 <div className="db-content" inert={editing}>
                   <Contents {...props} tile={t} />
