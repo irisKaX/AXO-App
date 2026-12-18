@@ -194,6 +194,7 @@ Podle [schválení Iris zaznamenaného Claudem](https://github.com/irisKaX/AXO-A
 ## 18. 12. 2026 · AXO Design System a [galerie widgetů #125](https://github.com/irisKaX/AXO-App/issues/125)
 
 - Iris zvolila O₂ Light jako hlavní světlý režim pro celé AXO. Pozadí i karty #FFFFFF, oddělení karet stínem `2px 4px 12px rgba(0,56,178,.17)` bez rámečku, modrá #0050FF, text #00001E. Vyhnout se vybledlým barevným plochám.
+- Upřesnění Iris · hlavní identita AXO vychází z podkladu BRAND v AXO-VIBE. Barvy #161617, #FFFFFF, #6D29D9, #4B13BF, #0050FF. Gradient 0 % #6D29D9, 50 % #4B13BF, 100 % #0050FF. Brandové písmo Big Shoulders. O₂ Light určuje podobu světlého rozhraní, převzetí celé palety O₂ nebylo schváleno. Barvy značky rozlišovat od pracovních barev UI. Schválená typografie rozhraní zůstává.
 - Dark mode je odložený. Pro pozdější návrh Iris preferuje Orbit Graphite s fialovou místo azurové. Finální tmavá paleta zatím není schválená.
 - V [AXO Motion](https://github.com/irisKaX/AXO-App/issues/105#issuecomment-7848916125) zachovat funkce, velikosti a stavy skutečných widgetů. Animovat jejich vlastní ovládací prvky podle vzoru Screenshotu a WebP ve verzi 04. Glossy ikony z docku ve widgetech neopakovat.
 - Schválený rozsah pro Claude je samostatná interaktivní galerie v O₂ Light. Nasazení do aplikace vyžaduje samostatné rozhodnutí.
