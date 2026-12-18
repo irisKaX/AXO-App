@@ -1,0 +1,134 @@
+name: Verify main and deploy AXO Pages
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  native:
+    uses: ./.github/workflows/native.yml
+
+  stable:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - name: Check out the retained AXO 0.1 Pages source
+        uses: actions/checkout@v6
+        with:
+          ref: 248b0fa9724322f406b75d74bf43d91908aae262
+          path: stable-source
+          persist-credentials: false
+      - name: Build AXO 0.1 for the rollback URL
+        working-directory: stable-source
+        run: |
+          npm ci
+          npm run build
+      - uses: actions/upload-artifact@v6
+        with:
+          name: axo-stable-web
+          path: stable-source/dist
+          if-no-files-found: error
+          retention-days: 7
+
+  preview:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Read approved preview revision
+        id: revision
+        shell: bash
+        run: |
+          revision=$(cat .github/axo-preview-ref)
+          if [[ ! "$revision" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::Use a full, approved AXO-App commit SHA in .github/axo-preview-ref."
+            exit 1
+          fi
+          echo "sha=$revision" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ steps.revision.outputs.sha }}
+          path: preview-source
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: preview-source/package-lock.json
+      - name: Build preview for /next/
+        working-directory: preview-source
+        run: |
+          npm ci
+          npm run build -- --base=/AXO-App/next/
+          printf '{"commit":"%s"}\n' "$(git rev-parse HEAD)" > dist/preview-revision.json
+      - uses: actions/upload-artifact@v6
+        with:
+          name: axo-next-web
+          path: preview-source/dist
+          if-no-files-found: error
+          retention-days: 7
+
+  package-pages:
+    needs: [native, stable, preview]
+    runs-on: ubuntu-latest
+    outputs:
+      artifact_name: github-pages-${{ github.run_attempt }}
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: axo-stable-web
+          path: _site
+      - uses: actions/download-artifact@v7
+        with:
+          name: axo-next-web
+          path: _site/next
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          name: github-pages-${{ github.run_attempt }}
+          path: _site
+
+  deploy:
+    needs: package-pages
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/deploy-pages@v4
+        id: deployment
+        with:
+          artifact_name: ${{ needs.package-pages.outputs.artifact_name }}
+    outputs:
+      page_url: ${{ steps.deployment.outputs.page_url }}
+
+  verify-pages:
+    needs: deploy
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v7
+        with:
+          name: axo-stable-web
+          path: _site
+      - uses: actions/download-artifact@v7
+        with:
+          name: axo-next-web
+          path: _site/next
+      - name: Verify both public Pages builds
+        env:
+          PAGES_URL: ${{ needs.deploy.outputs.page_url }}
+          PAGES_BUILD: ${{ github.run_id }}-${{ github.run_attempt }}
+        run: node .github/scripts/verify-pages.mjs _site "$PAGES_URL" "$PAGES_BUILD"
