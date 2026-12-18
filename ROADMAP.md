@@ -1,8 +1,10 @@
 # AXO Roadmap
 
-Stav 16. 12. 2026. Skutečné dokončení pouze podle doložených výsledků.
+Stav 18. 12. 2026. Skutečné dokončení pouze podle doložených výsledků.
 
-**18. 12. 2026** · Společný Basic UI v0.6.35 pro Dashboard, X-Ray, Editor, Nastavení, Inspector a Preflight Iris [převzala](https://github.com/irisKaX/AXO-App/issues/118#issuecomment-7846735266) a [schválila k vydání](https://github.com/irisKaX/AXO-App/issues/118#issuecomment-7846775784). #120 integrován. Přepracování UX Preflightu odloženo, #47/#77 pozastaveny, #107 a #80 mimo rozsah. Stav publikace v PROJECT_STATE.md.
+**18. 12. 2026** · Společný Basic UI v0.6.35 pro Dashboard, X-Ray, Editor, Nastavení, Inspector a Preflight Iris [převzala](https://github.com/irisKaX/AXO-App/issues/118#issuecomment-7846735266) a [schválila k vydání](https://github.com/irisKaX/AXO-App/issues/118#issuecomment-7846775784). #120 integrován. [Vydáno jako v0.6.35](https://github.com/irisKaX/AXO-App/releases/tag/v0.6.35), #121 merge `ef81c51`, publikace a Pages PASS. #105/#114/#116/#118 uzavřeny. #47/#77 pozastaveny, #80 mimo rozsah.
+
+**Aktivní samostatně schválené práce po v0.6.35:** [#94 Inspector + Preflight UX](https://github.com/irisKaX/AXO-App/issues/94#issuecomment-7847708050), [oprava galerie](https://github.com/irisKaX/AXO-App/issues/94#issuecomment-7847735792), Claude převzala; jeden kandidát, bez Side Panelu. [#107 WebP a analýza CI](https://github.com/irisKaX/AXO-App/pull/107#issuecomment-7847968739), test na aktuálním základu, změny workflow zatím pouze návrh. Bez zahájení dalšího milníku, integrace či publikace.
 
 | Verze | Milník | Rozsah |
 |---|---|---|
