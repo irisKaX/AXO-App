@@ -26,6 +26,7 @@ import { InspectorHeadings } from './InspectorHeadings'
 import { InspectorLinks } from './InspectorLinks'
 import { InspectorMetadata } from './InspectorMetadata'
 import { InspectorSocial } from './InspectorSocial'
+import { InspectorStoredImages } from './InspectorStoredImages'
 import { linkRows } from './linkAnalysis'
 import { labels, sectionOf, sections, type Section } from './sections'
 
@@ -154,15 +155,15 @@ function InspectorEvidence({ url, hasQuery, page, onImageHost, gallery, detail, 
     {record && !record.current && <span> · poslední pokus · {record.attempt.outcome === 'failed' ? 'sběr selhal' : 'částečná data'}</span>}
   </>
   // #94 P3: the item of a Preflight finding belongs to the section it was linked from and to the pinned capture only.
-  return <Profile {...{ collected, currentLive, saved, stored, record, at, source, section, select, evidence, error, tabId, page, onImageHost, context, gallery }}
+  return <Profile {...{ collected, currentLive, saved, stored, record, at, source, section, select, evidence, error, tabId, page, onImageHost, context, gallery }} analyze={() => { pin(false); unlink(undefined); setSource('latest'); analyze() }}
     item={pinned ? linked : currentLive ? fromXray : undefined}
     xrayImages={!!token && section === 'Images'}
     responsive={currentLive && nativeApp ? responsive : idle} screenshots={currentLive ? screenshots : undefined} />
 }
 
 type StoredRecord = PageEvidence['collections'][number]
-function Profile({ collected, currentLive, saved, stored, record, at, source, section, select, evidence, error, tabId, page, onImageHost, responsive, item, context, gallery, screenshots, xrayImages }: {
-  xrayImages: boolean
+function Profile({ collected, currentLive, saved, stored, record, at, source, section, select, evidence, error, tabId, page, onImageHost, responsive, item, context, gallery, screenshots, xrayImages, analyze }: {
+  xrayImages: boolean; analyze?: () => void
   screenshots?: BridgePort
   gallery?: boolean; item?: string; context: ReactNode; collected: Collection | PageMetadata; currentLive?: PageMetadata; saved?: Collection
   stored?: PageEvidence; record?: StoredRecord; at: number; source: string; section: Section; select: (s: Section) => void; evidence: ReactNode
@@ -274,12 +275,15 @@ function Profile({ collected, currentLive, saved, stored, record, at, source, se
           locate={locate(currentLive?.headingLocator)} />}
         {section === 'Links' && <InspectorLinks key={JSON.stringify([source,at])} data={collected} live={locate(currentLive?.linkLocator)} item={item} />}
         {section === 'Images' && <>
-          {currentLive ? <div data-web-images="" data-scope={item?.startsWith('image:') || item?.startsWith('filter:') ? 'all' : undefined} data-xray={item?.startsWith('image:') ? item.slice(6) : xrayImages ? '' : undefined} data-filter={item?.startsWith('image:') ? 'all' : item?.startsWith('filter:') ? item.slice(7) : undefined} {...(item?.startsWith('filter:') ? { 'data-item': item } : {})} ref={onImageHost} /> : <>
-            <p>Unikátní obrázky v obsahu stránky · {images.unique ?? 'nedostupné'}</p>
-            {saved?.alts ? <ul>{saved.alts.map((alt,i) => <li key={i}>ALT · {alt || 'prázdný'}</li>)}</ul>
-              : occurrences ? <ul>{occurrences.map(o => <li key={o.position}>{assets?.find(a => a.id === o.assetId)?.url} · ALT {o.alt ?? 'chybí'} · {o.width ?? '?'} × {o.height ?? '?'} px</li>)}</ul>
-              : <p>Výskyty obrázků pro tento sběr nejsou dostupné.</p>}
-          </>}
+          {currentLive ? <div data-web-images="" data-scope={item?.startsWith('image:') || item?.startsWith('filter:') ? 'all' : undefined} data-xray={item?.startsWith('image:') ? item.slice(6) : xrayImages ? '' : undefined} data-filter={item?.startsWith('image:') ? 'all' : item?.startsWith('filter:') ? item.slice(7) : undefined} {...(item?.startsWith('filter:') ? { 'data-item': item } : {})} ref={onImageHost} />
+            // #94 Iris 18. 12.: a stored capture keeps its gallery; it says what was stored and what a new analysis adds.
+            : occurrences && assets ? <InspectorStoredImages assets={assets} occurrences={occurrences} at={at} analyze={analyze} reading={page.reading} />
+            : <div className="stored-note" role="note" data-stored-images=""><div className="space-y-1 text-sm">
+              <p><b className="font-semibold">{saved?.alts ? 'Uložené HTML ze serveru obsahuje jen ALT texty obrázků' : 'Jednotlivé obrázky tento sběr neuložil'}</b></p>
+              <p className="text-muted-foreground">Unikátní obrázky v obsahu stránky · {images.unique ?? 'nedostupné'}. Galerii s náhledy, rozměry a výskyty získáte novou analýzou otevřené stránky.</p>
+              {saved?.alts && <ul className="list-inside list-disc pt-1">{saved.alts.map((alt,i) => <li key={i}>ALT · {alt || 'prázdný'}</li>)}</ul>}
+              {analyze && <button type="button" className="ui-button ui-button-sm mt-2" disabled={page.reading} onClick={analyze}>Analyzovat znovu</button>}
+            </div></div>}
         </>}
         {section === 'Offers' && (cards?.length || timing.amounts.length
           ? <InspectorOffers data={collected} timing={timing} item={item ?? undefined} screenshots={screenshots} />
