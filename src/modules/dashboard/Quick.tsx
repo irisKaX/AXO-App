@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { Download, GalleryHorizontalEnd, Monitor, PanelsTopLeft, Settings2, Upload } from 'lucide-react'
+import { Code2, Crop, Download, GalleryHorizontalEnd, Monitor, PanelsTopLeft, Settings2, Upload } from 'lucide-react'
 import { navigate } from '../../app/routes'
 import type { DashboardTools, ShotAction } from '../../app/dashboardTools'
 import { covers } from '../../core/bridge/siteAccess'
@@ -91,7 +91,7 @@ export function ImagesCard({ tile, tools }: ToolProps) {
             {(!editor || !shot || tile.size !== 'XS') && (
               <button className="db-drop" onClick={choose}>
                 <Upload />
-                {editor ? 'Přetáhněte sem obrázek' : 'Přetáhněte obrázky sem'}
+                {drag ? (editor ? 'Pusťte obrázek sem' : 'Pusťte obrázky sem') : editor ? 'Přetáhněte sem obrázek' : 'Přetáhněte obrázky sem'}
               </button>
             )}
             {editor && shot && (
@@ -107,7 +107,8 @@ export function ImagesCard({ tile, tools }: ToolProps) {
           </>
         )}
       </Card>
-      {drag && <strong>{editor ? 'Pusťte obrázek sem' : 'Pusťte obrázky sem'}</strong>}
+      {/* The drop area itself shows the drop; the overlay remains only where the tile has no drop area. */}
+      {drag && (error || (editor && shot && tile.size === 'XS')) && <strong>{editor ? 'Pusťte obrázek sem' : 'Pusťte obrázky sem'}</strong>}
     </div>
   )
 }
@@ -141,7 +142,7 @@ export function ScreenshotCard({ tile, tools, selectedTab }: ContentProps) {
     <Card tile={tile} action={action}>
       {tile.size !== 'XS' &&
         (ready ? (
-          <div className="db-pair">
+          <div className="db-pair db-modes">
             <button className="db-primary" onClick={() => go('viewport')}>
               <Monitor />
               Viditelná část
@@ -152,8 +153,14 @@ export function ScreenshotCard({ tile, tools, selectedTab }: ContentProps) {
             </button>
             {tile.size === 'M' && (
               <>
-                <button onClick={() => go('element')}>HTML prvek</button>
-                <button onClick={() => go('area')}>Vlastní výřez</button>
+                <button onClick={() => go('element')}>
+                  <Code2 />
+                  HTML prvek
+                </button>
+                <button onClick={() => go('area')}>
+                  <Crop />
+                  Vlastní výřez
+                </button>
               </>
             )}
           </div>
