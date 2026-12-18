@@ -144,12 +144,13 @@ function InspectorEvidence({ url, hasQuery, page, onImageHost, detail, item, sou
   // #94 P3: the item of a Preflight finding belongs to the section it was linked from and to the pinned capture only.
   return <Profile {...{ collected, currentLive, saved, stored, record, at, source, section, select, evidence, error, tabId, page, onImageHost, context }}
     item={pinned ? linked : currentLive ? fromXray : undefined}
+    xrayImages={!!token && section === 'Images'}
     responsive={currentLive && nativeApp ? responsive : idle} />
 }
 
 type StoredRecord = PageEvidence['collections'][number]
-function Profile({ collected, currentLive, saved, stored, record, at, source, section, select, evidence, error, tabId, page, onImageHost, responsive, item, context }: {
-  item?: string; context: ReactNode; collected: Collection | PageMetadata; currentLive?: PageMetadata; saved?: Collection
+function Profile({ collected, currentLive, saved, stored, record, at, source, section, select, evidence, error, tabId, page, onImageHost, responsive, item, context, xrayImages }: {
+  xrayImages: boolean; item?: string; context: ReactNode; collected: Collection | PageMetadata; currentLive?: PageMetadata; saved?: Collection
   stored?: PageEvidence; record?: StoredRecord; at: number; source: string; section: Section; select: (s: Section) => void; evidence: ReactNode
   error: boolean; tabId?: number; page: PageCaptureProps; onImageHost: (host: HTMLDivElement | null) => void; responsive: RenderState
 }) {
@@ -308,7 +309,7 @@ function Profile({ collected, currentLive, saved, stored, record, at, source, se
           locate={locate(currentLive?.headingLocator)} />}
         {section === 'Links' && <InspectorLinks key={JSON.stringify([source,at])} data={collected} live={locate(currentLive?.linkLocator)} item={item} />}
         {section === 'Images' && <>
-          {currentLive ? <div data-web-images="" data-xray={item?.startsWith('image:') ? item.slice(6) : undefined} data-filter={item?.startsWith('image:') ? 'all' : item?.startsWith('filter:') ? item.slice(7) : undefined} {...(item?.startsWith('filter:') ? { 'data-item': item, 'data-scope': 'all' } : {})} ref={onImageHost} /> : <>
+          {currentLive ? <div data-web-images="" data-xray={item?.startsWith('image:') ? item.slice(6) : xrayImages ? '' : undefined} data-filter={item?.startsWith('image:') ? 'all' : item?.startsWith('filter:') ? item.slice(7) : undefined} {...(item?.startsWith('filter:') ? { 'data-item': item, 'data-scope': 'all' } : {})} ref={onImageHost} /> : <>
             <p>Unikátní obrázky v obsahu stránky · {images.unique ?? 'nedostupné'}</p>
             {saved?.alts ? <ul>{saved.alts.map((alt,i) => <li key={i}>ALT · {alt || 'prázdný'}</li>)}</ul>
               : occurrences ? <ul>{occurrences.map(o => <li key={o.position}>{assets?.find(a => a.id === o.assetId)?.url} · ALT {o.alt ?? 'chybí'} · {o.width ?? '?'} × {o.height ?? '?'} px</li>)}</ul>

@@ -5001,15 +5001,43 @@ async function checkUniversalXray(app, panelView) {
   await until(async () => !await tip(), 'masked identity change clears pin')
   await input('a.btn')
   await until(async () => (await tip()).includes('Odepnout'), 'pin repeated destination')
-  await input('.detail',true)
-  let view
-  const prefix = nativeUrl + '#/inspector?tab=' + tab.id + '&detail=Links&item=xray'
-  await until(async () => (view = (await call('Target.getTargets')).targetInfos.find(t=>t.url.startsWith(prefix))), 'Detail opens on its own source tab')
-  const {sessionId} = await call('Target.attachToTarget',{targetId:view.targetId,flatten:true})
-  await until(() => evaluate(sessionId,`!!document.querySelector('[data-item="link:2"][data-linked] button[aria-expanded=true]')`), 'exact duplicate selected in Inspector')
-  assert.equal(await settle(sessionId,'navigator.clipboard.readText()'),'https://www.o2.cz/unused?…#part')
+  const open = async section => {
+    await input('.detail',true)
+    let view
+    const prefix = nativeUrl + '#/inspector?tab=' + tab.id + '&detail=' + section + '&item=xray'
+    await until(async () => (view = (await call('Target.getTargets')).targetInfos.find(t=>t.url.startsWith(prefix))), 'Detail opens on its own source tab')
+    const {sessionId} = await call('Target.attachToTarget',{targetId:view.targetId,flatten:true})
+    return { sessionId, close: () => call('Target.closeTarget',{targetId:view.targetId}) }
+  }
+  const link = await open('Links')
+  await until(() => evaluate(link.sessionId,`!!document.querySelector('[data-item="link:2"][data-linked] button[aria-expanded=true]')`), 'exact duplicate selected in Inspector')
+  assert.equal(await settle(link.sessionId,'navigator.clipboard.readText()'),'https://www.o2.cz/unused?…#part')
   assert(!await evaluate(target,`!!document.querySelector('${host}')`),'switch to Inspector ends X-Ray')
-  await call('Target.closeTarget',{targetId:view.targetId})
+  await link.close()
+
+  await launch()
+  await input('[alt=Linked]')
+  await until(async () => (await tip()).includes('Odepnout'), 'repeated image pinned')
+  const image = await open('Images')
+  await until(() => evaluate(image.sessionId,`(() => {
+    const linked = document.querySelector('[data-item="image:4"][data-linked]')
+    return linked?.getClientRects().length && linked.textContent.includes('Linked')
+  })()`), 'the exact repeated image is visible inside both disclosure levels')
+  await image.close()
+
+  await launch()
+  await input('h2')
+  await until(async () => (await tip()).includes('Odepnout'), 'heading pinned')
+  // Replace it during the switch, before Inspector can request its capture.
+  await evaluate(target,`document.addEventListener('visibilitychange', () => {
+    const h = document.querySelector('h2')
+    h.replaceWith(h.cloneNode(true))
+  }, {once:true})`)
+  const changed = await open('Headings')
+  await until(() => evaluate(changed.sessionId,`document.body.textContent.includes('Přesný výskyt z X-Ray se nepodařilo ověřit') &&
+    !!document.querySelector('[data-inspector-section="Headings"] [data-heading-index]')`),'replacement explains section-only fallback')
+  assert(!await evaluate(changed.sessionId,"!!document.querySelector('[data-linked]')"))
+  await changed.close()
   await settle(app,`chrome.tabs.remove(${tab.id})`)
   console.log('Verified standalone X-Ray, universal pin, masked copy, changed target and exact live Inspector occurrence.')
 }

@@ -24,12 +24,14 @@ export function XRayPanel({ subject }: { subject: Subject }) {
     session.current = {control}
     setActive(true)
     setMessage('Načítání X-Ray…')
+    let connected = false
     control.onDisconnect.addListener(() => {
       void chrome.runtime.lastError
-      if (session.current?.control === control) { stop(); setMessage('X-Ray není pro tuto kartu dostupný.') }
+      if (session.current?.control === control) { stop(); setMessage(connected ? '' : 'X-Ray není pro tuto kartu dostupný.') }
     })
     control.onMessage.addListener(m => {
       if (session.current?.control !== control) return
+      connected = true
       setLayer(m.layer)
       setDetail(m.detail)
       setMessage(m.status ?? (m.partial ? 'Částečná data' : ''))

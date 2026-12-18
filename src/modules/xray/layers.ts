@@ -42,9 +42,13 @@ export function layersOf(data: PageMetadata, bindings: WeakMap<object, Element>)
     const element = bindings.get(row)
     if (element?.isConnected && isPageContent(row)) layers[layer].push({ element, layer, label, value, fields, ...card, identity: identity(element) })
   }
-  for (const h of data.headings) add(h, 'Headings', 'H' + h.level, h.text, {
-    title: 'Nadpis', section: 'Headings', facts: [['Úroveň', 'H' + h.level], ['Délka', Array.from(h.text).length + (h.text.length === 2048 ? '+ znaků' : ' znaků')]]
-  })
+  for (const h of data.headings) {
+    const length = Array.from(h.text).length
+    const unit = length === 1 ? ' znak' : length > 1 && length < 5 ? ' znaky' : ' znaků'
+    add(h, 'Headings', 'H' + h.level, h.text, {
+      title: 'Nadpis', section: 'Headings', facts: [['Úroveň', 'H' + h.level], ['Délka', h.text ? length + (h.text.length === 2048 ? '+' : '') + unit : undefined]]
+    })
+  }
   for (const l of data.linkDetails ?? []) {
     const kind = new URL(l.url).origin === location.origin ? 'Interní' : 'Externí'
     // #36: tooltip, detail and copy present the same safe target, including a plain fragment.

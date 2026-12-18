@@ -29,8 +29,10 @@ button:focus-visible{outline:2px solid #222;outline-offset:1px}
 .drag:active{cursor:grabbing}.drag svg:first-child{stroke-width:3;color:#a1a1aa}
 .mode{padding:0 11px;height:30px;font-size:12px;background:#18181b;color:white;border-radius:999px}.mode:hover{background:#303033}
 .menu{display:grid;gap:2px;z-index:4;padding:5px;overflow:auto;width:min(196px,calc(100vw - 12px))}
-.menu button{justify-content:flex-start;padding:7px 10px;gap:8px;font-weight:500}
-.menu button:first-child{margin-bottom:7px;box-shadow:0 8px 0 -7px #eceef2}
+.menu button{justify-content:flex-start;padding:6px 10px;gap:8px;font-weight:500;line-height:1.2}
+.menu button:first-child{margin-bottom:7px;position:relative}
+.menu button:first-child::after{content:'';position:absolute;bottom:-5px;left:6px;right:6px;border-bottom:1px solid #eceef2}
+.mode[aria-expanded=true] svg:last-child{transform:rotate(180deg)}
 .menu button svg:last-child{margin-left:auto}
 .menu button[aria-checked=false] svg:last-child{visibility:hidden}
 nav{display:flex;align-items:center;gap:2px}
@@ -41,6 +43,9 @@ small{font-variant-numeric:tabular-nums;white-space:nowrap;color:#555;font-size:
 .box span{display:block;width:max-content;max-width:min(220px,70vw);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;background:var(--layer);color:white;padding:2px 6px;font-size:12px}
 .tip{z-index:2;width:min(var(--width),calc(100% - 16px));pointer-events:none;overflow:auto;overscroll-behavior:contain;padding:12px 14px}
 .tip.pinned{pointer-events:auto;border:1.5px solid #18181b;box-shadow:0 12px 32px #10182833,0 2px 6px #10182814}
+.tip:not(.pinned) .facts{gap:5px;padding:7px 0}
+.tip:not(.pinned) header{line-height:1.2}
+.tip:not(.pinned) footer{padding-top:6px;line-height:1.2}
 header,footer,.fact,.fact div{display:flex;align-items:center;gap:7px}
 header{font-weight:600;padding-bottom:7px;border-bottom:1px solid #eceef2}
 header span{flex:1}
@@ -224,7 +229,7 @@ export function overlay(root: ShadowRoot, actions: Actions) {
       facts.append(row)
     }
     footer.replaceChildren()
-    if (!pin) footer.innerHTML = icon(modeIcons.Universal) + 'Kliknutím připnout'
+    if (!pin) footer.innerHTML = icon('M7 3h10v2l-2 2v5l4 4H5l4-4V7L7 5zM12 16v6') + 'Kliknutím připnout'
     else {
       if (entry.section) {
         const detail = button('Detail', () => actions.detail(entry))
@@ -244,7 +249,7 @@ export function overlay(root: ShadowRoot, actions: Actions) {
     const above = bounds.top - 14, below = innerHeight - bounds.bottom - 14
     if (!menu.hidden) {
       menu.style.maxHeight = Math.max(above,below) + 'px'
-      place(menu, mode.getBoundingClientRect().left, above > below ? bounds.top - menu.offsetHeight - 8 : bounds.bottom + 8)
+      place(menu, bounds.right - menu.offsetWidth - 16, above > below ? bounds.top - menu.offsetHeight - 10 : bounds.bottom + 10)
     }
     tip.hidden = !entry || !rect || !menu.hidden
     if (!entry || !rect) { current = undefined; return }
@@ -268,6 +273,13 @@ export function overlay(root: ShadowRoot, actions: Actions) {
         x = rect.right + w + 16 <= innerWidth ? rect.right + 10 : rect.left - w - 10
         y = rect.top
       } else if (rect.top - top > bottom - rect.bottom) y = rect.top - h - 12
+    }
+    if (entry.layer === 'Headings' && rect.top - h - 10 >= top) {
+      x = rect.left + (rect.width - w)/2
+      y = rect.top - h - 10
+    } else if (entry.layer === 'Components' && rect.width > w + 48 && rect.height > h + 40) {
+      x = rect.right - w - Math.min(120,rect.width/12)
+      y = rect.bottom - h - 18
     }
     place(tip,x,Math.max(top,Math.min(y,bottom-h)))
   }
