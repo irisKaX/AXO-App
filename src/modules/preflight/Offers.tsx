@@ -8,9 +8,9 @@ import { normalized } from './variants'
 import { Dot } from './ProfileCard'
 import type { Profile } from './rules'
 
-type Data = Pick<PageMetadata, 'offerCards' | 'structured' | 'diagnostics' | 'url'>
-type Row = ReturnType<typeof priceRows>[number]
-type Timing = ReturnType<typeof periods>
+export type Data = Pick<PageMetadata, 'offerCards' | 'structured' | 'diagnostics' | 'url'>
+export type Row = ReturnType<typeof priceRows>[number]
+export type Timing = ReturnType<typeof periods>
 
 export function useOfferReport(data: Data | undefined, report: Schema, complete: boolean, profile: Profile) {
   const prices = useMemo(() => priceRows(data?.offerCards, report, complete && !data?.diagnostics?.invalidJson),
@@ -28,8 +28,8 @@ export function useOfferReport(data: Data | undefined, report: Schema, complete:
   return timing
 }
 
-type Axes = { role:string; plan:string }
-function variants(group: Group) {
+export type Axes = { role:string; plan:string }
+export function variants(group: Group) {
   const buckets = new Map<string, Axes & { prices:ReturnType<typeof cardPrices>; rows:Row[] }>()
   function bucket({ role,plan }: Axes) {
     const key = plan + '/' + role
@@ -44,7 +44,7 @@ function variants(group: Group) {
 
 const origin = { page:'vykreslená stránka', html:'HTML ze serveru', unavailable:'nedostupné (chráněný obsah)' } as const
 
-function features(row?: Row, card?: OfferCard) {
+export function features(row?: Row, card?: OfferCard) {
   const params = list(row?.owner?.additionalProperty).map(property => ({
     name:safe(scalar(property?.name)),
     value:[property?.value ?? property?.description, property?.unitText].map(scalar).map(safe).filter(Boolean).join(' '),
@@ -60,7 +60,7 @@ function features(row?: Row, card?: OfferCard) {
   return { params, description, compared }
 }
 
-function Properties({ row, card, neutral }: { row?:Row; card?:OfferCard; neutral?: boolean }) {
+export function Properties({ row, card, neutral }: { row?:Row; card?:OfferCard; neutral?: boolean }) {
   const { params, description, compared } = features(row, card)
   // #86: one comparison of each parameter: the value on the page, in JSON-LD and the result. The source is evidence.
   return <>
@@ -95,10 +95,10 @@ function declaration(row: Row) {
 }
 
 // #86: a card note belongs to a price only when the JSON-LD offer of that price states the same condition.
-const said = (row: Row, note: string) => normalized([row.entity.name,row.entity.description].map(scalar).join(' ')).includes(normalized(note))
+export const said = (row: Row, note: string) => normalized([row.entity.name,row.entity.description].map(scalar).join(' ')).includes(normalized(note))
 
 /** The JSON-LD amount, as prominent as the price on the page beside it (#86). */
-function Declared({ row }: { row: Row }) {
+export function Declared({ row }: { row: Row }) {
   const { entity, price, currency } = row
   const amount = price || [entity.lowPrice, entity.highPrice].map(scalar).map(safe).filter(Boolean).join(' – ')
   return <div className="space-y-1 rounded bg-muted p-2" data-declared="">
@@ -107,7 +107,7 @@ function Declared({ row }: { row: Row }) {
   </div>
 }
 
-function Declaration({ row, timing, notes, neutral }: { row: Row; timing: Timing; notes: string[]; neutral?: boolean }) {
+export function Declaration({ row, timing, notes, neutral }: { row: Row; timing: Timing; notes: string[]; neutral?: boolean }) {
   const { entity, price, currency, compared, block, evidence } = row
   const period = timing.results.get(row), pricePeriod = timing.pricePeriods.get(row)
   const minimum = entity.eligibleTransactionVolume as { price?:unknown; priceCurrency?:unknown } | undefined
@@ -162,8 +162,8 @@ function CardEvidence({ card, proof, title, prices }: { card: OfferCard; proof?:
   </details>
 }
 
-type Group = { card?: OfferCard; title: string; offers: Row[] }
-function products(cards: OfferCard[], rows: Row[]) {
+export type Group = { card?: OfferCard; title: string; offers: Row[] }
+export function products(cards: OfferCard[], rows: Row[]) {
   // Use the actual graph object, never the displayed name. Even identical names can refer to distinct products.
   const groups = new Map<object, Group>()
   for (const row of rows) {
@@ -176,7 +176,7 @@ function products(cards: OfferCard[], rows: Row[]) {
   return [...groups.values()]
 }
 
-function CardDiagnostics({ data }: { data: Data }) {
+export function CardDiagnostics({ data }: { data: Data }) {
   const d = data.diagnostics?.offers
   const cards = data.offerCards ?? (d ? [] : undefined)
   const visible = cards?.filter(c => c.visible) ?? []

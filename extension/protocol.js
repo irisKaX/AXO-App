@@ -51,8 +51,11 @@ export const CAPABILITIES = Object.freeze(['metadata', 'tabs', 'images', 'screen
  * @typedef {{
  *   url: string, alt: string | null, visible?: boolean, kind?: 'image' | 'background',
  *   width?: number, height?: number, renderedWidth?: number, renderedHeight?: number, loading?: 'lazy' | 'eager',
- *   global?: boolean, failed?: boolean, responsive?: boolean,
+ *   global?: boolean, failed?: boolean, responsive?: boolean, component?: string, componentUnverified?: true,
  * }} PageImage
+ * `component` (#94 I12, 0.6.33): CMS ID of the nearest enclosing component with a real ID (domain rules), only among the
+ * reported components; absent when there is none. `componentUnverified`: the element lies at or after the point where
+ * the component read was cut (limits), so a nearer component may be unread; no link is claimed. Never inferred from position.
  * `failed` (#74): loading finished without an image. `responsive` (#74): the element offers srcset or picture sources.
  */
 /**
@@ -74,12 +77,12 @@ export const CAPABILITIES = Object.freeze(['metadata', 'tabs', 'images', 'screen
  *   diagnostics?: import('../src/core/collector/diagnostics').Diagnostics,
  *   imageVisibility?: true, images: PageImage[], openGraph: Pair[], structured: string[],
  *   components?: import('../src/core/domains/adapter').ComponentIdentity[],
- *   metaEvidence?: string[], offerCards?: OfferCard[], controls?: PageControl[], structuredMarkup: { type: string, property: string, value: string }[],
+ *   metaEvidence?: string[], offerCards?: OfferCard[], imageComponents?: true, controls?: PageControl[], structuredMarkup: { type: string, property: string, value: string }[],
  *   truncated: boolean,
  *   headingLocator?: string, linkLocator?: string,
  * }} PageMetadata
  * `url` has no query or fragment; `hasQuery` (Data Bridge 0.5.1 and newer) is the historical wire name for a variant (query, or fragment since #28).
- * `offerCards` is absent in Data Bridge 0.4.7 and older.
+ * `offerCards` is absent in Data Bridge 0.4.7 and older. `imageComponents` (#94 I12): this read linked images to components.
  * `headingLocator` (0.6.5, #56) names the live heading elements this read collected, kept only in the read document; never stored.
  * `linkLocator` (0.6.5, #53) does the same for the elements of `linkDetails`. `display` (0.6.5, #36) is the safe presented
  * target of a link (linkContext.ts `presentTarget`), never a request address; older evidence has only `url`.
