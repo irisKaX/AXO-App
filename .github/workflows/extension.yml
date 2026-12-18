@@ -36,12 +36,11 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  package:
+  version:
     runs-on: ubuntu-latest
     outputs:
       tag: ${{ steps.version.outputs.tag }}
       release: ${{ steps.version.outputs.release }}
-      sha256: ${{ steps.candidate.outputs.sha256 }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -102,58 +101,17 @@ jobs:
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "release=true" >> "$GITHUB_OUTPUT"
           echo "::notice::Releasing $tag from $(git rev-parse --short HEAD); previous release: ${latest:-none}."
-      - name: Write the version into the manifest
-        if: steps.version.outputs.release == 'true'
-        env:
-          TAG: ${{ steps.version.outputs.tag }}
-        run: |
-          node -e "
-            const fs = require('fs')
-            const file = 'extension/manifest.json'
-            const manifest = JSON.parse(fs.readFileSync(file, 'utf8'))
-            if (manifest.version === process.env.TAG.slice(1)) process.exit(0)
-            manifest.version = process.env.TAG.slice(1)
-            fs.writeFileSync(file, JSON.stringify(manifest, null, 2) + '\n')
-          "
-      - if: steps.version.outputs.release == 'true'
-        run: npm ci
-      - if: steps.version.outputs.release == 'true'
-        run: npm run package
-      - name: Verify the packaged native app and local transfer
-        if: steps.version.outputs.release == 'true'
-        run: AXO_CORE_ONLY=1 node scripts/check-bridge.mjs
-      - name: Test the Data Bridge in Chrome
-        if: steps.version.outputs.release == 'true'
-        run: node scripts/check-bridge.mjs
-      - name: Install native Chrome test utilities
-        if: steps.version.outputs.release == 'true'
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y xvfb xauth xdotool
-      - name: Verify the release archive, stable update and cold rollback
-        id: candidate
-        if: steps.version.outputs.release == 'true'
-        timeout-minutes: 8
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ steps.version.outputs.tag }}
-        run: bash scripts/check-release-archive.sh "$TAG"
-      - name: Test the packaged Side Panel in Chrome
-        if: steps.version.outputs.release == 'true'
-        run: AXO_PANEL_ONLY=1 xvfb-run -a -s '-screen 0 1280x900x24' node scripts/check-bridge.mjs
-      - name: Test native screenshots in Chrome
-        if: steps.version.outputs.release == 'true'
-        run: AXO_SCREENSHOT_ONLY=1 xvfb-run -a -s '-screen 0 1280x900x24' node scripts/check-bridge.mjs
-      - if: steps.version.outputs.release == 'true'
-        uses: actions/upload-artifact@v6
-        with:
-          name: AXO-Data-Bridge
-          path: AXO-Extension-${{ steps.version.outputs.tag }}.zip
-          if-no-files-found: error
+
+  native:
+    needs: version
+    if: needs.version.outputs.release == 'true'
+    uses: ./.github/workflows/native.yml
+    with:
+      release-tag: ${{ needs.version.outputs.tag }}
 
   release:
-    needs: package
-    if: needs.package.outputs.release == 'true'
+    needs: [version, native]
+    if: needs.version.outputs.release == 'true' && needs.native.result == 'success' && needs.native.outputs.sha256 != ''
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -165,8 +123,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          TAG: ${{ needs.package.outputs.tag }}
-          PACKAGE_SHA256: ${{ needs.package.outputs.sha256 }}
+          TAG: ${{ needs.version.outputs.tag }}
+          PACKAGE_SHA256: ${{ needs.native.outputs.sha256 }}
         run: |
           echo "$PACKAGE_SHA256  AXO-Extension-${TAG}.zip" | sha256sum --check
           if [[ "$GITHUB_REF" == refs/tags/* ]]; then

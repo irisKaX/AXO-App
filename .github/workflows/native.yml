@@ -1,0 +1,168 @@
+name: Test one native AXO build
+on:
+  workflow_call:
+    inputs:
+      release-tag:
+        type: string
+        default: ''
+    outputs:
+      sha256:
+        value: ${{ jobs.verified.outputs.sha256 }}
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    outputs:
+      artifact: ${{ steps.bundle.outputs.artifact }}
+      digest: ${{ steps.bundle.outputs.digest }}
+      archive: ${{ steps.bundle.outputs.archive }}
+      sha256: ${{ steps.bundle.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+      - name: Write the version into the manifest
+        if: inputs.release-tag != ''
+        env:
+          TAG: ${{ inputs.release-tag }}
+        run: |
+          node -e "
+            const fs = require('fs')
+            const file = 'extension/manifest.json'
+            const manifest = JSON.parse(fs.readFileSync(file, 'utf8'))
+            if (manifest.version === process.env.TAG.slice(1)) process.exit(0)
+            manifest.version = process.env.TAG.slice(1)
+            fs.writeFileSync(file, JSON.stringify(manifest, null, 2) + '\n')
+          "
+      - run: npm ci
+      - run: npm run package
+      - name: Verify the packaged native app and local transfer
+        run: AXO_CORE_ONLY=1 node scripts/check-bridge.mjs
+      - name: Freeze the tested ZIP, unpacked extension and preview together
+        id: bundle
+        run: |
+          version=$(node -p "require('./extension/manifest.json').version")
+          archive="AXO-Extension-v$version.zip"
+          tar -cf native.tar dist extension "$archive"
+          echo "artifact=native-inputs-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+          echo "digest=$(sha256sum native.tar | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          echo "archive=$archive" >> "$GITHUB_OUTPUT"
+          echo "sha256=$(sha256sum "$archive" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: ${{ steps.bundle.outputs.artifact }}
+          path: native.tar
+          if-no-files-found: error
+          retention-days: 1
+
+  chrome:
+    needs: package
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [panel-bridge, screenshots-rollback]
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - uses: actions/download-artifact@v7
+        with:
+          name: ${{ needs.package.outputs.artifact }}
+      - name: Verify and restore the exact build from this run
+        env:
+          DIGEST: ${{ needs.package.outputs.digest }}
+          ARCHIVE: ${{ needs.package.outputs.archive }}
+          SHA256: ${{ needs.package.outputs.sha256 }}
+        run: |
+          echo "$DIGEST  native.tar" | sha256sum --check
+          mv extension "$RUNNER_TEMP/source-extension"
+          tar -xf native.tar
+          echo "$SHA256  $ARCHIVE" | sha256sum --check
+      - name: Install native Chrome test utilities
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y xvfb xauth xdotool
+      - name: Test the packaged native Side Panel in Chrome
+        if: matrix.group == 'panel-bridge'
+        run: AXO_PANEL_ONLY=1 xvfb-run -a -s '-screen 0 1280x900x24' node scripts/check-bridge.mjs
+      - name: Test the Data Bridge in Chrome
+        if: matrix.group == 'panel-bridge'
+        run: node scripts/check-bridge.mjs
+      - name: Verify the release archive, stable update and cold rollback
+        id: candidate
+        if: >-
+          matrix.group == 'screenshots-rollback' &&
+          (inputs.release-tag != '' || github.base_ref == 'main' ||
+          github.base_ref == 'axo-0.3' || github.ref_name == 'axo-0.3' ||
+          github.base_ref == 'axo-0.3-polish' || github.ref_name == 'axo-0.3-polish')
+        timeout-minutes: 8
+        env:
+          AXO_POLISH_REVIEW: ${{ github.base_ref == 'axo-0.3-polish' || (github.event_name == 'push' && github.ref_name == 'axo-0.3-polish') }}
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.release-tag }}
+        run: bash scripts/check-release-archive.sh ${TAG:+"$TAG"}
+      - name: Bind the verified archive to the build digest
+        if: steps.candidate.outcome == 'success'
+        env:
+          CHECKED: ${{ steps.candidate.outputs.sha256 }}
+          EXPECTED: ${{ needs.package.outputs.sha256 }}
+        run: |
+          test -n "$CHECKED"
+          test "$CHECKED" = "$EXPECTED"
+      - name: Test native screenshots in Chrome
+        if: matrix.group == 'screenshots-rollback'
+        run: AXO_SCREENSHOT_ONLY=1 xvfb-run -a -s '-screen 0 1280x900x24' node scripts/check-bridge.mjs
+
+  # No candidate or release output until both matrix jobs have succeeded.
+  verified:
+    needs: [package, chrome]
+    runs-on: ubuntu-latest
+    outputs:
+      sha256: ${{ steps.verify.outputs.sha256 }}
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: ${{ needs.package.outputs.artifact }}
+      - name: Verify the tested bytes before handing them off
+        id: verify
+        env:
+          DIGEST: ${{ needs.package.outputs.digest }}
+          ARCHIVE: ${{ needs.package.outputs.archive }}
+          SHA256: ${{ needs.package.outputs.sha256 }}
+        run: |
+          echo "$DIGEST  native.tar" | sha256sum --check
+          tar -xf native.tar "$ARCHIVE" dist
+          echo "$SHA256  $ARCHIVE" | sha256sum --check
+          echo "sha256=$SHA256" >> "$GITHUB_OUTPUT"
+      - if: inputs.release-tag != ''
+        uses: actions/upload-artifact@v6
+        with:
+          name: AXO-Data-Bridge
+          path: ${{ needs.package.outputs.archive }}
+          if-no-files-found: error
+      - if: github.event_name == 'pull_request' && contains(fromJSON('["main","axo-0.3","axo-0.3-polish","axo-0.2"]'), github.base_ref)
+        uses: actions/upload-artifact@v6
+        with:
+          name: AXO-native-review
+          path: ${{ needs.package.outputs.archive }}
+          retention-days: 30
+          if-no-files-found: error
+      - if: github.event_name == 'push' && github.ref == 'refs/heads/axo-0.2'
+        uses: actions/upload-artifact@v6
+        with:
+          name: AXO-0.2-web
+          path: dist
+          if-no-files-found: error
