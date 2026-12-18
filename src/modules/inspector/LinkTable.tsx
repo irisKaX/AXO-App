@@ -1,16 +1,17 @@
 import { Fragment, useState, type ReactNode } from 'react'
 import { filterRows, findings, localFindings, initial, places, type LinkData, type LinkRow } from './linkAnalysis'
 
-export function LinkTable({ rows, data, actions, issue: requested }: {
+export function LinkTable({ rows, data, actions, linked, issue: requested }: {
   rows: LinkRow[]
   data: LinkData
   actions: (row: LinkRow) => ReactNode
   /** #94 P3: the property filter a Preflight finding opens. */
+  linked?: number
   issue?: string
 }) {
-  const [limit, setLimit] = useState(100)
+  const [limit, setLimit] = useState(() => Math.max(100, 1 + rows.findIndex(row => row.index === linked)))
   const [filters, set] = useState(() => requested && requested in localFindings ? { ...initial, issue: requested } : initial)
-  const [open, expand] = useState<number>()
+  const [open, expand] = useState<number | undefined>(linked)
   function change(patch: Partial<typeof initial>) {
     set({ ...filters, ...patch })
     setLimit(100)
@@ -78,7 +79,7 @@ export function LinkTable({ rows, data, actions, issue: requested }: {
             const { index, detail, display, issues } = row
             const expanded = open === index
             return <Fragment key={index}>
-              <tr className="border-b border-border align-top hover:bg-muted">
+              <tr data-item={'link:' + index} className="border-b border-border align-top hover:bg-muted">
                 <td className="p-2"><button className="block w-full text-left" aria-expanded={expanded}
                   onClick={() => expand(expanded ? undefined : index)}>
                   <span className="font-semibold underline underline-offset-2">{detail?.anchor || (detail ? 'Bez textu' : 'Text nedostupný')}</span>

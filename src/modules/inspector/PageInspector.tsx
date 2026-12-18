@@ -74,6 +74,22 @@ function InspectorEvidence({ url, hasQuery, page, onImageHost, detail, item, sou
   const [error, setError] = useState(false)
   const result = page.capture && 'data' in page.capture ? page.capture : undefined
   const live = result?.data
+  // Only an explicit Detail on a live X-Ray port authorizes a fresh read. A bookmark cannot replay it.
+  const token = nativeApp && linked?.startsWith('xray:') ? linked.slice(5) : undefined
+  const [handoff, setHandoff] = useState<'waiting'|'reading'|'expired'>('waiting')
+  useEffect(() => {
+    if (!token || !tabId || page.capture || page.reading) return
+    let cancelled = false
+    queueMicrotask(() => {
+      if (cancelled) return
+      void chrome.runtime.sendMessage({type:'AXO_XRAY_CONSUME', token, id:tabId, section:detail}).catch(() => false).then(ok => {
+        if (cancelled) return
+        setHandoff(ok ? 'reading' : 'expired')
+        if (ok) analyze()
+      })
+    })
+    return () => { cancelled = true }
+  }, [token,tabId,url,detail])
   const address = live?.url ?? pageAddress(url)?.href
   useEffect(() => {
     if (!address) return
@@ -81,6 +97,9 @@ function InspectorEvidence({ url, hasQuery, page, onImageHost, detail, item, sou
     const sub = liveQuery(async () => readPage(address)).subscribe({ next: setStored, error: () => setError(true) })
     return () => sub.unsubscribe()
   }, [address])
+  if (token && !page.capture && (handoff === 'waiting' || (handoff === 'reading' && page.selected))) return <Single>{context}<p role="status">Ověřuji výskyt z X-Ray…</p></Single>
+  const fromXray = token && live?.xray?.token === token && handoff === 'reading' ? live.xray.item : undefined
+  const notice = token && !fromXray && <p role="status">Přesný výskyt z X-Ray se nepodařilo ověřit. Sekce {labels[section]} je bez výběru prvku.</p>
   // A tab list from an older bridge has no query flag. Only the explicit read identifies its channel.
   const plain = (live ? live.hasQuery : hasQuery) === false
   const records = stored?.url === address ? stored?.collections.filter(r => {
@@ -105,7 +124,7 @@ function InspectorEvidence({ url, hasQuery, page, onImageHost, detail, item, sou
     </div></Single>
   }
   // #54: categories only once evidence exists; until then one clear state and the analysis action.
-  if (!collected || at === undefined) return <Single>{context}<div className="max-w-xl space-y-3" data-inspector-state={error ? 'error' : !stored ? 'loading' : page.reading ? 'reading' : 'empty'}>
+  if (!collected || at === undefined) return <Single>{context}{notice}<div className="max-w-xl space-y-3" data-inspector-state={error ? 'error' : !stored ? 'loading' : page.reading ? 'reading' : 'empty'}>
     {error ? <p role="alert">Uloženou evidenci nelze načíst. Novou analýzou ji můžete získat znovu.</p>
       : !stored ? <p role="status">Načítání uložené evidence…</p>
       : page.reading ? <p role="status">Probíhá analýza stránky…</p>
@@ -113,9 +132,9 @@ function InspectorEvidence({ url, hasQuery, page, onImageHost, detail, item, sou
         <p role="status">Pro tuto stránku není uložená evidence. Analýza přečte aktuální stav stránky a zpřístupní Přehled a další sekce.</p></>}
     {(error || stored) && !page.reading && <button className="ui-button" onClick={analyze}>Analyzovat stránku</button>}
   </div></Single>
-  const evidence = <>
+  const evidence = <>{notice}
     {choices.length + Number(Boolean(live)) > 1 && <label className="mr-3">Evidence <select className="ui-field" value={currentLive ? 'latest' : record?.method}
-      onChange={event => { pin(false); setSource(event.target.value) }}>
+      onChange={event => { pin(false); unlink(undefined); setSource(event.target.value) }}>
       {live && <option value="latest">Aktuální analýza · DOM</option>}
       {choices.map(r => <option key={r.method} value={r.method}>Uložená · {r.method === 'served-html' ? 'HTML' : 'DOM'}</option>)}
     </select></label>}
@@ -124,7 +143,7 @@ function InspectorEvidence({ url, hasQuery, page, onImageHost, detail, item, sou
   </>
   // #94 P3: the item of a Preflight finding belongs to the section it was linked from and to the pinned capture only.
   return <Profile {...{ collected, currentLive, saved, stored, record, at, source, section, select, evidence, error, tabId, page, onImageHost, context }}
-    item={pinned ? linked : undefined}
+    item={pinned ? linked : currentLive ? fromXray : undefined}
     responsive={currentLive && nativeApp ? responsive : idle} />
 }
 
@@ -203,16 +222,21 @@ function Profile({ collected, currentLive, saved, stored, record, at, source, se
     const selector = item.startsWith('field:') ? '[data-field="' + CSS.escape(item.slice(6)) + '"]'
       : item.startsWith('heading:') ? '[data-heading-index="' + CSS.escape(item.slice(8)) + '"]' : '[data-item="' + CSS.escape(item) + '"]'
     let frame = 0, tries = 0
+    let highlighted: HTMLElement | undefined
     const find = () => {
       const element = document.querySelector<HTMLElement>('[data-inspector-section] ' + selector)
       if (!element) { if (++tries < 60) frame = requestAnimationFrame(find); return }
+      highlighted = element
+      if (item.startsWith('image:')) {
+        for (let group = element.closest('details'); group; group = group.parentElement?.closest('details') ?? null) group.open = true
+      }
       element.setAttribute('data-linked', '')
       if (!element.hasAttribute('tabindex')) element.tabIndex = -1
       element.scrollIntoView({ block: 'center' })
       element.focus({ preventScroll: true })
     }
     find()
-    return () => cancelAnimationFrame(frame)
+    return () => { cancelAnimationFrame(frame); highlighted?.removeAttribute('data-linked') }
   }, [item])
   // #103 template D: the 240 px section navigation and one content panel that scrolls on its own.
   return <div className="layout-nav">
@@ -284,7 +308,7 @@ function Profile({ collected, currentLive, saved, stored, record, at, source, se
           locate={locate(currentLive?.headingLocator)} />}
         {section === 'Links' && <InspectorLinks key={JSON.stringify([source,at])} data={collected} live={locate(currentLive?.linkLocator)} item={item} />}
         {section === 'Images' && <>
-          {currentLive ? <div data-web-images="" {...(item?.startsWith('filter:') ? { 'data-filter': item.slice(7), 'data-item': item, 'data-scope': 'all' } : {})} ref={onImageHost} /> : <>
+          {currentLive ? <div data-web-images="" data-xray={item?.startsWith('image:') ? item.slice(6) : undefined} data-filter={item?.startsWith('image:') ? 'all' : item?.startsWith('filter:') ? item.slice(7) : undefined} {...(item?.startsWith('filter:') ? { 'data-item': item, 'data-scope': 'all' } : {})} ref={onImageHost} /> : <>
             <p>Unikátní obrázky v obsahu stránky · {images.unique ?? 'nedostupné'}</p>
             {saved?.alts ? <ul>{saved.alts.map((alt,i) => <li key={i}>ALT · {alt || 'prázdný'}</li>)}</ul>
               : occurrences ? <ul>{occurrences.map(o => <li key={o.position}>{assets?.find(a => a.id === o.assetId)?.url} · ALT {o.alt ?? 'chybí'} · {o.width ?? '?'} × {o.height ?? '?'} px</li>)}</ul>

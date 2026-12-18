@@ -1,3 +1,4 @@
+import { presentTarget } from '../../core/collector/linkContext'
 import { createPortal } from 'react-dom'
 import { useEffect, useId, useRef, useState } from 'react'
 import { ImageLightbox } from './ImageLightbox'
@@ -71,8 +72,9 @@ function LoadingHint({ loading }: Pick<ImageMetadata, 'loading'>) {
   )
 }
 
-function WebImageRow({ image, filter, checked, onCheck, name, onRename, request, onDownload, onEdit, onCopy, busy }: {
+function WebImageRow({ image, xray, filter, checked, onCheck, name, onRename, request, onDownload, onEdit, onCopy, busy }: {
   image: WebWorkspaceImage
+  xray?: string
   filter: Filter
   checked: boolean
   onCheck: (value: boolean) => void
@@ -81,7 +83,7 @@ function WebImageRow({ image, filter, checked, onCheck, name, onRename, request,
   request?: Request
   onDownload: () => void
   onEdit: () => void
-  onCopy: () => void
+  onCopy: (value: string) => void
   busy: boolean
 }) {
   const [fileInfo, setFileInfo] = useState<Pick<ImageMetadata, 'format' | 'bytes'>>({})
@@ -109,12 +111,13 @@ function WebImageRow({ image, filter, checked, onCheck, name, onRename, request,
   }, [image.captureIndex, image.sourceUrl, request])
 
   const test = occurrenceFilters[filter]
-  const occurrence = (test ? image.occurrences.find(test) : filter === 'all' || filter === 'noSource' ? undefined : image.occurrences.find(({ visible }) => visible === (filter === 'visible')))
+  const occurrence = image.occurrences.find(o => String(o.index) === xray) ?? (test ? image.occurrences.find(test) : filter === 'all' || filter === 'noSource' ? undefined : image.occurrences.find(({ visible }) => visible === (filter === 'visible')))
     ?? image.occurrences.find(({ visible }) => visible) ?? image.occurrences[0]
   const { alt, width, height, renderedWidth, renderedHeight, loading, visible, kind } = occurrence
   const inline = image.sourceUrl?.startsWith('data:')
+  const address = image.sourceUrl && xray !== undefined ? presentTarget(image.sourceUrl, document.baseURI) : image.sourceUrl
   return (
-    <article ref={row} className="grid gap-3 rounded border border-border p-2 sm:grid-cols-[7rem_minmax(0,1fr)]">
+    <article ref={row} data-item={image.occurrences.length === 1 ? 'image:' + image.captureIndex : undefined} className="grid gap-3 rounded border border-border p-2 sm:grid-cols-[7rem_minmax(0,1fr)]">
       {image.sourceUrl && !previewFailed
         ? <ImageLightbox src={image.sourceUrl} label={alt || image.original.name || 'Obrázek z webu'}>
           <img src={image.sourceUrl} alt={alt ?? ''} loading="lazy" referrerPolicy="no-referrer"
@@ -140,19 +143,19 @@ function WebImageRow({ image, filter, checked, onCheck, name, onRename, request,
           <dt>Originální rozměry</dt><dd>{dimensions(width ?? previewDimensions?.width, height ?? previewDimensions?.height)}</dd>
           <dt>Vykreslené rozměry</dt><dd>{dimensions(renderedWidth, renderedHeight)}</dd>
         </dl>
-        <p className="break-all text-xs text-muted-foreground">{inline ? 'Vložený obrázek (data:)' : image.sourceUrl ?? 'Zdrojová URL nedostupná'}</p>
+        <p className="break-all text-xs text-muted-foreground">{inline ? 'Vložený obrázek (data:)' : address ?? 'Zdrojová URL nedostupná'}</p>
         <details className="text-sm">
           <summary className="w-fit cursor-pointer">Další údaje a výstupní název</summary>
           <dl className="mt-1 grid gap-x-4 gap-y-1 break-all sm:grid-cols-[auto_minmax(0,1fr)]">
             <dt>Načítání</dt><dd><LoadingHint loading={loading} /></dd>
-            <dt>Zdrojová URL</dt><dd>{inline ? 'Vložený obrázek (data:)' : image.sourceUrl ?? 'Nedostupná'}</dd>
+            <dt>Zdrojová URL</dt><dd>{inline ? 'Vložený obrázek (data:)' : address ?? 'Nedostupná'}</dd>
           </dl>
         {image.occurrences.length > 1 && (
           <details className="mt-1 text-sm">
             <summary className="cursor-pointer">Výskyty ({image.occurrences.length})</summary>
             <ul className="mt-1 space-y-1">
               {image.occurrences.map((entry, order) => (
-                <li key={order}>{entry.number ?? order + 1}. {visibility(entry.visible)} · {entry.kind === 'background' ? 'Pozadí CSS' : `ALT: ${altLabel(entry.alt)}`} · {dimensions(entry.renderedWidth, entry.renderedHeight)}</li>
+                <li key={order} data-item={'image:' + entry.index}>{entry.number ?? order + 1}. {visibility(entry.visible)} · {entry.kind === 'background' ? 'Pozadí CSS' : `ALT: ${altLabel(entry.alt)}`} · {dimensions(entry.renderedWidth, entry.renderedHeight)}</li>
               ))}
             </ul>
           </details>
@@ -166,7 +169,7 @@ function WebImageRow({ image, filter, checked, onCheck, name, onRename, request,
           <button type="button" className={action + ' ui-button-sm'} disabled={busy || !request || !image.sourceUrl} onClick={onDownload}>Stáhnout</button>
           <button type="button" className={action + ' ui-button-sm'} disabled={busy || !request || !image.sourceUrl} onClick={onEdit}>Upravit obrázek</button>
           {image.sourceUrl && <>
-            <button type="button" className={action + ' ui-button-sm'} onClick={onCopy}>Kopírovat URL</button>
+            <button type="button" className={action + ' ui-button-sm'} disabled={!address} onClick={() => address && onCopy(address)}>Kopírovat URL</button>
             {!inline && <a className={action + ' ui-button-sm'} href={image.sourceUrl} target="_blank" rel="noopener noreferrer">Otevřít originál</a>}
           </>}
         </div>
@@ -330,7 +333,7 @@ export function Images({ host, images, visibilityAvailable, request, onImport, o
       </div>
       {message && <p role="status" className="text-sm">{message}</p>}
       {listed.map((image) => (
-        <WebImageRow key={image.id} image={image} filter={filter} checked={selected.has(image.id)} busy={busy}
+        <WebImageRow key={image.id} image={image} xray={host.dataset.xray} filter={filter} checked={selected.has(image.id)} busy={busy}
           request={request} name={names[image.id] ?? image.outputName ?? ''} onRename={(name) => setNames({ ...names, [image.id]: name })}
           onCheck={(checked) => setSelected((previous) => {
             const next = new Set(previous)
@@ -338,7 +341,7 @@ export function Images({ host, images, visibilityAvailable, request, onImport, o
             else next.delete(image.id)
             return next
           })}
-          onDownload={() => void process([image], 'download')} onEdit={() => void process([image], 'edit')} onCopy={() => void copy(image.sourceUrl ?? '')} />
+          onDownload={() => void process([image], 'download')} onEdit={() => void process([image], 'edit')} onCopy={copy} />
       ))}
     </section>, host
   )

@@ -39,7 +39,7 @@ chrome.commands.onCommand.addListener((command, tab) => {
   }
 })
 
-installXrayLaunch(isNativeAppSender, pageUrl)
+const takeXray = installXrayLaunch(isNativeAppSender, pageUrl)
 
 chrome.action.onClicked.addListener((tab) => {
   if (grantScreenshot(tab) || grantColorPicker(tab)) return
@@ -106,11 +106,13 @@ class PageError extends Error {
 /** @param {string} origin */
 const noAccess = (origin) => new PageError(`AXO nemá přístup k webu ${new URL(origin).host}.`, origin)
 
-/** @param {number} tabId @param {AbortSignal} signal */
-async function readTab(tabId, signal, native = false, waitForNavigation = false) {
+/** @param {number} tabId @param {AbortSignal} signal @param {ReturnType<typeof takeXray>} [handoff] */
+async function readTab(tabId, signal, native = false, waitForNavigation = false, handoff) {
   for (;;) {
     signal.throwIfAborted()
     const tab = await chrome.tabs.get(tabId)
+    if (handoff && (handoff.expires < Date.now() || tab.id !== handoff.id || tab.url !== handoff.url ||
+        tab.pendingUrl || await accessLost(handoff.grant))) throw new PageError('Stránka nebo přístup se změnily.')
     if (tab.incognito) throw new PageError('This tab is unavailable.')
     if (tab.status === 'complete' && !tab.pendingUrl && !(waitForNavigation && tab.url === 'about:blank')) {
       if (!tab.url || !pageUrl(tab.url)) throw new PageError('This page cannot be analyzed.')
@@ -120,12 +122,12 @@ async function readTab(tabId, signal, native = false, waitForNavigation = false)
       if (access.blocked && access.origin) throw noAccess(access.origin)
       let injection
       try {
-        const [loaded] = await chrome.scripting.executeScript({ target: { tabId }, files: ['app/content.js'] })
+        const [loaded] = await chrome.scripting.executeScript({ target: { tabId, ...(handoff && {documentIds:[handoff.documentId]}) }, files: ['app/content.js'] })
         ;[injection] = await chrome.scripting.executeScript({
           target: { tabId, documentIds: [loaded.documentId] },
-          func: async ({ url, includePdf }) => ({ data: await window.axoContent.read(url),
+          func: async ({ url, includePdf, token }) => ({ data: await window.axoContent.read(url, token),
             pdfs: includePdf && location.href === url ? window.axoContent.pdfTargets(document) : undefined }),
-          args: [{ url: tab.url, includePdf: native }],
+          args: [{ url: tab.url, includePdf: native, token:handoff?.token ?? null }],
         })
       } catch (error) {
         // Without access to the site, the tab is readable only after the user clicks AXO on it (activeTab).
@@ -143,12 +145,12 @@ async function readTab(tabId, signal, native = false, waitForNavigation = false)
   }
 }
 
-/** @param {{kind: 'tab', tabId: number} | {kind: 'url', url: string}} source @param {AbortSignal} signal @param {number | undefined} windowId */
-async function readSource(source, signal, windowId, native = false) {
+/** @param {{kind: 'tab', tabId: number} | {kind: 'url', url: string}} source @param {AbortSignal} signal @param {number | undefined} windowId @param {ReturnType<typeof takeXray>} [handoff] */
+async function readSource(source, signal, windowId, native = false, handoff) {
   signal.throwIfAborted()
   if (source.kind === 'tab') {
     if (temporaryTabs.has(source.tabId)) throw new PageError('This tab is unavailable.')
-    return readTab(source.tabId, signal, native)
+    return readTab(source.tabId, signal, native, false, handoff)
   }
   // A page opened from an address can only be read with access to its site; delivery checks that this
   // access was not removed while the page loaded.
@@ -403,7 +405,7 @@ function serve(port) {
     }, 15000)
     signal.addEventListener('abort', () => clearTimeout(timer), { once: true })
 
-    readSource(source, signal, port.sender?.tab?.windowId, isNativeAppSender(port.sender)).then(
+    readSource(source, signal, port.sender?.tab?.windowId, isNativeAppSender(port.sender), takeXray(port.sender?.documentId)).then(
       async ({ access: start, documentId, ...result }) => {
         // Access removed during the read (also when granted again since): the page is not delivered.
         let access

@@ -3,15 +3,14 @@ import { navigate } from '../../app/routes'
 import { nativeApp } from '../../core/bridge/bridge'
 import { covers } from '../../core/bridge/siteAccess'
 import { XRayLauncher } from '../xray/XRayLauncher'
-import type { Layer } from '../xray/layers'
+import { names, type Mode } from '../xray/layers'
 import { Card } from './Card'
 import { short } from './Quick'
 import type { ContentProps } from './Contents'
 
-const names = { Assets: 'Assety', Components: 'Komponenty', Headings: 'Nadpisy', Links: 'Odkazy', Images: 'Obrázky' }
 export function XrayCard({ tile, selectedTab: tab, page }: ContentProps) {
-  const [layer, choose] = useState<Layer>('Assets')
-  const [active, setActive] = useState<Layer>()
+  const [layer, choose] = useState<Mode>('Universal')
+  const [active, setActive] = useState<Mode>()
   const large = tile.size === 'M'
   useEffect(() => {
     if (!nativeApp || !tab) return
@@ -19,7 +18,7 @@ export function XrayCard({ tile, selectedTab: tab, page }: ContentProps) {
     async function read() {
       if (document.hidden) return
       const value = await chrome.runtime.sendMessage({ type: 'AXO_XRAY_STATUS', id: tab?.id }).catch(() => undefined)
-      if (!disposed) setActive(typeof value === 'string' && Object.hasOwn(names, value) ? (value as Layer) : undefined)
+      if (!disposed) setActive(typeof value === 'string' && Object.hasOwn(names, value) ? (value as Mode) : undefined)
     }
     void read()
     const timer = setInterval(read, 1800)
@@ -43,7 +42,7 @@ export function XrayCard({ tile, selectedTab: tab, page }: ContentProps) {
         Přejít na stránku
       </button>
     ) : nativeApp && tab ? (
-      <XRayLauncher compact tab={tab} layer={large ? layer : 'Assets'} />
+      <XRayLauncher compact tab={tab} layer={large ? layer : 'Universal'} />
     ) : (
       <button className="db-primary" onClick={() => navigate('/xray')}>
         Otevřít X-Ray
@@ -74,7 +73,7 @@ export function XrayCard({ tile, selectedTab: tab, page }: ContentProps) {
         <fieldset>
           <legend>Vyberte vrstvu</legend>
           <div className="db-pair">
-            {(Object.keys(names) as Layer[]).map((key) => (
+            {(Object.keys(names) as Mode[]).map((key) => (
               <button key={key} aria-pressed={layer === key} onClick={() => choose(key)}>
                 {names[key]}
               </button>

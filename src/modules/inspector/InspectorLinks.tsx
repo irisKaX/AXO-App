@@ -10,7 +10,7 @@ import { linkRows, type LinkData } from './linkAnalysis'
 export function InspectorLinks({ data, live, item }: { data: LinkData & Pick<PageMetadata, 'controls'>; live?: LiveSource; item?: string }) {
   // #53: keep availability checks separate until Web Brain provides shared verification.
   return <div className="space-y-6">
-    <LinkTable data={data} rows={linkRows(data)} issue={item?.startsWith('issue:') ? item.slice(6) : undefined} actions={({ url, index, detail, display }) => {
+    <LinkTable linked={item?.startsWith('link:') ? Number(item.slice(5)) : undefined} data={data} rows={linkRows(data)} issue={item?.startsWith('issue:') ? item.slice(6) : undefined} actions={({ url, index, detail, display }) => {
       const target = live && url && detail ? linkTarget(data.linkDetails, index, live.locator) : undefined
       if (!target) return <p>Živý prvek pro zvýraznění a HTML důkaz není k dispozici.</p>
       return <>
@@ -31,7 +31,7 @@ function Controls({ controls, unnamed: requested }: { controls?: PageMetadata['c
   const [query, setQuery] = useState('')
   if (!controls) return <section aria-label="Ostatní tlačítka" className="space-y-1 text-sm">
     <h3 className="font-semibold">Ostatní tlačítka</h3><p>Tlačítka nejsou v této evidenci dostupná. Spusťte analýzu otevřené stránky.</p></section>
-  const items = controls.map(fromControl)
+  const items = controls.map((control,index) => ({...fromControl(control), index}))
   const q = query.trim().toLowerCase()
   const shown = items.filter(i => (everywhere || (!i.global && !i.hidden)) && (!unnamed || i.issues.length > 0) && (!q || i.search.includes(q)))
   return <section aria-label="Ostatní tlačítka" className="space-y-2 text-sm">
@@ -44,7 +44,7 @@ function Controls({ controls, unnamed: requested }: { controls?: PageMetadata['c
     </div>
     <p role="status" className="text-xs" {...(requested && unnamed ? { 'data-item': 'control:unnamed', tabIndex: -1 } : {})}>Zobrazeno {shown.length} z {items.length} · {everywhere ? 'celá stránka' : 'obsah stránky, viditelné'}{unnamed ? ' · jen bez doloženého názvu' : ''}</p>
     {!shown.length ? <p>Filtru neodpovídá žádné tlačítko.</p> : <ul className="divide-y divide-border">
-      {shown.map((item, i) => <li key={i} className="py-1.5" data-control="">
+      {shown.map((item, i) => <li key={i} className="py-1.5" data-control="" data-item={'control:' + item.index}>
         <p><b>{item.name}</b> · {item.type}</p>
         <p className="text-muted-foreground">{item.place} · {item.target}{item.hidden ? ' · skryté' : ''}{item.issues.length ? ' · ' + item.issues.join(' · ') : ''}</p>
       </li>)}

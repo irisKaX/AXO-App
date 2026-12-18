@@ -76,7 +76,7 @@ export const CAPABILITIES = Object.freeze(['metadata', 'tabs', 'images', 'screen
  *   components?: import('../src/core/domains/adapter').ComponentIdentity[],
  *   metaEvidence?: string[], offerCards?: OfferCard[], controls?: PageControl[], structuredMarkup: { type: string, property: string, value: string }[],
  *   truncated: boolean,
- *   headingLocator?: string, linkLocator?: string,
+ *   headingLocator?: string, linkLocator?: string, xray?: { token: string, item: string },
  * }} PageMetadata
  * `url` has no query or fragment; `hasQuery` (Data Bridge 0.5.1 and newer) is the historical wire name for a variant (query, or fragment since #28).
  * `offerCards` is absent in Data Bridge 0.4.7 and older.

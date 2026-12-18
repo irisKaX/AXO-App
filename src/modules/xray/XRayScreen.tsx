@@ -11,7 +11,7 @@ export function XRayScreen({ tab }: { tab?: BrowserTab }) {
         {!nativeApp ? <p>X-Ray je dostupný v nativním rozšíření AXO.</p> : <>
           <p>{tab ? <>Vybraná karta · <span className="[overflow-wrap:anywhere]">{tab.title || tab.url}</span></> : 'Nejprve vyberte živou kartu v horní URL liště.'}</p>
           <XRayLauncher key={tab?.id} tab={tab} />
-          <p className="text-muted-foreground">X-Ray se otevře v postranním panelu vybrané karty. Stránku nemění a nic na ní neaktivuje.</p>
+          <p className="text-muted-foreground">Na vybrané stránce najeďte na prvek a kliknutím připněte jeho údaje. Klávesou Esc X-Ray ukončíte.</p>
         </>}
       </div>
     </div>

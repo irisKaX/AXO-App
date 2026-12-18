@@ -4941,6 +4941,79 @@ async function checkTransfer() {
   console.log('Verified Pages export, both deletion decisions, edit and sitemap choices, exact native data, preferences, retry, conflict refusal, update and rollback source.')
 }
 
+/** #114: independent tab without a Side Panel, actual packaged worker and native Inspector. */
+async function checkUniversalXray(app, panelView) {
+  const url = 'https://www.o2.cz/xray-fixture?independent'
+  const target = await newPage('about:blank')
+  xrayFixtureSession = target
+  await call('Fetch.enable', {patterns:[{urlPattern:'*'}]}, target)
+  await call('Page.navigate', {url}, target)
+  await call('Page.bringToFront',{},target)
+  await until(() => evaluate(target, "document.title === 'X-Ray fixture' && document.readyState === 'complete'"), 'independent fixture')
+  await evaluate(target, `document.body.insertAdjacentHTML('beforeend',
+    '<a href="/unused?token=SECRET#part"><img src="/-a4321" alt="Linked"></a>' +
+    '<a class="btn" href="/unused?token=SECRET#part" data-tracking-button-id="cta-42">Duplicate</a>')`)
+  await until(() => evaluate(target, "document.querySelector('[alt=Linked]').naturalWidth > 0"), 'linked asset loaded')
+  const tab = await settle(app, `chrome.tabs.query({}).then(ts => ts.find(t=>t.url===${JSON.stringify(url)}))`)
+  const host = '[aria-label="AXO X-Ray"][popover]'
+  const inside = expr => settle(app, `chrome.scripting.executeScript({target:{tabId:${tab.id}},func:()=>{
+    const host = document.querySelector('${host}')
+    if (!host) return false
+    const frame = chrome.dom.openOrClosedShadowRoot(host).querySelector('iframe')
+    const root = chrome.dom.openOrClosedShadowRoot(frame.contentDocument.body)
+    return ${expr}
+  }}).then(r=>r[0].result)`)
+  const launch = async layer => {
+    const message = { type:'AXO_XRAY_LAUNCH', id:tab.id, windowId:tab.windowId, url, layer }
+    assert(await settle(app,`chrome.runtime.sendMessage(${JSON.stringify(message)})`))
+    await until(() => inside("!!root.querySelector('.mode').textContent"),'standalone overlay')
+    assert(!await evaluate(app, `Boolean(${panelView})`), 'X-Ray never opens a panel')
+  }
+  const input = async (selector, over, hover = false) => {
+    const point = `(el=>{const r=el.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})`
+    const xy = over ? await inside(`${point}(root.querySelector('${selector}'))`) : await evaluate(target,`${point}(document.querySelector('${selector}'))`)
+    for (const type of hover ? ['mouseMoved'] : ['mouseMoved','mousePressed','mouseReleased']) {
+      await call('Input.dispatchMouseEvent',{type,...xy,button:type==='mouseMoved'?'none':'left',clickCount:type==='mouseMoved'?0:1},target)
+    }
+  }
+  const tip = () => inside("root.querySelector('.tip:not([hidden])')?.textContent || ''")
+  await launch('Images')
+  assert.equal(await inside("root.querySelector('.mode').textContent"),'Obrázky','explicit layer respected')
+  await input('.close',true)
+  await until(async () => !await evaluate(target,`!!document.querySelector('${host}')`),'restore after toolbar close')
+  await launch()
+  await input('[alt=Linked]',false,true)
+  await until(async () => (await tip()).includes('Obrázek s odkazem'), 'universal hover')
+  assert.equal(await inside("root.querySelectorAll('.box:not([hidden])').length"),1)
+  await input('[alt=Linked]')
+  await until(async () => (await tip()).includes('Odepnout'), 'pin without navigation')
+  assert.equal(await evaluate(target,'location.href'), url)
+  assert((await tip()).includes('a4321') && (await tip()).includes('https://www.o2.cz/unused?…#part') && !(await tip()).includes('SECRET'))
+  assert.equal(await inside("root.querySelectorAll('.fact button').length"),2)
+  await input('.fact:last-child button',true)
+  await until(() => inside("root.querySelector('.fact:last-child button').title === 'Zkopírováno'"), 'safe clipboard write')
+  await input('footer .unpin',true)
+  await until(async () => !await tip(), 'unpin')
+  await input('a.btn')
+  await until(async () => (await tip()).includes('cta-42') && (await tip()).includes('Odepnout'), 'CTA tracking ID')
+  assert(!(await tip()).includes('CMS ID'))
+  await evaluate(target, "document.querySelector('a.btn').href='/unused?token=DIFFERENT#part'")
+  await until(async () => !await tip(), 'masked identity change clears pin')
+  await input('a.btn')
+  await until(async () => (await tip()).includes('Odepnout'), 'pin repeated destination')
+  await input('.detail',true)
+  let view
+  const prefix = nativeUrl + '#/inspector?tab=' + tab.id + '&detail=Links&item=xray'
+  await until(async () => (view = (await call('Target.getTargets')).targetInfos.find(t=>t.url.startsWith(prefix))), 'Detail opens on its own source tab')
+  const {sessionId} = await call('Target.attachToTarget',{targetId:view.targetId,flatten:true})
+  await until(() => evaluate(sessionId,`!!document.querySelector('[data-item="link:2"][data-linked] button[aria-expanded=true]')`), 'exact duplicate selected in Inspector')
+  assert.equal(await settle(sessionId,'navigator.clipboard.readText()'),'https://www.o2.cz/unused?…#part')
+  assert(!await evaluate(target,`!!document.querySelector('${host}')`),'switch to Inspector ends X-Ray')
+  await call('Target.closeTarget',{targetId:view.targetId})
+  await settle(app,`chrome.tabs.remove(${tab.id})`)
+  console.log('Verified standalone X-Ray, universal pin, masked copy, changed target and exact live Inspector occurrence.')
+}
+
 async function checkXray(app, panelView) {
   const url = 'https://www.o2.cz/xray-fixture?q=one'
   await bindShortcut('start-xray', 'Alt+Shift+X')
@@ -4979,14 +5052,17 @@ async function checkXray(app, panelView) {
     const root=chrome.dom.openOrClosedShadowRoot(shell.querySelector('iframe').contentDocument.body)
     return ${expr}
   }}).then(r=>r[0].result)`)
+  const names = { Universal:'Univerzální', Assets:'Assety', Components:'Komponenty', Headings:'Nadpisy', Links:'Odkazy', Images:'Obrázky' }
+  const layer = async name => {
+    await inOverlay(`root.querySelector('[data-layer="${name}"]').click()`)
+    await until(async () => (await panelText()).includes('Vrstva · ' + names[name]), 'panel layer ' + name)
+  }
   const start = async () => {
     await panelButton('Spustit X-Ray')
     try { await until(shown, 'X-Ray overlay opened') }
     catch (e) { throw new Error(e.message + ' · ' + await panelText()) }
-  }
-  const layer = async name => {
-    await inOverlay(`(()=>{const s=root.querySelector('select');s.value=${JSON.stringify(name)};s.dispatchEvent(new Event('change'));return true})()`)
-    await until(async () => (await panelText()).includes('Vrstva · ' + name), 'panel layer ' + name)
+    await until(async () => (await panelText()).includes('Vrstva · Univerzální'), 'default universal mode')
+    await layer('Assets')
   }
   const clickAt = async selector => {
     const {x,y} = await evaluate(target, `(()=>{const r=document.querySelector('${selector}').getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()`)
@@ -5041,7 +5117,7 @@ async function checkXray(app, panelView) {
   await until(async () => Math.abs(await inOverlay("root.querySelector('.box').getBoundingClientRect().width") -
     await evaluate(target,"document.querySelector('h2').getBoundingClientRect().width")) < 2, 'outline follows resize')
   await setViewport(target)
-  assert(await inOverlay("root.querySelector('.tip').hidden"), 'only the Links layer shows a target URL')
+  assert(await inOverlay("!root.querySelector('.tip').textContent.includes('Cíl')"), 'a heading has no target URL')
   await layer('Links')
   // #36: hovering a link shows its resolved target address on the page, without selecting it.
   await evaluate(target, "document.querySelector('a').setAttribute('href','/unused?access_token=secret&ref=x#part')")
@@ -5051,7 +5127,7 @@ async function checkXray(app, panelView) {
   await until(async () => {
     await call('Input.dispatchMouseEvent', {type:'mouseMoved',...anchor,button:'none'}, target)
     await delay(100)
-    return await inOverlay("!root.querySelector('.tip').hidden && root.querySelector('.tip').textContent") === 'https://www.o2.cz/unused?…#part'
+    return await inOverlay("!root.querySelector('.tip').hidden && root.querySelector('.tip .fact span')?.textContent") === 'https://www.o2.cz/unused?…#part'
   }, 'hover shows target URL with masked parameter values')
   assert(!(await panelText()).includes('Fixture anchor'), 'hover alone selects nothing')
   await evaluate(target, "document.querySelector('a').setAttribute('href','/unused')")
@@ -5059,7 +5135,7 @@ async function checkXray(app, panelView) {
   await delay(300)
   await clickAt('a')
   await until(async () => (await panelText()).includes('Fixture anchor') && (await panelText()).includes('nofollow'), 'link attributes')
-  assert.equal(await inOverlay("root.querySelector('.tip').textContent"), 'https://www.o2.cz/unused', 'selected link keeps its target URL')
+  assert.equal(await inOverlay("root.querySelector('.tip .fact span').textContent"), 'https://www.o2.cz/unused', 'selected link keeps its target URL')
   await openPanelEvidence()
   await until(async () => (await panelText()).includes('<a href="https://www.o2.cz/unused"'), 'real link evidence in X-Ray panel')
   assert.equal(await evaluate(target,'location.href'), url, 'selection did not navigate')
@@ -5136,7 +5212,8 @@ async function checkXray(app, panelView) {
   await until(() => evaluate(app, `Boolean(${widgetLaunch})`), 'return to Dashboard with X-Ray target')
   await trustedClick(app, widgetLaunch)
   await until(shown,'Dashboard launches on chosen tab')
-  await inOverlay("Array.from(root.querySelectorAll('button')).find(b=>b.textContent==='Vypnout').click()")
+  await until(() => inOverlay("root.querySelector('.mode').textContent === 'Univerzální'"),'Dashboard uses the default mode')
+  await inOverlay("root.querySelector('.close').click()")
   await until(async () => !await shown(),'toolbar off')
   await call('Page.bringToFront',{},target)
   await until(async () => (await panelText()).includes('Spustit X-Ray'),'panel follows original tab')
@@ -5338,6 +5415,8 @@ async function checkXray(app, panelView) {
   await until(async () => (await text()).includes('www.o2.cz/xray-fixture') && (await text()).includes('chybí snímek'), 'return requires a new variant capture')
   await recheck()
   await until(async () => (await text()).includes('Fresh Preflight title'), 'explicitly restored current variant')
+  await checkUniversalXray(app, panelView)
+  xrayFixtureSession = target
   await call('Page.bringToFront',{},target)
   await until(async () => (await panelText()).includes('Spustit X-Ray'),'panel ready before revocation')
   await start()
