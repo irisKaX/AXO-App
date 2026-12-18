@@ -54,12 +54,7 @@ export function PageInspector(props: Props) {
       {url && <AccessNotice access={page.access} origins={requiredOrigins}>Pro analýzu povolte přístup k webu</AccessNotice>}
       {failure && <p role="alert">{failure.error}</p>}
     </>} /> : null
-  const description = <span className="screen-context" data-page-context="" title={address || undefined}>
-    {allowed && live?.title && <span className="sr-only" data-page-title="">{live.title} · </span>}
-    <span className="[overflow-wrap:anywhere]">{address || 'Vyberte webovou kartu nebo zadejte adresu v horní URL liště.'}</span>
-    <span role="status"> · AXO Data Bridge · {page.connection.label}{'version' in page.connection && ' · v' + page.connection.version}</span>
-  </span>
-  return <Screen title={props.gallery ? 'Obrázky z webu' : 'Page Inspector'} label="Page Inspector" description={description} data-detail={props.detail}
+  return <Screen title={props.gallery ? 'Obrázky z webu' : 'Page Inspector'} label="Page Inspector" data-detail={props.detail}
     actions={<>
       <button className="ui-button ui-button-primary" disabled={!allowed || page.reading}
         onClick={() => { setRefresh(true); props.analyze() }}>{page.reading ? 'Probíhá analýza…' : 'Analyzovat'}</button>

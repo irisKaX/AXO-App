@@ -723,8 +723,10 @@
 
   /* #94 I9 structured data: the product hierarchy on the left, the selected product's facts on the right. */
   .structured-split { display: grid; grid-template-columns: minmax(14rem, 18rem) minmax(0, 1fr); gap: 20px; align-items: start; }
-  .structured-tree { display: grid; gap: 4px; padding-inline-start: 10px; border-inline-start: 1px solid var(--border); }
-  .structured-node { display: flex; align-items: center; gap: 8px; inline-size: 100%; padding: 8px 10px; border: 1px solid transparent; border-radius: var(--radius); text-align: start; }
+  .structured-split > * { min-inline-size: 0; }
+  /* #94 I9: the product list keeps its own column; long names wrap instead of spilling into the properties. */
+  .structured-tree { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; padding-inline-start: 10px; border-inline-start: 1px solid var(--border); }
+  .structured-node { display: flex; align-items: center; min-inline-size: 0; overflow: hidden; gap: 8px; inline-size: 100%; padding: 8px 10px; border: 1px solid transparent; border-radius: var(--radius); text-align: start; }
   .structured-node:hover { background: var(--muted); }
   .structured-node[aria-current] { border-color: var(--foreground); }
   .structured-node:focus-visible { outline: 2px solid var(--foreground); outline-offset: 1px; }

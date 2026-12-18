@@ -111,6 +111,15 @@ function Facts({ rows }: { rows: [string, ReactNode, string?][] }) {
 }
 const checkNote = (checks: Check[]) => checks.length ? statusText[worst(checks)] + (checks.find(c => c.note)?.note ? ' · ' + checks.find(c => c.note)!.note : '') : undefined
 
+/** #94 I9: the compact list names a channel count only when a product property states one; the description stays in the detail. */
+function channels(product: { properties: { name?: string; value: string }[] }) {
+  for (const p of product.properties) {
+    const n = /kanál/i.test(p.name ?? '') && p.value.match(/(\d+)\s*(?:televizních\s+|TV\s+)?kanál/i)
+    if (n) return czech(Number(n[1]), 'kanál', 'kanály', 'kanálů')
+  }
+  return ''
+}
+
 function Products({ entry }: { entry: Entry }) {
   const products = entry.products!
   const [selected, setSelected] = useState(0)
@@ -121,10 +130,10 @@ function Products({ entry }: { entry: Entry }) {
       <p className="flex items-center gap-2 text-xs text-muted-foreground"><Network className="size-3.5" aria-hidden />Produkty ve skupině ({products.length})</p>
       <ol className="structured-tree">{products.map((p, i) => <li key={i}>
         <button type="button" aria-current={i === selected || undefined} onClick={() => setSelected(i)} className="structured-node">
-          <span className="min-w-0 flex-1"><span className="block truncate font-semibold">{p.name || 'Produkt bez názvu'}</span>
-            <span className="block truncate font-mono text-xs text-muted-foreground">{czech(p.offers.length, 'nabídka', 'nabídky', 'nabídek')}{p.properties[0] ? ' · ' + p.properties[0].value : ''}</span>
+          <span className="min-w-0 flex-1"><span className="block font-semibold [overflow-wrap:anywhere]">{p.name || 'Produkt bez názvu'}</span>
+            <span className="block truncate text-xs text-muted-foreground">{[czech(p.offers.length, 'nabídka', 'nabídky', 'nabídek'), channels(p)].filter(Boolean).join(' · ')}</span>
             <span className="block text-xs">{statusText[worst(productChecks(p))]}</span></span>
-          {i === selected && <ChevronRight className="size-4" aria-hidden />}
+          {i === selected && <ChevronRight className="size-4 shrink-0" aria-hidden />}
         </button></li>)}</ol>
     </nav>}
     {product && <div className="min-w-0 space-y-4">

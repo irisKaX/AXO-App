@@ -2378,7 +2378,9 @@ async function run() {
   await until(() => evaluate(app, `Boolean(${analyze})`), 'selected tab awaits explicit analysis')
   await evaluate(app, `${analyze}.click()`)
   await until(() => hasText('Metadata /open'), 'selected tab metadata')
-  assert(await hasText(`Connected · v${manifest.version}`))
+  // #94 Iris: the Inspector title band carries no technical line; the address stays in the global URL bar.
+  assert(!(await hasText(`Connected · v${manifest.version}`)), 'no Data Bridge line under the Inspector title')
+  assert.equal(await evaluate(app, `document.querySelector('section[aria-label="Page Inspector"] [data-page-context]')`), null)
   assert(!(await hasText('Open Graph (')))
   assert(!(await hasText('Robots (')))
   assert(!(await hasText('Microdata and RDFa (')))
@@ -2644,6 +2646,9 @@ async function run() {
     await evaluate(app, `document.querySelectorAll('${detail} .structured-node')[${index}].click()`)
     await until(() => evaluate(app, `document.querySelectorAll('${detail} .structured-node')[${index}].getAttribute('aria-current') === 'true'`), 'product ' + index)
     productDetails += await evaluate(app, `document.querySelector('${detail}').innerText`)
+    // #94 Iris I9: each product row, its frame and its arrow stay in the list column; the list stays compact.
+    assert(await evaluate(app, `(() => { const nav = document.querySelector('${detail} nav[aria-label="Produkty ve skupině"]'), edge = nav.nextElementSibling.getBoundingClientRect().left
+      return [...nav.querySelectorAll('.structured-node, .structured-node *')].every(n => n.getBoundingClientRect().right <= edge) })()`), 'product list stays in its column')
   }
   for (const part of ['Počet TV kanálů: web 69 · data 66', '199 Kč\n', 'Dostupné',
     'Cena (O2 Spolu)', 'web 249 Kč · aktuální · data 349 Kč', 'Platnost skončila', 'Všechny kontroly'])
@@ -2775,7 +2780,7 @@ async function checkInspectorScroll(app, click, navigate) {
       const seen = Math.min(r.bottom, area.bottom) - Math.max(r.top, edge)
       return seen >= Math.min(r.height, area.bottom - edge) - 1 && free(row) }).length
     return { page: document.scrollingElement.scrollTop, list: Math.round(list.scrollTop), max: list.scrollHeight - list.clientHeight,
-      context: box('section[aria-label="Page Inspector"] [data-page-context]'), evidence: box('section[aria-label="Page Inspector"] [data-evidence-line]'),
+      evidence: box('section[aria-label="Page Inspector"] [data-evidence-line]'),
       title: box('section[aria-label="Page Inspector"] article h2'), filters: filters && [Math.round(filters.top), Math.round(filters.bottom)],
       area: [Math.round(area.top), Math.round(area.bottom)], dockTop: Math.round(dock.top), shown: shown.length, covered, readable,
       sticky: list.hasAttribute('data-sticky-filters'),
@@ -2866,13 +2871,14 @@ async function checkInspectorScroll(app, click, navigate) {
   await click('b.classList.contains("url-trigger")')
   await evaluate(app, `(() => { const input = document.querySelector('#manual-url')
     input.value = ${JSON.stringify(fixture + '/long/' + 'axo-layout-review-'.repeat(6))}; input.form.requestSubmit() })()`)
-  await until(() => evaluate(app, `!!document.querySelector('section[aria-label="Page Inspector"] [data-page-context]')?.textContent.includes('axo-layout-review-axo')`), 'long address selected')
+  await until(() => evaluate(app, `!!document.querySelector('.url-trigger')?.title.includes('axo-layout-review-axo')`), 'long address selected')
   await open('Headings', 'Nadpisy')
   await until(() => evaluate(app, `document.querySelectorAll('${scroller} [data-heading-index]').length >= 100`), 'long address analysed')
   await setViewport(app, { width: 1093, height: 614 })
-  assert(await evaluate(app, `(() => { const c = document.querySelector('section[aria-label="Page Inspector"] [data-page-context]'), p = c.closest('p') ?? c
-    // #94 Basic UI: a long address stays on one line with an ellipsis; the whole address is its title.
-    return c.getBoundingClientRect().height < parseFloat(getComputedStyle(c).lineHeight) * 1.5 && c.scrollWidth > c.clientWidth && c.title.includes('axo-layout-review-axo') })()`), 'the long page address is shortened to one line')
+  // #94 Iris: with no technical line, a long address cannot push the title band; its actions stay on one row beside the title.
+  assert(await evaluate(app, `(() => { const h = document.querySelector('section[aria-label="Page Inspector"] header'), t = h.querySelector('h1, h2').getBoundingClientRect()
+    return [...h.querySelectorAll('button, a')].every(b => { const r = b.getBoundingClientRect(); return r.width > 0 && r.top < t.bottom && r.right <= innerWidth })
+      && !h.textContent.includes('axo-layout-review-axo') })()`), 'the Inspector title band stays one row with a long address')
   await roomy('1093 × 614, long address')
   // Short window (200 % zoom of 1366 × 768): the area between header and dock scrolls; the dock never lies over it.
   await setViewport(app, { width: 683, height: 384 })
