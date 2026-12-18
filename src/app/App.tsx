@@ -90,7 +90,8 @@ export function App() {
         <Preflight key={configurationKey} reportResult={reportResult} background={route.section !== '/preflight'}
           restored={restore && restore.url === pageAddress(url)?.href &&
             (restore.source === 'snapshot' ? restore.at === live?.capturedAt : hasQuery === false) ? restore : undefined} {...{url,hasQuery,tabId,page,port,responsive}} analyze={check} tab={selectedTab} />}
-      {route.section === '/inspector' && <PageInspector site={site} key={route.revision} detail={route.detail} item={route.item} source={route.source} revision={route.revision} tabId={tabId} tab={selectedTab} onImageHost={setImageHost} url={url} hasQuery={hasQuery} page={page} analyze={inspect} responsive={responsive} />}
+      {route.section === '/inspector' && <PageInspector site={site} key={route.revision} detail={route.detail} item={route.item} source={route.source} revision={route.revision} tabId={tabId} tab={selectedTab} onImageHost={setImageHost} url={url} hasQuery={hasQuery} page={page} analyze={inspect} responsive={responsive}
+        gallery={route.legacy === 'Images'} screenshots={nativeApp && supports(page.connection, 'screenshots') ? port : undefined} />}
       {route.section === '/xray' && <XRayScreen site={site} tab={selectedTab} />}
       {route.section === '/workspace' && <Workspace />}
       {route.section === '/settings' && <Screen title="Nastavení" label="Nastavení AXO">

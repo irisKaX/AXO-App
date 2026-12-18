@@ -83,9 +83,9 @@ export function useRoute() {
   const hash = useSyncExternalStore(subscribe, currentHash)
   const [route, query] = (hash ? hash.slice(1) : startup().path).split('?')
   const params = new URLSearchParams(query)
-  const context = route === '/inspector' || route === '/preflight'
-  const tab = context ? params.get('tab') : null
   const candidate = route.replace(/\/$/, '')
+  const context = route === '/inspector' || route === '/preflight' || Object.hasOwn(legacySections, candidate)
+  const tab = context ? params.get('tab') : null
   const legacy = Object.hasOwn(legacySections, candidate) ? legacySections[candidate as keyof typeof legacySections] : null
   const path = legacy ? '/inspector' : paths.has(candidate) ? candidate as AppPath : '/dashboard'
   const tool = tools.find((entry) => path === entry.path || path.startsWith(entry.path + '/'))?.path

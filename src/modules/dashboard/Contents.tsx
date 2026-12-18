@@ -163,7 +163,7 @@ function Analysis({
           })}
         >
           <div className="db-line">
-            <b>{xs ? current.state : current.title}</b>
+            <b>{current.areas ? `Dílčí kontrola · ${current.areas.length}/8 · ${current.state}` : xs ? current.state : current.title}</b>
             {!xs && <span>{when(current.at)}</span>}
           </div>
           {big && (

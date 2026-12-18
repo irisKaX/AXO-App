@@ -274,6 +274,8 @@ const browser = spawn(process.env.AXO_CHROME || 'google-chrome', [
 ], { stdio: ['ignore', 'ignore', 'inherit', 'pipe', 'pipe'] })
 
 let xrayFixtureSession
+/** #94 I12: tabs whose www.o2.cz requests get a generated page (session → html of the path). */
+const generatedPages = new Map()
 const requests = new Map()
 const protocolEvents = new EventEmitter()
 const waitingForBrowser = new Promise((_, reject) => {
@@ -316,6 +318,12 @@ browser.stdio[4].setEncoding('utf8').on('data', (chunk) => {
 
 async function serveApp({ params, sessionId }) {
   const url = new URL(params.request.url)
+  if (generatedPages.has(sessionId)) {
+    const png = /^\/-a\d+$/.test(url.pathname)
+    return call('Fetch.fulfillRequest', {requestId:params.requestId,responseCode:200,
+      responseHeaders:[{name:'Content-Type',value:png ? 'image/png' : 'text/html'}],
+      body:(png ? fixturePng : Buffer.from(generatedPages.get(sessionId)(url))).toString('base64')},sessionId)
+  }
   if (sessionId === xrayFixtureSession) {
     const png = /^\/-a\d+$/.test(url.pathname)
     return call('Fetch.fulfillRequest', {requestId:params.requestId,responseCode:200,
@@ -598,6 +606,36 @@ async function openTool(app, label) {
   const screen = label === 'QR' ? 'QR generátor' : label === 'Obrázky z webu' ? 'Page Inspector' : label === 'Obrázky' ? 'WebP Konvertor' : label
   await until(() => evaluate(app, `location.hash === '#${path}' &&
     !!document.querySelector('main > section:not([hidden])[aria-label="${screen}"]')`), 'open ' + label)
+}
+
+/**
+ * #94 I7 Basic UI: the gallery filters are statistics and selects. This sets the choice the former single filter offered
+ * (all, visible, hidden, noAlt, emptyAlt, background); `data-image-filter` names the current one.
+ */
+function imageFilter(filter) {
+  return `(() => {
+    const panel = document.querySelector('[data-web-images]')
+    panel.querySelector('[data-image-reset]').click()
+    const filter = ${JSON.stringify(filter)}
+    if (filter === 'all') return
+    const select = panel.querySelector('select[aria-label="' + (filter === 'visible' || filter === 'hidden' ? 'Viditelnost' : 'ALT') + '"]')
+    select.value = filter
+    select.dispatchEvent(new Event('change', { bubbles: true }))
+  })()`
+}
+
+/** #94 I7: the text of each listed image's detail panel, opened one after another (the facts live in the detail). */
+async function imageDetails(app) {
+  const count = await evaluate(app, `document.querySelectorAll('[data-web-images] article .image-card-open').length`)
+  const texts = []
+  for (let index = 0; index < count; index++) {
+    await evaluate(app, `(() => { const open = document.querySelectorAll('[data-web-images] article .image-card-open')[${index}]
+      if (!open.closest('article').hasAttribute('aria-current')) open.click() })()`)
+    await until(() => evaluate(app, `!!document.querySelector('[data-image-detail]')`), 'image detail')
+    texts.push(await evaluate(app, `document.querySelector('[data-image-detail]').innerText`))
+  }
+  await evaluate(app, `document.querySelector('[data-image-detail] button[aria-label="Zavřít detail"]')?.click()`)
+  return texts.join('\n')
 }
 
 /** #103: the dock chooses the image tool; there is no second tab bar. */
@@ -2090,10 +2128,12 @@ async function checkScreenshots() {
   await until(() => evaluate(app,`document.querySelectorAll('${regions} img').length===3 &&
     [...document.querySelectorAll('${regions} img')].every(i => i.naturalHeight > 0)`),'complete pages in mockups')
   assert.deepEqual(await evaluate(app,`[...document.querySelectorAll('${regions} img')].map(i => i.naturalHeight)`),pixels.map(f => f.pngHeight))
+  // #94 Iris 18. 12.: one preview height for all widths; a page taller than it scrolls to its bottom, a shorter one is whole.
   assert.deepEqual(await evaluate(app,`[...document.querySelectorAll('${regions}')].map(r => {
     r.scrollTop = r.scrollHeight
-    return r.scrollTop > 0 && r.scrollTop + r.clientHeight >= r.scrollHeight - 1
-  })`),[true,true,true], 'each mockup scrolls to the bottom')
+    return (r.scrollHeight <= r.clientHeight || r.scrollTop > 0) && r.scrollTop + r.clientHeight >= r.scrollHeight - 1
+  })`),[true,true,true], 'the bottom of each mockup is reachable')
+  assert.equal(new Set(await evaluate(app,`[...document.querySelectorAll('${regions}')].map(r => r.getBoundingClientRect().height)`)).size, 1, 'equal preview heights')
   await evaluate(app,'window.unmountScroll()')
   const interrupted = (id, cancel) => settle(app,`new Promise(resolve => {
     const port = window.renderPort
@@ -2165,14 +2205,14 @@ async function checkScreenshots() {
   execFileSync('xdotool', ['key','alt+shift+s'])
   const previews = '#profile-responsive [aria-label^="Posouvat stránku"] img'
   await until(() => evaluate(app,`document.querySelectorAll('${previews}').length === 3 &&
-    [...document.querySelectorAll('${previews}')].every(i => i.complete && i.naturalHeight === 1600 &&
-      i.parentElement.scrollHeight > i.parentElement.clientHeight) &&
+    [...document.querySelectorAll('${previews}')].every(i => i.complete && i.naturalHeight === 1600) &&
     document.querySelector('#profile-responsive').textContent.includes('Snímání dokončeno')`),'first gesture completes all Preflight widths')
   // #86: each width appears as soon as it is rendered; the tab is restored before the capture reports completion.
   assert.deepEqual(await evaluate(cold,`[!!${notice},scrollY]`),[false,55])
-  await evaluate(app,`window.firstPreview = document.querySelector('${previews}')
+  // The mobile preview is taller than the uniform preview height, so its scroll position is the state to keep.
+  await evaluate(app,`window.firstPreview = [...document.querySelectorAll('${previews}')].at(-1)
     window.firstPreview.parentElement.scrollTop = 55`)
-  const reportState = () => evaluate(app,`[window.firstPreview === document.querySelector('${previews}'),
+  const reportState = () => evaluate(app,`[window.firstPreview === [...document.querySelectorAll('${previews}')].at(-1),
     window.firstPreview.parentElement?.scrollTop, document.querySelector('[data-settings] input[type=checkbox]')?.checked]`)
   assert.deepEqual(await reportState(),[true,55,true],'loaded Preflight report before tab switch')
   const otherTab = await settle(app,`chrome.tabs.getCurrent().then(tab =>
@@ -2481,14 +2521,10 @@ async function checkPublicImages() {
 
   await openTool(app, 'Obrázky z webu')
   const panel = '[data-web-images]'
-  const list = () => evaluate(app, `Array.from(document.querySelectorAll('${panel} article'),
-    row => row.querySelector('img')?.getAttribute('src') ?? Array.from(row.querySelectorAll('dd')).at(-1).textContent)`)
-  const setFilter = (filter) => evaluate(app, `(() => {
-    const select = document.querySelector('${panel} select')
-    select.value = ${JSON.stringify(filter)}
-    select.dispatchEvent(new Event('change', { bubbles: true }))
-  })()`)
-  await until(async () => (await list()).length > 5, 'Oneplay visible image cards')
+  const list = () => evaluate(app, `Array.from(document.querySelectorAll('${panel} article'), row => row.dataset.source)`)
+  const setFilter = (filter) => evaluate(app, imageFilter(filter))
+  await until(async () => (await list()).length > 5, 'Oneplay image cards')
+  await setFilter('visible')
   const visible = (await list()).filter(url => /^(?:https?:|data:)/.test(url))
   await setFilter('hidden')
   const hidden = (await list()).filter(url => /^(?:https?:|data:)/.test(url))
@@ -2568,12 +2604,8 @@ async function checkLegacyVisibility() {
   await click('b.textContent.includes("Fixture /open")')
   await openTool(app, 'Obrázky z webu')
   await until(() => evaluate(app, 'document.querySelector("[data-web-images]").textContent.includes("Viditelnost nelze určit.")'), 'incompatible visibility data warning')
-  assert.equal(await evaluate(app, 'document.querySelector("[data-web-images] h2").textContent'), 'Obrázky')
-  await evaluate(app, `(() => {
-    const select = document.querySelector('[data-web-images] select')
-    select.value = 'all'
-    select.dispatchEvent(new Event('change', { bubbles: true }))
-  })()`)
+  assert.equal(await evaluate(app, 'document.querySelector("[data-inspector-section] h2").textContent'), 'Obrázky')
+  await evaluate(app, imageFilter('all'))
   assert(await evaluate(app, 'document.querySelector("[data-web-images] article img").src.includes("variant=original")'))
   // A bridge older than site access has access to every site: AXO asks for nothing and says so in Settings.
   assert(!(await evaluate(app, 'Boolean(document.querySelector("[data-access]"))')), 'no access request with a legacy bridge')
@@ -2608,16 +2640,20 @@ async function run() {
     await evaluate(app, `location.hash = '#/tools/seo/${slug}'`)
     await until(() => evaluate(app, `document.querySelector('section[aria-label="Page Inspector"] article h2')?.textContent === '${title}'`), 'Inspector section ' + title)
   }
-  const navigateToImages = async () => {
-    await openTool(app, 'Obrázky z webu')
-    await until(() => evaluate(app, `Boolean(document.querySelector('[data-web-images] select'))`), 'Inspector web images')
+  // #94 I7: the Inspector section Obrázky (with the section navigation); Quick Tools open the same gallery without it.
+  // Quick Tools: the same gallery without the Inspector navigation; the Inspector section has it.
+  const navigateToImages = async (section = false) => {
+    if (section) await evaluate(app, `location.hash = '#/inspector?detail=Images'`)
+    else await openTool(app, 'Obrázky z webu')
+    await until(() => evaluate(app, `Boolean(document.querySelector('[data-web-images] select')) && ${section} === !!document.querySelector('section[aria-label="Page Inspector"]:not([hidden]) nav [data-section="Images"]')`), 'web images' + (section ? ' in the Inspector' : ' in Quick Tools'))
   }
   // The legacy bookmark and the integrated #56 hierarchy must both retain level and text in one row.
   // #94 I5: one row per heading, level and text side by side.
   const renderedH1 = path => evaluate(app, `[...document.querySelectorAll('article li')].some(row =>
     row.textContent === 'H1: Rendered heading ' + '${path}' ||
     (row.children[0]?.textContent === 'H1' && row.children[1]?.firstElementChild?.textContent === 'Rendered heading ' + '${path}') ||
-    (row.dataset.heading === '1' && row.querySelector('b')?.textContent === 'H1' && row.querySelector('b + span')?.textContent === 'Rendered heading ' + '${path}'))`)
+    (row.dataset.heading === '1' && row.querySelector('b')?.textContent === 'H1' && row.querySelector('b + span')?.textContent === 'Rendered heading ' + '${path}') ||
+    (row.dataset.heading === '1' && row.querySelector('.tree-text')?.textContent === 'Rendered heading ' + '${path}'))`)
   const captured = () => evaluate(app, `document.querySelector('[data-captured]')?.dataset.captured`)
   const indicator = () => evaluate(app, 'document.querySelector(".index-dot")?.title')
   const indicatorColor = () => evaluate(app, 'getComputedStyle(document.querySelector(".index-dot")).backgroundColor')
@@ -2642,7 +2678,9 @@ async function run() {
   await until(() => evaluate(app, `Boolean(${analyze})`), 'selected tab awaits explicit analysis')
   await evaluate(app, `${analyze}.click()`)
   await until(() => hasText('Metadata /open'), 'selected tab metadata')
-  assert(await hasText(`Connected · v${manifest.version}`))
+  // #94 Iris: the Inspector title band carries no technical line; the address stays in the global URL bar.
+  assert(!(await hasText(`Connected · v${manifest.version}`)), 'no Data Bridge line under the Inspector title')
+  assert.equal(await evaluate(app, `document.querySelector('section[aria-label="Page Inspector"] [data-page-context]')`), null)
   assert(!(await hasText('Open Graph (')))
   assert(!(await hasText('Robots (')))
   assert(!(await hasText('Microdata and RDFa (')))
@@ -2657,8 +2695,8 @@ async function run() {
   await navigate('OG')
   await delay(1100)
   assert(await hasText('Open Graph · 2'))
-  assert(await hasText('og:titleSocial title /open'))
-  assert(await hasText('og:descriptionSocial description /open'))
+  for (const [name, value] of [['og:title', 'Social title /open'], ['og:description', 'Social description /open']])
+    assert(await evaluate(app, `document.querySelector('[data-field="${name}"] dd')?.textContent.includes(${JSON.stringify(value)})`), name)
   assert(!(await hasText('Microdata and RDFa (')))
   assert.equal(await captured(), initialCapture)
   await navigate('Nadpisy')
@@ -2667,10 +2705,10 @@ async function run() {
   // #94 B2: the count in the Inspector navigation is the number its section states.
   assert(await evaluate(app, `(() => {
     const nav = document.querySelector('section[aria-label="Page Inspector"] nav button[data-section="Links"] span')?.textContent
-    const stat = [...document.querySelectorAll('article button[aria-pressed]')].find(b => b.textContent.endsWith('Odkazy na stránce'))?.textContent
-    return !!nav && stat === nav + 'Odkazy na stránce' })()`), 'one link count in navigation and section')
+    const stat = [...document.querySelectorAll('article button[aria-pressed]')].find(b => b.textContent.startsWith('Všechny odkazy'))?.textContent
+    return !!nav && stat === 'Všechny odkazy' + nav })()`), 'one link count in navigation and section')
   const summary = label => evaluate(app, `Array.from(document.querySelectorAll('article button[aria-pressed]'))
-    .find(button => button.textContent === '1' + ${JSON.stringify(label)}).click()`)
+    .find(button => button.textContent === ${JSON.stringify(label)} + '1').click()`)
   await summary('Interní')
   assert(await hasText('Zobrazeno 1 z 2'))
   assert(!(await hasText('External fixture')))
@@ -2680,35 +2718,34 @@ async function run() {
   assert(await hasText(fixture + '/internal/open'))
   assert(await hasText('https://example.test/external/open'))
   const filterLinks = (index, value) => evaluate(app, `(() => {
-    const field = document.querySelectorAll('article label select')[${index}]
+    const field = document.querySelectorAll('[aria-label="Analýza odkazů"] select')[${index}]
     field.value = '${value}'
     field.dispatchEvent(new Event('change', { bubbles: true }))
   })()`)
-  await filterLinks(0, 'external')
-  await filterLinks(1, 'main')
+  await summary('Externí')
+  await filterLinks(0, 'main')
   assert(await hasText('Zobrazeno 0 z 2'))
-  await filterLinks(1, 'unknown')
+  await filterLinks(0, 'unknown')
   assert(await hasText('Zobrazeno 1 z 2'))
   assert(!(await hasText('Internal fixture')))
   assert(await hasText('External fixture'))
-  await click('b.textContent.includes("External fixture")')
-  assert(await hasText('Výskyt č. 2'))
+  await click('b.getAttribute("aria-label")?.startsWith("HTML důkaz External fixture")')
+  assert(await hasText('č. 2 · '))
   await evaluate(app, `(() => {
     const input = document.querySelector('article input[type=search]')
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, 'internal')
     input.dispatchEvent(new Event('input', { bubbles: true }))
   })()`)
   assert(await hasText('Zobrazeno 0 z 2'))
-  await click('b.textContent === "Zrušit filtry"')
+  await click('b.getAttribute("aria-label") === "Zrušit filtry"')
   assert(await hasText('Zobrazeno 2 z 2'))
   assert(!(await hasText('Ověřit dostupnost')))
   await navigate('Strukturovaná data')
-  assert(await hasText('Zdrojové JSON-LD bloky (1)'))
-  assert(await hasText('Další strukturovaná data (1)'))
-  assert(await hasText('WebPageStructured fixture /open'))
+  assert(await hasText('1 blok JSON-LD · 1 entita'))
+  assert(await evaluate(app, `document.querySelector('tr[data-entity="WebPage"]')?.textContent.includes('Structured fixture /open')`))
   assert.equal(await captured(), initialCapture)
   assert.equal(await evaluate(app, 'document.querySelector(".url-trigger").title'), initialUrl)
-  await navigateToImages()
+  await navigateToImages(true)
   assert.equal(await evaluate(app, 'document.querySelectorAll("[data-web-images]").length'), 1)
   await until(() => evaluate(app, `(() => {
     const nav = document.querySelector('section[aria-label="Page Inspector"] nav button[data-section="Images"] span')?.textContent
@@ -2716,7 +2753,7 @@ async function run() {
     'one image count in navigation and section')
   // #94 parity: every section of v0.6.8 plus Ceny a nabídky and Zobrazení, with Czech names.
   assert.deepEqual(await evaluate(app, `[...document.querySelectorAll('section[aria-label="Page Inspector"] nav button')].map(b => b.dataset.section)`),
-    ['Overview','Metadata','Headings','Links','Images','Offers','Structured Data','Social','Display','Assets','Components'])
+    ['Overview','Metadata','Headings','Links','Images','Offers','Structured Data','Social','Display','Assets'])
   assert.equal(await evaluate(app, 'document.querySelector(".tools-navigation")'), null)
   const webPanel = '[data-web-images]'
   const firstCard = `${webPanel} article`
@@ -2727,38 +2764,38 @@ async function run() {
   })()`)
   // File metadata loads when a card is on screen (#94 put the context bar above the list).
   await until(() => evaluate(app, `(card => (card?.scrollIntoView({ block: 'center' }), Boolean(card)))(document.querySelector('${firstCard}'))`), 'first image card on screen')
-  await until(() => hasText('image/png'), 'file metadata via Data Bridge')
-  const setFilter = (value) => evaluate(app, `(() => {
-    const select = document.querySelector('${webPanel} select')
-    select.value = ${JSON.stringify(value)}
-    select.dispatchEvent(new Event('change', { bubbles: true }))
-  })()`)
-  assert.equal(await evaluate(app, `document.querySelector('${webPanel} select').value`), 'visible')
-  assert(await hasText('Obrázky (3)'))
-  assert(await hasText('Výskyty (2)'))
-  assert(await hasText('Hidden duplicate'))
-  assert(!(await hasText('Hidden file')))
+  // #94 I7: the format badge of a card comes from the file facts Data Bridge reads.
+  await until(() => evaluate(app, `[...document.querySelectorAll('${webPanel} .image-badge')].some(b => b.textContent === 'PNG')`), 'file metadata via Data Bridge')
+  const setFilter = (value) => evaluate(app, imageFilter(value))
+  const shown = (n) => until(() => hasText(`Zobrazeno ${n} z 4`), 'images listed · ' + n)
+  await setFilter('visible')
+  assert.equal(await evaluate(app, `document.querySelector('[data-image-filter]').dataset.imageFilter`), 'visible')
+  await shown(3)
+  let details = await imageDetails(app)
+  assert(details.includes('Výskyty · 2'))
+  assert(details.includes('Hidden duplicate'))
+  assert(!details.includes('Hidden file'))
   assert(!(await hasText('variant=alternative')))
   assert(!(await hasText('variant=fallback')))
-  assert(await hasText(fixture + '/empty'))
+  assert(details.includes(fixture + '/empty'))
   assert(await evaluate(existing, 'document.querySelector("img[loading=lazy]").getBoundingClientRect().top > innerHeight && scrollY === 0'))
   await setFilter('hidden')
-  assert(await hasText('Obrázky (2)'))
-  assert(await hasText('Hidden file'))
-  assert(!(await hasText(fixture + '/empty')))
+  await shown(2)
+  assert((await imageDetails(app)).includes('Hidden file'))
+  assert(!(await evaluate(app, `[...document.querySelectorAll('${webPanel} article')].some(a => a.dataset.source === ${JSON.stringify(fixture + '/empty')})`)))
   await setFilter('all')
-  assert(await hasText('Obrázky (4)'))
+  await shown(4)
   await setFilter('visible')
-  assert(await hasText('12 × 8 px'))
-  assert(await hasText('6 × 4 px'))
-  assert(await hasText('Lazy'))
-  assert(await hasText('Eager'))
-  assert(await hasText(`${fixturePng.length} B`))
-  assert(await hasText('Prázdný'))
-  assert(await hasText('Chybí'))
-  assert.equal(await evaluate(app, 'document.querySelector("[data-web-images] article a").href'), fixture + '/image/open?variant=original')
-  await field(`${firstCard} input[type=text], ${firstCard} input:not([type])`, 'puvodni-export')
-  await click('b.closest("article") && b.textContent.trim() === "Stáhnout"')
+  await shown(3)
+  details = await imageDetails(app)
+  for (const text of ['12 × 8 px', '6 × 4 px', 'Lazy', 'Eager', `${fixturePng.length} B`, 'Prázdný', 'Chybí']) assert(details.includes(text), text)
+  // The first card's detail: output name, download, copy and the original.
+  const openFirst = () => evaluate(app, `document.querySelector('${firstCard} .image-card-open').click()`)
+  await openFirst()
+  await until(() => evaluate(app, `!!document.querySelector('[data-image-detail]')`), 'first image detail')
+  assert.equal(await evaluate(app, 'document.querySelector("[data-image-detail] a").href'), fixture + '/image/open?variant=original')
+  await field('[data-image-detail] input', 'puvodni-export')
+  await click('b.closest("[data-image-detail]") && b.textContent.trim() === "Stáhnout"')
   const downloads = join(profile, 'downloads')
   async function downloaded(name) {
     await until(async () => {
@@ -2768,19 +2805,26 @@ async function run() {
   }
   assert.deepEqual(await downloaded('puvodni-export.png'), fixturePng)
   await call('Browser.grantPermissions', { origin: await evaluate(app, 'location.origin'), permissions: ['clipboardReadWrite', 'clipboardSanitizedWrite'] })
-  await click('b.closest("article") && b.textContent.trim() === "Kopírovat URL"')
+  await click('b.closest("[data-image-detail]") && b.textContent.trim() === "Kopírovat URL"')
   await until(() => hasText('URL zkopírována.'), 'source URL copied')
   await evaluate(app, 'navigator.clipboard.readText().then(value => { window.copiedImage = value }); true')
   await until(() => evaluate(app, `window.copiedImage === ${JSON.stringify(fixture + '/image/open?variant=original')}`), 'copied URL preserves query')
-  await click('b.textContent.trim() === "Vybrat vše"')
-  await field(`${webPanel} section > div input`, 'davka')
-  await click('b.textContent.trim() === "Přejmenovat vybrané"')
+  // ←/→ move in the detail and Esc closes it.
+  await evaluate(app, `window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight' }))`)
+  await until(() => evaluate(app, `document.querySelector('[data-image-detail] header span')?.textContent === '2 / 3'`), 'next image in the detail')
+  await evaluate(app, `window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))`)
+  await until(() => evaluate(app, `!document.querySelector('[data-image-detail]')`), 'Esc closes the detail')
+  await click('b.textContent.trim() === "Vybrat vše zobrazené"')
+  await until(() => hasText('Vybráno: 3 obrázky'), 'all shown images selected')
+  await click('b.textContent.trim() === "Přejmenovat"')
+  await field(`${webPanel} input[aria-label="Hromadný název"]`, 'davka')
+  await click('b.textContent.trim() === "Použít"')
   assert(await hasText('open'))
   await click('b.textContent.trim() === "Stáhnout ZIP" && b.getBoundingClientRect().width > 0')
   const webZip = unzipSync(await downloaded('axo-obrazky.zip'))
   assert.deepEqual(Object.keys(webZip), ['davka-1.png', 'davka-2.png', 'davka-3.png'])
   for (const blob of Object.values(webZip)) assert.deepEqual(Buffer.from(blob), fixturePng)
-  await click('b.textContent.trim() === "Odeslat do konvertoru"')
+  await click('b.textContent.trim() === "Odeslat do WebP Konvertoru"')
   await until(() => evaluate(app, `document.querySelector('main > .screen:not([hidden])')?.dataset.imageTool === 'Konvertor'`), 'web images entered converter')
   assert.equal(await evaluate(app, 'document.querySelectorAll(".screen[data-image-tool]:not([hidden]) article").length'), 3)
   await click('b.textContent.trim() === "Převést vše" && b.getBoundingClientRect().width > 0')
@@ -2788,16 +2832,20 @@ async function run() {
   // #103: the dock switches image tools; the Inspector's web images stay out of every tool.
   for (const label of ['Konvertor', 'Screenshot', 'Úpravy']) {
     await imageTool(app, label)
-    assert(!(await hasText('Obrázky (3)')))
+    assert(!(await hasText('Zobrazeno 3 z 4')))
   }
   await imageTool(app, 'Konvertor')
   await navigateToImages()
-  assert.equal(await evaluate(app, `document.querySelector('[data-web-images] article input:not([type])')?.value`), 'davka-1')
-  assert(await hasText('Obrázky (3)'))
-  assert(await hasText(fixture + '/image/open?variant=original'))
-  assert(await hasText(fixture + '/empty'))
-  assert(await hasText(fixture + '/missing'))
-  await click('b.closest("article") && b.textContent.trim() === "Upravit obrázek"')
+  await shown(3)
+  await openFirst()
+  await until(() => evaluate(app, `document.querySelector('[data-image-detail] input')?.value === 'davka-1'`), 'the output name survives a tool switch')
+  details = await imageDetails(app)
+  assert(details.includes(fixture + '/image/open?variant=original'))
+  assert(details.includes(fixture + '/empty'))
+  assert(details.includes(fixture + '/missing'))
+  await openFirst()
+  await until(() => evaluate(app, `!!document.querySelector('[data-image-detail]')`), 'first image detail again')
+  await click('b.closest("[data-image-detail]") && b.textContent.trim() === "Upravit"')
   await until(() => evaluate(app, 'document.querySelector(".screen[data-image-tool]:not([hidden]) canvas")?.width === 12'), 'web image opened in editor')
   assert.equal(await evaluate(app, 'document.querySelector(".screen[data-image-tool]:not([hidden]) canvas").height'), 8)
   await navigateToImages()
@@ -2827,12 +2875,13 @@ async function run() {
 
   await navigate('OG')
   await call('Page.navigate', { url: fixture + '/canonical' }, existing)
-  await until(() => hasText('og:titleSocial title /canonical'), 'Open Graph refresh on the active OG tab')
-  assert(!(await hasText('og:titleSocial title /changed')))
+  await until(() => evaluate(app, `document.querySelector('[data-field="og:title"] dd')?.textContent.includes('Social title /canonical')`), 'Open Graph refresh on the active OG tab')
+  assert(!(await evaluate(app, `document.querySelector('[data-field="og:title"] dd')?.textContent.includes('Social title /changed')`)))
   await navigate('Metadata')
   await until(() => hasText('Metadata /canonical'), 'canonical metadata')
   await navigateToImages()
-  assert(await hasText(fixture + '/css-photo'))
+  const listed = (url) => evaluate(app, `[...document.querySelectorAll('[data-web-images] article[data-source]')].some(a => a.dataset.source === ${JSON.stringify(url)})`)
+  await until(() => listed(fixture + '/css-photo'), 'CSS background listed')
   assert(await hasText('Pozadí CSS'))
   assert(await evaluate(existing, `document.elementsFromPoint(12, 12).some(el => el.id === 'css-fixture') &&
     getComputedStyle(document.getElementById('css-fixture')).backgroundImage.includes('/css-photo')`))
@@ -2851,13 +2900,13 @@ async function run() {
   await evaluate(app, `const input = document.querySelector('#manual-url')
     input.value = ${JSON.stringify(fixture + '/redirect')}; input.form.requestSubmit()`)
   await until(async () => await indicator() === 'Neznámý stav', 'robots indicator reset while loading')
-  assert(!(await hasText(fixture + '/image/canonical?variant=original')))
+  assert(!(await listed(fixture + '/image/canonical?variant=original')))
   assert.equal(await indicatorColor(), 'rgb(115, 115, 115)')
-  await until(() => hasText(fixture + '/image/manual?variant=original'), 'updated images after changing the selected URL')
+  await until(() => listed(fixture + '/image/manual?variant=original'), 'updated images after changing the selected URL')
   assert.equal(await evaluate(app, `document.querySelector('${activeSection}').getAttribute('aria-label')`), 'Page Inspector')
   await navigate('OG')
-  assert(await hasText('og:titleSocial title /manual'))
-  assert(!(await hasText('og:titleSocial title /canonical')))
+  assert(await evaluate(app, `document.querySelector('[data-field="og:title"] dd')?.textContent.includes('Social title /manual')`))
+  assert(!(await evaluate(app, `document.querySelector('[data-field="og:title"] dd')?.textContent.includes('Social title /canonical')`)))
   await navigate('Odkazy')
   assert(await hasText(fixture + '/internal/manual'))
   await navigate('Nadpisy')
@@ -2878,31 +2927,50 @@ async function run() {
     input.value = ${JSON.stringify(fixture + '/tariffs')}; input.form.requestSubmit() })()`)
   const panel = 'section[aria-label="Page Inspector"] article[data-inspector-section]'
   const count = (status) => evaluate(app, `document.querySelector('${panel} [data-count=${status}]')?.textContent ?? null`)
-  const products = () => evaluate(app, `Array.from(document.querySelectorAll('${panel} article'), (card) => card.getAttribute('aria-label'))`)
-  await until(async () => (await products()).length === 2, 'structured data product cards')
+  // #94 I9: products are entities in a list; each opens a readable detail with its comparison against the card.
+  const detail = `${panel} [data-entity-detail]`
+  const openEntity = (type) => evaluate(app, `document.querySelector('${panel} tr[data-entity=${type}] button')?.click()`)
+  await until(() => evaluate(app, `!!document.querySelector('${panel} tr[data-entity=ProductGroup]')`), 'structured data product group')
   // #94 B10/I8: the card and price comparison moved from Structured Data to its own Inspector section.
   assert.equal(await evaluate(app,`document.querySelectorAll('${panel} [data-tariff]').length`),0,
     'price comparison is not repeated in Structured Data')
-  assert.deepEqual(await products(), ['Oneplay Komfort', 'Oneplay tarif Extra Zábava s HBO Max'])
   assert.deepEqual([await count('match'), await count('mismatch'), await count('warning'), await count('unknown')], ['19', '4', '1', '0'])
-  assert(await hasText('69 Televizních kanálů (animovaný čítač, hodnota ze zdrojového HTML)'))
-  assert(await hasText('Popis: Počet TV kanálů: web 69 · data 66'))
-  assert(await hasText('Počet TV kanálů: web 69 · data 66'))
-  assert(await hasText('Cena (O2 Spolu): web 249 Kč · aktuální · data 349 Kč'))
-  assert(await hasText('Platnost nabídky (validFrom/validThrough): data do 31. 1. 2020 – Platnost skončila'))
-  assert(await hasText('Karty na webu bez strukturovaných dat (1)'))
-  assert(await hasText('Oneplay na zkoušku'))
-  assert(await hasText('Fixture otázka?Fixture odpověď.'))
-  const offers = () => evaluate(app, `Array.from(document.querySelectorAll('${panel} [data-offer]'), (offer) => offer.dataset.offer)`)
-  assert.deepEqual(await offers(), ['match', 'match', 'mismatch', 'match', 'mismatch'])
+  assert(await hasText('Karty na webu bez strukturovaných dat · Oneplay na zkoušku'))
+  // #94 I9: the group opens a readable detail; its product tree selects each product with its comparison to the card.
+  await openEntity('ProductGroup')
+  await until(() => evaluate(app, `!!document.querySelector('${detail} .structured-tree')`), 'product tree')
+  assert.deepEqual(await evaluate(app, `Array.from(document.querySelectorAll('${detail} .structured-node .font-semibold'), n => n.textContent)`),
+    ['Oneplay Komfort', 'Oneplay tarif Extra Zábava s HBO Max'])
+  let productDetails = ''
+  for (const index of [0, 1]) {
+    await evaluate(app, `document.querySelectorAll('${detail} .structured-node')[${index}].click()`)
+    await until(() => evaluate(app, `document.querySelectorAll('${detail} .structured-node')[${index}].getAttribute('aria-current') === 'true'`), 'product ' + index)
+    productDetails += await evaluate(app, `document.querySelector('${detail}').innerText`)
+    // #94 Iris I9: each product row, its frame and its arrow stay in the list column; the list stays compact.
+    assert(await evaluate(app, `(() => { const nav = document.querySelector('${detail} nav[aria-label="Produkty ve skupině"]'), edge = nav.nextElementSibling.getBoundingClientRect().left
+      return [...nav.querySelectorAll('.structured-node, .structured-node *')].every(n => n.getBoundingClientRect().right <= edge) })()`), 'product list stays in its column')
+  }
+  for (const part of ['Počet TV kanálů: web 69 · data 66', '199 Kč\n', 'Dostupné',
+    'Cena (O2 Spolu)', 'web 249 Kč · aktuální · data 349 Kč', 'Platnost skončila', 'Všechny kontroly'])
+    assert(productDetails.includes(part), part + ' · ' + productDetails)
+  await click('b.textContent.trim() === "Zpět na přehled"')
+  await openEntity('FAQPage')
+  await until(() => evaluate(app, `document.querySelector('${detail}')?.innerText.includes('Fixture otázka?')`), 'FAQ readable view')
+  await click('b.textContent.trim() === "Zpět na přehled"')
   await click('b.textContent.startsWith("Jen problémy")')
-  assert.deepEqual(await offers(), ['mismatch', 'mismatch'])
-  assert(!(await hasText('Další strukturovaná data')))
+  assert(await evaluate(app, `!!document.querySelector('${panel} tr[data-entity=ProductGroup]') && !document.querySelector('${panel} tr[data-entity=FAQPage]')`))
   await click('b.textContent.startsWith("Jen problémy")')
-  assert.equal((await offers()).length, 5)
+  assert(await evaluate(app, `!!document.querySelector('${panel} tr[data-entity=FAQPage]')`))
   await evaluate(app, `document.querySelector('section[aria-label="Page Inspector"] nav button[data-section="Offers"]').click()`)
   await until(() => evaluate(app,`document.querySelectorAll('${panel} [data-tariff]').length === 3`),
     'two linked products and one DOM-only card in shared Inspector comparison')
+  // The card's source data keep the origin of an animated counter.
+  await evaluate(app, `[...document.querySelectorAll('${panel} [data-tariff]')].find(c => c.textContent.includes('69'))?.querySelector('footer button').click()`)
+  await click('b.getAttribute("role") === "tab" && b.textContent === "Zdrojová data"')
+  await until(() => hasText('Televizních kanálů · 69 (animovaný čítač, hodnota ze zdrojového HTML)'), 'card parameters keep the source of an animated counter')
+  // #94 I8: the real card is offered as an on-demand screenshot of its element (never stored), next to its text.
+  assert(await evaluate(app, `(c => !!c && c.textContent.includes('Karta na stránce') && !c.querySelector('img'))(document.querySelector('${panel} [data-card-shot]'))`), 'card screenshot offered, not taken')
+  await click('b.textContent.trim() === "Zpět na přehled"')
   // #94 I8: the Inspector states facts; the Preflight verdict colour is not used there.
   assert.equal(await evaluate(app,`document.querySelectorAll('${panel} [data-tariffs] .text-destructive').length`),0)
   console.log('Structured data compared JSON-LD products, offers and properties with the visible tariff cards.')
@@ -3014,7 +3082,7 @@ async function checkInspectorScroll(app, click, navigate) {
       const seen = Math.min(r.bottom, area.bottom) - Math.max(r.top, edge)
       return seen >= Math.min(r.height, area.bottom - edge) - 1 && free(row) }).length
     return { page: document.scrollingElement.scrollTop, list: Math.round(list.scrollTop), max: list.scrollHeight - list.clientHeight,
-      context: box('section[aria-label="Page Inspector"] [data-page-context]'), evidence: box('section[aria-label="Page Inspector"] [data-evidence-line]'),
+      evidence: box('section[aria-label="Page Inspector"] [data-evidence-line]'),
       title: box('section[aria-label="Page Inspector"] article h2'), filters: filters && [Math.round(filters.top), Math.round(filters.bottom)],
       area: [Math.round(area.top), Math.round(area.bottom)], dockTop: Math.round(dock.top), shown: shown.length, covered, readable,
       sticky: list.hasAttribute('data-sticky-filters'),
@@ -3066,22 +3134,22 @@ async function checkInspectorScroll(app, click, navigate) {
   // content; whole rows stay readable and every control reached with Tab is the element under its own centre.
   const roomy = async (label) => {
     for (const [name, title, rows] of [['Headings', 'Nadpisy', '[data-heading-index]'], ['Links', 'Odkazy a CTA', 'tbody tr'],
-      ['Images', 'Obrázky', '[data-web-images] article'], ['Components', 'Komponenty', '[data-component]']]) {
+      ['Images', 'Obrázky', '[data-web-images] article'], ['Assets', 'Assety', '[data-asset]']]) {
       await open(name, title)
       if (name === 'Images') await until(() => evaluate(app, `document.querySelectorAll('${scroller} [data-web-images] article').length >= 90`), 'images listed')
       if (!(await evaluate(app, `!!document.querySelector('${scroller} .inspector-filters') && document.querySelectorAll('${scroller} ${rows}').length > 0`))) {
-        assert.equal(name, 'Components', `${title} has filters and rows (${label})`)
+        assert.equal(name, 'Assets', `${title} has filters and rows (${label})`)
         continue
       }
       for (let moved = 0; moved < 1900; moved += 380) await wheel(scroller, 380)
       const after = await state(rows)
       assert(after.list > 0 && after.page === 0, `${title} scrolled inside its list (${label})`)
-      assert(after.readable > 0 && after.covered === 0, `${title}: whole rows stay readable after scrolling (${label}, sticky ${after.sticky})`)
+      assert(after.readable > 0 && after.covered === 0, `${title}: whole rows stay readable after scrolling (${label}, sticky ${after.sticky}) ${JSON.stringify(after)}`)
       const free = after.area[1] - Math.max(after.area[0], after.filters[1])
       assert(free >= (after.area[1] - after.area[0]) / 2 - 1, `${title}: at least half of the list shows rows (${label}, free ${free} px)`)
       if (after.sticky) assert(free >= 159, `${title}: sticky filters leave room (${label})`)
       // Keyboard from the last filter control into the rows.
-      await evaluate(app, `[...document.querySelectorAll('${scroller} .inspector-filters :is(button, select, input)')].at(-1).focus()`)
+      await evaluate(app, `[...document.querySelectorAll('${scroller} .inspector-filters :is(button, select, input):not(:disabled)')].at(-1).focus()`)
       let reached = false
       for (let step = 0; step < 8 && !reached; step++) {
         await call('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 }, app)
@@ -3105,13 +3173,15 @@ async function checkInspectorScroll(app, click, navigate) {
   await click('b.classList.contains("url-trigger")')
   await evaluate(app, `(() => { const input = document.querySelector('#manual-url')
     input.value = ${JSON.stringify(fixture + '/long/' + 'axo-layout-review-'.repeat(6))}; input.form.requestSubmit() })()`)
-  await until(() => evaluate(app, `!!document.querySelector('section[aria-label="Page Inspector"] [data-page-context]')?.textContent.includes('axo-layout-review-axo')`), 'long address selected')
+  await until(() => evaluate(app, `!!document.querySelector('.url-trigger')?.title.includes('axo-layout-review-axo')`), 'long address selected')
   await open('Headings', 'Nadpisy')
   await until(() => evaluate(app, `document.querySelectorAll('${scroller} [data-heading-index]').length >= 100`), 'long address analysed')
   await setViewport(app, { width: 1093, height: 614 })
-  assert(await evaluate(app, `(() => { const p = [...document.querySelectorAll('section[aria-label="Page Inspector"] [data-page-context] p')].find(e => e.textContent.includes('axo-layout-review-axo'))
-    return p.getBoundingClientRect().height > parseFloat(getComputedStyle(p).lineHeight) * 1.5 })()`), 'the page address wraps')
-  await roomy('1093 × 614, two-line address')
+  // #94 Iris: with no technical line, a long address cannot push the title band; its actions stay on one row beside the title.
+  assert(await evaluate(app, `(() => { const h = document.querySelector('section[aria-label="Page Inspector"] header'), t = h.querySelector('h1, h2').getBoundingClientRect()
+    return [...h.querySelectorAll('button, a')].every(b => { const r = b.getBoundingClientRect(); return r.width > 0 && r.top < t.bottom && r.right <= innerWidth })
+      && !h.textContent.includes('axo-layout-review-axo') })()`), 'the Inspector title band stays one row with a long address')
+  await roomy('1093 × 614, long address')
   // Short window (200 % zoom of 1366 × 768): the area between header and dock scrolls; the dock never lies over it.
   await setViewport(app, { width: 683, height: 384 })
   await open('Headings', 'Nadpisy')
@@ -3706,13 +3776,13 @@ async function checkPreflightRules(app) {
   // #94 review A/B: the og:image measurement of the Social content reaches the default severity view without switching.
   await evaluate(app,`window.disposeGrouping=offerUI.grouping(); void 0`)
   const measured = `document.querySelector('#grouping-test [data-grouping=severity] li[data-finding="Načtení obrázku v AXO"]')?.textContent ?? ''`
-  await until(async () => (await evaluate(app,measured)).includes('Načtení obrázku v AXO · Varování'),'measurement in the severity view')
+  await until(async () => (await evaluate(app,measured)).includes('načteno') && await evaluate(app,`document.querySelector('#grouping-test [data-grouping=severity] li[data-finding="Načtení obrázku v AXO"]')?.dataset.outcome === 'Varování'`),'measurement in the severity view')
   assert((await evaluate(app,measured)).includes('načteno 12 × 8 px'))
   assert(await evaluate(app,`document.querySelector('#grouping-test #profile-Social').hidden && !!document.querySelector('#grouping-test #profile-Social img')`),
     'the Social content is mounted but hidden in the severity view')
   await evaluate(app,`[...document.querySelectorAll('#grouping-test [aria-label="Seskupení nálezů"] button')].find(b=>b.textContent==='Podle oblasti').click()`)
   await until(() => evaluate(app,`!document.querySelector('#grouping-test #profile-Social').hidden`),'area view')
-  assert(await evaluate(app,`document.querySelector('#grouping-test #profile-Social > div').textContent === 'SocialVarování'`),'same result by area')
+  assert(await evaluate(app,`document.querySelector('#grouping-test #profile-Social > div').textContent === 'Social (OG)Varování'`),'same result by area')
   await evaluate(app,'window.disposeGrouping()')
   // #94 review I8: on another web with one regular standalone offer the Inspector offers only the documented values.
   await evaluate(app,`window.disposeOffers=offerUI.view('single'); void 0`)
@@ -4009,7 +4079,51 @@ const collectorModule = () => bundle('src/core/collector/collector.ts', 'axoColl
  * normalized evidence per page; repeats add no duplicates; partial and failed attempts neither replace valid
  * data nor leave it marked current, in any delivery order; Hledání keeps content after a failed fetch.
  */
+/**
+ * #94 I12 (Codex review P1): an image's component is its nearest reported component with a real ID. At the component
+ * limit (250 reported, the 251st only detects the cut) or the element limit (12 000), an image at or after the cut gets
+ * an unverified link, never a more distant parent, and both directions agree. Uses the real Collector on www.o2.cz pages.
+ */
+async function checkImageComponentLimits() {
+  const page = (filler, tail = '') => '<!doctype html><title>I12 limits</title><main class="d3-banner" id="mod-a100">' +
+    '<div class="d3-card"><img src="/-a462960" alt="Early"></div>' + filler +
+    '<div class="d3-tariff" id="tariff-a999"><img src="/-a462965" alt="Gift">' +
+    '<div style="width:10px;height:10px;background-image:url(/-a462966)"></div></div>' + tail + '</main>'
+  const pages = { cards248: page('<div class="d3-card"></div>'.repeat(247)), cards249: page('<div class="d3-card"></div>'.repeat(248)),
+    cards250: page('<div class="d3-card"></div>'.repeat(249)), spans: page('<span></span>'.repeat(12001)) }
+  const session = await newTab()
+  generatedPages.set(session, url => pages[url.pathname.slice(1)] ?? '<!doctype html><title>none</title>')
+  await call('Fetch.enable', { patterns: [{ urlPattern: 'https://www.o2.cz/*' }] }, session)
+  const collector = await bundle('extension/collect.js', 'axoCollect')
+  const read = async name => {
+    await call('Page.navigate', { url: 'https://www.o2.cz/' + name }, session)
+    await until(() => evaluate(session, `document.title === 'I12 limits' && document.readyState === 'complete'`), 'generated page ' + name)
+    return settle(session, `(async () => { ${collector}; const d = await axoCollect.collectMetadata(location.href)
+      const link = alt => (i => i && [i.component ?? null, i.componentUnverified ?? null])(d.images.find(i => i.alt === alt))
+      return { early: link('Early'), gift: link('Gift'), background: (i => i && [i.component ?? null, i.componentUnverified ?? null])(d.images.find(i => i.kind === 'background')),
+        ids: d.components.filter(c => c.kind === 'real').map(c => c.id), count: d.components.length, marked: d.imageComponents, truncated: d.truncated } })()`)
+  }
+  try {
+    // 1 banner + 248 cards + the tariff = 250 reported components: every link is verified.
+    let r = await read('cards248')
+    assert.deepEqual([r.count, r.early, r.gift, r.background, r.ids.includes('tariff-a999') || r.ids.some(id => id.endsWith('a999'))],
+      [250, ['a100', null], [r.ids.find(id => id.endsWith('a999')), null], [r.ids.find(id => id.endsWith('a999')), null], true], 'within the limit: nearest component, both directions')
+    // The tariff is the 251st component: it is not reported, so its image claims no link to it nor to the banner.
+    for (const name of ['cards249', 'cards250', 'spans']) {
+      r = await read(name)
+      assert.deepEqual([r.early, r.gift, r.ids.some(id => id.endsWith('a999')), r.marked],
+        [['a100', null], [null, true], false, true], name + ': after the cut the link is unverified, never the distant banner')
+      if (name !== 'spans') assert.deepEqual(r.background, [null, true], name + ': CSS background after the cut is unverified')
+    }
+  } finally {
+    generatedPages.delete(session)
+    await call('Target.closeTarget', { targetId: (await call('Target.getTargets')).targetInfos.find(t => t.url.includes('www.o2.cz/spans') || t.url.includes('www.o2.cz/cards'))?.targetId }).catch(() => {})
+  }
+  console.log('Image-to-component links stay verified within the limits and become unverified after a cut (250/251 components, 12 000 elements, CSS background).')
+}
+
 async function checkCollector(app) {
+  await checkImageComponentLimits()
   await checkRealTariffs()
   await checkPreflightRules(app)
   // The pages read live earlier in this run were recorded as rendered-DOM evidence with their assets.
@@ -5230,7 +5344,7 @@ async function checkUniversalXray(app, panelView) {
     return { sessionId, close: () => call('Target.closeTarget',{targetId:view.targetId}) }
   }
   const link = await open('Links')
-  await until(() => evaluate(link.sessionId,`!!document.querySelector('[data-item="link:2"][data-linked] button[aria-expanded=true]')`), 'exact duplicate selected in Inspector')
+  await until(() => evaluate(link.sessionId,`!!document.querySelector('[data-item="link:2"][data-linked] button[aria-expanded=true][aria-label^="HTML důkaz"]')`), 'exact duplicate selected in Inspector')
   assert.equal(await settle(link.sessionId,'navigator.clipboard.readText()'),'https://www.o2.cz/unused?…#part')
   assert(!await evaluate(target,`!!document.querySelector('${host}')`),'switch to Inspector ends X-Ray')
   await link.close()
@@ -5241,8 +5355,9 @@ async function checkUniversalXray(app, panelView) {
   const image = await open('Images')
   await until(() => evaluate(image.sessionId,`(() => {
     const linked = document.querySelector('[data-item="image:4"][data-linked]')
-    return linked?.getClientRects().length && linked.textContent.includes('Linked')
-  })()`), 'the exact repeated image is visible inside both disclosure levels')
+    return linked?.getClientRects().length && linked.textContent.includes('Linked') &&
+      linked.closest('[data-image-detail]')?.querySelector('dl')?.textContent.includes('Linked')
+  })()`), 'the exact repeated image is visible in the selected gallery detail and occurrence list')
   await image.close()
 
   await launch()
@@ -5658,15 +5773,24 @@ async function checkXray(app, panelView) {
   await until(async () => (await readDatabase(app,'axo',['collections'])).collections.some(r=>
     r.channel==='variant' && r.url==='https://www.o2.cz/xray-fixture' && r.data?.components?.[0]?.type==='page' && r.data?.components?.[2]?.parentIndex===1),'shared Collector persists the page ID and nested DOM components for query capture')
   await inspectButton('Assets')
-  await until(() => evaluate(inspector, `document.querySelector('[aria-label="Page Inspector"] article')?.textContent.includes('Assety · 4')`),
+  await until(() => evaluate(inspector, `document.querySelector('[data-assets-total] button')?.textContent === 'Vše4'`),
     'Inspector and Side Panel report the same number of assets')
-  await until(() => evaluate(inspector,`[...document.querySelectorAll('details')].some(d => d.querySelector('summary')?.textContent.includes('a4321') && d.textContent.includes('Výskyt 3 · ALT Second') && !d.textContent.includes('Menu offer'))`), 'Inspector matches the X-Ray ordinal within the asset')
-  await until(() => evaluate(inspector,`document.querySelector('[aria-label="Page Inspector"]').innerText.includes('a1234 · komponenta d3-banner · ID ze zdroje') && document.body.innerText.includes('ID stránky v CMS · a7001 · ID ze zdroje · meta značka stránky (meta-lbxid)')`), 'Inspector Assets lists the real component CMS ID')
-  await inspectButton('Components')
-  // #94 I12: derived identities are folded under their real parent and shown on demand.
-  await until(() => evaluate(inspector,`[...document.querySelectorAll('[aria-label="Page Inspector"] [data-component=real]')].some(row => row.textContent.includes('+ odvozené · ')) && !document.querySelector('[aria-label="Page Inspector"]').innerText.includes('a1234/d3-card#0')`),'Inspector folds derived component identity')
-  await evaluate(inspector,`[...document.querySelectorAll('[aria-label="Page Inspector"] label')].find(l => l.textContent.includes('Zobrazit odvozené identity')).querySelector('input').click()`)
-  await until(() => evaluate(inspector,`document.querySelector('[aria-label="Page Inspector"]').innerText.includes('a1234/d3-card#0')`),'Inspector shows shared derived component identity')
+  // #94 I12: usage rows keep the X-Ray ordinal and tell the image ID from the component ID.
+  await evaluate(inspector, `[...document.querySelectorAll('tr[data-asset=image]')].find(r => r.textContent.includes('a4321'))?.querySelector('button[aria-expanded]').click()`)
+  await until(() => evaluate(inspector, `(d => !!d && d.textContent.includes('Výskyt 3') && d.textContent.includes('ALT · Second') && d.textContent.includes('CMS ID obrázku · a4321') && !d.textContent.includes('Menu offer'))(document.querySelector('[data-assets] .link-detail'))`), 'Inspector matches the X-Ray ordinal within the asset')
+  await until(() => evaluate(inspector, `(r => !!r && r.textContent.includes('a1234') && r.textContent.includes('Komponenta d3-banner'))([...document.querySelectorAll('tr[data-asset=component]')].find(r => r.textContent.includes('a1234')))
+    && document.querySelector('[data-assets]').textContent.includes('ID stránky v CMS · a7001')`), 'Inspector Assets lists the real component CMS ID')
+  // Derived identities are never offered as a CMS ID.
+  assert(!(await evaluate(inspector, `document.querySelector('[aria-label="Page Inspector"]').innerText.includes('a1234/d3-card#0')`)), 'derived component identity is not a CMS ID')
+  // #94 I12 (approved 18. 12. 2026): each occurrence keeps the CMS ID of the nearest component with a real ID that
+  // contains it; the derived d3-card in between is skipped, the closed global menu has none.
+  const stored = (await readDatabase(app, 'axo', ['occurrences'])).occurrences.filter(o => o.pageUrl === 'https://www.o2.cz/xray-fixture' && o.assetId.includes('"a4321"'))
+  assert.deepEqual([...new Set(stored.filter(o => o.alt === 'First' || o.alt === 'Second').map(o => o.component))], ['a1234'], 'occurrences inside the banner keep its CMS ID')
+  assert(stored.filter(o => o.alt === 'Menu offer').every(o => o.component === undefined), 'an image outside any component has none')
+  assert(await evaluate(inspector, `document.querySelector('[data-assets] .link-detail').textContent.includes('v komponentě a1234 (d3-banner)')`), 'image use names its component')
+  await evaluate(inspector, `[...document.querySelectorAll('tr[data-asset=component]')].find(r => r.textContent.includes('a1234')).querySelector('button[aria-expanded]').click()`)
+  await until(() => evaluate(inspector, `(d => !!d && /Obrázky v komponentě · 2/i.test(d.textContent) && d.textContent.includes('First2×') && d.textContent.includes('Other1×'))([...document.querySelectorAll('[data-component-images]')].pop())`),
+    'component lists the images it contains')
   await checkHeadingLocation(app, inspector, target, id, inspectButton)
   // Continue with the same tab/variant and its in-memory Collector response.
   await evaluate(inspector, `document.querySelector('[aria-label="Page Inspector"] a[href*=preflight]').click()`)
@@ -5681,8 +5805,9 @@ async function checkXray(app, panelView) {
   assert(await evaluate(inspector, `!!document.querySelector('${module} [data-grouping=severity]')`))
   assert.deepEqual(await evaluate(inspector, `[...document.querySelectorAll('${module} article')].filter(a => !a.hidden).map(a => a.id)`), ['profile-responsive'])
   assert.equal(await evaluate(inspector, `document.querySelectorAll('${module} article').length`), 8)
-  assert(await evaluate(inspector, `(cards => cards.length > 0 && cards.every(f => f.querySelector('a[href*="#/inspector?"][href*="detail="]')))([...document.querySelectorAll('${module} [data-grouping=severity] > section li[data-finding]')])`))
-  assert(await evaluate(inspector, `!!document.querySelector('${module} details[data-passed]')`), 'passed checks on demand')
+  assert(await evaluate(inspector, `(cards => cards.length > 0 && cards.every(f => f.querySelector('a[href*="#/inspector?"][href*="detail="]')))([...document.querySelectorAll('${module} [data-grouping=severity] li[role=row][data-finding]')])`))
+  // #94 Iris 18. 12.: passed checks by area, each opening its checks.
+  assert(await evaluate(inspector, `!!document.querySelector('${module} [data-passed] details[data-passed-area]')`), 'passed checks on demand, by area')
   await evaluate(inspector, `[...document.querySelectorAll('${module} [aria-label="Seskupení nálezů"] button')].find(b => b.textContent === 'Podle oblasti').click()`)
   assert.equal(await evaluate(inspector, `document.querySelectorAll('${module} article > div > h2').length`), 8)
   await evaluate(inspector, `[...document.querySelectorAll('${module} nav button')].find(b => b.textContent.startsWith('Obrázky')).click()`)
@@ -5691,10 +5816,13 @@ async function checkXray(app, panelView) {
   await until(() => evaluate(inspector, `document.querySelector('#profile-Images')?.innerText.includes('Žádný výskyt obrázku nemá nález')`), 'no affected image occurrence')
   assert.match(await evaluate(inspector, `document.querySelector('#profile-Images [data-image-occurrences]').textContent`), /^Výskyty obrázků ve snímku · \d+ · s nálezem · 0/)
   const carousel = module + ' [aria-roledescription=karusel]'
+  // #94 Preflight 01: environment and expected indexing are segmented choices; the O₂ rules a switch with its fields.
   const settings = () => evaluate(inspector, `(()=>{const form=document.querySelector('${module} [data-settings]');
-    return [...form.querySelectorAll('select, input, textarea')].map(e=>e.type==='checkbox'?e.checked:e.value)})()`)
-  const selectSetting = (index,value) => evaluate(inspector, `(()=>{const s=document.querySelectorAll('${module} [data-settings] select')[${index}];
-    s.value=${JSON.stringify(value)};s.dispatchEvent(new Event('change',{bubbles:true}))})()`)
+    return [form.dataset.profile, ...(form.dataset.profile === 'Live Web' ? [form.dataset.purpose] : []),
+      ...[...form.querySelectorAll('input, textarea')].map(e=>e.type==='checkbox'?e.checked:e.value)]})()`)
+  const choices = { 'Live Web': 'Živý web', 'CMS Preview': 'CMS náhled', indexed: 'Ano', private: 'Ne', unknown: 'Neurčeno' }
+  const selectSetting = (index,value) => evaluate(inspector, `[...document.querySelectorAll('${module} [data-settings] [role=group]')[${index}].querySelectorAll('button')]
+    .find(b => b.textContent === ${JSON.stringify(choices[value])}).click()`)
   await selectSetting(0,'Live Web')
   await selectSetting(1,'indexed')
   await evaluate(inspector, `document.querySelector('${module} input[type=checkbox]').click()`)
@@ -5714,7 +5842,9 @@ async function checkXray(app, panelView) {
       '<nav aria-label="Navigace fixture"><img src="/navigace-rozbita.png" alt="Navigace" style="display:inline-block;width:24px;height:24px"><button type="button" style="width:32px;height:24px"></button></nav>')`)
   await recheck()
   await until(async () => (await text()).includes('Neplatné cíle · V pořádku') && (await text()).includes('Robots · Neověřeno'), 'complete robots on page with 300 links; DOM has no X-Robots-Tag (#86 F1)')
-  const finding = name => `document.querySelector('${module} [data-grouping=severity] li[data-finding="' + ${JSON.stringify(name)} + '"]')`
+  // #94 Preflight 05: a finding's context and links are in its detail; the helper opens it from its row when needed.
+  const finding = name => `((row, detail) => detail ?? (row?.querySelector('[data-open-detail]')?.click(), null))(document.querySelector('${module} [data-grouping=severity] li[data-finding="' + ${JSON.stringify(name)} + '"]'),
+    document.querySelector('${module} [data-finding-detail="' + ${JSON.stringify(name)} + '"]'))`
   // #94 review P5: the carousel holds only the occurrences with a finding, here the two images without ALT.
   await evaluate(inspector, `[...document.querySelectorAll('${module} [aria-label="Seskupení nálezů"] button')].find(b => b.textContent === 'Podle oblasti').click()`)
   await until(() => evaluate(inspector, `document.querySelector('${carousel}')?.textContent.includes('1 / 2')`), 'image carousel of affected occurrences')
@@ -5723,8 +5853,11 @@ async function checkXray(app, panelView) {
   await evaluate(inspector, `document.querySelectorAll('${carousel} button')[1].click()`)
   await until(() => evaluate(inspector, `document.querySelector('${carousel}').textContent.includes('2 / 2')`), 'second occurrence')
   await evaluate(inspector, `[...document.querySelectorAll('${module} [aria-label="Seskupení nálezů"] button')].find(b => b.textContent === 'Podle závažnosti').click()`)
-  // #94 review B2/P4: passed checks and checks that do not apply are counted apart.
-  assert.match(await evaluate(inspector, `document.querySelector('${module} details[data-passed] summary').textContent`), /^Úspěšné kontroly · \d+( · nepoužije se · \d+)?$/)
+  // #94 review B2/P4, Iris 18. 12.: passed checks and checks that do not apply are counted apart; the passed count is the filter's.
+  const passedCount = await evaluate(inspector, `document.querySelector('${module} [data-passed] h3').textContent`)
+  assert.match(passedCount, /^Úspěšné kontroly · \d+$/)
+  assert.equal(passedCount.split(' · ')[1], await evaluate(inspector, `document.querySelector('${module} [data-group=passed] b').textContent`), 'passed list and filter agree')
+  assert(!(await evaluate(inspector, `[...document.querySelectorAll('${module} [data-passed-area] [data-outcome]')].some(r => r.dataset.outcome === 'Nepoužije se')`)), 'Nepoužije se is not a passed check')
   for (const name of ['Canonical','Viewport','Jazyk dokumentu','og:title','H1']) assert((await text()).includes(name+' · V pořádku'),name)
   assert(!(await text()).includes('částečný sběr'), '300 links no longer truncate the DOM capture')
   assert(!(await text()).includes('access_token'))
@@ -5732,8 +5865,9 @@ async function checkXray(app, panelView) {
   await evaluate(target, `document.querySelector('h2').textContent='Updated Preflight heading'; document.title='Fresh Preflight title';
     document.head.insertAdjacentHTML('beforeend','<script type="application/ld+json">{invalid}</script>')`)
   await recheck()
-  await until(async () => (await text()).includes('Fresh Preflight title') && (await text()).includes('Syntaxe JSON-LD · Chyba'), 'explicit fresh DOM check')
-  assert((await text()).includes('Robots · Chyba'), 'repeat uses Live Web indexing expectation')
+  const outcomeOf = name => evaluate(inspector, `document.querySelector('${module} [data-grouping=severity] li[data-finding="' + ${JSON.stringify(name)} + '"]')?.dataset.outcome`)
+  await until(async () => (await text()).includes('Fresh Preflight title') && await outcomeOf('Syntaxe JSON-LD') === 'Chyba', 'explicit fresh DOM check')
+  assert.equal(await outcomeOf('Robots'), 'Chyba', 'repeat uses Live Web indexing expectation')
   // #94 review P3: a finding names its occurrence, can show it on the page and opens exactly that heading in the Inspector.
   await until(() => evaluate(inspector, `${finding('Hierarchie H1–H6')}?.querySelector('[data-finding-context]')?.textContent.includes('H4 · „Skok úrovně“')`), 'finding context')
   assert(await evaluate(inspector, `!!${finding('Hierarchie H1–H6')}.querySelector('[data-finding-context] button[aria-label^="Ukázat na stránce"]')`), 'Ukázat for a live occurrence')
@@ -5744,7 +5878,7 @@ async function checkXray(app, panelView) {
     'Inspector opens and focuses the linked heading')
   // #94 review C: an uppercase relative og:image is present but not an absolute address, also in the Overview.
   await evaluate(inspector, `document.querySelector('[aria-label="Page Inspector"] button[data-section=Overview]').click()`)
-  await until(() => evaluate(inspector, `document.querySelector('[data-overview]')?.innerText.includes('og:image · uveden · není absolutní webová adresa')`), 'Overview og:image regardless of case')
+  await until(() => evaluate(inspector, `document.querySelector('[data-overview]')?.innerText.includes('og:image není absolutní webová adresa')`), 'Overview og:image regardless of case')
   // #94 review P3: summary findings open the matching filter: images without ALT, links with a missing anchor target.
   const back = async () => {
     await evaluate(inspector, `document.querySelector('[aria-label="Page Inspector"] a[href*=preflight]').click()`)
@@ -5754,7 +5888,7 @@ async function checkXray(app, panelView) {
   await until(() => evaluate(inspector, `!!${finding('Chybějící atribut ALT')}?.querySelector('a[href*="item=filter%3AnoAlt"]')`), 'image finding link')
   assert((await evaluate(inspector, `${finding('Chybějící atribut ALT')}.querySelector('[data-finding-context]').textContent`)).includes('Výskyty · 2 · unikátní obrázky · 1'))
   await evaluate(inspector, `location.hash = ${finding('Chybějící atribut ALT')}.querySelector('a[href*="item=filter%3AnoAlt"]').hash`)
-  await until(() => evaluate(inspector, `document.querySelector('[data-web-images] select')?.value === 'noAlt' && !!document.querySelector('[data-web-images][data-linked]')`), 'Inspector images filtered to missing ALT')
+  await until(() => evaluate(inspector, `document.querySelector('[data-image-filter]')?.dataset.imageFilter === 'noAlt' && !!document.querySelector('[data-web-images][data-linked]')`), 'Inspector images filtered to missing ALT')
   assert.match(await evaluate(inspector, `document.querySelector('[data-image-summary]').textContent`), /unikátní bez ALT · 1 \(výskyty · 2\)/)
   await back()
   await until(() => evaluate(inspector, `!!${finding('Nenalezená kotva')}?.querySelector('a[href*="item=issue%3Afragment"]')`), 'link finding link')
@@ -5768,20 +5902,20 @@ async function checkXray(app, panelView) {
   await until(() => evaluate(inspector, `!!${finding('Nenačtené obrázky')}?.querySelector('a[href*="item=filter%3Afailed"]')`), 'failed image finding link')
   assert((await evaluate(inspector, `${finding('Nenačtené obrázky')}.querySelector('[data-finding-context]').textContent`)).includes('z toho skryté · 1'))
   await evaluate(inspector, `location.hash = ${finding('Nenačtené obrázky')}.querySelector('a[href*="item=filter%3Afailed"]').hash`)
-  await until(() => evaluate(inspector, `document.querySelector('[data-web-images] select')?.value === 'failed' && document.querySelector('[data-web-images]').innerText.includes('rozbity.png')`),
+  await until(() => evaluate(inspector, `document.querySelector('[data-image-filter]')?.dataset.imageFilter === 'failed' && [...document.querySelectorAll('[data-web-images] article[data-source]')].some(a => a.dataset.source.includes('rozbity.png'))`),
     'Inspector lists the hidden failed image')
   // #94 re-review P3 (Codex's case): the failed image in a global navigation is reachable from its finding too; ordinary
   // browsing keeps the page content only (#32).
-  await until(() => evaluate(inspector, `document.querySelector('[data-web-images]').innerText.includes('navigace-rozbita.png')
+  await until(() => evaluate(inspector, `[...document.querySelectorAll('[data-web-images] article[data-source]')].some(a => a.dataset.source.includes('navigace-rozbita.png'))
     && /globální výskyty · [1-9]/.test(document.querySelector('[data-image-scope]')?.textContent ?? '')`), 'Inspector lists the failed global image with its scope')
   await evaluate(inspector, `document.querySelector('[aria-label="Page Inspector"] button[data-section=Overview]').click()`)
   await evaluate(inspector, `document.querySelector('[aria-label="Page Inspector"] button[data-section=Images]').click()`)
   await until(() => evaluate(inspector, `!!document.querySelector('[data-image-summary]') && !document.querySelector('[data-image-scope]')
-    && !document.querySelector('[data-web-images]').innerText.includes('navigace-rozbita.png')`), 'ordinary browsing lists page content only')
+    && ![...document.querySelectorAll('[data-web-images] article[data-source]')].some(a => a.dataset.source.includes('navigace-rozbita.png'))`), 'ordinary browsing lists page content only')
   await back()
   await until(() => evaluate(inspector, `!!${finding('Nedoložené rozměry')}?.querySelector('a[href*="item=filter%3AnoSize"]')`), 'size finding link')
   await evaluate(inspector, `location.hash = ${finding('Nedoložené rozměry')}.querySelector('a[href*="item=filter%3AnoSize"]').hash`)
-  await until(() => evaluate(inspector, `document.querySelector('[data-web-images] select')?.value === 'noSize' && document.querySelector('[data-web-images]').innerText.includes('navigace-rozbita.png')`),
+  await until(() => evaluate(inspector, `document.querySelector('[data-image-filter]')?.dataset.imageFilter === 'noSize' && [...document.querySelectorAll('[data-web-images] article[data-source]')].some(a => a.dataset.source.includes('navigace-rozbita.png'))`),
     'Inspector lists the global image without documented size')
   await back()
   // #94 re-review P3 (Codex's case): the visible unnamed button in the navigation opens with the global elements shown.
@@ -5809,7 +5943,8 @@ async function checkXray(app, panelView) {
   await selectSetting(0,'Live Web')
   await evaluate(target, "history.pushState(null,'','?q=third')")
   await until(async () => (await text()).includes('chybí snímek') && !(await text()).includes('Fresh Preflight title'), 'same-path query navigation invalidates the report')
-  assert.equal(await evaluate(inspector, `document.querySelectorAll('${module} details').length`), 0)
+  // Only the settings (advanced source, help) remain; no report detail survives the navigation.
+  assert.equal(await evaluate(inspector, `document.querySelectorAll('${module} details:not([data-advanced]):not([data-render-help])').length`), 0)
   assert.deepEqual(await settings(), ['CMS Preview',false], 'changing query discards prior context configuration')
   // Give the query a report so its empty state cannot satisfy the fragment wait.
   await recheck()
@@ -5824,9 +5959,10 @@ async function checkXray(app, panelView) {
     'Preflight clears the previous fragment report')
   const otherTab = await settle(app, `chrome.tabs.query({}).then(ts => ts.find(t => t.id !== ${id} && t.url?.startsWith(${JSON.stringify(fixture)})).id)`)
   await evaluate(inspector, `location.hash = '#/preflight?tab=${otherTab}'`)
-  await until(async () => (await text()).includes(fixture) && !(await text()).includes('Fresh Preflight title'), 'switching tab deep links isolates the report')
+  // #94 Iris 18. 12.: the address is in the top bar, not repeated in the Preflight header.
+  await until(async () => (await evaluate(inspector, 'document.body.textContent')).includes(fixture) && !(await text()).includes('Fresh Preflight title'), 'switching tab deep links isolates the report')
   await evaluate(inspector, `location.hash = '#/preflight?tab=${id}'`)
-  await until(async () => (await text()).includes('www.o2.cz/xray-fixture') && (await text()).includes('chybí snímek'), 'return requires a new variant capture')
+  await until(async () => (await evaluate(inspector, 'document.body.textContent')).includes('www.o2.cz/xray-fixture') && (await text()).includes('chybí snímek'), 'return requires a new variant capture')
   await recheck()
   await until(async () => (await text()).includes('Fresh Preflight title'), 'explicitly restored current variant')
   await checkUniversalXray(app, panelView)
@@ -5866,10 +6002,37 @@ async function checkXray(app, panelView) {
   await (await accessPage(bridgeId)).choose('session')
   await until(() => evaluate(app, `!!document.querySelector('[aria-label="Page Inspector"] article') &&
     !!document.querySelector('header [data-status=allowed]')`), 'Inspector widget continues on O₂')
+  // #118 + #94: reuse the same tab, capture and permission across the Dashboard links.
+  const dashboardStats = '[data-id=inspector] .db-stats button'
+  for (const [index, section] of ['Headings', 'Links', 'Images'].entries()) {
+    await evaluate(app, "location.hash='#/dashboard'")
+    await until(() => evaluate(app, `!!document.querySelectorAll('${dashboardStats}')[${index}]`), 'dashboard ' + section)
+    await evaluate(app, `document.querySelectorAll('${dashboardStats}')[${index}].click()`)
+    await until(() => evaluate(app, `!!document.querySelector('[data-inspector-section="${section}"]')`), 'dashboard opens ' + section)
+  }
   await evaluate(app, "location.hash='#/preflight'")
   await until(() => evaluate(app, "!!document.querySelector('section[aria-label=Preflight] header button')"), 'Preflight on same site')
   await evaluate(app, "document.querySelector('section[aria-label=Preflight] header button').click()")
   await until(() => evaluate(app, "!!document.querySelector('#profile-Images')"), 'shared access in Preflight')
+  await evaluate(app, "document.querySelector('.settings-panel summary').click()")
+  await evaluate(app, "document.querySelector('[aria-label=\"Rozsah kontroly\"] button:last-child').click()")
+  await until(() => evaluate(app, "document.querySelectorAll('button.area-card').length === 8"), 'choose areas again')
+  await evaluate(app, "[...document.querySelectorAll('.preflight-panel button')].find(b=>b.textContent==='Zrušit výběr').click()")
+  for (const index of [1,3]) await evaluate(app, `document.querySelectorAll('button.area-card')[${index}].click()`)
+  await evaluate(app, "document.querySelector('section[aria-label=Preflight] header button').click()")
+  const limited = "document.querySelector('[data-scope-note]')?.textContent.includes('2 z 8')"
+  await until(() => evaluate(app, limited), 'two areas only')
+  const totals = await evaluate(app, "[...document.querySelectorAll('.result-filter b')].map(b=>b.textContent)")
+  assert.equal(totals.length,4)
+  await evaluate(app, "location.hash='#/dashboard'")
+  const widgetResult = '[data-id=preflight]'
+  await until(() => evaluate(app, `document.querySelector('${widgetResult}')?.textContent.includes('2/8')`), 'Dashboard reports partial scope')
+  assert.deepEqual(await evaluate(app, `[...document.querySelectorAll('${widgetResult} .db-pair b')].map(b=>b.textContent)`), totals)
+  await evaluate(app, `document.querySelector('${widgetResult} .db-primary').click()`)
+  await until(() => evaluate(app, limited), 'Dashboard restores partial scope')
+  assert.deepEqual(await evaluate(app, "[...document.querySelectorAll('button.area-card')].flatMap((b,i)=>b.ariaPressed==='true'?[i]:[])"), [1,3])
+  assert(!await accessPageOpen(bridgeId))
+  console.log('Verified Dashboard links into Inspector and a two-area Preflight round trip with matching counts.')
   assert(!await accessPageOpen(bridgeId))
   await evaluate(app, "location.hash='#/dashboard'")
   await until(() => evaluate(app, `!!${primary}`), 'Dashboard back after O₂')
@@ -5915,8 +6078,8 @@ async function checkXray(app, panelView) {
 /** #56: heading hierarchy, structural notices and localization of the exact live element of the current analysis. */
 async function checkHeadingLocation(app, inspector, target, id, inspectButton) {
   const article = () => evaluate(inspector, `document.querySelector('[aria-label="Page Inspector"] article').innerText`)
-  const show = () => evaluate(inspector, `document.querySelector('[aria-label="Hierarchie nadpisů"] button').click()`)
-  const status = () => evaluate(inspector, `document.querySelector('[aria-label="Page Inspector"] article [role=status]')?.textContent ?? ''`)
+  const show = () => evaluate(inspector, `document.querySelector('[aria-label="Hierarchie nadpisů"] button[aria-label^="Ukázat na stránce"]').click()`)
+  const status = () => evaluate(inspector, `document.querySelector('[aria-label="Page Inspector"] [data-headings] > [role=status]')?.textContent ?? ''`)
   const outlined = () => evaluate(target, `[...document.querySelectorAll('[popover][aria-hidden=true]')].some(e => e.matches(':popover-open'))`)
   const active = () => settle(app, `chrome.tabs.get(${id}).then(t => t.active)`)
   const inView = selector => evaluate(target, `(r => r.top >= 0 && r.bottom <= innerHeight)(document.querySelector('${selector}').getBoundingClientRect())`)
@@ -5925,7 +6088,7 @@ async function checkHeadingLocation(app, inspector, target, id, inspectButton) {
     await until(async () => !await active(), 'Inspector is the active tab')
   }
   await inspectButton('Headings')
-  await until(async () => { const t = await article(); return t.includes('Fixture heading') && t.includes('H1 v obsahu · žádný') && t.includes('H1\n0') }, 'Inspector heading hierarchy and missing H1')
+  await until(async () => { const t = await article(); return t.includes('Fixture heading') && t.includes('H1\n0') }, 'Inspector heading hierarchy and missing H1')
   await evaluate(target, `document.querySelector('h2').id = 'original'; window.scrollTo(0, 4000)`)
   await away()
   await show()
@@ -5956,11 +6119,11 @@ async function checkHeadingLocation(app, inspector, target, id, inspectButton) {
   await until(async () => { await show(); await delay(300); return (await status()).includes('skrytý') }, 'hidden heading of a new analysis reported')
   await evaluate(target, `document.querySelector('h2').style.display = ''`)
   // #63: the collapsed HTML evidence is the live element's real markup, read only when opened, as text.
-  const openEvidence = scope => evaluate(inspector, `(d => (d.open = true, true))(document.querySelector('${scope} details'))`)
-  const evidenceText = scope => evaluate(inspector, `document.querySelector('${scope} details')?.textContent ?? ''`)
+  const openEvidence = scope => evaluate(inspector, `(b => (b.click(), true))(document.querySelector('${scope} button[aria-label^="HTML důkaz"]'))`)
+  const evidenceText = scope => evaluate(inspector, `document.querySelector('${scope} [data-html-evidence]')?.textContent ?? ''`)
   await openEvidence('[aria-label="Hierarchie nadpisů"]')
   await until(async () => /<h2 id="original"[^>]*>Fixture heading<\/h2>/.test(await evidenceText('[aria-label="Hierarchie nadpisů"]')), 'heading HTML evidence from the live element')
-  assert.equal(await evaluate(inspector, `document.querySelector('[aria-label="Hierarchie nadpisů"] details pre b, [aria-label="Hierarchie nadpisů"] details pre h2')`), null, 'evidence is text, never rendered')
+  assert.equal(await evaluate(inspector, `document.querySelector('[aria-label="Hierarchie nadpisů"] [data-html-evidence] pre b, [aria-label="Hierarchie nadpisů"] [data-html-evidence] pre h2')`), null, 'evidence is text, never rendered')
   // #53/#36: one link of the analysis: safe presented target, evidence and localization of that exact element.
   await evaluate(target, `(a => (a.setAttribute('href', '/unused?session=secret#m-a1'), a.textContent = 'Fixture anchor'))(document.querySelector('a'))`)
   await evaluate(target, `document.body.insertAdjacentHTML('beforeend', '<div id="many-links"><a href="/osobni/oneplay">Eligible fixture</a>' +
@@ -5970,16 +6133,16 @@ async function checkHeadingLocation(app, inspector, target, id, inspectButton) {
   const row = `[...document.querySelectorAll('[aria-label="Page Inspector"] article tbody tr')].find(tr => tr.textContent.includes('Fixture anchor'))`
   await until(async () => (await evaluate(inspector, `${row}?.innerText ?? ''`)).includes('https://www.o2.cz/unused?…#m-a1'), 'Link Inspector shows the presented target with plain fragment')
   // Even an eligible live O2 target has no individual or batch check in the local Inspector.
-  await evaluate(inspector, `[...document.querySelectorAll('article tbody button')].find(b => b.textContent.includes('Eligible fixture')).click()`)
+  await evaluate(inspector, `[...document.querySelectorAll('article tbody button')].find(b => b.getAttribute('aria-label') === 'HTML důkaz Eligible fixture').click()`)
   const local = await evaluate(inspector, `(section => ({
-    summaries: section.querySelectorAll('button[aria-pressed]').length,
-    filters: [...section.querySelectorAll('select')[2].options].map(option => option.value),
-    text: section.textContent, progress: !!section.querySelector('progress')
+    summaries: section.querySelectorAll('[aria-label="Počty odkazů · filtr"] button[aria-pressed]').length,
+    filters: [...section.querySelector('select[aria-label="Vlastnosti"]').options].map(option => option.value),
+    text: section.textContent, progress: !!section.querySelector('progress'), detail: !!section.querySelector('.link-detail [data-html-evidence]')
   }))(document.querySelector('[aria-label="Analýza odkazů"]'))`)
-  // #94 I6: whole page, internal, external, CTA and unique targets.
+  // #94 I6: all links, internal, external, CTA and unique targets; properties and local findings in one filter.
   assert.equal(local.summaries, 5)
-  assert.deepEqual(local.filters, ['all', 'any', 'empty', 'placeholder', 'name', 'fragment', 'http'])
-  assert.match(local.text, /Skrýt detail/)
+  assert.deepEqual(local.filters, ['all', 'any', 'anchor', 'notext', 'nofollow', 'empty', 'placeholder', 'name', 'fragment', 'http'])
+  assert(local.detail, 'the row detail with its HTML evidence is open')
   assert.doesNotMatch(local.text, /Ověřit|Ověřování|Neověřeno|Přesměrování|Nefunkční cíl|Stav a nálezy|Anonymní HEAD|Zastavit/)
   assert.equal(local.progress, false)
   await evaluate(inspector, `(() => {
@@ -5988,15 +6151,15 @@ async function checkHeadingLocation(app, inspector, target, id, inspectButton) {
     field.dispatchEvent(new Event('input', { bubbles: true }))
   })()`)
   await until(() => evaluate(inspector, `document.querySelector('article tbody')?.textContent.includes('/last')`), 'search beyond 250 DOM occurrences')
-  await inspectButton('Zrušit filtry')
+  await evaluate(inspector, `document.querySelector('[aria-label="Analýza odkazů"] button[aria-label="Zrušit filtry"]').click()`)
   await evaluate(target, `document.querySelector('#many-links').remove()`)
-  await evaluate(inspector, `${row}.querySelector('button').click()`)
+  await until(() => evaluate(inspector, `!!${row}`), 'the edited link listed again')
+  await evaluate(inspector, `${row}.querySelector('button[aria-label^="HTML důkaz"]').click()`)
   const detail = `${row}.nextElementSibling`
-  await evaluate(inspector, `${detail}.querySelector('details').open = true`)
-  await until(async () => (await evaluate(inspector, `${detail}.querySelector('details').textContent`)).includes('<a href="https://www.o2.cz/unused?…#m-a1" rel="nofollow"'), 'link HTML evidence masks parameter values')
+  await until(async () => (await evaluate(inspector, `${detail}.querySelector('[data-html-evidence]')?.textContent ?? ''`)).includes('<a href="https://www.o2.cz/unused?…#m-a1" rel="nofollow"'), 'link HTML evidence masks parameter values')
   assert(!(await evaluate(inspector, `document.body.innerText`)).includes('secret'), 'no parameter value on screen')
-  const showLink = () => evaluate(inspector, `[...${detail}.querySelectorAll('button')].find(b => b.textContent === 'Ukázat').click()`)
-  const linkStatus = () => evaluate(inspector, `[...${detail}.querySelectorAll('[role=status]')].map(s => s.textContent).join(' ')`)
+  const showLink = () => evaluate(inspector, `${row}.querySelector('button[aria-label^="Ukázat na stránce"]').click()`)
+  const linkStatus = () => evaluate(inspector, `[...document.querySelectorAll('[aria-label="Page Inspector"] article [role=status]')].map(s => s.textContent).join(' ')`)
   await away()
   await showLink()
   await until(async () => (await linkStatus()).includes('Odkaz je zvýrazněn na kartě.'), 'link located')
@@ -6142,7 +6305,7 @@ async function checkSidePanel() {
   const inspectorAt = await attempt()
   for (const [section, evidence] of [['Metadata', 'Metadata /open'], ['Metadata', 'orientačně 120–160'], ['Metadata', 'Preferovaná adresa stránky pro vyhledávače'], ['Headings', 'Rendered heading /open'],
     ['Structured Data', 'WebPage'], ['Social', 'Social title /open'], ['Social', 'og:description'], ['Social', 'Orientační náhled'], ['Links', 'Internal fixture'],
-    ['Images', 'Kopírovat URL'], ['Assets', 'Assety · 4'], ['Components', 'není pro tento sběr dostupná']]) {
+    ['Images', 'Zobrazeno'], ['Assets', 'Asset je jeden soubor']]) {
     await inspectorClick(section)
     try {
       await until(async () => (await inspectorText()).includes(evidence), 'Inspector section ' + section)

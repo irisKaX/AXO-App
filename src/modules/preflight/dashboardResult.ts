@@ -1,4 +1,4 @@
-import { verdict } from './ProfileCard'
+import { verdict, type Section } from './ProfileCard'
 import { outcome, type Finding, type Profile, type Purpose, type O2Rules } from './rules'
 
 // Session only. The Dashboard must never run checks or infer a verdict from an Inspector capture.
@@ -12,6 +12,7 @@ export function dashboardResult(
     purpose: Purpose
     rules?: O2Rules
     partial: boolean
+    areas?: Section[]
   },
 ) {
   const count = (label: string) => findings.filter((f) => outcome(f) === label).length
