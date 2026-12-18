@@ -17,6 +17,10 @@ export function App() {
   const [override, setOverride] = useState(false)
   const [message, say] = useState('')
   const timer = useRef(0)
+  // The demo has its own timer, apart from the toast, so a click during it cannot keep it running; pausing keeps the time left.
+  const demoTimer = useRef(0)
+  const demoEnd = useRef(0)
+  const demoLeft = useRef(0)
   useEffect(() => { const f = () => setReduced(reduce.matches); reduce.addEventListener('change', f); return () => reduce.removeEventListener('change', f) }, [reduce])
   useEffect(() => { history.replaceState(null, '', view === 'dashboard' ? '#dashboard' : location.hash === '#dashboard' ? '#' : location.hash) }, [view])
   const act = (label: string) => {
@@ -24,13 +28,26 @@ export function App() {
     clearTimeout(timer.current)
     timer.current = window.setTimeout(() => say(''), 4200)
   }
+  function finishDemo(ms: number) {
+    clearTimeout(demoTimer.current)
+    demoEnd.current = Date.now() + ms
+    demoTimer.current = window.setTimeout(() => { demoEnd.current = 0; demoLeft.current = 0; setDemo(0) }, ms)
+  }
   function play() {
     setPaused(false)
     setDemo(0)
     requestAnimationFrame(() => requestAnimationFrame(() => setDemo(n => n + 1)))
+    demoLeft.current = 0
+    finishDemo(3600)
     clearTimeout(timer.current)
     say('Přehrávám ukázku pohybu všech widgetů. Pohyb běží jen na jejich vlastních ovládacích prvcích.')
-    timer.current = window.setTimeout(() => { setDemo(0); say('') }, 3600)
+    timer.current = window.setTimeout(() => say(''), 3600)
+  }
+  function togglePause() {
+    if (!paused) {
+      if (demoEnd.current) { demoLeft.current = Math.max(0, demoEnd.current - Date.now()); demoEnd.current = 0; clearTimeout(demoTimer.current) }
+    } else if (demoLeft.current) finishDemo(demoLeft.current)
+    setPaused(!paused)
   }
   const motion = reduced && !override ? 'reduced' : paused ? 'paused' : 'on'
   return <div className="app" data-motion={motion} data-demo={demo ? 'on' : undefined}>
@@ -45,7 +62,7 @@ export function App() {
       </nav>
       <div className="controls">
         <button type="button" className="btn primary" onClick={play} disabled={motion === 'reduced'}><Sparkles aria-hidden />Přehrát animace</button>
-        <button type="button" className="btn" aria-pressed={paused} onClick={() => setPaused(p => !p)} disabled={motion === 'reduced'}>
+        <button type="button" className="btn" aria-pressed={paused} onClick={togglePause} disabled={motion === 'reduced'}>
           {paused ? <><Play aria-hidden />Pokračovat</> : <><Pause aria-hidden />Pozastavit animace</>}</button>
       </div>
     </header>
