@@ -5859,7 +5859,7 @@ async function checkXray(app, panelView) {
     && ![...document.querySelectorAll('#profile-Images [role=group] button')].some(b => /^(Vše|Skryté|Globální|CSS pozadí)/.test(b.textContent))`), 'only problem filters')
   await evaluate(inspector, `document.querySelectorAll('${carousel} button')[1].click()`)
   await until(() => evaluate(inspector, `document.querySelector('${carousel}').textContent.includes('2 / 2')`), 'second occurrence')
-  await evaluate(inspector, `[...document.querySelectorAll('${module} [aria-label="Seskupení nálezů"] button')].find(b => b.textContent === 'Podle závažnosti').click()`)
+  await evaluate(inspector, `[...document.querySelectorAll('${module} [aria-label="Seskupení nálezů"] button')].find(b => b.textContent === 'Co řešit').click()`)
   // #94 review B2/P4, Iris 18. 12.: passed checks and checks that do not apply are counted apart; the passed count is the filter's.
   const passedCount = await evaluate(inspector, `document.querySelector('${module} [data-passed] h3').textContent`)
   assert.match(passedCount, /^Úspěšné kontroly · \d+$/)
