@@ -1,5 +1,11 @@
 # AXO Changelog
 
+## 0.3 – 18. 12. 2026 (nativní rozšíření 0.6.35)
+- Dashboard umožňuje přizpůsobit rozložení widgetů. Z Dashboardu přejdete do sekcí Inspectoru a zpět k vybraným oblastem Preflightu.
+- X-Ray otevře v Inspectoru konkrétní výskyt odkazu nebo obrázku. Editor umožňuje anotovat obrázky a snímky stránek.
+- V Nastavení zvolíte výchozí obrazovku, spravujete přístup k webům a můžete mazat vybrané kategorie pracovních dat. Nástroje sdílejí udělený přístup.
+- Inspector a Preflight mají nové rozhraní. Pro opravené přiřazení assetů ke komponentám u starších testovacích dat spusťte novou analýzu.
+
 ## 0.3 – 17. 12. 2026 (nativní rozšíření 0.6.17, Inspector, Preflight a PDF)
 - [#94](https://github.com/irisKaX/AXO-App/issues/94) – Inspector a Preflight sdílejí výsledky analýzy. V responzivních náhledech si můžete projít celou stránku při šířkách 1440, 768 a 390 px. Snímání počítá i s později načteným obsahem a můžete ho zastavit.
 - [#103](https://github.com/irisKaX/AXO-App/issues/103) – Obrazovky mají sjednocené okraje, navigaci a prostor pro dock. Dlouhé seznamy v Inspectoru můžete posouvat uvnitř sekcí.

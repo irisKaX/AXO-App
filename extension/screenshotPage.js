@@ -13,7 +13,7 @@
  */
 export async function screenshotPage(expectedUrl, command) {
   const root = document.documentElement
-  const state = /** @type {typeof globalThis & { axoWatch?: { target?: Element, cancelled:boolean, stop:()=>void }; axoPick?: () => void; axoRestore?: number; axoHidden?: Map<HTMLElement, [string, string]>; axoStuck?: Map<HTMLElement, string | null> }} */ (globalThis)
+  const state = /** @type {typeof globalThis & { axoWatch?: { target?: Element, cancelled:boolean, stop:()=>void }; axoPick?: () => void; axoRestore?: number; axoScroller?: HTMLElement; axoHidden?: Map<HTMLElement, [string, string]>; axoStuck?: Map<HTMLElement, string | null> }} */ (globalThis)
   /** @param {number} ms */
   const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
   // Two frames, or a timeout where the tab does not paint.
@@ -105,12 +105,32 @@ export async function screenshotPage(expectedUrl, command) {
   // Responsive cleanup is injected only into the original documentId. A same-document
   // navigation must not strand hidden elements. Never read a different URL for capture.
   if (location.href !== expectedUrl && !(command.kind === 'restore' && command.restoreDocument)) return null
+  // Full-page screenshots only. In quirks mode the body measures the viewport.
+  // Some pages put all scrolling on a viewport-sized shell. Never expand a
+  // smaller panel, a dialog or content hidden behind an overlay.
+  const viewport = command.mode === 'full' && document.compatMode === 'BackCompat' ? document.body : root
+  function pageScroller() {
+    if (viewport.scrollHeight > viewport.clientHeight || viewport.scrollWidth > viewport.clientWidth) return
+    let node = document.elementFromPoint(innerWidth / 2, innerHeight / 2)
+    if (node?.closest('dialog, [role="dialog"], [aria-modal="true"]')) return
+    while (node && node !== root) {
+      if (node instanceof HTMLElement && node !== document.scrollingElement && node.scrollHeight > node.clientHeight &&
+          node.offsetWidth === viewport.clientWidth && node.clientHeight === viewport.clientHeight &&
+          ['auto', 'scroll'].includes(getComputedStyle(node).overflowY)) {
+        const rect = node.getBoundingClientRect()
+        if (!rect.top && !rect.left && !node.clientTop && !node.clientLeft &&
+            rect.width === node.offsetWidth && rect.height === node.clientHeight) return node
+      }
+      node = node.parentElement
+    }
+  }
   if (command.watch) {
     state.axoWatch?.stop()
     const timer = setTimeout(stop, 125000)
     function stop() {
       clearTimeout(timer)
       window.removeEventListener('keydown', escape, true)
+      if (!state.axoRestore) delete state.axoScroller
       delete state.axoWatch
     }
     /** @param {KeyboardEvent} event */
@@ -121,7 +141,8 @@ export async function screenshotPage(expectedUrl, command) {
       state.axoWatch.cancelled = true
       state.axoPick?.()
     }
-    state.axoWatch = { cancelled: false, stop }
+    state.axoScroller = command.mode === 'full' ? pageScroller() : undefined
+    state.axoWatch = { cancelled: false, stop, target: state.axoScroller }
     window.addEventListener('keydown', escape, true)
   }
   if (['select', 'scan', 'check'].includes(command.kind) && !state.axoWatch) return null
@@ -198,6 +219,10 @@ export async function screenshotPage(expectedUrl, command) {
     state.axoPick = remove
     return null
   }
+  const scroller = command.mode === 'full' ? state.axoScroller : undefined
+  if (scroller && command.kind !== 'restore' && (!scroller.isConnected || scroller.getBoundingClientRect().top !== 0 ||
+      scroller.getBoundingClientRect().left !== 0 || scroller.clientHeight !== viewport.clientHeight ||
+      scroller.offsetWidth !== viewport.clientWidth)) return null
   let settled = true
   if (command.kind === 'restore' || command.kind === 'scroll') {
     const show = () => {
@@ -213,14 +238,19 @@ export async function screenshotPage(expectedUrl, command) {
       clearTimeout(state.axoRestore)
       delete state.axoRestore
     }
-    if (command.kind === 'restore') show()
+    if (command.kind === 'restore') {
+      show()
+      delete state.axoScroller
+    }
     const fallback = command.fallback
     if (fallback) {
       // A revoked grant can block a final executeScript. Leave a local, renewable
       // cleanup in the isolated world so even that path releases the page.
       state.axoRestore = window.setTimeout(() => {
         show()
-        window.scrollTo({ left: fallback.x, top: fallback.y, behavior: 'instant' })
+        const target = scroller ?? window
+        target.scrollTo({ left: fallback.x, top: fallback.y, behavior: 'instant' })
+        delete state.axoScroller
         delete state.axoRestore
       }, 8000)
     }
@@ -236,7 +266,8 @@ export async function screenshotPage(expectedUrl, command) {
       }
     }
     if (command.stuck) showStuck()
-    window.scrollTo({ left: command.x, top: command.y, behavior: 'instant' })
+    const target = scroller ?? window
+    target.scrollTo({ left: command.x, top: command.y, behavior: 'instant' })
     if (command.settle) settled = await settle(command.settle)
     if (command.stuck) {
       hideStuck()
@@ -349,11 +380,12 @@ export async function screenshotPage(expectedUrl, command) {
     if (!rect) return null
   }
 
+  const content = scroller ?? viewport
   return {
-    x: scrollX, y: scrollY, innerWidth, innerHeight, quirks: document.compatMode === 'BackCompat', scale: devicePixelRatio, zoom: visualViewport?.scale ?? 1,
-    width: root.clientWidth, height: root.clientHeight,
-    pageWidth: Math.max(root.scrollWidth, root.clientWidth),
-    pageHeight: Math.max(root.scrollHeight, root.clientHeight),
+    x: scroller?.scrollLeft ?? scrollX, y: scroller?.scrollTop ?? scrollY, innerWidth, innerHeight, quirks: document.compatMode === 'BackCompat', scale: devicePixelRatio, zoom: visualViewport?.scale ?? 1,
+    width: content.clientWidth, height: content.clientHeight,
+    pageWidth: Math.max(content.scrollWidth, content.clientWidth),
+    pageHeight: Math.max(content.scrollHeight, content.clientHeight),
     rect, settled,
   }
 }

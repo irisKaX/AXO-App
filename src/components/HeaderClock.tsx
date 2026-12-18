@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 
-export function HeaderClock() {
+export function useClock() {
   const [now, setNow] = useState(() => new Date())
 
   useEffect(() => {
@@ -22,6 +22,11 @@ export function HeaderClock() {
     }
   }, [])
 
+  return now
+}
+
+export function HeaderClock() {
+  const now = useClock()
   const time = new Intl.DateTimeFormat('cs-CZ', {
     hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
   }).format(now)

@@ -138,7 +138,7 @@ export function WebpComparison({ image, onClose, onEdit }: {
   return createPortal(<dialog ref={showDialog} onClose={onClose} aria-label="Porovnání obrázků"
     className="m-auto max-h-[94dvh] w-[94vw] max-w-6xl space-y-3 overflow-auto rounded-lg bg-card p-4 text-foreground backdrop:bg-black/70">
     <div className="flex flex-wrap items-center gap-2">
-      <Columns2 size={18}/><h3 className="min-w-0 flex-1 truncate font-semibold">{image.original.name}</h3>
+      <Columns2 size={18}/><h3 className="min-w-0 flex-1 truncate font-semibold">{image.input?.file instanceof File ? image.input.file.name : image.original.name}</h3>
       <button className="ui-button" onClick={onClose}>Zavřít</button>
     </div>
     <div ref={view} className="flex h-[clamp(14rem,52dvh,46rem)] items-center justify-center overflow-hidden rounded border border-border bg-muted/50">

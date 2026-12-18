@@ -1,29 +1,122 @@
-import { openTabPanel, panelTabId } from './tabPanel.js'
+import { panelTabId } from './tabPanel.js'
 import { accessLost, accessState, onAccessRemoved } from './siteAccess.js'
-import { patternCovers } from './protocol.js'
+import { NATIVE_APP, patternCovers } from './protocol.js'
 
+/**
+ * @typedef {{token:string,id:number,url:string,section:string,expires:number,documentId:string,grant:Awaited<ReturnType<typeof accessState>>}} Handoff
+ */
 /** @param {(sender?:chrome.runtime.MessageSender)=>boolean} trusted @param {(value:unknown)=>URL|undefined} pageUrl */
 export function installXrayLaunch(trusted, pageUrl) {
-  /** @type {Map<number,{id:number,url:string,expires:number}>} */
-  const intents = new Map()
-  /** @param {chrome.tabs.Tab} tab */
-  async function arm(tab) {
-    if (tab.incognito || tab.id === undefined || !tab.url || !pageUrl(tab.url) || tab.pendingUrl) return
-    const intent = { id: tab.id, url: tab.url, expires: Date.now() + 10000 }
-    intents.set(tab.windowId, intent)
-    setTimeout(() => { if (intents.get(tab.windowId) === intent) intents.delete(tab.windowId) }, 10000)
-    await chrome.tabs.update(tab.id, { active: true })
-    await chrome.runtime.sendMessage({ type: 'AXO_XRAY_ARMED', id: tab.id }).catch(() => {})
+  // One owner for both entry paths. Only an already open panel can subscribe to the selection.
+  /** @type {Map<number,{close:()=>void,layer:string,url:string,windowId:number,follow:(p:chrome.runtime.Port)=>void,resume:()=>Promise<boolean>}>} */
+  const sessions = new Map()
+  /** @type {Map<string,Handoff>} */
+  const requests = new Map()
+  /** @type {Map<string,Handoff>} */
+  const reads = new Map()
+
+  /** @param {{id:number,url:string,windowId:number,layer?:string}} m @param {chrome.runtime.Port} [panel] */
+  async function start(m, panel) {
+    const { id, windowId } = m
+    let url = m.url
+    sessions.get(id)?.close()
+    /** @type {chrome.runtime.Port | undefined} */
+    let port
+    /** @type {unknown} */
+    let latest
+    // A tab-specific Side Panel is unmounted when the user switches tabs. It is a
+    // subscriber, not the owner of the independently connected document.
+    /** @param {chrome.runtime.Port} listener */
+    function follow(listener) {
+      if (panel && panel !== listener) panel.disconnect()
+      panel = listener
+      listener.onDisconnect.addListener(() => { if (panel === listener) panel = undefined })
+      if (latest) listener.postMessage(latest)
+    }
+    const session = { close, get url() { return url }, windowId, follow, resume, layer: m.layer || 'Universal' }
+    sessions.set(id, session)
+    const unwatch = onAccessRemoved(patterns => {
+      if (patterns.some(p => patternCovers(p, url))) close()
+    })
+    function close() {
+      if (sessions.get(id) !== session) return
+      sessions.delete(id)
+      unwatch()
+      port?.disconnect()
+      panel?.disconnect()
+    }
+    if (panel) follow(panel)
+    async function resume() {
+      const tab = await chrome.tabs.get(id)
+      if (!port || tab.windowId !== windowId || tab.url !== url || tab.incognito || tab.pendingUrl ||
+          tab.status !== 'complete' || !(await accessState(url)).granted || sessions.get(id) !== session) return false
+      await chrome.windows.update(windowId, {focused:true})
+      if (sessions.get(id) !== session) return false
+      await chrome.tabs.update(id, {active:true})
+      return true
+    }
+    const active = async () => {
+      const tab = await chrome.tabs.get(id)
+      return sessions.get(id) === session && tab.active && !tab.incognito && !tab.pendingUrl &&
+        tab.status === 'complete' && tab.windowId === windowId && tab.url === url
+    }
+    try {
+      if (!await active()) return false
+      const live = await liveDocument(m, url)
+      if (typeof live === 'string') return false
+      const nonce = crypto.randomUUID()
+      const [ready] = await chrome.scripting.executeScript({target:{tabId:id,documentIds:[live.documentId]},
+        func:(address, token, layer) => window.axoContent.prepare(address, token, /** @type {import('../src/modules/xray/layers').Mode} */ (layer)), args:[url,nonce,session.layer]})
+      if (!ready.result || await accessLost(live.grant) || !await active()) return false
+      port = chrome.tabs.connect(id, {name:nonce, documentId:live.documentId})
+      port.onDisconnect.addListener(() => { void chrome.runtime.lastError; close() })
+      port.onMessage.addListener(async message => {
+        if (sessions.get(id) !== session || message.keepAlive) return
+        // Only the connected document may report an O₂ FAQ expansion. Keep
+        // the original origin, path and query for resume, panel and Inspector.
+        if (message.faqFragment !== undefined) {
+          const id = message.faqFragment
+          if (new URL(url).hostname !== 'www.o2.cz' || typeof id !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(id)) return close()
+          url = url.split('#')[0] + '#' + id
+          return
+        }
+        if (!message.open) {
+          if (message.layer) session.layer = message.layer
+          latest = message
+          try { panel?.postMessage(message) } catch { panel = undefined }
+          return
+        }
+        // This document-bound port is the only route to a one-use Inspector request.
+        const { section, token } = message.open
+        if (!['Links','Images','Headings'].includes(section) || !/^[a-f0-9-]{36}$/.test(token)) return
+        try {
+          if (await accessLost(live.grant) || !await active()) return close()
+          requests.set(token, { token, id, url, section, grant:live.grant, documentId:live.documentId, expires: Date.now() + 20000 })
+          setTimeout(() => requests.delete(token), 20000)
+          const query = new URLSearchParams({tab:String(id), detail:section, item:'xray:' + token})
+          await chrome.tabs.create({windowId, url:chrome.runtime.getURL(NATIVE_APP) + '#/inspector?' + query})
+          close() // Detail is an explicit handoff, unlike an ordinary tab switch.
+        } catch { requests.delete(token); close() }
+      })
+      return true
+    } finally { if (!port) close() }
   }
-  chrome.tabs.onActivated.addListener(({tabId,windowId}) => {
-    if (intents.get(windowId)?.id !== tabId) intents.delete(windowId)
-  })
-  chrome.tabs.onUpdated.addListener((id, change, tab) => {
-    if ((change.url || change.status === 'loading') && intents.get(tab.windowId)?.id === id) intents.delete(tab.windowId)
-  })
+
+  /** @param {chrome.tabs.Tab} tab @param {string} [layer] */
+  async function arm(tab, layer = 'Universal') {
+    const { id, url, windowId } = tab
+    if (tab.incognito || id === undefined || !url || !pageUrl(url) || tab.pendingUrl) return false
+    if (!(await accessState(url)).granted) return false
+    await chrome.tabs.update(id, { active: true })
+    if (!await start({ id, url, windowId, layer })) return false
+    void chrome.runtime.sendMessage({ type:'AXO_XRAY_ARMED', id }).catch(() => {})
+    return true
+  }
   chrome.commands.onCommand.addListener((command, tab) => {
     if (command === 'start-xray' && tab?.id !== undefined && !tab.incognito && pageUrl(tab.url)) {
-      void openTabPanel(tab.id).then(() => arm(tab)).catch(() => {})
+      void arm(tab).then(ok => {
+        if (!ok) return chrome.tabs.create({windowId:tab.windowId, url:chrome.runtime.getURL(NATIVE_APP) + '#/inspector?tab=' + tab.id})
+      }).catch(() => {})
     }
   })
   chrome.runtime.onMessage.addListener((m, sender, reply) => {
@@ -32,8 +125,7 @@ export function installXrayLaunch(trusted, pageUrl) {
       chrome.tabs.get(m.id).then(async tab => {
         if (tab.windowId !== m.windowId || tab.url !== m.url || tab.incognito || tab.pendingUrl || !pageUrl(tab.url)) return false
         await chrome.windows.update(tab.windowId, { focused: true })
-        await arm(tab)
-        return true
+        return arm(tab, m.layer)
       }).then(reply, () => reply(false))
       return true
     }
@@ -45,11 +137,32 @@ export function installXrayLaunch(trusted, pageUrl) {
       evidence(m).then(reply, () => reply({ result: 'unavailable' }))
       return true
     }
-    if (m.type === 'AXO_XRAY_TAKE' && !sender.tab && panelTabId(sender.url) === m.id) {
-      const intent = intents.get(m.windowId)
-      const match = intent && intent.id === m.id && intent.url === m.url && intent.expires > Date.now()
-      if (match) intents.delete(m.windowId)
-      reply(Boolean(match))
+    if (sender.tab && m.type === 'AXO_XRAY_STATUS') reply(sessions.get(m.id)?.layer)
+    if (sender.tab && m.type === 'AXO_XRAY_RETURN' && Number.isInteger(m.id)) {
+      const session = sessions.get(m.id)
+      if (!session) { reply(false); return }
+      session.resume().then(reply, () => reply(false))
+      return true
+    }
+    if ((sender.tab || panelTabId(sender.url) === m.id) && m.type === 'AXO_XRAY_STOP') { sessions.get(m.id)?.close(); reply(true) }
+    if (sender.tab && m.type === 'AXO_XRAY_CONSUME') {
+      const request = requests.get(m.token)
+      if (!request || request.id !== m.id || request.section !== m.section || request.expires < Date.now()) {
+        reply(false)
+        return
+      }
+      requests.delete(m.token)
+      const inspector = sender.documentId
+      chrome.tabs.get(m.id).then(async tab => {
+        if (!inspector || tab.incognito || tab.pendingUrl || tab.url !== request.url || await accessLost(request.grant)) return reply(false)
+        const [result] = await chrome.scripting.executeScript({target:{tabId:m.id, documentIds:[request.documentId]},
+          func:() => window.axoPending?.token})
+        if (result?.result !== request.token) return reply(false)
+        reads.set(inspector, request)
+        setTimeout(() => reads.delete(inspector), 20000)
+        reply(true)
+      }).catch(() => reply(false))
+      return true
     }
   })
   /**
@@ -135,37 +248,25 @@ export function installXrayLaunch(trusted, pageUrl) {
   }
   chrome.runtime.onConnect.addListener(port => {
     if (port.name !== 'axo-xray-panel' || !trusted(port.sender) || port.sender?.tab) return
-    let closed = false
     let started = false
-    let address = ''
-    const unwatch = onAccessRemoved(patterns => {
-      if (patterns.some(p => patternCovers(p, address))) close()
-    })
-    function close() {
-      closed = true
-      unwatch()
-      port.disconnect()
-    }
-    port.onDisconnect.addListener(() => { closed = true; unwatch() })
-    port.onMessage.addListener(async m => {
-      if (started || panelTabId(port.sender?.url) !== m.id || !Number.isInteger(m.id) || !pageUrl(m.url)) return close()
+    port.onMessage.addListener(m => {
+      if (started || panelTabId(port.sender?.url) !== m.id || !Number.isInteger(m.id) || !pageUrl(m.url)) return port.disconnect()
       started = true
-      address = m.url
-      const valid = async () => {
-        const tab = await chrome.tabs.get(m.id)
-        return !closed && tab.active && !tab.incognito && !tab.pendingUrl && tab.status === 'complete' &&
-          tab.windowId === m.windowId && tab.url === address
+      if (m.follow) {
+        const session = sessions.get(m.id)
+        if (!session || session.windowId !== m.windowId || session.url !== m.url) return port.disconnect()
+        session.follow(port)
+        return
       }
-      try {
-        const grant = await accessState(address)
-        if (!grant.granted || !await valid()) return close()
-        const [loaded] = await chrome.scripting.executeScript({target:{tabId:m.id},files:['app/content.js']})
-        const nonce = crypto.randomUUID()
-        const [ready] = await chrome.scripting.executeScript({target:{tabId:m.id,documentIds:[loaded.documentId]},
-          func:(url, token) => window.axoContent.prepare(url, token),args:[address,nonce]})
-        if (!ready.result || await accessLost(grant) || !await valid()) return close()
-        port.postMessage({ documentId: loaded.documentId, nonce })
-      } catch { close() }
+      void start(m, port).catch(() => port.disconnect())
     })
   })
+
+  // Only the native Inspector document that redeemed this request can consume its selection.
+  return (/** @type {string | undefined} */ inspector) => {
+    if (!inspector) return
+    const request = reads.get(inspector)
+    reads.delete(inspector)
+    return request
+  }
 }

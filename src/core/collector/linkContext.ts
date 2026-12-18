@@ -34,13 +34,18 @@ const plainFragment = /^[\w-]{1,64}$/
  * so tokens and parameter names never appear on screen or in stored evidence. Not a request address: checks use `url` only.
  * Returns '' for anything other than an http(s) target.
  */
-export function presentTarget(href: string, base: string) {
+export function maskedTarget(href: string, base: string) {
   try {
     const address = new URL(href, base)
     if (!/^https?:$/.test(address.protocol)) return ''
     // The whole query is masked: even parameter names can be private, and the value is stored as evidence.
     const hash = !address.hash ? '' : plainFragment.test(address.hash.slice(1)) ? address.hash : '#…'
-    const shown = address.origin + address.pathname + (address.search ? '?…' : '') + hash
-    return shown.length > 600 ? shown.slice(0, 600) + '…' : shown
+    return address.origin + address.pathname + (address.search ? '?…' : '') + hash
   } catch { return '' }
+}
+
+// Keep stored evidence bounded. A live X-Ray card can display and copy the full masked path.
+export function presentTarget(href: string, base: string) {
+  const shown = maskedTarget(href, base)
+  return shown.length > 600 ? shown.slice(0, 600) + '…' : shown
 }

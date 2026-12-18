@@ -1,8 +1,9 @@
+import { answerSelector, exposed, linkCounts, nestedAnswer, toggleDisclosure } from './disclosures'
 import { pdfTargets } from '../../tools/pdf/documents'
-import { panelTabId } from '../../../extension/tabPanel.js'
+import { overlay } from './overlay'
 import { collectMetadata } from '../../../extension/collect'
 import { headingName, privateText } from '../../core/collector/diagnostics'
-import { colors, layersOf, type Entry, type Layer } from './layers'
+import { colors, identity, layersOf, names, type Entry, type Mode } from './layers'
 import type { LiveTarget, LocateResult } from './locate'
 import { htmlEvidence } from '../../core/collector/htmlEvidence'
 
@@ -11,27 +12,28 @@ type Captured = { ref: WeakRef<Element>; href?: string; base?: string }
 declare global {
   interface Window {
     axoContent: { pdfTargets: typeof pdfTargets; read: typeof read; prepare: typeof prepare; locate: typeof locate; evidence: typeof evidence }
+    axoPending?: { token: string; ref: WeakRef<Element>; identity: string; kind: 'link'|'image'|'heading'|'control'; expires: number }
     axoLocated?: () => void
     axoCaptures?: Map<string, (Captured | undefined)[]>
   }
 }
 
-// A panel connects to this exact document once. Ordinary Collector reads install no listeners.
-function prepare(url: string, nonce: string) {
+// The background worker connects to this exact document once. Ordinary Collector reads install no listeners.
+function prepare(url: string, nonce: string, layer?: Mode) {
   if (location.href !== url || document.hidden) return false
   function accept(port: chrome.runtime.Port) {
     if (port.name !== nonce || port.sender?.id !== chrome.runtime.id ||
-        panelTabId(port.sender.url) === undefined || port.sender.tab) return
+        port.sender.tab || (port.sender.url && port.sender.url !== chrome.runtime.getURL('background.js'))) return
     clearTimeout(timer)
     chrome.runtime.onConnect.removeListener(accept)
-    void inspect(port, url)
+    void inspect(port, url, layer)
   }
   const timer = setTimeout(() => chrome.runtime.onConnect.removeListener(accept), 3000)
   chrome.runtime.onConnect.addListener(accept)
   return true
 }
 
-async function inspect(port: chrome.runtime.Port, url: string) {
+async function inspect(port: chrome.runtime.Port, url: string, initial?: Mode) {
   // One expiring identity for the selected X-Ray occurrence. No markup is sent on selection.
   let selection: string | undefined
   function forgetSelection() {
@@ -40,6 +42,8 @@ async function inspect(port: chrome.runtime.Port, url: string) {
   }
   const events = new AbortController()
   const { signal } = events
+  const heartbeat = setInterval(() => port.postMessage({keepAlive:true}), 15000)
+  signal.addEventListener('abort', () => clearInterval(heartbeat))
   const host = document.createElement('div')
   const shell = host.attachShadow({ mode: 'closed' })
   const before = document.activeElement
@@ -66,16 +70,36 @@ async function inspect(port: chrome.runtime.Port, url: string) {
   port.onDisconnect.addListener(() => { void chrome.runtime.lastError; stop() })
   const leave = () => stop()
   window.addEventListener('pagehide', leave, { signal })
-  document.addEventListener('visibilitychange', () => { if (document.hidden) stop() }, { signal })
   const navigation = (window as Window & { navigation?: EventTarget }).navigation
-  navigation?.addEventListener('currententrychange', leave, { signal })
   try {
+    // O₂ writes the question ID into history when expanding a nested answer.
+    // Allow one matching push/replace, including a delayed write after animation.
+    let opening: { question: HTMLElement; id: string; until: number } | undefined
+    function expectFragment(question: HTMLElement) {
+      const id = question.id
+      if (/^[A-Za-z0-9_-]{1,128}$/.test(id) && document.getElementById(id) === question)
+        opening = { question, id, until: performance.now() + 1500 }
+    }
+    navigation?.addEventListener('currententrychange', event => {
+      const pending = opening
+      opening = undefined
+      const type = (event as Event & { navigationType?: string }).navigationType
+      if (!pending || !event.isTrusted || (type !== 'push' && type !== 'replace') ||
+          document.hidden || performance.now() > pending.until ||
+          document.getElementById(pending.id) !== pending.question ||
+          location.href !== url.split('#')[0] + '#' + pending.id) return stop()
+      url = location.href
+      port.postMessage({faqFragment:pending.id})
+      // A delayed history write changes document.baseURI after the DOM refresh.
+      // Rebuild link identities even when there is no further DOM mutation.
+      queueRefresh()
+    }, { signal })
     const bindings = new WeakMap<object, Element>()
     const data = await collectMetadata(url, bindings)
     if (!data || signal.aborted || document.hidden || location.href !== url) return stop()
     let partial = data.truncated
     let layers = layersOf(data, bindings)
-    let layer: Layer = 'Assets'
+    let layer: Mode = initial && Object.hasOwn(names,initial) ? initial : 'Universal'
     let hover: Entry | undefined
     let locked: Entry | undefined
     host.popover = 'manual'
@@ -94,55 +118,61 @@ async function inspect(port: chrome.runtime.Port, url: string) {
     const ui = surface.contentDocument!
     ui.documentElement.style.overflow = 'hidden'
     const root = ui.body.attachShadow({ mode: 'closed' })
-    root.innerHTML = `<style>
-      :host{font:13px system-ui} *{box-sizing:border-box}
-      .bar{position:absolute;z-index:1;top:10px;left:10px;max-width:calc(100% - 20px);display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:6px 9px;border:1px solid #222;border-radius:6px;background:white;color:#111;font:13px system-ui}
-      button,select{background:white;color:#111;border:1px solid #aaa;border-radius:4px;padding:4px;font:inherit}
-      .box{position:absolute;border:2px solid var(--layer);pointer-events:none}
-      .box.active{outline:2px solid #111;background:color-mix(in srgb,var(--layer) 12%,transparent)}
-      .tip{position:absolute;z-index:1;max-width:min(480px,calc(100% - 20px));max-height:6.5em;overflow:hidden;padding:4px 7px;border:1px solid #222;border-radius:6px;background:white;color:#111;font:12px/1.35 system-ui;overflow-wrap:anywhere;pointer-events:none}
-      .box span{display:block;width:max-content;max-width:min(220px,70vw);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;background:var(--layer);color:white;padding:1px 4px;font:12px system-ui}
-    </style><div class="bar" role="toolbar" aria-label="AXO X-Ray"><b>X-Ray</b><select aria-label="Vrstva"></select>
-      <button title="Předchozí výskyt" aria-label="Předchozí výskyt">←</button><button title="Další výskyt" aria-label="Další výskyt">→</button>
-      <button>Vybrat</button><button>Vypnout</button><small role="status"></small></div><div class="outlines"></div><div class="tip" hidden></div>`
-    const bar = root.querySelector<HTMLElement>('.bar')!
-    const outlines = root.querySelector<HTMLElement>('.outlines')!
-    const status = root.querySelector('small')!
-    const select = root.querySelector('select')!
-    const tip = root.querySelector<HTMLElement>('.tip')!
-    const buttons = [...root.querySelectorAll('button')]
+    function valid(entry: Entry) {
+      return !signal.aborted && !document.hidden && location.href === url && entry.element.isConnected &&
+        entry.element.ownerDocument === document && identity(entry.element) === entry.identity
+    }
+    function detail(entry: Entry) {
+      if (!entry.section || entry !== locked || !valid(entry)) return
+      const token = crypto.randomUUID()
+      const kind = entry.control ? 'control' : entry.section === 'Headings' ? 'heading' : entry.section === 'Images' ? 'image' : 'link'
+      window.axoPending = {token, ref:new WeakRef(entry.element), identity:entry.identity, kind, expires:Date.now()+20000}
+      setTimeout(() => { if (window.axoPending?.token === token) delete window.axoPending }, 20000)
+      port.postMessage({open:{token, section:entry.section}})
+    }
+    const view = overlay(root, { schedule, step, stop:leave, detail, valid,
+      choose(next) { layer = next; hover = locked = undefined; drawLayer() },
+      unpin() { locked = hover = undefined; publish(); schedule() },
+    })
+    const { outlines, mode } = view
     const boxes = new Map<Entry, HTMLElement>()
     const targets = new Map<Element, Entry>()
-    for (const name of Object.keys(colors)) select.add(new Option(name, name))
+    let showCounts: (() => void) | undefined
+    const single = ui.createElement('div')
+    single.className = 'box active'
     function render() {
       frame = 0
-      if (location.href !== url || document.hidden || !host.isConnected) return stop()
-      const measured = layers[layer].map(entry => {
-        const rect = entry.element.getBoundingClientRect()
-        const hidden = !entry.element.isConnected || !rect.width || !rect.height || rect.bottom < 0 ||
-          rect.top > innerHeight || rect.right < 0 || rect.left > innerWidth ||
-          !entry.element.checkVisibility({ checkVisibilityCSS: true, checkOpacity: true })
-        return { entry, rect, hidden }
+      if (location.href !== url || !host.isConnected) return stop()
+      if (document.hidden) return
+      const selected = locked ?? hover
+      const universal = layer === 'Universal'
+      const entries = universal ? (selected ? [selected] : []) : layers[layer]
+      const measured = entries.map(entry => {
+        const rect = exposed(entry.element, false, entry.layer === 'Links')
+        const hidden = !rect || rect.bottom < 0 || rect.top > innerHeight || rect.right < 0 || rect.left > innerWidth
+        // A short inline link (e.g. Moje O₂) must stay readable. Put its
+        // label in the FAQ margin when available, otherwise keep the outline.
+        const answer = layer === 'Links' && !hidden ? entry.element.closest(nestedAnswer) : null
+        return { entry, rect, hidden, margin: answer?.getBoundingClientRect().left }
       })
-      for (const { entry, rect, hidden } of measured) {
-        const box = boxes.get(entry)!
+      showCounts?.()
+      single.hidden = !selected
+      for (const { entry, rect, hidden, margin } of measured) {
+        const box = universal ? single : boxes.get(entry)!
         box.hidden = hidden
-        if (!box.hidden) {
+        if (rect && !hidden) {
           box.style.cssText = `left:${rect.left}px;top:${rect.top}px;width:${rect.width}px;height:${rect.height}px`
-          box.classList.toggle('active', entry === (locked ?? hover))
+          box.classList.toggle('active', entry === selected)
+          if (margin !== undefined) {
+            const label = box.firstElementChild as HTMLElement
+            label.hidden = margin < 72
+            label.style.cssText = `position:absolute;right:${rect.right - margin + 6}px;top:-2px`
+          }
         }
       }
-      // #36: the target URL of the hovered or selected link, on the page itself.
-      const shown = layer === 'Links' ? measured.find(m => m.entry === (locked ?? hover) && !m.hidden) : undefined
-      tip.hidden = !shown
-      if (shown) {
-        tip.textContent = shown.entry.value
-        const below = shown.rect.bottom + 6
-        const top = below + tip.offsetHeight < innerHeight ? below : Math.max(0, shown.rect.top - 6 - tip.offsetHeight)
-        const left = Math.max(10, Math.min(shown.rect.left, innerWidth - tip.offsetWidth - 10))
-        tip.style.top = top + 'px'
-        tip.style.left = left + 'px'
-      }
+      const active = measured.find(m => m.entry === selected && !m.hidden)
+      view.update(layer, selected ? layers[layer].indexOf(selected) : -1, layers[layer].length, !!partial)
+      view.render(active?.entry, active?.rect, !!locked)
     }
     function schedule() { if (!frame) frame = requestAnimationFrame(render) }
     function drawLayer() {
@@ -150,20 +180,24 @@ async function inspect(port: chrome.runtime.Port, url: string) {
       targets.clear()
       outlines.replaceChildren()
       resize?.disconnect()
-      outlines.style.setProperty('--layer', colors[layer])
+      const universal = layer === 'Universal'
+      outlines.style.setProperty('--layer', layer === 'Universal' ? '#171717' : colors[layer])
+      if (universal) outlines.append(single)
       for (const entry of layers[layer]) {
-        const box = document.createElement('div')
+        if (!targets.has(entry.element)) targets.set(entry.element, entry)
+        resize?.observe(entry.element)
+        const answer = entry.element.closest(answerSelector + ', [role=region]')
+        if (answer) resize?.observe(answer)
+        if (universal) continue
+        const box = ui.createElement('div')
         box.className = 'box'
         const label = document.createElement('span')
         label.textContent = entry.label
         box.append(label)
         outlines.append(box)
         boxes.set(entry, box)
-        if (!targets.has(entry.element)) targets.set(entry.element, entry)
-        resize?.observe(entry.element)
       }
-      status.textContent = !boxes.size ? 'Výskyty nejsou dostupné' : 'Výskyty · ' + boxes.size
-      if (partial) status.textContent += ' · částečná data'
+      showCounts = layer === 'Links' ? linkCounts(targets.keys(), outlines, resize) : undefined
       publish()
       schedule()
     }
@@ -175,11 +209,11 @@ async function inspect(port: chrome.runtime.Port, url: string) {
       const target = beneath(x, y)
       for (let el = target; el; el = el.parentElement ?? undefined) {
         const entry = targets.get(el)
-        if (entry) return entry
+        if (entry && exposed(el)) return entry
       }
     }
     function lock(entry?: Entry) {
-      if (!entry || !entry.element.isConnected) return
+      if (!entry || !valid(entry)) return
       locked = entry
       publish()
       schedule()
@@ -187,13 +221,13 @@ async function inspect(port: chrome.runtime.Port, url: string) {
     function publish() {
       forgetSelection()
       let target: LiveTarget | undefined
-      if (locked && (layer === 'Headings' || layer === 'Links')) {
+      if (locked && !locked.control && (locked.layer === 'Headings' || locked.layer === 'Links')) {
         const element = locked.element
         const href = element.getAttribute('href')
         const locator = crypto.randomUUID()
         const ref = new WeakRef(element)
         const captures = window.axoCaptures ??= new Map()
-        if (layer === 'Headings') {
+        if (locked.layer === 'Headings') {
           target = { locator, index: 0, level: Number(element.tagName[1]), text: locked.value }
           captures.set(locator, [{ ref }])
         } else if (href && href.length <= 4096 && address(href)) {
@@ -203,53 +237,39 @@ async function inspect(port: chrome.runtime.Port, url: string) {
         }
         selection = target?.locator
       }
-      const detail = locked && { layer, label: locked.label, value: locked.value, fields: locked.fields, target }
+      const detail = locked && { layer:locked.layer, label: locked.label, value: locked.value, fields: locked.fields, target }
       port.postMessage({ detail, layer, partial })
     }
     function step(direction: number) {
-      const entries = layers[layer].filter(e => e.element.isConnected && e.element.getClientRects().length)
+      const entries = layers[layer].filter(e => e.layer === 'Links' ? exposed(e.element, true) : shown(e.element))
       if (!entries.length) return
       const index = entries.indexOf((locked ?? hover)!)
-      hover = entries[(index < 0 ? 0 : (index + direction + entries.length) % entries.length)]
+      hover = entries[(index < 0 ? (direction > 0 ? 0 : entries.length - 1) : (index + direction + entries.length) % entries.length)]
       locked = undefined
       hover.element.scrollIntoView({block:'nearest',inline:'nearest'})
       lock(hover)
     }
-    select.onchange = () => {
-      layer = select.value as Layer
-      hover = locked = undefined
-      drawLayer()
-    }
-    buttons[0].onclick = () => step(-1)
-    buttons[1].onclick = () => step(1)
-    buttons[2].onclick = () => lock(locked ?? hover ?? layers[layer].find(e => !boxes.get(e)?.hidden))
-    buttons[3].onclick = leave
-    bar.addEventListener('pointermove', e => e.stopPropagation())
     ui.addEventListener('pointermove', e => {
-      if (locked || bar.contains(e.target as Node)) return
-      const mouse = e as PointerEvent
-      const entry = hit(mouse.clientX, mouse.clientY)
+      if (locked) return
+      const entry = hit(e.clientX, e.clientY)
       if (entry !== hover) { hover = entry; schedule() }
     })
     ui.addEventListener('click', e => {
-      if (e.composedPath().includes(bar)) return
       e.preventDefault()
       e.stopPropagation()
+      opening = undefined
+      if (location.href !== url) return stop()
+      if (view.dismiss()) return
+      if (e.isTrusted && !document.hidden && (layer === 'Links' || layer === 'Universal') &&
+          toggleDisclosure(beneath(e.clientX, e.clientY), expectFragment)) {
+        if (signal.aborted) return
+        locked = hover = undefined
+        publish()
+        queueRefresh()
+        return
+      }
       lock(hit(e.clientX, e.clientY))
     })
-    // Toolbar actions must not also select the page underneath.
-    bar.addEventListener('click', e => e.stopPropagation())
-    ui.addEventListener('keydown', e => {
-      if (e.key === 'Escape') { e.preventDefault(); return }
-      if (e.key === 'Tab') {
-        const controls = [select, ...buttons]
-        const i = controls.indexOf(root.activeElement as HTMLButtonElement)
-        e.preventDefault()
-        const next = i < 0 ? (e.shiftKey ? controls.length - 1 : 0) : (i + (e.shiftKey ? -1 : 1) + controls.length) % controls.length
-        controls[next].focus()
-      }
-    }, {capture:true, signal})
-    ui.addEventListener('keyup', e => { if (e.key === 'Escape') stop() }, { signal })
     ui.addEventListener('wheel', e => {
       if (e.ctrlKey) return
       e.preventDefault()
@@ -272,6 +292,7 @@ async function inspect(port: chrome.runtime.Port, url: string) {
     async function refresh() {
       refreshTimer = 0
       if (signal.aborted || !host.isConnected) return stop()
+      if (document.hidden) return
       const updated = await collectMetadata(url, bindings)
       if (!updated || signal.aborted) return stop()
       const next = layersOf(updated, bindings)
@@ -279,31 +300,55 @@ async function inspect(port: chrome.runtime.Port, url: string) {
       // markup must require a new selection, even at the same ordinal.
       const previous = locked
       locked = previous && next[layer].find(e => e.element === previous.element &&
-        e.label === previous.label && (e.value === previous.value ||
-          (layer === 'Images' && previous.element instanceof HTMLImageElement && !previous.value)))
+        e.layer === previous.layer && e.label === previous.label &&
+        ((e.value === previous.value && e.identity === previous.identity) ||
+          (e.layer === 'Images' && previous.element instanceof HTMLImageElement && !previous.value && e.value)))
+      if (locked && !exposed(locked.element, true)) locked = undefined
+      // Preserve keyboard focus and the expanded value through unrelated page updates.
+      if (previous && locked && previous.identity === locked.identity &&
+          JSON.stringify(previous.facts) === JSON.stringify(locked.facts) &&
+          JSON.stringify(previous.fields) === JSON.stringify(locked.fields)) {
+        next[layer][next[layer].indexOf(locked)] = previous
+        locked = previous
+      }
       hover = undefined
       layers = next
       partial = updated.truncated
       drawLayer()
     }
     function queueRefresh() {
+      if (document.hidden) return
       schedule()
       if (!refreshTimer) refreshTimer = window.setTimeout(() => { void refresh().catch(() => stop()) }, 80)
     }
+    document.addEventListener('visibilitychange', () => {
+      hover = undefined
+      if (document.hidden) {
+        opening = undefined
+        clearTimeout(refreshTimer)
+        refreshTimer = 0
+        cancelAnimationFrame(frame)
+        frame = 0
+      } else {
+        if (locked && !valid(locked)) { locked = undefined; publish() }
+        queueRefresh()
+      }
+    }, {signal})
     changes = new MutationObserver(records => {
       // Text-only changes outside collected headings and links affect layout only.
       const evidenceChanged = records.some(r => r.type === 'attributes' ||
         [...r.addedNodes, ...r.removedNodes].some(n => n.nodeType === Node.ELEMENT_NODE) ||
-        (r.target instanceof Element ? r.target : r.target.parentElement)?.closest('a,h1,h2,h3,h4,h5,h6'))
+        (r.target instanceof Element ? r.target : r.target.parentElement)?.closest('a,h1,h2,h3,h4,h5,h6,button,[role=button]'))
       if (evidenceChanged) queueRefresh()
       else schedule()
     })
     changes.observe(document, { attributes: true, childList: true, characterData: true, subtree: true })
+    document.addEventListener('transitionend', schedule, {capture:true, signal})
     document.addEventListener('load', e => { if (e.target instanceof HTMLImageElement) queueRefresh() }, {capture:true, signal})
     document.addEventListener('focusin', e => {
-      if (e.target !== host && host.isConnected) select.focus({preventScroll:true})
+      if (e.target !== host && host.isConnected) mode.focus({preventScroll:true})
     }, {capture:true, signal})
-    select.focus({preventScroll:true})
+    mode.focus({preventScroll:true})
     resize = new ResizeObserver(schedule)
     window.addEventListener('scroll', schedule, {capture:true, passive:true, signal})
     window.addEventListener('resize', queueRefresh, {signal})
@@ -316,9 +361,12 @@ async function inspect(port: chrome.runtime.Port, url: string) {
  * and links came from. Its `headingLocator` and `linkLocator` name those lists; nothing about the elements
  * leaves the page. Bind during collection, before a mutation can replace a node by an identical one.
  */
-async function read(url: string) {
+async function read(url: string, token?: string | null) {
+  const pending = token && window.axoPending?.token === token ? window.axoPending : undefined
+  const matches = new Set<object>()
   const bindings = new WeakMap<object, Captured>()
   const data = await collectMetadata(url, undefined, (row, element) => {
+    if (pending && pending.ref.deref() === element && identity(element) === pending.identity) matches.add(row)
     if (element.matches('a, area')) {
       const href = element.getAttribute('href')
       if (href && href.length <= 4096) bindings.set(row, { ref: new WeakRef(element), href, base: document.baseURI })
@@ -333,7 +381,17 @@ async function read(url: string) {
     for (const old of [...captures.keys()].slice(0, -16)) captures.delete(old)
     return id
   }
-  return { ...data, headingLocator: remember(data.headings), linkLocator: remember(data.linkDetails) }
+  // Never recover by address or ordinal. A new node with identical markup is not the selected one.
+  let xray: { token: string; item: string } | undefined
+  if (pending && pending.expires > Date.now() && window.axoPending === pending) {
+    const element = pending.ref.deref()
+    const rows = { heading:data.headings, link:data.linkDetails, image:data.images, control:data.controls }[pending.kind]
+    if (element?.isConnected && shown(element) && identity(element) === pending.identity && rows?.filter(row => matches.has(row) && !row.global).length === 1) {
+      xray = {token:pending.token, item:pending.kind + ':' + rows.findIndex(row => matches.has(row))}
+    }
+    delete window.axoPending
+  }
+  return { ...data, xray, headingLocator: remember(data.headings), linkLocator: remember(data.linkDetails) }
 }
 
 /** The Collector's link key: http(s), no credentials, query or fragment. */
