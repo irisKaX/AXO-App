@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { liveQuery } from 'dexie'
 import { AccessNotice } from '../../components/AccessNotice'
-import { PageContext } from '../../components/PageContext'
 import { Screen } from '../../components/shell/Screen'
 import type { PageCaptureProps } from '../../components/PageCapture'
 import { covers, missingOrigins } from '../../core/bridge/siteAccess'
@@ -25,36 +24,51 @@ import { Responsive, renderFindings, idle, type State as RenderState } from './R
 import type { BrowserTab } from '../../core/bridge/bridge'
 import { Outline } from './Outline'
 import { Actions, fromControl } from './Actions'
-import { ProfileGrid } from './ProfileCard'
+import { OutcomeChip, ProfileGrid, areaNotes, sections, verdict, type Section } from './ProfileCard'
+import { Braces, Check, FileSearch, Heading1, Image as ImageIcon, Info, Link2, MonitorSmartphone, Play, RotateCw, Share2, Tag } from 'lucide-react'
 
 type Props = { port?: BridgePort; page: PageCaptureProps; url: string; hasQuery?: boolean; tabId?: number; analyze: () => void
   responsive: RenderState; tab?: BrowserTab }
+
+type Scope = 'all' | 'custom'
+const areaIcons: Record<Section, typeof Tag> = { Metadata: FileSearch, Headings: Heading1, Links: Link2, Images: ImageIcon, offers: Tag,
+  'Structured Data': Braces, Social: Share2, responsive: MonitorSmartphone }
+
+/** One segmented choice of the Stitch setup bar. */
+function Choice<T extends string>({ label, value, options, onChange, disabled }: { label: string; value: T; options: Record<T, string>; onChange: (value: T) => void; disabled?: boolean }) {
+  return <span className="flex items-center gap-2 text-xs text-muted-foreground"><span>{label}:</span>
+    <span role="group" aria-label={label} className="segmented">{(Object.keys(options) as T[]).map(key =>
+      <button key={key} type="button" aria-pressed={value === key} disabled={disabled} onClick={() => onChange(key)}>{options[key]}</button>)}</span></span>
+}
 
 export function Preflight(props: Props) {
   const [profile, setProfile] = useState<Profile>('CMS Preview')
   const [purpose, setPurpose] = useState<Purpose>('unknown')
   const [enabled, enable] = useState(false)
   const [o2, configure] = useState({ avoid: '', required: '', urlPrefix: '' })
+  const [scope, setScope] = useState<Scope>('all')
+  const [areas, setAreas] = useState<Set<Section>>(() => new Set(Object.keys(sections) as Section[]))
+  // #94 Preflight 01: the evaluation settings in one bar; the same values stay with the result and its repetition.
   const controls = (
-    <div data-settings="" className="flex min-w-0 flex-wrap items-center gap-3">
-      <label>Hodnotit jako <select className="ui-field max-w-full" value={profile} onChange={e => setProfile(e.target.value as Profile)}><option value="CMS Preview">CMS náhled</option><option value="Live Web">Živý web</option></select></label>
-      {profile === 'Live Web' && <label>Účel stránky <select className="ui-field max-w-full" value={purpose} onChange={e => setPurpose(e.target.value as Purpose)}>
-        <option value="unknown">Neurčený</option><option value="indexed">Má být indexována</option><option value="private">Nemá být indexována</option></select></label>}
-      <label><input type="checkbox" checked={enabled} onChange={e => enable(e.target.checked)} /> O2 Rules</label>
-      {enabled && <fieldset className="grid w-full gap-2"><legend>Vlastní pravidla pro tuto kontrolu</legend>
-        <p>Texty se hledají v title, description a nadpisech. U uloženého HTML se zahrne také indexovaný text ze stejného sběru. Každý výraz zadejte na samostatný řádek.</p>
-        <label>Nevhodné výrazy <textarea className="ui-field block w-full" value={o2.avoid} onChange={e => configure({...o2, avoid:e.target.value})} /></label>
-        <label>Povinné texty <textarea className="ui-field block w-full" value={o2.required} onChange={e => configure({...o2, required:e.target.value})} /></label>
-        <label>Očekávaný prefix URL <input className="ui-field block w-full" value={o2.urlPrefix} onChange={e => configure({...o2, urlPrefix:e.target.value})} /></label>
+    <div data-settings="" data-profile={profile} data-purpose={purpose} className="flex min-w-0 flex-wrap items-center gap-x-5 gap-y-2">
+      <Choice label="Prostředí" value={profile} options={{ 'CMS Preview': 'CMS náhled', 'Live Web': 'Živý web' }} onChange={setProfile} />
+      {profile === 'Live Web' && <Choice label="Očekávaná indexace" value={purpose} options={{ unknown: 'Neurčeno', indexed: 'Ano', private: 'Ne' }} onChange={setPurpose} />}
+      <label className="switch text-xs font-medium"><input type="checkbox" role="switch" checked={enabled} onChange={e => enable(e.target.checked)} /><span aria-hidden />O₂ pravidla</label>
+      {enabled && <fieldset className="grid w-full gap-2 text-sm sm:grid-cols-3"><legend className="mb-1 text-xs text-muted-foreground">Vlastní pravidla pro tuto kontrolu · texty se hledají v title, description a nadpisech (u uloženého HTML i v indexovaném textu). Každý výraz na samostatný řádek.</legend>
+        <label className="grid gap-1 text-xs">Nevhodné výrazy <textarea className="ui-field block w-full" rows={2} value={o2.avoid} onChange={e => configure({...o2, avoid:e.target.value})} /></label>
+        <label className="grid gap-1 text-xs">Povinné texty <textarea className="ui-field block w-full" rows={2} value={o2.required} onChange={e => configure({...o2, required:e.target.value})} /></label>
+        <label className="grid gap-1 text-xs">Očekávaný prefix URL <input className="ui-field block w-full" value={o2.urlPrefix} onChange={e => configure({...o2, urlPrefix:e.target.value})} /></label>
       </fieldset>}
     </div>
   )
   return <Report key={JSON.stringify([props.tabId, props.url, props.hasQuery])} {...props}
-    profile={profile} purpose={purpose} rules={enabled ? o2 : undefined} controls={controls} />
+    profile={profile} purpose={purpose} rules={enabled ? o2 : undefined} controls={controls}
+    scope={scope} setScope={setScope} areas={areas} setAreas={setAreas} />
 }
 
-function Report({ port, page, url, hasQuery, tabId, analyze, controls, profile, purpose, rules, responsive: shared }: Props & {
+function Report({ port, page, url, hasQuery, tabId, analyze, controls, profile, purpose, rules, responsive: shared, scope, setScope, areas, setAreas }: Props & {
   controls: ReactNode; profile: Profile; purpose: Purpose; rules?: O2Rules
+  scope: Scope; setScope: (scope: Scope) => void; areas: Set<Section>; setAreas: (areas: Set<Section>) => void
 }) {
   const [source, setSource] = useState('snapshot')
   const [stored, setStored] = useState<PageEvidence & { indexed?: StoredPage }>()
@@ -109,6 +123,8 @@ function Report({ port, page, url, hasQuery, tabId, analyze, controls, profile, 
   const social = useSocial(allowed ? data : undefined,page,!!live && !stale)
   const findings = data && allowed ? checkPage(data, complete, profile, purpose, rules, indexedText(saved?.data, stored?.indexed), report, timing.verified)
     .filter(f => f.title !== 'HTTP dostupnost odkazů').concat(timing.findings,renderFindings(responsive),social.findings) : []
+  // #94 Preflight 02: a custom selection evaluates only its areas; the rest is not run.
+  const selected = scope === 'all' ? findings : findings.filter(f => areas.has(f.section ?? 'Metadata'))
   const locate = (locator?: string) => !stale && nativeApp && tabId !== undefined && live && locator
     ? { tabId, url: live.data.url, locator } : undefined
   // #94 P3: the occurrence a finding refers to, in its context, with Ukázat when the live element can be located.
@@ -154,51 +170,98 @@ function Report({ port, page, url, hasQuery, tabId, analyze, controls, profile, 
     }
     return null
   }
-  // #103 template A: the title band carries Preflight and its actions; one panel holds context, verdict and findings.
-  return <Screen title="Preflight" description="Připravenost stránky k publikaci: verdikt a nálezy podle priority"
+  const all = Object.keys(sections) as Section[]
+  const custom = scope === 'custom'
+  const runCount = custom ? areas.size : all.length
+  const run = () => { setSource('snapshot'); analyze() }
+  const results = allowed && !page.reading && !!data && at !== undefined
+  const summary = results ? verdict(selected) : undefined
+  const state = !allowed ? 'Nedostupné' : page.reading ? 'Probíhá kontrola' : !results ? (custom ? `Vlastní výběr · ${areas.size} z ${all.length}` : 'Před kontrolou')
+    : summary!.state === 'Chyba' ? 'Výsledky s chybou' : summary!.state === 'Varování' ? 'Výsledky s varováním' : summary!.state === 'Neověřeno' ? 'Výsledky k ověření' : 'Úspěšná kontrola'
+  const runLabel = page.reading ? 'Probíhá kontrola…' : results ? 'Zkontrolovat znovu' : custom ? `Spustit výběr (${areas.size})` : 'Spustit kontrolu'
+  const settingsLine = (custom ? `Vlastní výběr · ${areas.size} z ${all.length}` : 'Kompletní rozsah') + ' · ' + (profile === 'Live Web' ? 'Živý web' : 'CMS náhled')
+    + (rules ? ' · O₂ pravidla' : '')
+  const sourceLabel = live ? 'Aktuální stránka' : source === 'served-html' ? 'Uložené HTML ze serveru' : 'Uložený snímek DOM'
+  const toggle = (section: Section) => { const next = new Set(areas); if (next.has(section)) next.delete(section); else next.add(section); setAreas(next) }
+  const description = <span className="screen-context" title={address}>
+    <span className="state-chip" data-preflight-state={state}>{state}</span>{' '}
+    <span className="[overflow-wrap:anywhere]">{address ? address + (hasQuery ? ' · varianta URL' : '') : 'Vyberte webovou kartu nebo zadejte adresu v horní URL liště.'}</span>
+    <span> · AXO Data Bridge · {page.connection.label}{'version' in page.connection && ' · v' + page.connection.version}</span>
+  </span>
+  const sourceChoice = allowed && <span className="flex items-center gap-2 text-xs text-muted-foreground">Zdroj:
+    <select className="ui-field ui-select" aria-label="Zdroj" value={source} disabled={responsive.busy} onChange={e => setSource(e.target.value)}>
+      <option value="snapshot">Aktuální stránka</option>
+      {source !== 'snapshot' && !saved && <option value={source}>Evidence nedostupná</option>}
+      {records.map(r => <option key={r.method} value={r.method}>{r.method === 'served-html' ? 'Uložené HTML ze serveru' : 'Uložený snímek DOM'}</option>)}</select></span>
+  // #94 Preflight 01/02: scope, environment, expected indexing, O₂ rules and source in one bar.
+  const setup = <div className="preflight-setup">
+    <span className="flex items-center gap-3"><b className="font-semibold">Rozsah kontroly</b>
+      <span role="group" aria-label="Rozsah kontroly" className="segmented">
+        <button type="button" aria-pressed={!custom} onClick={() => setScope('all')}>Kompletní kontrola</button>
+        <button type="button" aria-pressed={custom} onClick={() => setScope('custom')}>Vlastní výběr</button></span></span>
+    {controls}
+    {sourceChoice}
+  </div>
+  return <Screen title="Preflight" description={description} data-preflight-state={state}
     actions={<>
-      <button className="ui-button ui-button-primary" disabled={!allowed || page.reading || responsive.busy}
-        onClick={() => { setSource('snapshot'); analyze() }}>{page.reading ? 'Probíhá kontrola…' : data ? 'Zkontrolovat znovu' : 'Spustit kontrolu'}</button>
-      <a className="ui-button" href={'#/inspector' + (tabId === undefined ? '' : '?tab=' + tabId)}>Page Inspector</a>
+      <button className="ui-button ui-button-primary" disabled={!allowed || page.reading || responsive.busy || (custom && !areas.size)}
+        onClick={run}>{results || page.reading ? <RotateCw className="size-4" aria-hidden /> : <Play className="size-4" aria-hidden />}{runLabel}</button>
+      <a className="ui-button underline-offset-2 hover:underline" href={'#/inspector' + (tabId === undefined ? '' : '?tab=' + tabId)}>Page Inspector</a>
     </>}>
-    <div className="layout-single"><div className="panel space-y-4 text-sm [overflow-wrap:anywhere]">
-    {/* #94 I1: the same page context as Page Inspector: page, evaluation settings and source. */}
-    <PageContext title={allowed ? data?.title : undefined} address={address && address + (hasQuery ? ' · varianta URL' : '')}
-      settings={<>
-        {controls}
-        {allowed && <label className="min-w-0">Zdroj <select className="ui-field max-w-full" value={source} disabled={responsive.busy} onChange={e => setSource(e.target.value)}>
-          <option value="snapshot">Živá stránka · aktuální snímek DOM</option>
-          {source !== 'snapshot' && !saved && <option value={source}>Evidence nedostupná</option>}
-          {records.map(r => <option key={r.method} value={r.method}>{r.method === 'served-html' ? 'Uložené HTML ze serveru' : 'Uložený snímek DOM'}</option>)}</select></label>}
-      </>}
-      notice={<>
-        {page.connection.label !== 'Connected' || !page.access.managed ? <p role="status">Vyžaduje AXO Data Bridge s přístupem na vyžádání · {page.connection.label}</p>
-          : <AccessNotice access={page.access} origins={requiredOrigins}>Pro kontrolu povolte přístup k webu</AccessNotice>}
-        {failure && <p role="alert">{failure.error}</p>}
-      </>} />
-    {allowed && <>
-      {storageError && <p role="alert">Uloženou evidenci nelze načíst.</p>}
-      {page.reading ? <p role="status">Načítání snímku…</p> : (!data || at === undefined)
-        ? <p role="status">Pro tento zdroj chybí snímek. Spusťte kontrolu nebo vyberte uloženou evidenci.</p>
-        : <>
-          <p role="status">{data.url !== address && data.url + ' · '}{live ? 'Živá stránka · snímek DOM' : source === 'served-html' ? 'Uložené HTML ze serveru' : 'Uložený snímek DOM'}
-            {' · '}kontrola {new Date(at).toLocaleString('cs')} · {complete ? 'úplný sběr' : 'částečný sběr'}
-            {stale && <strong> · Zastaralá evidence, po snímku proběhl další pokus o sběr.</strong>}</p>
-          <ProfileGrid key={JSON.stringify([source,at,live?.imageCapture])} {...{ findings, source, tabId, at, context }}>
-            {{
-              offers: <Offers data={data} timing={timing} affected />,
-              Metadata: <Metadata data={data} complete={complete} evidence={live?.data.metaEvidence} />,
-              Social: social.content,
-              'Structured Data': <Structured blocks={data.structured} report={report} />,
-              Headings: <Outline headings={data.headings} live={locate(live?.data.headingLocator)}
-                complete={data.diagnostics?.incomplete ? !data.diagnostics.incomplete.includes('headings') : complete} />,
-              Images: saved?.data?.method === 'served-html' ? <p>Uložené HTML obsahuje jen výběr ALT textů. Jednotlivé obrázky získáte analýzou DOM.</p> :
-                <Images images={live?.data.images ?? storedImages(stored,saved)} live={!!live && !stale} access={page.access} />,
-              Links: <Actions data={data} live={locate(live?.data.linkLocator)} />,
-              responsive: <Responsive diagnostics={data.diagnostics} state={responsive} />,
-            }}
-          </ProfileGrid>
-        </>}
+    <div className="layout-single"><div className="panel preflight-panel space-y-4 text-sm [overflow-wrap:anywhere]">
+    {(page.connection.label !== 'Connected' || !page.access.managed) ? <p role="status">Vyžaduje AXO Data Bridge s přístupem na vyžádání · {page.connection.label}</p>
+      : <AccessNotice access={page.access} origins={requiredOrigins}>Pro kontrolu povolte přístup k webu</AccessNotice>}
+    {failure && <p role="alert">{failure.error}</p>}
+    {storageError && <p role="alert">Uloženou evidenci nelze načíst.</p>}
+    {page.reading ? <section aria-label="Průběh kontroly" className="space-y-3" data-progress="">
+      <p className="flex items-center justify-between gap-3"><b className="font-semibold">Kontroluji stránku ({settingsLine})</b>
+        <span className="font-mono text-xs text-muted-foreground">Sběr stránky</span></p>
+      <div className="progress-track" role="progressbar" aria-label="Průběh kontroly" aria-busy="true"><span className="progress-indeterminate" /></div>
+      <ul className="divide-y divide-border">{all.filter(a => !custom || areas.has(a)).map(section => { const Icon = areaIcons[section]
+        return <li key={section} className="flex items-center gap-3 py-3"><Icon className="size-4" aria-hidden /><span className="font-medium">{sections[section]}</span>
+          <span className="ms-auto"><OutcomeChip value={section === 'responsive' ? 'Samostatně' : 'Probíhá'} /></span></li> })}</ul>
+      <p className="text-xs text-muted-foreground">Oblasti se vyhodnotí najednou z jednoho sběru stránky. Responzivní náhledy se snímají samostatně po kontrole.</p>
+    </section> : !results ? <>
+      {setup}
+      {allowed && <p role="status" className="text-xs text-muted-foreground">{!data || at === undefined ? 'Pro tento zdroj chybí snímek. Spusťte kontrolu nebo vyberte uloženou evidenci.' : ''}</p>}
+      {/* #94 Preflight 01/02: the areas of the check; in a custom selection they are chosen here. */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        {custom && <span className="text-xs">Vybráno {areas.size} z {all.length} oblastí</span>}
+        {custom && <button type="button" className="ui-button ui-button-sm" onClick={() => setAreas(new Set(areas.size === all.length ? [] : all))}>{areas.size === all.length ? 'Zrušit výběr' : 'Vybrat vše'}</button>}
+      </div>
+      <div className="area-grid" role={custom ? 'group' : undefined} aria-label={custom ? 'Oblasti kontroly' : undefined}>
+        {all.map(section => { const Icon = areaIcons[section], on = areas.has(section)
+          const body = <><span className="flex items-start justify-between gap-2"><span className="area-icon"><Icon className="size-4" aria-hidden /></span>
+            {custom ? <span className={'area-check' + (on ? ' area-check-on' : '')} aria-hidden>{on && <Check className="size-3.5" />}</span>
+              : <span className="text-xs text-muted-foreground">{section === 'responsive' ? 'Samostatně' : 'Připraveno'}</span>}</span>
+            <span className="block font-semibold">{sections[section]}</span><span className="block text-xs text-muted-foreground">{areaNotes[section]}</span></>
+          return custom ? <button key={section} type="button" className="area-card" aria-pressed={on} onClick={() => toggle(section)}>{body}</button>
+            : <div key={section} className="area-card">{body}</div> })}
+      </div>
+      <footer className="preflight-footer"><span className="flex items-center gap-2"><Info className="size-4" aria-hidden />
+        {custom ? 'Dílčí kontrola hodnotí jen výběr. Nevybrané oblasti se nespouštějí.' : 'Kontrola proběhne nad aktuální stránkou' + (rules ? ' s aktivními O₂ pravidly.' : '.')}</span>
+        <button type="button" className="ui-button ui-button-primary" disabled={!allowed || responsive.busy || (custom && !areas.size)} onClick={run}><Play className="size-4" aria-hidden />{runLabel}</button></footer>
+    </> : <>
+      <details className="settings-panel"><summary className="cursor-pointer text-xs text-muted-foreground">Nastavení kontroly · {settingsLine} · {sourceLabel}</summary>
+        <div className="pt-3">{setup}</div></details>
+      {stale && <p role="status" className="text-xs font-medium">Zastaralá evidence, po snímku proběhl další pokus o sběr.</p>}
+      {!complete && <p role="status" className="text-xs">Částečný sběr · některé kontroly nemusí být úplné.</p>}
+      <ProfileGrid key={JSON.stringify([source,at,live?.imageCapture])} findings={selected} source={source} tabId={tabId} at={at!} context={context}
+        meta={<>{data!.url !== address && data!.url + ' · '}{settingsLine} · {new Date(at!).toLocaleString('cs')} · {sourceLabel} · {complete ? 'úplný sběr' : 'částečný sběr'}</>}
+        onRun={run}>
+        {{
+          offers: <Offers data={data!} timing={timing} affected />,
+          Metadata: <Metadata data={data!} complete={complete} evidence={live?.data.metaEvidence} />,
+          Social: social.content,
+          'Structured Data': <Structured blocks={data!.structured} report={report} />,
+          Headings: <Outline headings={data!.headings} live={locate(live?.data.headingLocator)}
+            complete={data!.diagnostics?.incomplete ? !data!.diagnostics.incomplete.includes('headings') : complete} />,
+          Images: saved?.data?.method === 'served-html' ? <p>Uložené HTML obsahuje jen výběr ALT textů. Jednotlivé obrázky získáte analýzou DOM.</p> :
+            <Images images={live?.data.images ?? storedImages(stored,saved)} live={!!live && !stale} access={page.access} />,
+          Links: <Actions data={data!} live={locate(live?.data.linkLocator)} />,
+          responsive: custom && !areas.has('responsive') ? null : <Responsive diagnostics={data!.diagnostics} state={responsive} />,
+        }}
+      </ProfileGrid>
     </>}
     </div></div>
   </Screen>

@@ -3468,13 +3468,13 @@ async function checkPreflightRules(app) {
   // #94 review A/B: the og:image measurement of the Social content reaches the default severity view without switching.
   await evaluate(app,`window.disposeGrouping=offerUI.grouping(); void 0`)
   const measured = `document.querySelector('#grouping-test [data-grouping=severity] li[data-finding="Načtení obrázku v AXO"]')?.textContent ?? ''`
-  await until(async () => (await evaluate(app,measured)).includes('Načtení obrázku v AXO · Varování'),'measurement in the severity view')
+  await until(async () => (await evaluate(app,measured)).includes('načteno') && await evaluate(app,`document.querySelector('#grouping-test [data-grouping=severity] li[data-finding="Načtení obrázku v AXO"]')?.dataset.outcome === 'Varování'`),'measurement in the severity view')
   assert((await evaluate(app,measured)).includes('načteno 12 × 8 px'))
   assert(await evaluate(app,`document.querySelector('#grouping-test #profile-Social').hidden && !!document.querySelector('#grouping-test #profile-Social img')`),
     'the Social content is mounted but hidden in the severity view')
   await evaluate(app,`[...document.querySelectorAll('#grouping-test [aria-label="Seskupení nálezů"] button')].find(b=>b.textContent==='Podle oblasti').click()`)
   await until(() => evaluate(app,`!document.querySelector('#grouping-test #profile-Social').hidden`),'area view')
-  assert(await evaluate(app,`document.querySelector('#grouping-test #profile-Social > div').textContent === 'SocialVarování'`),'same result by area')
+  assert(await evaluate(app,`document.querySelector('#grouping-test #profile-Social > div').textContent === 'Social (OG)Varování'`),'same result by area')
   await evaluate(app,'window.disposeGrouping()')
   // #94 review I8: on another web with one regular standalone offer the Inspector offers only the documented values.
   await evaluate(app,`window.disposeOffers=offerUI.view('single'); void 0`)
@@ -5137,7 +5137,7 @@ async function checkXray(app, panelView) {
   assert(await evaluate(inspector, `!!document.querySelector('${module} [data-grouping=severity]')`))
   assert.deepEqual(await evaluate(inspector, `[...document.querySelectorAll('${module} article')].filter(a => !a.hidden).map(a => a.id)`), ['profile-responsive'])
   assert.equal(await evaluate(inspector, `document.querySelectorAll('${module} article').length`), 8)
-  assert(await evaluate(inspector, `(cards => cards.length > 0 && cards.every(f => f.querySelector('a[href*="#/inspector?"][href*="detail="]')))([...document.querySelectorAll('${module} [data-grouping=severity] > section li[data-finding]')])`))
+  assert(await evaluate(inspector, `(cards => cards.length > 0 && cards.every(f => f.querySelector('a[href*="#/inspector?"][href*="detail="]')))([...document.querySelectorAll('${module} [data-grouping=severity] li[role=row][data-finding]')])`))
   assert(await evaluate(inspector, `!!document.querySelector('${module} details[data-passed]')`), 'passed checks on demand')
   await evaluate(inspector, `[...document.querySelectorAll('${module} [aria-label="Seskupení nálezů"] button')].find(b => b.textContent === 'Podle oblasti').click()`)
   assert.equal(await evaluate(inspector, `document.querySelectorAll('${module} article > div > h2').length`), 8)
@@ -5147,10 +5147,13 @@ async function checkXray(app, panelView) {
   await until(() => evaluate(inspector, `document.querySelector('#profile-Images')?.innerText.includes('Žádný výskyt obrázku nemá nález')`), 'no affected image occurrence')
   assert.match(await evaluate(inspector, `document.querySelector('#profile-Images [data-image-occurrences]').textContent`), /^Výskyty obrázků ve snímku · \d+ · s nálezem · 0/)
   const carousel = module + ' [aria-roledescription=karusel]'
+  // #94 Preflight 01: environment and expected indexing are segmented choices; the O₂ rules a switch with its fields.
   const settings = () => evaluate(inspector, `(()=>{const form=document.querySelector('${module} [data-settings]');
-    return [...form.querySelectorAll('select, input, textarea')].map(e=>e.type==='checkbox'?e.checked:e.value)})()`)
-  const selectSetting = (index,value) => evaluate(inspector, `(()=>{const s=document.querySelectorAll('${module} [data-settings] select')[${index}];
-    s.value=${JSON.stringify(value)};s.dispatchEvent(new Event('change',{bubbles:true}))})()`)
+    return [form.dataset.profile, ...(form.dataset.profile === 'Live Web' ? [form.dataset.purpose] : []),
+      ...[...form.querySelectorAll('input, textarea')].map(e=>e.type==='checkbox'?e.checked:e.value)]})()`)
+  const choices = { 'Live Web': 'Živý web', 'CMS Preview': 'CMS náhled', indexed: 'Ano', private: 'Ne', unknown: 'Neurčeno' }
+  const selectSetting = (index,value) => evaluate(inspector, `[...document.querySelectorAll('${module} [data-settings] [role=group]')[${index}].querySelectorAll('button')]
+    .find(b => b.textContent === ${JSON.stringify(choices[value])}).click()`)
   await selectSetting(0,'Live Web')
   await selectSetting(1,'indexed')
   await evaluate(inspector, `document.querySelector('${module} input[type=checkbox]').click()`)
@@ -5170,7 +5173,9 @@ async function checkXray(app, panelView) {
       '<nav aria-label="Navigace fixture"><img src="/navigace-rozbita.png" alt="Navigace" style="display:inline-block;width:24px;height:24px"><button type="button" style="width:32px;height:24px"></button></nav>')`)
   await recheck()
   await until(async () => (await text()).includes('Neplatné cíle · V pořádku') && (await text()).includes('Robots · Neověřeno'), 'complete robots on page with 300 links; DOM has no X-Robots-Tag (#86 F1)')
-  const finding = name => `document.querySelector('${module} [data-grouping=severity] li[data-finding="' + ${JSON.stringify(name)} + '"]')`
+  // #94 Preflight 05: a finding's context and links are in its detail; the helper opens it from its row when needed.
+  const finding = name => `((row, detail) => detail ?? (row?.querySelector('[data-open-detail]')?.click(), null))(document.querySelector('${module} [data-grouping=severity] li[data-finding="' + ${JSON.stringify(name)} + '"]'),
+    document.querySelector('${module} [data-finding-detail="' + ${JSON.stringify(name)} + '"]'))`
   // #94 review P5: the carousel holds only the occurrences with a finding, here the two images without ALT.
   await evaluate(inspector, `[...document.querySelectorAll('${module} [aria-label="Seskupení nálezů"] button')].find(b => b.textContent === 'Podle oblasti').click()`)
   await until(() => evaluate(inspector, `document.querySelector('${carousel}')?.textContent.includes('1 / 2')`), 'image carousel of affected occurrences')
@@ -5188,8 +5193,9 @@ async function checkXray(app, panelView) {
   await evaluate(target, `document.querySelector('h2').textContent='Updated Preflight heading'; document.title='Fresh Preflight title';
     document.head.insertAdjacentHTML('beforeend','<script type="application/ld+json">{invalid}</script>')`)
   await recheck()
-  await until(async () => (await text()).includes('Fresh Preflight title') && (await text()).includes('Syntaxe JSON-LD · Chyba'), 'explicit fresh DOM check')
-  assert((await text()).includes('Robots · Chyba'), 'repeat uses Live Web indexing expectation')
+  const outcomeOf = name => evaluate(inspector, `document.querySelector('${module} [data-grouping=severity] li[data-finding="' + ${JSON.stringify(name)} + '"]')?.dataset.outcome`)
+  await until(async () => (await text()).includes('Fresh Preflight title') && await outcomeOf('Syntaxe JSON-LD') === 'Chyba', 'explicit fresh DOM check')
+  assert.equal(await outcomeOf('Robots'), 'Chyba', 'repeat uses Live Web indexing expectation')
   // #94 review P3: a finding names its occurrence, can show it on the page and opens exactly that heading in the Inspector.
   await until(() => evaluate(inspector, `${finding('Hierarchie H1–H6')}?.querySelector('[data-finding-context]')?.textContent.includes('H4 · „Skok úrovně“')`), 'finding context')
   assert(await evaluate(inspector, `!!${finding('Hierarchie H1–H6')}.querySelector('[data-finding-context] button[aria-label^="Ukázat na stránce"]')`), 'Ukázat for a live occurrence')
