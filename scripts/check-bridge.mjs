@@ -904,10 +904,25 @@ async function checkConverter(url = appUrl) {
   console.log('Offline converter: selected and dropped files, verified WebP and ZIP downloads, resizing, rename, SVG input, and isolated errors.')
 }
 
+async function drawInEditor(app, x1, y1, x2 = x1, y2 = y1) {
+  const { left, top, sx, sy } = await evaluate(app, `(() => {
+    const canvas = document.querySelector('[data-editor]:not([hidden]) canvas')
+    const view = canvas.closest('.ed-stage')
+    if (canvas.offsetHeight > view.clientHeight) {
+      view.scrollTop = canvas.offsetHeight * ${y1} / canvas.height - view.clientHeight / 2
+    }
+    const rect = canvas.getBoundingClientRect()
+    return { left: rect.left, top: rect.top, sx: rect.width / canvas.width, sy: rect.height / canvas.height }
+  })()`)
+  await call('Input.dispatchMouseEvent', { type: 'mousePressed', x: left + x1 * sx, y: top + y1 * sy, button: 'left', clickCount: 1 }, app)
+  await call('Input.dispatchMouseEvent', { type: 'mouseMoved', x: left + x2 * sx, y: top + y2 * sy, buttons: 1 }, app)
+  await call('Input.dispatchMouseEvent', { type: 'mouseReleased', x: left + x2 * sx, y: top + y2 * sy, button: 'left', clickCount: 1 }, app)
+}
+
 async function checkEditor(url = appUrl) {
   const app = await newPage(url, url === appUrl)
   const click = (name) => evaluate(app, `Array.from(document.querySelectorAll('button'))
-    .find(button => button.textContent.trim() === ${JSON.stringify(name)} && button.getBoundingClientRect().width > 0).click()`)
+    .find(button => (button.ariaLabel ?? button.textContent.trim()) === ${JSON.stringify(name)} && button.getBoundingClientRect().width > 0).click()`)
   const panel = '.screen[data-image-tool]:not([hidden])'
   const canvas = `${panel} canvas`
   const dimensions = () => evaluate(app, `(() => {
@@ -918,18 +933,9 @@ async function checkEditor(url = appUrl) {
   const colorAt = (x, y) => evaluate(app, `Array.from(document.querySelector('${canvas}')
     .getContext('2d').getImageData(${x}, ${y}, 1, 1).data)`)
   const pixels = () => evaluate(app, `document.querySelector('${canvas}').toDataURL()`)
-  const pointer = async (x1, y1, x2 = x1, y2 = y1) => {
-    const { left, top, sx, sy } = await evaluate(app, `(() => {
-      const canvas = document.querySelector('${canvas}')
-      canvas.scrollIntoView({ block: 'center' })
-      const rect = canvas.getBoundingClientRect()
-      return { left: rect.left, top: rect.top, sx: rect.width / canvas.width, sy: rect.height / canvas.height }
-    })()`)
-    await call('Input.dispatchMouseEvent', { type: 'mousePressed', x: left + x1 * sx, y: top + y1 * sy, button: 'left', clickCount: 1 }, app)
-    await call('Input.dispatchMouseEvent', { type: 'mouseMoved', x: left + x2 * sx, y: top + y2 * sy, buttons: 1 }, app)
-    await call('Input.dispatchMouseEvent', { type: 'mouseReleased', x: left + x2 * sx, y: top + y2 * sy, button: 'left', clickCount: 1 }, app)
-  }
+  const pointer = (...points) => drawInEditor(app, ...points)
   await until(() => evaluate(app, 'Boolean(document.querySelector("main .dashboard"))'), 'editor app load')
+  await setViewport(app, { width: 1366, height: 768 })
   await openTool(app, 'Obrázky')
   await imageTool(app, 'Úpravy')
   const png = await evaluate(app, `(() => {
@@ -952,6 +958,17 @@ async function checkEditor(url = appUrl) {
     }))
   })()`)
   await until(sizeIs(120, 80), 'local drop loaded')
+  assert(await evaluate(app, `(() => {
+    const editor = document.querySelector('[data-editor]')
+    const bounds = editor.querySelector('.screen-body').getBoundingClientRect()
+    const rail = editor.querySelector('.ed-rail')
+    return rail.children.length === 10 && bounds.top === 136 &&
+      bounds.bottom <= document.querySelector('.app-footer').getBoundingClientRect().top &&
+      ['.ed-actions','.ed-rail','.ed-options','.ed-stage'].every(sel => {
+        const node = editor.querySelector(sel)
+        return node.scrollWidth <= node.clientWidth && node.scrollHeight <= node.clientHeight
+      })
+  })()`), '1366 × 768 editor tools and actions fit above the dock')
   assert.deepEqual(await colorAt(10, 10), [255, 0, 0, 255])
   await click('Převrácení')
   await click('Převrátit vodorovně')
@@ -981,6 +998,14 @@ async function checkEditor(url = appUrl) {
   await pointer(48, 20, 72, 35)
   assert((await colorAt(59, 27))[1] > 0)
   assert.deepEqual(await colorAt(59, 10), [255, 0, 0, 255])
+  const blurred = await pixels()
+  await click('Pixelizace')
+  assert.notEqual(await pixels(), blurred)
+  assert.deepEqual(await colorAt(59, 10), [255, 0, 0, 255])
+  await click('Odebrat vybranou oblast')
+  assert.deepEqual(await colorAt(59, 27), [255, 0, 0, 255])
+  await click('Vpřed')
+  assert((await colorAt(59, 27))[1] > 0)
   await click('Zvýraznění')
   await pointer(5, 5, 25, 25)
   assert((await colorAt(10, 10))[0] < 255)
@@ -997,8 +1022,15 @@ async function checkEditor(url = appUrl) {
     await pointer(35, 40, 100, 70)
     assert.notEqual(await pixels(), before, tool)
   }
+  const annotated = await pixels()
+  await click('Ořez')
+  await click('1 : 1')
+  await click('Zrušit ořez')
+  assert.equal(await pixels(), annotated)
   await click('Ořez')
   await pointer(20, 10, 100, 70)
+  assert(await sizeIs(120, 80)(), 'selection alone does not crop')
+  await click('Potvrdit ořez')
   await until(sizeIs(80, 60), 'crop')
   await imageTool(app, 'Screenshot')
   await imageTool(app, 'Úpravy')
@@ -1020,7 +1052,17 @@ async function checkEditor(url = appUrl) {
   assert.equal(result.toString('hex', 0, 8), '89504e470d0a1a0a')
   assert.equal(result.readUInt32BE(16), 80)
   assert.equal(result.readUInt32BE(20), 60)
-  await click('Výsledek do konvertoru')
+  const exportedPixels = await settle(app, `(async () => {
+    const image = new Image()
+    image.src = 'data:image/png;base64,${result.toString('base64')}'
+    await image.decode()
+    const ctx = document.createElement('canvas').getContext('2d')
+    ctx.drawImage(image, 0, 0)
+    return [17, 0].map(y => Array.from(ctx.getImageData(39,y,1,1).data))
+  })()`)
+  assert.deepEqual(exportedPixels, [await colorAt(39,17),[255,0,0,255]], 'mask and untouched pixels survive cropped PNG export')
+  assert(exportedPixels[0][1] > 0, 'cropped PNG contains the pixelated region at its shifted position')
+  await click('Do WebP konvertoru')
   await until(() => evaluate(app, `Boolean(document.querySelector('${panel} article'))`), 'edited file transferred')
   await click('Převést vše')
   await until(() => evaluate(app, `document.querySelector('${panel} article')?.textContent.includes('Převedeno')`), 'edited input converted')
@@ -1037,6 +1079,35 @@ async function checkEditor(url = appUrl) {
   await call('DOM.setFileInputFiles', { nodeId, files: [path] }, app)
   await until(sizeIs(80, 60), 'local file selection works')
   assert.equal(await evaluate(app, `document.querySelector('${panel} select').options.length`), 3)
+  const selectImage = index => evaluate(app, `(() => {
+    const select = document.querySelector('[data-editor] select')
+    select.selectedIndex = ${index}
+    select.dispatchEvent(new Event('change', {bubbles:true}))
+  })()`)
+  await selectImage(0)
+  await until(async () => await sizeIs(80, 60)() && await pixels() !== 'data:,', 'first draft loaded')
+  await click('Zpět')
+  await until(async () => await pixels() === annotated, 'first draft retains annotation history')
+  await selectImage(2)
+  await until(sizeIs(80, 60), 'independent file selection')
+  await click('Odebrat')
+  await until(sizeIs(120, 80), 'removal returns to restored original')
+  await settle(app, `(async () => {
+    const tall = document.createElement('canvas')
+    tall.width = 1200
+    tall.height = 4800
+    const file = new File([await new Promise(r=>tall.toBlob(r))], 'long.png', {type:'image/png'})
+    const transfer = new DataTransfer()
+    transfer.items.add(file)
+    document.querySelector('[data-editor] .ed-stage').dispatchEvent(new DragEvent('drop', {dataTransfer:transfer, bubbles:true}))
+  })()`)
+  await until(sizeIs(1200,4800), 'long screenshot')
+  await click('Šipka')
+  await pointer(180,4600,640,4600)
+  assert.deepEqual(await colorAt(350,4600), [239,68,68,255], 'arrow at original coordinates near the bottom')
+  assert(await evaluate(app, "document.querySelector('[data-editor] .ed-stage').scrollTop > 1000"))
+  await click('Celý obrázek')
+  assert(await evaluate(app, "((e)=>e.scrollHeight <= e.clientHeight)(document.querySelector('[data-editor] .ed-stage'))"))
   console.log('Verified actual pixels, tool history, edited PNG download, and round-trip converter input with the original intact.')
 }
 
@@ -1849,6 +1920,34 @@ async function checkScreenshots() {
   await click('Upravit snímek')
   await until(() => evaluate(app, `document.querySelector('${activePanel} canvas')?.width === ${viewportWidth}`), 'screenshot opened in editor')
   assert(await evaluate(app, `document.querySelector('${activePanel} select').selectedOptions[0].textContent.startsWith('screenshot-')`))
+  // #116: verify the exported screenshot itself, including both marks after undo/redo.
+  const editorAction = label => evaluate(app, `document.querySelector('[data-editor] button[aria-label="${label}"]').click()`)
+  const editorPixel = () => evaluate(app, "Array.from(document.querySelector('[data-editor] canvas').getContext('2d').getImageData(80,160,1,1).data)")
+  const red = [239,68,68,255]
+  await editorAction('Šipka')
+  await drawInEditor(app, 40,100,200,100)
+  const beforeShape = await editorPixel()
+  await editorAction('Obdélník')
+  await drawInEditor(app, 80,130,220,220)
+  assert.deepEqual(await editorPixel(),red)
+  await editorAction('Zpět')
+  assert.deepEqual(await editorPixel(),beforeShape)
+  await editorAction('Vpřed')
+  const shotName = await evaluate(app, "document.querySelector('[data-editor] select').selectedOptions[0].textContent")
+  await click('Stáhnout výsledek')
+  const exported = join(downloads, shotName.replace(/\.png$/i, '') + '-uprava.png')
+  await until(() => readFile(exported).then(data => data.length > 8, () => false), 'annotated screenshot on disk')
+  assert.deepEqual(await settle(app, `(async () => {
+    const image = new Image()
+    image.src = 'data:image/png;base64,${(await readFile(exported)).toString('base64')}'
+    await image.decode()
+    const ctx = document.createElement('canvas').getContext('2d')
+    ctx.canvas.height = image.naturalHeight
+    ctx.canvas.width = image.naturalWidth
+    ctx.drawImage(image, 0, 0)
+    return [[120,100],[80,160],[60,110]].map(([x,y])=>Array.from(ctx.getImageData(x,y,1,1).data))
+  })()`), [red,red,[34,170,68,255]])
+  console.log('Verified Screenshot to Editor annotations, undo/redo and downloaded PNG coordinates.')
   // #74 Full documents at three widths. The bottom of the fixture is below the fold.
   const caller = await newAccessCaller(appUrl)
   await allowSite(caller,responsiveOrigin,'session')

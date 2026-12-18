@@ -7,7 +7,7 @@ export type ImageEdit =
   | { kind: 'flip'; axis: 'horizontal' | 'vertical' }
   | { kind: 'border'; size: number; color: string }
   | { kind: 'crop'; region: Region }
-  | { kind: 'blur'; region: Region; radius: number }
+  | { kind: 'blur'; region: Region; intensity: number; pixelate: boolean }
   | { kind: 'highlight'; region: Region; color: string }
   | { kind: 'rectangle' | 'ellipse'; region: Region; color: string; size: number }
   | { kind: 'arrow'; start: Point; end: Point; color: string; size: number }
@@ -18,6 +18,18 @@ export function selection(start: Point, end: Point): Region {
     x: Math.min(start.x, end.x), y: Math.min(start.y, end.y),
     width: Math.abs(end.x - start.x), height: Math.abs(end.y - start.y),
   }
+}
+
+// The drag preview and the exported bitmap use the same path in image pixels.
+export function arrowPath(start: Point, end: Point, size: number) {
+  const angle = Math.atan2(end.y - start.y, end.x - start.x)
+  const length = Math.min(Math.hypot(end.x - start.x, end.y - start.y) / 2, size * 5 + 6)
+  let path = `M${start.x} ${start.y}L${end.x} ${end.y}`
+  for (const side of [-1, 1]) {
+    const direction = angle + side * Math.PI / 6
+    path += `M${end.x} ${end.y}L${end.x - length * Math.cos(direction)} ${end.y - length * Math.sin(direction)}`
+  }
+  return path
 }
 
 function resize(canvas: HTMLCanvasElement, width: number, height: number) {
@@ -69,7 +81,21 @@ export function paintEdits(canvas: HTMLCanvasElement, input: ImageBitmap, origin
         context.resetTransform()
       } else if (edit.kind === 'blur') {
         const { x, y, width: areaWidth, height: areaHeight } = edit.region
-        const padding = edit.radius * 3
+        const radius = Math.max(1, Math.round(edit.intensity * 0.4))
+        if (edit.pixelate) {
+          const columns = Math.ceil(areaWidth / Math.max(2, radius))
+          const rows = Math.ceil(areaHeight / Math.max(2, radius))
+          const small = resize(buffer, columns, rows)
+          small.imageSmoothingQuality = 'high'
+          small.drawImage(canvas, x, y, areaWidth, areaHeight, 0, 0, columns, rows)
+          context.save()
+          context.clearRect(x, y, areaWidth, areaHeight)
+          context.imageSmoothingEnabled = false
+          context.drawImage(buffer, x, y, areaWidth, areaHeight)
+          context.restore()
+          continue
+        }
+        const padding = radius * 3
         const left = Math.max(0, x - padding)
         const top = Math.max(0, y - padding)
         const right = Math.min(width, x + areaWidth + padding)
@@ -80,7 +106,7 @@ export function paintEdits(canvas: HTMLCanvasElement, input: ImageBitmap, origin
         context.rect(x, y, areaWidth, areaHeight)
         context.clip()
         context.clearRect(x, y, areaWidth, areaHeight)
-        context.filter = `blur(${edit.radius}px)`
+        context.filter = `blur(${radius}px)`
         context.drawImage(buffer, left, top)
         context.restore()
       } else if (edit.kind === 'highlight') {
@@ -96,20 +122,9 @@ export function paintEdits(canvas: HTMLCanvasElement, input: ImageBitmap, origin
         context.textBaseline = 'top'
         context.fillText(edit.text, edit.point.x, edit.point.y)
       } else if (edit.kind === 'arrow') {
-        const { start, end } = edit
-        const angle = Math.atan2(end.y - start.y, end.x - start.x)
-        const length = Math.min(Math.hypot(end.x - start.x, end.y - start.y) / 2, edit.size * 5 + 6)
         context.strokeStyle = edit.color
         context.lineWidth = edit.size
-        context.beginPath()
-        context.moveTo(start.x, start.y)
-        context.lineTo(end.x, end.y)
-        for (const side of [-1, 1]) {
-          context.moveTo(end.x, end.y)
-          context.lineTo(end.x - length * Math.cos(angle + side * Math.PI / 6),
-            end.y - length * Math.sin(angle + side * Math.PI / 6))
-        }
-        context.stroke()
+        context.stroke(new Path2D(arrowPath(edit.start, edit.end, edit.size)))
       } else if (edit.kind === 'rectangle' || edit.kind === 'ellipse') {
         const { x, y, width: areaWidth, height: areaHeight } = edit.region
         context.strokeStyle = edit.color
