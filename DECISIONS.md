@@ -197,3 +197,8 @@ Podle [schválení Iris zaznamenaného Claudem](https://github.com/irisKaX/AXO-A
 - Dark mode je odložený. Pro pozdější návrh Iris preferuje Orbit Graphite s fialovou místo azurové. Finální tmavá paleta zatím není schválená.
 - V [AXO Motion](https://github.com/irisKaX/AXO-App/issues/105#issuecomment-7848916125) zachovat funkce, velikosti a stavy skutečných widgetů. Animovat jejich vlastní ovládací prvky podle vzoru Screenshotu a WebP ve verzi 04. Glossy ikony z docku ve widgetech neopakovat.
 - Schválený rozsah pro Claude je samostatná interaktivní galerie v O₂ Light. Nasazení do aplikace vyžaduje samostatné rozhodnutí.
+
+## 18. 12. 2026 – Převzetí UX a optimalizace CI
+- [#94](https://github.com/irisKaX/AXO-App/issues/94#issuecomment-7849214981): Iris prozatímně přijala oba moduly v0.6.36 (#124) s výhradami k UX; podrobné posouzení odborníkem odloženo, další kolo nyní nezahajovat. Nejde o finální schválení UX, potvrzení jednotlivých scénářů ani autorizaci merge/vydání.
+- [#122](https://github.com/irisKaX/AXO-App/issues/122#issuecomment-7849214652): Iris schválila body 1 a 2 z [rozboru CI](https://github.com/irisKaX/AXO-App/pull/107#issuecomment-7848148724) a po nezávislém review integraci #123 pouze do vývojové větve. Rychlá cesta jen pro PROJECT_STATE.md a DECISIONS.md; obě skupiny Chrome povinné. Bod 3 odložen; main, Pages a dobu vydání ověřit při příštím výslovně schváleném release.
+- [#126 QR](https://github.com/irisKaX/AXO-App/issues/126): samostatně schválená testovací implementace galerie vzorů, nezávislých tvarů rohů a barevných palet podle referencí; zachovat dosavadní funkce, O₂ Signature, rychlý QR, lokální zpracování a exporty. Ověřit skutečnou čitelnost exportů, nikoli jen kontrast. Bez dalších modulů, merge a publikace.
