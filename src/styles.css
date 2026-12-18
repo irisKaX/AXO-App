@@ -727,6 +727,33 @@
   .faq-item { padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius); }
   .faq-item summary { cursor: pointer; font-weight: 500; }
 
+  /* #94 I10 social: an indicative share card per platform beside the Open Graph values. */
+  .share-panel { display: grid; gap: 12px; padding: 16px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--muted); }
+  .share-tabs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .share-tabs button { justify-content: center; }
+  .share-card { overflow: hidden; border: 1px solid var(--border); border-radius: var(--radius); background: var(--card); }
+  .share-x { border-radius: 16px; }
+  .share-x .share-image { border-radius: 16px 16px 0 0; }
+  .share-whatsapp { border-radius: 12px; background: color-mix(in oklab, var(--muted) 60%, var(--card)); }
+  .share-image { display: block; inline-size: 100%; aspect-ratio: 1.91 / 1; object-fit: cover; background: var(--muted); border-block-end: 1px solid var(--border); }
+  .share-x-host { position: absolute; inset-block-end: 8px; inset-inline-start: 8px; padding: 1px 6px; border-radius: 4px; background: rgb(0 0 0 / .65); color: #fff; font-size: 12px; }
+
+  /* #94 I11 display: three thin device frames in proportion; each scrolls on its own. */
+  .device-row { display: grid; grid-template-columns: minmax(0, 2.1fr) minmax(0, 1.15fr) minmax(10.5rem, .75fr); gap: 16px; align-items: start; }
+  .device { display: grid; gap: 6px; min-inline-size: 0; }
+  .device-screen { display: grid; inline-size: 100%; max-block-size: 30rem; overflow: auto; overscroll-behavior: contain; border: 3px solid var(--foreground);
+    border-radius: 10px; background: var(--card); }
+  .device-screen:focus-visible { outline: 2px solid var(--foreground); outline-offset: 2px; }
+  .device-empty { place-items: center; border-width: 1px; border-style: dashed; border-color: var(--border); background: var(--muted); font-size: 13px; }
+  .switch { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer; }
+  .switch input { position: absolute; opacity: 0; }
+  .switch span { position: relative; inline-size: 32px; block-size: 18px; border-radius: 9px; background: var(--input); transition: background .15s; }
+  .switch span::after { content: ""; position: absolute; inset-block-start: 2px; inset-inline-start: 2px; inline-size: 14px; block-size: 14px; border-radius: 50%; background: var(--card); transition: transform .15s; }
+  .switch input:checked + span { background: var(--foreground); }
+  .switch input:checked + span::after { transform: translateX(14px); }
+  .switch input:focus-visible + span { outline: 2px solid var(--foreground); outline-offset: 2px; }
+  @media (max-width: 900px) { .device-row { grid-template-columns: minmax(0, 1fr); } }
+
   .row-evidence-panel {
     margin: 4px 4px 8px 36px;
     padding: 10px 12px;

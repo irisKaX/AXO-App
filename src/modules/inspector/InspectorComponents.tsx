@@ -1,8 +1,11 @@
-import { useState, type ReactNode } from 'react'
+import { Fragment, useState } from 'react'
+import { ChevronDown, ChevronRight, ImageIcon, LayoutTemplate, Search } from 'lucide-react'
+import type { OccurrenceRecord } from '../../core/data/database'
 import type { PageMetadata } from '../../core/bridge/bridge'
 import type { PageEvidence } from '../../core/collector/collector'
 import type { cmsAssets } from '../../core/collector/relevance'
-import { Copy } from './InspectorMetadata'
+import { CopyIcon } from './InspectorMetadata'
+import { useSectionSummary } from './summary'
 
 type Component = NonNullable<PageMetadata['components']>[number]
 const kinds = { real: 'ID ze zdroje', derived: 'odvozeno AXO, není CMS ID', unknown: 'ID nedostupné' } as const
@@ -12,96 +15,94 @@ const sources: Record<string, string> = {
 }
 const source = (value: string) => sources[value] ? sources[value] + ' (' + value + ')' : value
 
-function describe(c: Component) {
+export function describe(c: Component) {
   return [c.type || 'typ nezjištěn', c.id ?? 'ID nedostupné', kinds[c.kind] ?? c.kind, 'zdroj · ' + source(c.source),
     c.tracking && c.source !== 'tracking-id' && 'tracking ' + c.tracking + ' (není CMS ID)',
     c.reference && 'načítá obsah ' + c.reference + ' (odkaz)'].filter(Boolean).join(' · ')
 }
 
-/**
- * #94 I12: components as a tree of their real CMS identities. Identities AXO derived (position in a module) are
- * folded under their parent with a count, available on demand; derived identity is never presented as a CMS ID.
- */
-export function InspectorComponents({ components, complete }: { components?: Component[]; complete: boolean }) {
-  const [derived, showDerived] = useState(false)
-  const [query, setQuery] = useState('')
-  if (!components?.length) return <p>{components && complete ? 'Ve sběru nejsou rozpoznané komponenty.' : 'Evidence komponent není pro tento sběr dostupná.'}</p>
-  const children = new Map<number, number[]>()
-  const roots: number[] = []
-  components.forEach((c, i) => {
-    const parent = c.parentIndex
-    if (parent !== undefined && parent !== i && components[parent]) children.set(parent, [...children.get(parent) ?? [], i])
-    else roots.push(i)
-  })
-  const count = (kind: Component['kind']) => components.filter(c => c.kind === kind).length
-  const q = query.trim().toLowerCase()
-  const visible = (c: Component) => derived || c.kind !== 'derived'
-  // Derived descendants of a shown node that are folded away, counted at the nearest shown ancestor.
-  const folded = (i: number): number => (children.get(i) ?? []).reduce((n, c) => n + (visible(components[c]) ? 0 : 1 + folded(c)), 0)
-  function nodes(indexes: number[], depth: number): ReactNode[] {
-    return indexes.flatMap(i => {
-      const c = components![i]
-      const kids = children.get(i) ?? []
-      if (!visible(c)) return nodes(kids, depth)
-      const hidden = folded(i)
-      return [<li key={i} data-component={c.kind} style={{ paddingInlineStart: depth * 14 }} className="py-1">
-        <div className="flex flex-wrap items-baseline gap-x-2">
-          <span className={c.kind === 'real' ? 'font-medium' : ''}>{describe(c)}</span>
-          {c.kind === 'real' && c.id && <Copy label={'ID ' + c.id} value={c.id} />}
-          {hidden > 0 && <span className="text-xs text-muted-foreground">+ odvozené · {hidden}</span>}
-        </div>
-      </li>, ...nodes(kids, depth + 1)]
-    })
-  }
-  const matches = q ? components.filter(c => [c.id, c.type, c.tracking, c.reference].some(v => v?.toLowerCase().includes(q))) : []
-  return <div className="space-y-3 text-sm">
-    <p>Komponenty celkem · {components.length} · se skutečným ID · {count('real')} · odvozené AXO · {count('derived')} · bez ID · {count('unknown')}{!complete && ' · částečná data'}</p>
-    <div className="inspector-filters flex flex-wrap items-end gap-3">
-      <label className="grid min-w-0 grow gap-1">Hledat komponentu
-        <input type="search" className="ui-field" placeholder="ID, typ, tracking" value={query} onChange={e => setQuery(e.target.value)} /></label>
-      <label><input type="checkbox" checked={derived} onChange={e => showDerived(e.target.checked)} /> Zobrazit odvozené identity ({count('derived')})</label>
-    </div>
-    {q ? <>
-      <p role="status" className="text-xs">Nalezeno {matches.length}</p>
-      <ul className="divide-y divide-border">{matches.map((c, i) => <li key={i} className="py-1">{describe(c)}</li>)}</ul>
-    </> : <ul aria-label="Strom komponent" className="divide-y divide-border">{nodes(roots, 0)}</ul>}
-    <p className="text-xs text-muted-foreground">Odvozenou identitu sestavuje AXO z pozice prvku v modulu; nejde o CMS ID. Tracking a odkazy na načítaný obsah nejsou identitou prvku.</p>
-  </div>
-}
+type Row = { key: string; kind: 'image' | 'component'; name: string; id?: string; idNote: string; type: string; place: string; count: number
+  thumbnail?: string; uses: { label: string; note?: string }[] }
+const bare = (address: string) => address.split(/[?#]/)[0]
+const filters = { all: 'Vše', image: 'Obrázky', component: 'Komponenty a sekce' }
 
-/** #94 I12: image assets of the capture and their occurrences, then real CMS IDs of the page and its components (#30). */
-export function InspectorAssets({ assets, occurrences, components, ids }: {
-  assets?: PageEvidence['assets']; occurrences?: { assetId: string; ordinal: number; kind?: string; alt?: string | null }[]
-  components?: Component[]; ids: ReturnType<typeof cmsAssets>
+/**
+ * #94 I12 Basic UI: image assets (in the order of their first use on the page) and the real CMS IDs of components and
+ * sections as one table with thumbnail or icon, name or ALT, CMS ID with copy, type, place and occurrences; the uses of a
+ * row open beneath it. The totals are the X-Ray side panel's: image assets plus real component CMS IDs (#30).
+ */
+export function InspectorAssets({ assets, occurrences, components, ids, previews = [] }: {
+  /** Addresses of the live capture's images; a stored asset address carries no rendition query. */
+  previews?: string[]
+  assets?: PageEvidence['assets']; occurrences?: OccurrenceRecord[]; components?: Component[]; ids: ReturnType<typeof cmsAssets>
 }) {
+  const [filter, setFilter] = useState<keyof typeof filters>('all')
+  const [query, setQuery] = useState('')
+  const [open, setOpen] = useState(new Set<string>())
+  const [failed, setFailed] = useState(new Set<string>())
   const own = components?.find(c => c.type === 'page' && c.kind === 'real')
-  return <div className="space-y-4 text-sm">
-    {/* The same total as the X-Ray side panel: image assets and real component CMS IDs. */}
-    {occurrences && assets && <p data-assets-total="">Assety · {assets.length + ids.size} · obrázky · {assets.length} · CMS ID komponent a sekcí · {ids.size}</p>}
-    {occurrences && assets ? <section aria-label="Assety obrázků" className="space-y-1">
-      <h3 className="font-semibold">Assety obrázků · {assets.length}</h3>
-      <p className="text-xs text-muted-foreground">Asset je jeden soubor; výskyty jsou jeho použití na stránce.</p>
-      <ul className="divide-y divide-border">{assets.map(a => {
-        const uses = occurrences.filter(o => o.assetId === a.id)
-        return <li key={a.id} className="py-1"><details>
-          <summary className="cursor-pointer [overflow-wrap:anywhere]">{a.key} · {a.identity === 'real' ? 'ID ze zdroje' : 'odvozená URL'} · zdroj · {source(a.identitySource)} · výskyty · {uses.length}</summary>
-          <ul className="mt-1 space-y-0.5 pl-4">{uses.map(o =>
-            <li key={o.ordinal}>Výskyt {o.ordinal + 1} · {o.kind === 'background' ? 'pozadí CSS' : 'ALT ' + (o.alt ?? 'chybí')}</li>)}</ul>
-        </details></li>
-      })}</ul>
-    </section> : <p>Seznam assetů pro tento sběr není dostupný.</p>}
-    <section aria-label="CMS ID" className="space-y-1">
-      <h3 className="font-semibold">CMS ID</h3>
-      {!components ? <p>Evidence CMS ID komponent není pro tento sběr dostupná.</p> : <>
-        <p className="flex flex-wrap items-center gap-2">ID stránky v CMS · {own ? own.id + ' · ID ze zdroje · ' + source(own.source) : 've sběru nedostupné'}
-          {own?.id && <Copy label="ID stránky" value={own.id} />}</p>
-        {!ids.size ? <p>Komponenty ani sekce nenesou ve sběru skutečné CMS ID.</p> : <>
-          <p>CMS ID komponent a sekcí · {ids.size}</p>
-          <ul className="divide-y divide-border">{Array.from(ids, ([id, c]) =>
-            <li key={id} className="flex flex-wrap items-baseline gap-x-2 py-1">{id} · {c.type === 'module' ? 'sekce (modul)' : 'komponenta ' + (c.type ?? '—')} · ID ze zdroje · {c.source}{c.count > 1 ? ' · výskytů ' + c.count : ''}
-              <Copy label={'ID ' + id} value={id} /></li>)}</ul>
-        </>}
-      </>}
-    </section>
+  const images: Row[] = assets && occurrences ? assets.map(a => {
+    const uses = occurrences.filter(o => o.assetId === a.id).sort((x, y) => x.position - y.position)
+    const alt = uses.find(o => o.alt?.trim())?.alt
+    const file = (() => { try { return decodeURIComponent(new URL(a.url).pathname.split('/').pop() || '') } catch { return '' } })()
+    return { key: a.id, kind: 'image' as const, name: alt || file || a.key, id: a.identity === 'real' ? a.key : undefined,
+      idNote: a.identity === 'real' ? 'ID ze zdroje · ' + source(a.identitySource) : 'Odvozeno z adresy, není CMS ID', type: 'Obrázek',
+      place: uses.some(o => !o.global) ? 'Obsah stránky' : 'Globální prvek', count: uses.length, thumbnail: previews.find(p => bare(p) === bare(a.url)) ?? a.url, first: uses[0]?.position ?? Infinity,
+      uses: uses.map(o => ({ label: o.kind === 'background' ? 'Pozadí CSS' : 'ALT · ' + (o.alt === null ? 'chybí' : o.alt || 'prázdný'),
+        note: [o.visible === false ? 'skrytý' : o.visible ? 'viditelný' : '', o.width && o.height ? o.width + ' × ' + o.height + ' px' : '', o.variant ? 'varianta ' + o.variant : ''].filter(Boolean).join(' · ') })) }
+  }).sort((a, b) => a.first - b.first) : []
+  const parts: Row[] = Array.from(ids, ([id, c]) => {
+    const matching = components?.filter(x => x.kind === 'real' && x.id === id) ?? []
+    return { key: 'c:' + id, kind: 'component' as const, name: c.type === 'module' ? 'Sekce (modul)' : 'Komponenta ' + (c.type ?? '—'), id,
+      idNote: 'ID ze zdroje · ' + source(c.source), type: c.type === 'module' ? 'Sekce' : 'Komponenta', place: matching.some(x => !x.global) ? 'Obsah stránky' : 'Globální prvek',
+      count: c.count, uses: matching.map(x => ({ label: describe(x) })) }
+  })
+  const needle = query.trim().toLocaleLowerCase('cs')
+  const rows = [...(filter !== 'component' ? images : []), ...(filter !== 'image' ? parts : [])]
+    .filter(r => !needle || [r.name, r.id, r.type, ...r.uses.map(u => u.label)].some(v => v?.toLocaleLowerCase('cs').includes(needle)))
+  useSectionSummary('Pořadí na stránce' + (own?.id ? ' · ID stránky ' + own.id : ''))
+  const toggle = (key: string) => { const next = new Set(open); if (next.has(key)) next.delete(key); else next.add(key); setOpen(next) }
+  if (!assets || !occurrences) return <p>Seznam assetů pro tento sběr není dostupný.</p>
+  return <div className="space-y-3 text-sm" data-assets="">
+    <div className="inspector-filters space-y-3">
+      {/* The same total as the X-Ray side panel: image assets and real component CMS IDs. */}
+      <div role="group" aria-label="Počty assetů · filtr" className="grid grid-cols-3 gap-2" data-assets-total="">
+        {(Object.keys(filters) as (keyof typeof filters)[]).map(key => <button key={key} type="button" className="stat-filter" aria-pressed={filter === key}
+          onClick={() => setFilter(key)}><span>{filters[key]}</span><b>{key === 'all' ? images.length + parts.length : key === 'image' ? images.length : parts.length}</b></button>)}
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <label className="search-field"><Search className="size-4" aria-hidden />
+          <input type="search" className="ui-field" placeholder="ID, název nebo ALT…" aria-label="Hledat v assetech" value={query} onChange={e => setQuery(e.target.value)} /></label>
+        <span className="ms-auto flex items-center gap-2 text-xs text-muted-foreground">ID stránky v CMS · {own?.id ? <><span className="font-mono text-foreground">{own.id}</span><CopyIcon label="ID stránky" value={own.id} /></> : 've sběru nedostupné'}</span>
+      </div>
+    </div>
+    {!rows.length ? <p>{needle ? 'Hledání neodpovídá žádný asset.' : 'Ve sběru nejsou žádné assety.'}</p> :
+      <table className="link-table" aria-label="Assety">
+        <thead><tr><th>Asset</th><th className="w-36">CMS ID</th><th className="w-28">Typ</th><th className="w-36">Umístění na stránce</th><th className="w-20 text-right">Výskyty</th><th className="w-12" /></tr></thead>
+        <tbody>{rows.map(row => { const expanded = open.has(row.key)
+          return <Fragment key={row.key}>
+            <tr data-asset={row.kind} className={expanded ? 'link-group-open' : ''}>
+              <td className="py-2 pe-3"><span className="flex min-w-0 items-center gap-3">
+                {row.thumbnail && !failed.has(row.key) ? <img src={row.thumbnail} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setFailed(f => new Set(f).add(row.key))} className="size-9 flex-none rounded border border-border bg-muted object-cover" />
+                  : <span className="grid size-9 flex-none place-items-center rounded border border-border bg-muted">{row.kind === 'image' ? <ImageIcon className="size-4" aria-hidden /> : <LayoutTemplate className="size-4" aria-hidden />}</span>}
+                <span className="truncate font-medium" title={row.name}>{row.name}</span></span></td>
+              <td>{row.id ? <span className="flex items-center gap-1 font-mono text-xs">{row.id}<CopyIcon label={'CMS ID ' + row.id} value={row.id} /></span>
+                : <span className="text-xs text-muted-foreground" title={row.idNote}>—</span>}</td>
+              <td><span className="type-badge">{row.type}</span></td>
+              <td className="text-muted-foreground">{row.place}</td>
+              <td className="text-right tabular-nums">{row.count}×</td>
+              <td className="pe-1 text-right"><button type="button" className="icon-button" aria-expanded={expanded} aria-label={(expanded ? 'Sbalit použití ' : 'Rozbalit použití ') + row.name}
+                onClick={() => toggle(row.key)}>{expanded ? <ChevronDown className="size-4" aria-hidden /> : <ChevronRight className="size-4" aria-hidden />}</button></td>
+            </tr>
+            {expanded && <tr><td colSpan={6} className="link-detail">
+              <p className="mb-1 flex flex-wrap items-center gap-2 text-xs"><span className="font-medium uppercase tracking-wide text-muted-foreground">Použití na stránce · {row.uses.length} {row.uses.length === 1 ? 'výskyt' : row.uses.length < 5 ? 'výskyty' : 'výskytů'}</span>
+                <span className="ms-auto text-muted-foreground">{row.kind === 'image' ? 'CMS ID obrázku' : 'ID komponenty'} · {row.id ?? row.idNote}</span></p>
+              <ol className="divide-y divide-border">{row.uses.map((use, n) => <li key={n} className="flex flex-wrap gap-x-2 py-1.5 text-xs">
+                <span className="font-mono text-muted-foreground">{n + 1}.</span><span className="font-medium">{use.label}</span>{use.note && <span className="text-muted-foreground">· {use.note}</span>}</li>)}</ol>
+            </td></tr>}
+          </Fragment> })}</tbody>
+      </table>}
+    <p className="text-xs text-muted-foreground">Asset je jeden soubor nebo jedno CMS ID; výskyty jsou jeho použití na stránce. Obrázky jsou v pořadí prvního výskytu, komponenty a sekce v pořadí v DOM.
+      Komponentu, ve které je obrázek umístěn, sběr nedokládá. Odvozenou identitu (z adresy nebo pozice v modulu) AXO nevydává za CMS ID.</p>
   </div>
 }

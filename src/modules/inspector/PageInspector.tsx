@@ -15,6 +15,7 @@ import { InspectorStructured } from './InspectorStructured'
 import { XRayLauncher } from '../xray/XRayLauncher'
 import { useOfferReport } from '../preflight/Offers'
 import { InspectorOffers } from './InspectorOffers'
+import { InspectorDisplay } from './InspectorDisplay'
 import { Responsive, idle, type State as RenderState } from '../preflight/Responsive'
 import { schema } from '../preflight/schema'
 import { InspectorAssets } from './InspectorComponents'
@@ -267,11 +268,8 @@ function Profile({ collected, currentLive, saved, stored, record, at, source, se
           : <p>{cards ? 'Na stránce nejsou rozpoznané karty nabídek ani ceny ve strukturovaných datech.' : 'Tento zdroj neobsahuje sběr karet nabídek. Ceny získáte analýzou otevřené stránky.'}</p>)}
         {section === 'Structured Data' && <InspectorStructured key={at} data={data} stored={!currentLive} complete={complete} onOffers={() => select('Offers')} />}
         {section === 'Social' && <InspectorSocial data={data} page={page} />}
-        {section === 'Display' && <>
-          <p className="text-sm">Náhledy šířek patří k této analýze a relaci; AXO je neukládá. Pořízené náhledy uvidíte i v Preflightu.</p>
-          <Responsive diagnostics={collected.diagnostics} state={responsive} />
-        </>}
-        {section === 'Assets' && <InspectorAssets assets={assets} occurrences={occurrences} components={data.components} ids={componentIds} />}
+        {section === 'Display' && <InspectorDisplay diagnostics={collected.diagnostics} state={responsive} />}
+        {section === 'Assets' && <InspectorAssets assets={assets} occurrences={occurrences} components={data.components} ids={componentIds} previews={web?.flatMap(i => i.sourceUrl ?? [])} />}
         </div>
         </SummaryContext.Provider>
       </article>

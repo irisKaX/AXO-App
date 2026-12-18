@@ -6,7 +6,7 @@ import type { Diagnostics } from '../../core/collector/diagnostics'
 import type { Finding } from './rules'
 import { Mark, Verdict } from './ProfileCard'
 
-const devices = [
+export const devices = [
   { label: 'Desktop', Icon: Monitor, requested: defaultWidths[0] },
   { label: 'Tablet', Icon: Tablet, requested: defaultWidths[1] },
   { label: 'Mobil', Icon: Smartphone, requested: defaultWidths[2] },
@@ -15,7 +15,7 @@ const devices = [
 type Render = ResponsiveRender
 /** `failed` (#86 F4): the width at which the whole run stopped; widths captured before it are kept in `frames`.
  * `failures` (#86): widths that failed on their own while the run continued with the next width. */
-export type State = { frames: Render[]; failures?: ResponsiveFailure[]; at?: number; busy: boolean; message?: string; failed?: number; start?: () => void; cancel?: () => void }
+export type State = { frames: Render[]; failures?: ResponsiveFailure[]; at?: number; busy: boolean; message?: string; failed?: number; start?: (widths?: readonly number[]) => void; cancel?: () => void }
 
 export const idle: State = { frames:[], busy:false, message:'Náhledy vyžadují aktuální analýzu otevřené karty v nativním AXO.' }
 
@@ -31,37 +31,43 @@ export function useResponsive(port?: BridgePort, capture?: string): State {
     setResult(undefined)
   }, [port,capture])
   if (!port || !capture) return idle
-  const state = result?.capture === capture ? result : { frames:[], busy:false }
-  const start = () => {
+  const state: State = result?.capture === capture ? result : { frames:[], busy:false }
+  // #94 I11 Basic UI: `widths` retries chosen widths; the other widths' renders and failures are kept.
+  const start = (widths: readonly number[] = defaultWidths) => {
     if (operation.current) return
+    const partial = widths.length < defaultWidths.length
+    const keptFrames = partial ? state.frames.filter(f => !widths.includes(f.requested)) : []
+    const keptFailures = partial ? (state.failures ?? []).filter(f => !widths.includes(f.requested)) : []
+    const order = (list: Render[]) => list.sort((a, b) => defaultWidths.indexOf(a.requested as never) - defaultWidths.indexOf(b.requested as never))
     const controller = new AbortController()
     operation.current = controller
     const active = () => operation.current === controller
     // #86 F4: completed widths stay available when a later width fails or the capture is stopped.
-    const done: Render[] = []
-    const failures: ResponsiveFailure[] = []
+    const done: Render[] = [...keptFrames]
+    const failures: ResponsiveFailure[] = [...keptFailures]
     let status = 'Příprava snímání…'
     const progress = (message: string) => {
       status = message
-      if (active()) setResult({ capture, frames:[...done], failures:[...failures], busy:true, message })
+      if (active()) setResult({ capture, frames:order([...done]), failures:[...failures], busy:true, message })
     }
     progress(status)
-    void renderWidths(port,defaultWidths,controller.signal,progress,render => {
+    void renderWidths(port,widths,controller.signal,progress,render => {
       done.push(render)
       progress(status)
     }, failure => {
       failures.push(failure)
       progress(status)
-    }).then(frames => {
-      if (active()) setResult({ capture, frames, failures, busy:false, at:frames.at(-1)?.capturedAt,
+    }).then(rendered => {
+      const frames = order([...keptFrames, ...rendered])
+      if (active()) setResult({ capture, frames, failures, busy:false, at:Math.max(0, ...frames.map(f => f.capturedAt)) || undefined,
         message:'Snímání dokončeno' + (failures.length ? ' · nepodařilo se ' + failures.length + ' z ' + defaultWidths.length + ' šířek' : '') })
     }, error => {
       // A stop by the user is not a failure: the widths not captured stay not started.
       const stopped = controller.signal.aborted
       // #94 I11 review: a return of the tab that was not confirmed after the stop is said, never covered by "zastaveno".
       const warning = stopped && !(error instanceof DOMException && error.name === 'AbortError') && error instanceof Error ? ' ' + error.message : ''
-      if (active()) setResult({ capture, frames:[...done], failures, busy:false, at:done.at(-1)?.capturedAt,
-        ...(stopped ? {} : { failed:defaultWidths[done.length + failures.length] }),
+      if (active()) setResult({ capture, frames:order([...done]), failures, busy:false, at:done.at(-1)?.capturedAt,
+        ...(stopped ? {} : { failed:widths.find(w => !done.some(f => f.requested === w) && !failures.some(f => f.requested === w)) }),
         message:stopped ? 'Snímání zastaveno' + (done.length ? ', dokončené šířky zůstávají.' : '.') + warning :
           error instanceof Error ? error.message : 'Snímání se nezdařilo.' })
     }).finally(() => { if (active()) operation.current = null })
@@ -163,7 +169,7 @@ export function Responsive({ diagnostics, state }: { diagnostics?: Diagnostics; 
       <p>AXO dočasně přesune vybranou kartu do samostatného okna, postupně změní jeho šířku a vrátí kartu zpět.
         Zavřením okna náhledu zavřete i původní kartu. Během snímání nepřepínejte okna. Pokud Chrome požádá o potvrzení, použijte na dané kartě ikonu AXO.</p>
       {state.busy ? <button className="ui-button" onClick={state.cancel}>Zastavit snímání</button>
-        : <button className="ui-button" onClick={state.start}>Nasnímat celé stránky ve třech šířkách</button>}
+        : <button className="ui-button" onClick={() => state.start?.()}>Nasnímat celé stránky ve třech šířkách</button>}
     </div>}
     <p>Každý náhled můžete samostatně posouvat kolečkem, tahem nebo šipkami. Zvětšení otevře detail.</p>
     <p role="status">{state.message}{state.at && ' · ' + new Date(state.at).toLocaleString('cs')}</p>
