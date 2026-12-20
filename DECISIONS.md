@@ -220,6 +220,8 @@ Iris schválila souběžnou [inventuru Codexu #130](https://github.com/irisKaX/A
 
 ### 20. 12. 2026 · Workspace jako osobní evidence
 
+Iris potvrdila, že na jedné stránce půjde kombinovat poznámky, tabulky i obrázky a ve Workspace bude možné přepínat mezi více otevřenými záložkami jako mezi listy Excelu.
+
 Iris určila jako hlavní účel [první verze Workspace](PRODUCT_VISION.md#6-workspace) vedení vlastních tabulek a poznámek přímo v AXO místo dosavadní evidence v Excelu. Projekty a úkoly se odkládají na později. Pořadí priorit zůstává UX/UI → [Web Brain #77](https://github.com/irisKaX/AXO-App/issues/77) → Workspace. Jde o upřesnění vize bez zahájení vývoje.
 
 ### 20. 12. 2026 · První rozsah Web Brainu

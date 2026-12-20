@@ -66,7 +66,7 @@ Snapshoty, časová osa, textové a vizuální porovnání, metadata, obrázky, 
 AI nad vlastními ověřenými daty webu. Odpovědi s URL, zdroji a důkazy; až po vybudování datového základu a schválení zpracování dat.
 
 ## 6. Workspace
-**První verze** má editorce umožnit vést přímo v AXO každodenní evidenci, kterou si dnes ukládá do Excelu. Základem jsou jednoduché tabulky a poznámky. Příkladem je seznam URL, přehled tarifů s odkazy do příslušných nákupních cest nebo evidence assetů s doplňujícími informacemi. Editorka si může záznamy průběžně doplňovat a rychle dohledat správný odkaz či údaj.
+**První verze** má editorce umožnit vést přímo v AXO každodenní evidenci, kterou si dnes ukládá do Excelu. Na jedné stránce lze libovolně kombinovat poznámky, tabulky a obrázky. Ve Workspace může zůstat otevřeno více stránek v samostatných záložkách. Editorka mezi nimi přepíná podobně jako mezi listy v Excelu. Příkladem je seznam URL, přehled tarifů s odkazy do příslušných nákupních cest nebo evidence assetů s doplňujícími informacemi. Editorka si může záznamy průběžně doplňovat a rychle dohledat správný odkaz či údaj.
 
 **Pozdější možnosti** zahrnují projekty, úkoly, checklisty, rozpracované analýzy a historii. Dlouhodobý pracovní postup zůstává Impact → checklist → X-Ray → úprava v CMS → Preflight → opakovaná kontrola → uzavření.
 
