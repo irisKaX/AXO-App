@@ -4,6 +4,8 @@ Stav 20. 12. 2026. Skutečné dokončení pouze podle doložených výsledků.
 
 **Pořadí priorit podle Iris · 20. 12. 2026** · Nejprve dořešit UX/UI celého AXO včetně navigace pro budoucí moduly. Poté má [Web Brain #77](https://github.com/irisKaX/AXO-App/issues/77) přednost před Workspace. Vývoj Web Brainu zůstává do dalšího rozhodnutí pozastavený.
 
+**První fáze Web Brainu (Iris 20. 12. 2026):** [přesná souvislá fráze a přesné CMS ID assetu](https://github.com/irisKaX/AXO-App/issues/77#issuecomment-7885572857), výsledkem seznam různých URL s výskytem včetně jediného použití, s uvedením pokrytí a aktuálnosti indexu. Volné hledání, jiné typy dotazů a procházení databáze nejsou součástí tohoto prvního rozsahu. Širší schopnosti níže zůstávají dlouhodobou vizí. Technické práce jsou pozastavené; nejprve UX/UI revize.
+
 **Aktuálně · [AXO 0.7.0 – Visual Identity #128](https://github.com/irisKaX/AXO-App/issues/128)** · Iris schválila implementaci v plné aplikaci a společný testovací ZIP. Jde o verzi rozšíření. Milník Intelligence ani Web Brain se nezahajuje. Stabilní vydání zůstává v0.6.35.
 
 **18. 12. 2026** · Společný Basic UI v0.6.35 pro Dashboard, X-Ray, Editor, Nastavení, Inspector a Preflight Iris [převzala](https://github.com/irisKaX/AXO-App/issues/118#issuecomment-7846735266) a [schválila k vydání](https://github.com/irisKaX/AXO-App/issues/118#issuecomment-7846775784). #120 integrován. [Vydáno jako v0.6.35](https://github.com/irisKaX/AXO-App/releases/tag/v0.6.35), #121 merge `ef81c51`, publikace a Pages PASS. #105/#114/#116/#118 uzavřeny. #47/#77 pozastaveny, #80 mimo rozsah.
