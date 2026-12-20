@@ -243,3 +243,7 @@ Iris odkládá Content Radar bez termínu. V [návrzích navigace #132](https://
 ### 20. 12. 2026 · Rozsah budoucích modulů
 
 Pro [návrhy navigace #132](https://github.com/irisKaX/AXO-App/issues/132#issuecomment-7885888857) zůstávají vedle dnešních funkcí Web Brain, Workspace a Impact. Iris odkládá i Time Machine včetně snapshotů, Visual Diff a Content Diff, Intelligence, monitoring, automatické kontroly a Ask AXO. Stávající funkce a analýza #133 zůstávají beze změny.
+
+### 20. 12. 2026 · Funkční kontrola a opravy v0.7.0
+
+Iris schválila [#135](https://github.com/irisKaX/AXO-App/issues/135) pro Codex. Nejprve X-Ray na HBO Max (#134), dále tři rizika z #133 a kontrola všech stávajících funkcí včetně aktualizace. Jeden společný testovací ZIP. Bez redesignu, nových funkcí, merge, pinu a publikace.
