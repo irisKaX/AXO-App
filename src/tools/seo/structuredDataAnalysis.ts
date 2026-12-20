@@ -6,7 +6,7 @@ import { defaultZone, offerValidity } from '../../core/collector/profile'
 
 /** match: values agree · mismatch: confirmed error · warning: needs review · unknown: not available or not comparable */
 export type Status = 'match' | 'mismatch' | 'warning' | 'unknown'
-export type Check = { label: string; status: Status; web?: string; data?: string; note?: string }
+export type Check = { expired?: boolean; label: string; status: Status; web?: string; data?: string; note?: string }
 type Entity = Record<string, unknown>
 
 export type OfferView = {
@@ -184,7 +184,7 @@ function checkValidity(label: string, fromValue: unknown, toValue: unknown, toda
   if (validity.problems.some(p => p.startsWith('invalid'))) return { label, status: 'mismatch', data, note: 'Datum není ve formátu ISO 8601.' }
   if (validity.problems.includes('order')) return { label, status: 'mismatch', data, note: 'Konec platnosti není po jejím začátku.' }
   const now = `dnes je ${shown(today.getTime())} (${defaultZone})`
-  if (validity.state === 'ended') return { label, status: 'mismatch', data, note: `Platnost skončila, ${now}.` }
+  if (validity.state === 'ended') return { expired:true, label, status: 'mismatch', data, note: `Platnost skončila, ${now}.` }
   if (validity.state === 'future') return { label, status: 'warning', data,
     note: `Nabídka začne platit ${shown(starts!.at)}. V CMS náhledu může být budoucí nabídka očekávaná.` }
   if (validity.state === 'active') return { label, status: 'match', data, note: validity.daysLeft === undefined

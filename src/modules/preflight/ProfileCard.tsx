@@ -223,7 +223,7 @@ const pendingKinds = [
 const members = 5
 const verdictIcons = { Chyba: OctagonX, Varování: TriangleAlert, Neověřeno: CircleHelp, 'V pořádku': CircleCheck } as const
 
-export function ProfileGrid({ findings, children, tabId, source, at, context, meta, scopeNote, settings, onRun, runLabel }: {
+export function ProfileGrid({ findings, children, tabId, source, at, context, meta, scopeNote, selectedAreas, settings, onRun, runLabel }: {
   /** The collapsed settings of this result, after the verdict. */
   settings?: ReactNode
   findings: Finding[]; children: Record<Section, ReactNode>; tabId?: number; source: string; at: number
@@ -233,6 +233,7 @@ export function ProfileGrid({ findings, children, tabId, source, at, context, me
   meta?: ReactNode
   /** A custom selection: its partial scope, shown beside the verdict. */
   scopeNote?: string
+  selectedAreas?: ReadonlySet<Section>
   onRun?: () => void; runLabel?: string
 }) {
   const [grouping, setGrouping] = useState<'severity' | 'area'>('severity')
@@ -262,7 +263,7 @@ export function ProfileGrid({ findings, children, tabId, source, at, context, me
   const link = (section: Section, item?: string) => '#/inspector?' + new URLSearchParams({
     ...(tabId === undefined ? {} : { tab: String(tabId) }), detail: inspectorSection[section], source, at: String(at), ...(item ? { item } : {}),
   })
-  const cards = (Object.keys(sections) as Section[]).map(section => {
+  const cards = (Object.keys(sections) as Section[]).filter(section => !selectedAreas || selectedAreas.has(section)).map(section => {
     const rows = findings.filter(f => (f.section ?? 'Metadata') === section)
     const renders = rows.filter(f => f.subject?.startsWith('render:'))
     // Responsive: until a width is measured, the section's own check has not run, whatever the viewport says.
@@ -282,10 +283,11 @@ export function ProfileGrid({ findings, children, tabId, source, at, context, me
   const checkProblems = problems(check)
   const errorProblems = fix.filter(p => p.outcome === 'Chyba').length, warningProblems = fix.length - errorProblems
   const first = fix[0] ?? checkProblems[0]
-  const headline = errorProblems ? 'Zatím nepublikujte'
+  const headline = scopeNote ? 'Dílčí kontrola · ' + summary.state : errorProblems ? 'Zatím nepublikujte'
     : warningProblems ? 'Před publikací projděte ' + plural(warningProblems, 'problém', 'problémy', 'problémů')
     : checkProblems.length ? 'Bez chyb · ověřte ještě ' + plural(checkProblems.length, 'bod', 'body', 'bodů') : 'Připraveno k publikaci'
-  const lede = errorProblems ? 'Opravte ' + plural(errorProblems, 'chybu', 'chyby', 'chyb') + (warningProblems ? ' a projděte ' + plural(warningProblems, 'další problém', 'další problémy', 'dalších problémů') : '') + '.'
+  const lede = scopeNote ? 'Výsledek platí jen pro vybrané oblasti. Před publikací spusťte kompletní kontrolu.'
+    : errorProblems ? 'Opravte ' + plural(errorProblems, 'chybu', 'chyby', 'chyb') + (warningProblems ? ' a projděte ' + plural(warningProblems, 'další problém', 'další problémy', 'dalších problémů') : '') + '.'
     : warningProblems ? 'Varování publikaci nebrání, ale stránka bez úprav může obsahovat nepravdivé nebo zastaralé informace.'
     : checkProblems.length ? 'Automatické kontroly nenašly chybu. Několik bodů může potvrdit jen člověk.'
     : 'Všechny provedené kontroly prošly a žádná nezůstala neověřená.'
@@ -358,7 +360,7 @@ export function ProfileGrid({ findings, children, tabId, source, at, context, me
       <div className="flex items-start gap-4">
         <span className="verdict-icon" aria-hidden><Icon className="size-6" /></span>
         <div className="min-w-0 flex-1 space-y-1.5">
-          <h2 className="verdict-title" title={summary.detail}>{headline}</h2>
+          <h2 className="verdict-title" title={scopeNote ?? summary.detail}>{headline}</h2>
           <p>{lede}</p>
           {first && <p className="verdict-start"><span className="text-muted-foreground">Začněte:</span>
             <button type="button" className="verdict-start-link" onClick={() => go('issue-' + first.key)}>

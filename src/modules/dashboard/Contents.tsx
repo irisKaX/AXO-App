@@ -163,7 +163,7 @@ function Analysis({
           })}
         >
           <div className="db-line">
-            <b>{current.areas ? `Dílčí kontrola · ${current.areas.length}/8 · ${current.state}` : xs ? current.state : current.title}</b>
+            <b>{current.source !== 'snapshot' && (current.source === 'served-html' ? 'Uložené HTML · ' : 'Uložený DOM · ')}{current.areas ? `Dílčí kontrola · ${current.areas.length}/8 · ${current.state}` : xs ? current.state : current.title}</b>
             {!xs && <span>{when(current.at)}</span>}
           </div>
           {big && (
@@ -191,11 +191,12 @@ function Analysis({
       )
     return (
       <Card tile={tile} action={launch}>
-        {!xs && !previous.length && <p className={url ? 'db-line' : 'db-lead'}>{url ? short(url) : 'Kontrola stránky před publikací'}</p>}
+        {!xs && <p className={url && !previous.length ? 'db-line' : 'db-lead'} title={url}>{url ? short(url) : 'Kontrola stránky před publikací'}</p>}
         {!xs &&
           previous.slice(0, 1).map((r) => (
             <button
               key={r.at}
+              title={'Otevřít uloženou kontrolu · ' + short(r.url)}
               className="db-line"
               onClick={() => {
                 selectPage({ kind: 'url', url: r.url })
@@ -203,7 +204,7 @@ function Analysis({
                 navigate('/preflight')
               }}
             >
-              <b>{short(r.url)}</b>
+              <b>Historie · {short(r.url)}</b>
               <span>{time(r.at)}</span>
             </button>
           ))}

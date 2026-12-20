@@ -134,12 +134,13 @@ function Report({ restored, reportResult, background, port, page, url, hasQuery,
   const findings = data && allowed ? checkPage(data, complete, profile, purpose, rules, indexedText(saved?.data, stored?.indexed), report, timing.verified)
     .filter(f => f.title !== 'HTTP dostupnost odkazů').concat(timing.findings,renderFindings(responsive),social.findings) : []
   // #94 Preflight 02: a custom selection evaluates only its areas; the rest is not run.
+  const limited = scope === 'custom' && areas.size < Object.keys(sections).length
   const selected = scope === 'all' ? findings : findings.filter(f => areas.has(f.section ?? 'Metadata'))
   // The Dashboard restores only this capture and its actual scope, including a partial check.
   const [choosing, setChoosing] = useState(false)
   const resultCard = !choosing && reportResult && allowed && address && data && at && !stale && !page.reading && (scope === 'all' || areas.size > 0)
     ? dashboardResult(selected, { url: address, at, source, profile, purpose, rules, partial: !complete,
-        areas: scope === 'custom' ? [...areas] : undefined }) : undefined
+        areas: limited ? [...areas] : undefined }) : undefined
   useEffect(() => { if (resultCard) reportResult?.(resultCard) }, [reportResult, JSON.stringify(resultCard)])
   if (background) return null
   const locate = (locator?: string) => !stale && nativeApp && tabId !== undefined && live && locator
@@ -272,7 +273,8 @@ function Report({ restored, reportResult, background, port, page, url, hasQuery,
       {!complete && <p role="status" className="text-xs">Částečný sběr · některé kontroly nemusí být úplné.</p>}
       <ProfileGrid key={JSON.stringify([source,at,live?.imageCapture])} findings={selected} source={source} tabId={tabId} at={at!} context={context}
         meta={<>{(!live || stale || data!.url !== address) && data!.url + ' · '}{sourceLabel} · {new Date(at!).toLocaleString('cs')} · {profile === 'Live Web' ? 'Živý web' : 'CMS náhled'}{rules ? ' · O₂ pravidla' : ''} · {complete ? 'úplný sběr' : 'částečný sběr'}</>}
-        scopeNote={custom ? `Dílčí kontrola · ${areas.size} z ${all.length} oblastí` : undefined}
+        selectedAreas={limited ? areas : undefined}
+        scopeNote={limited ? `Dílčí kontrola · ${areas.size} z ${all.length} oblastí` : undefined}
         settings={<details className="settings-panel open:w-full"><summary className="cursor-pointer py-1.5 text-xs text-muted-foreground">Upravit nastavení kontroly</summary>
           <div className="space-y-3 pt-3">{setup}{custom && areaPicker}</div></details>}
         onRun={run}>

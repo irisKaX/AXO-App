@@ -3666,13 +3666,15 @@ async function checkPreflightRules(app) {
   })
   assert.equal((await pricing())['Cena · Tarif A'], 'V pořádku')
   assert.equal((await pricing({price:'299'}))['Cena · Tarif A'], 'Chyba')
+  // A missing date on the card must not erase a documented difference for the same variant.
+  assert.equal((await pricing({ price:'299', validThrough:'2027-01-02' }))['Cena · Tarif A'], 'Chyba')
   // #74 (real O2 cards): the struck reference price beside a promotion is the regular price of the same plan.
   assert.equal((await pricing({ price:'499', name:'Běžná cena měsíčně · samostatně' }))['Cena · Tarif A'], 'V pořádku')
   for (const result of [
     await pricing({ price:'459', name:'Běžná cena měsíčně · samostatně' }),
     await pricing({ priceCurrency:'EUR' }), await pricing({ name:'Akční cena ročně · samostatně' }),
     await pricing({ price:'299' },[{ ...card, prices:[{...card.prices[0],visible:false}] }]),
-    await pricing({ price:'299', validThrough:'2027-01-02' }),
+    await pricing({ price:'249', validThrough:'2027-01-02' }),
     await pricing({ price:'299' },[{ ...card, visible:false }]), await pricing({},[card,card]),
     await pricing({},[card],false), await pricing({},[card],true,[{ ...offer,price:'299' }]),
     await pricing({ name:'Akční cena měsíčně · v balíčku' }), await pricing({ price:'299', eligibleRegion:'CZ' }),
@@ -5304,6 +5306,7 @@ async function checkUniversalXray(app, panelView) {
   const launch = async (layer, address = url) => {
     const message = { type:'AXO_XRAY_LAUNCH', id:tab.id, windowId:tab.windowId, url:address, layer }
     assert(await settle(app,`chrome.runtime.sendMessage(${JSON.stringify(message)})`))
+    assert(await inside("!!root.querySelector('.mode')?.getClientRects().length"),'launch requires a visible toolbar')
     await until(() => inside("!!root.querySelector('.mode').textContent"),'standalone overlay')
     assert(!await evaluate(app, `Boolean(${panelView})`), 'X-Ray never opens a panel')
   }
@@ -5316,6 +5319,7 @@ async function checkUniversalXray(app, panelView) {
   }
   const tip = () => inside("root.querySelector('.tip:not([hidden])')?.textContent || ''")
   await launch('Images')
+  await evaluate(target,"history.replaceState({},'',location.href);history.pushState({},'',location.href)")
   assert.equal(await inside("root.querySelector('.mode').textContent"),'Obrázky','explicit layer respected')
   await input('[alt=Second]')
   await until(async () => (await tip()).includes('Odepnout'), 'standalone image pinned')
@@ -5471,6 +5475,23 @@ async function checkUniversalXray(app, panelView) {
     const address = base + hash
     await call('Page.navigate',{url:address},target)
     await until(() => settle(app,`chrome.tabs.get(${tab.id}).then(t=>t.status==='complete' && t.url===${JSON.stringify(address)})`), 'fresh O₂ FAQ navigation')
+    if (!hash) {
+      // #135: use the real controls, shared selected tab and worker, on the intercepted HBO FAQ.
+      const previous = await evaluate(app,'location.hash')
+      for (const route of ['inspector?tab=' + tab.id, 'xray', 'dashboard']) {
+        await call('Page.bringToFront',{},app)
+        await evaluate(app, `location.hash='#/${route}'`)
+        const screen = route === 'dashboard' ? '[data-id=xray]' : route === 'xray' ? '[aria-label="X-Ray"]' : '[aria-label="Page Inspector"]'
+        const start = `[...document.querySelectorAll('${screen} button')].find(b=>b.textContent==='Spustit X-Ray'&&!b.disabled&&b.getClientRects().length)`
+        await until(() => evaluate(app,`!!(${start}) && document.querySelector('.url-trigger')?.title.includes('${faqPath}')`),route+' HBO target')
+        await evaluate(app,`(${start}).click()`)
+        await until(() => settle(app,`chrome.runtime.sendMessage({type:'AXO_XRAY_STATUS',id:${tab.id}}).then(Boolean)`),route+' mounted')
+        assert(await inside("!!root.querySelector('.mode').getClientRects().length"),route+' toolbar')
+        for (const type of ['keyDown','keyUp']) await call('Input.dispatchKeyEvent',{type,key:'Escape',code:'Escape',windowsVirtualKeyCode:27},target)
+        await until(async () => !await evaluate(target,`!!document.querySelector('${host}')`),route+' Escape')
+      }
+      await evaluate(app,`location.hash=${JSON.stringify(previous)}`)
+    }
     await launch('Links',address)
     await state(Boolean(hash),false,hash)
     if (!hash) {
@@ -6039,6 +6060,12 @@ async function checkXray(app, panelView) {
   await evaluate(app, `document.querySelector('${widgetResult} .db-primary').click()`)
   await until(() => evaluate(app, limited), 'Dashboard restores partial scope')
   assert.deepEqual(await evaluate(app, "[...document.querySelectorAll('button.area-card')].flatMap((b,i)=>b.ariaPressed==='true'?[i]:[])"), [1,3])
+  await evaluate(app, "location.hash='#/inspector'")
+  await until(() => evaluate(app, "!!document.querySelector('[aria-label=\"Page Inspector\"]')"),'return via Inspector')
+  await evaluate(app, "location.hash='#/preflight'")
+  await until(() => evaluate(app, limited), 'navigation preserves the same capture and partial scope')
+  assert(await evaluate(app, "document.querySelector('.verdict-title').textContent.includes('Dílčí kontrola') && !document.querySelector('#profile-Responzivita')"))
+  assert.deepEqual(await evaluate(app, "[...document.querySelectorAll('.result-filter b')].map(b=>b.textContent)"), totals)
   assert(!await accessPageOpen(bridgeId))
   console.log('Verified Dashboard links into Inspector and a two-area Preflight round trip with matching counts.')
   assert(!await accessPageOpen(bridgeId))

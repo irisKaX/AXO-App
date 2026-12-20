@@ -10,7 +10,7 @@ type Entity = Record<string, unknown>
 type Entry = { type: string; name: string; content: string; source: string; products?: ProductView[]; other?: OtherEntity; description?: string }
 
 const checkText: Record<Status, string> = { match: 'Shoda', mismatch: 'Nesoulad', warning: 'K ověření', unknown: 'Neověřeno' }
-const statusText: Record<Status, string> = { match: 'Shoda s webem', mismatch: 'Nesoulad s webem', warning: 'K ověření', unknown: 'Neověřeno' }
+const statusText: Record<Status, string> = { match: 'Shoda s webem', mismatch: 'Nesoulad', warning: 'K ověření', unknown: 'Neověřeno' }
 const availability: Record<string, string> = { InStock: 'Dostupné', OutOfStock: 'Nedostupné', PreOrder: 'Předobjednávka', PreSale: 'Předprodej',
   LimitedAvailability: 'Omezená dostupnost', OnlineOnly: 'Jen online', InStoreOnly: 'Jen na prodejně', SoldOut: 'Vyprodáno', Discontinued: 'Ukončeno', BackOrder: 'Na objednávku' }
 const fallback: Record<string, string> = { BreadcrumbList: 'Drobečková navigace', FAQPage: 'Často kladené otázky', WebPage: 'Webová stránka', WebSite: 'Web' }
@@ -55,6 +55,7 @@ export function InspectorStructured({ data, complete, stored, onOffers }: { data
   }, [report])
   const [open, setOpen] = useState<number>()
   const [onlyProblems, setOnlyProblems] = useState(false)
+  const expired = report.products.flatMap(productChecks).filter(c => c.expired).length
   const problems = report.counts.mismatch + report.counts.warning
   useSectionSummary(data.structured.length ? `${czech(data.structured.length, 'blok', 'bloky', 'bloků')} JSON-LD · ${czech(entries.length, 'entita', 'entity', 'entit')}` : '')
   if (!data.structured.length) return <p>Stránka neobsahuje žádná strukturovaná data JSON-LD.</p>
@@ -66,9 +67,10 @@ export function InspectorStructured({ data, complete, stored, onOffers }: { data
     {data.diagnostics?.invalidJson ? <p className="text-xs">Neplatné bloky JSON-LD · {data.diagnostics.invalidJson}</p> : null}
     {report.products.length > 0 && <div aria-label="Souhrn kontroly" className="flex flex-wrap items-center gap-x-5 gap-y-2">
       <dl className="flex flex-wrap gap-x-5 gap-y-1">
-        <div><dt className="inline text-muted-foreground">Kontroly s webem · </dt><dd className="inline font-semibold">{report.products.length} {report.products.length === 1 ? 'produkt' : report.products.length < 5 ? 'produkty' : 'produktů'}</dd></div>
+        <div><dt className="inline text-muted-foreground">Kontroly produktů · </dt><dd className="inline font-semibold">{report.products.length} {report.products.length === 1 ? 'produkt' : report.products.length < 5 ? 'produkty' : 'produktů'}</dd></div>
         {(['match', 'mismatch', 'warning', 'unknown'] as const).map(status => <div key={status} className="flex items-center gap-1.5">
           <dt className="text-muted-foreground">{checkText[status]}</dt><dd className="font-semibold" data-count={status}>{report.counts[status]}</dd></div>)}
+        {expired > 0 && <div><dt className="inline text-muted-foreground">Z nesouladů po platnosti · </dt><dd className="inline font-semibold">{expired}</dd></div>}
       </dl>
       <button type="button" className={'ui-button ui-button-sm ms-auto' + (onlyProblems ? ' ui-button-primary' : '')} aria-pressed={onlyProblems}
         onClick={() => setOnlyProblems(!onlyProblems)}>Jen problémy ({problems})</button>
@@ -148,7 +150,7 @@ function Products({ entry }: { entry: Entry }) {
           <b className="tabular-nums">{/^[\d\s.,]+$/.test(offer.price) ? offer.price + (offer.currency && offer.currency !== 'CZK' ? ' ' + offer.currency : ' Kč') : offer.price}</b>
           <span className="w-28 text-xs">{offer.validThrough ? 'Do ' + offer.validThrough : 'Platnost neuvedena'}</span>
           <span className="w-32 text-xs">{availability[offer.availability] ?? (offer.availability || 'Dostupnost neuvedena')}</span>
-          <span className="w-32 text-xs text-muted-foreground">{statusText[worst(offer.checks)]}</span>
+          <span className="w-32 text-xs text-muted-foreground">{offer.checks.some(c => c.expired) ? 'Po platnosti' : statusText[worst(offer.checks)]}</span>
         </li>)}</ul>
       </section>
       <ProductChecks checks={labelledChecks(product)} />

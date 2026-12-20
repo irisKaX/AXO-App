@@ -88,6 +88,13 @@ export function periods(cards: OfferCard[] = [], offers: Offer[], url: string, p
   if (Number.isFinite(next)) next = Math.min(next,parseBound(zoneDate(now),'end')?.at ?? Infinity)
   const verified = offers.map(row => {
     if (!uncertain.has(row)) return row
+    // An uncertain period precludes a positive match, but cannot erase observed different amounts.
+    if (row.compared?.same === false) {
+      add('Neověřená shoda termínů · ' + row.product, 'Neověřeno',
+        row.compared.web + ' / ' + row.price + ' ' + row.currency,
+        'Částky se liší. Stejnou platnost obou cen nelze doložit.', 'Porovnejte období této varianty v CMS a na stránce.', row)
+      return row
+    }
     const copy = { ...row, compared: undefined }
     const period = results.get(row)
     if (period) results.set(copy,period)
