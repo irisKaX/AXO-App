@@ -1,6 +1,8 @@
 # AXO Roadmap
 
-Stav 18. 12. 2026. Skutečné dokončení pouze podle doložených výsledků.
+Stav 20. 12. 2026. Skutečné dokončení pouze podle doložených výsledků.
+
+**Pořadí priorit podle Iris · 20. 12. 2026** · Nejprve dořešit UX/UI celého AXO včetně navigace pro budoucí moduly. Poté má [Web Brain #77](https://github.com/irisKaX/AXO-App/issues/77) přednost před Workspace. Vývoj Web Brainu zůstává do dalšího rozhodnutí pozastavený.
 
 **Aktuálně · [AXO 0.7.0 – Visual Identity #128](https://github.com/irisKaX/AXO-App/issues/128)** · Iris schválila implementaci v plné aplikaci a společný testovací ZIP. Jde o verzi rozšíření. Milník Intelligence ani Web Brain se nezahajuje. Stabilní vydání zůstává v0.6.35.
 
