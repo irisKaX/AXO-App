@@ -40,7 +40,10 @@ function validity(rows: Row[], timing: Timing, card?: Product['card']) {
     if (price) values.add('Cena · ' + periodText(price))
     const review = timing.reviews.get(row)
     if (review) values.add('K ověření · ' + review)
-    else if (timing.uncertain.has(row)) values.add('Shoda termínů neověřena')
+    const missing = timing.missingTerms.get(row)
+    if (missing) values.add(missing)
+    const conflict = timing.conflicts.get(row)
+    if (conflict) values.add(conflict)
   }
   const visible = card && timing.results.get(card)
   if (visible) values.add('Karta · ' + periodText(visible))

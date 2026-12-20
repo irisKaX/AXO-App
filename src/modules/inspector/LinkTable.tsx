@@ -44,27 +44,29 @@ export function LinkTable({ rows, data, controls, show, evidence, linkedIndex, c
     setOpen(undefined)
   }
   const scoped = filterRows(rows, { ...initial, scope: filters.scope })
-  const visible = filterRows(rows, filters)
+  const matches = filterRows(scoped, { ...filters, unique: false })
+  const visible = filters.unique ? filterRows(matches, { ...initial, unique: true }) : matches
+  const unknown = matches.filter(row => row.url && !row.targetKey).length
   const count = (kind: string) => scoped.filter(row => kind === 'cta' ? row.detail?.cta : row.kind === kind).length
-  const unique = new Set(scoped.filter(row => row.url).map(row => row.display)).size
+  const unique = new Set(scoped.flatMap(row => row.targetKey ? [row.targetKey] : [])).size
   const { kind, place, issue, query, scope } = filters
   const empty = data.diagnostics?.emptyLinks
   const reset = { ...initial, scope }
   const filtered = JSON.stringify({ ...filters, scope: 'all' }) !== JSON.stringify(initial)
-  // Grouping: one entry per presented target in page order; rows without a target stay single.
+  // Never collapse distinct occurrences on the basis of redacted text.
   const groups: LinkRow[][] = []
   if (grouped) {
     const byTarget = new Map<string, LinkRow[]>()
     for (const row of visible) {
-      if (!row.url) { groups.push([row]); continue }
-      const group = byTarget.get(row.display)
-      if (group) group.push(row); else { const next = [row]; byTarget.set(row.display, next); groups.push(next) }
+      if (!row.targetKey) { groups.push([row]); continue }
+      const group = byTarget.get(row.targetKey)
+      if (group) group.push(row); else { const next = [row]; byTarget.set(row.targetKey, next); groups.push(next) }
     }
   } else groups.push(...visible.map(row => [row]))
   const items = (controls ?? []).map((control, index) => ({ ...fromControl(control), index }))
   const needle = query.trim().toLowerCase()
   const buttons = items.filter(i => (scope === 'all' || (!i.global && !i.hidden)) && (!unnamed || i.issues.length > 0) && (!needle || i.search.includes(needle)))
-  useSectionSummary(`${scoped.length} ${scope === 'content' ? 'v obsahu stránky' : 'na celé stránce'}` + (grouped ? ' · seskupeno' : ''))
+  useSectionSummary(`Výskyty · ${scoped.length} ${scope === 'content' ? 'v obsahu z ' + rows.length + ' na celé stránce' : 'na celé stránce'}` + (grouped ? ' · seskupeno' : ''))
 
   const actions = (row: LinkRow, single: boolean) => {
     const label = row.detail?.anchor || row.display || 'odkaz bez cíle'
@@ -135,8 +137,9 @@ export function LinkTable({ rows, data, controls, show, evidence, linkedIndex, c
     {!data.otherLinks && !!empty && <p className="text-xs text-muted-foreground">Prázdné href mimo tabulku · {empty}</p>}
     {!data.linkDetails && <p>Text a atributy odkazů nejsou v této evidenci dostupné.</p>}
     <p role="status" className="text-xs text-muted-foreground" {...(linked && issue === requested ? { 'data-item': 'issue:' + requested } : {})}>
-      {grouped ? `Zobrazeno ${Math.min(limit, groups.length)} z ${groups.length} skupin · ${visible.length} z ${scoped.length} výskytů`
-        : `Zobrazeno ${Math.min(limit, visible.length)} z ${filters.unique ? unique : scoped.length} ${filters.unique ? 'URL · první odpovídající výskyt' : 'výskytů'}`}</p>
+      {(filtered || grouped) && `Filtr · ${matches.length} z ${scoped.length} výskytů · `}
+      {`Zobrazeno ${Math.min(limit, groups.length)} z ${filters.unique ? unique : grouped ? groups.length : scoped.length} ${filters.unique ? 'URL · první odpovídající výskyt' : grouped ? 'skupin' : 'výskytů'}`}
+      {unknown > 0 && ` · Výskyty bez rozlišitelné URL · ${unknown} (mimo unikátní URL)`}</p>
     {!visible.length ? <p>{rows.length ? 'Filtrům neodpovídá žádný odkaz.' : 'V evidenci nejsou odkazy.'}</p> :
       <div>
         <table className="link-table" aria-label="Odkazy">

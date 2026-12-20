@@ -96,7 +96,7 @@ export function App() {
       {(route.section === '/preflight' || preflightRead) &&
         <Preflight key={configurationKey} reportResult={reportResult} background={route.section !== '/preflight'}
           restored={restored} {...{url,hasQuery,tabId,page,port,responsive}} analyze={check} tab={selectedTab} />}
-      {route.section === '/inspector' && <PageInspector site={site} key={route.revision} detail={route.detail} item={route.item} source={route.source} revision={route.revision} tabId={tabId} tab={selectedTab} onImageHost={setImageHost} url={url} hasQuery={hasQuery} page={page} analyze={inspect} responsive={responsive}
+      {route.section === '/inspector' && <PageInspector restored={restored} site={site} key={route.revision} detail={route.detail} item={route.item} source={route.source} revision={route.revision} tabId={tabId} tab={selectedTab} onImageHost={setImageHost} url={url} hasQuery={hasQuery} page={page} analyze={inspect} responsive={responsive}
         gallery={route.legacy === 'Images'} screenshots={nativeApp && supports(page.connection, 'screenshots') ? port : undefined} />}
       {route.section === '/xray' && <XRayScreen site={site} tab={selectedTab} />}
       {route.section === '/workspace' && <Workspace />}

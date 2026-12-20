@@ -32,7 +32,7 @@ export function topTypes(blocks: string[]) {
   return [...types]
 }
 
-type Images = { unique?: number; occurrences?: number; noAlt?: number; thumbnails: { url: string; alt: string }[] }
+type Images = { unit: string; unique?: number; occurrences?: number; noAlt?: number; thumbnails: { url: string; alt: string }[] }
 
 export type OverviewProps = {
   collected: Collection | PageMetadata
@@ -129,7 +129,8 @@ export function InspectorOverview(props: OverviewProps) {
         <span>{kinds.internal} interních</span><span>{kinds.external} externích</span><span>{kinds.other} ostatních</span></span>
     </Card>
     <Card section="Images" icon={<ImageIcon className="size-4" aria-hidden />} wide="bento-4">
-      <span className="grid grid-cols-3 gap-2">{stat(images.unique, 'Unikátních')}{stat(images.occurrences, 'Výskytů')}{stat(images.noAlt, 'Bez ALT')}</span>
+      <span className="grid grid-cols-3 gap-2">{stat(images.unique, images.unit)}{stat(images.occurrences, 'Výskytů')}{stat(images.noAlt, 'Bez ALT')}</span>
+      <span className="text-xs text-muted-foreground">V obsahu stránky · Bez ALT podle skupin</span>
       {images.thumbnails.length > 0 && <span className="bento-thumbs">
         {images.thumbnails.slice(0, 3).map(t => <img key={t.url} src={t.url} alt="" loading="lazy" referrerPolicy="no-referrer" />)}
         {(images.unique ?? 0) > 3 && <span className="bento-more">+{(images.unique ?? 0) - 3}</span>}

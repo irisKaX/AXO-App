@@ -1,7 +1,14 @@
-import type { OfferCard } from '../../core/bridge/bridge'
+import type { OfferCard, PageMetadata } from '../../core/bridge/bridge'
 import { visibleValidity } from '../../core/collector/profile'
 import { list, scalar, safe, type Schema } from './schema'
 import { declaredVariant, domPrices, normalized, productKey, type Entity } from './variants'
+
+// A cut in a different area must not erase a proven price conflict. Old partial
+// captures have no proof of coverage, so they cannot establish uniqueness.
+export function priceCoverage(complete: boolean, d?: PageMetadata['diagnostics']) {
+  return !d?.invalidJson && !d?.offers?.omitted && !d?.incomplete?.includes('structured') &&
+    (complete ? d?.offerCardsComplete !== false : d?.offerCardsComplete === true && !!d.incomplete)
+}
 
 export const productTypes = new Set(['Product', 'ProductModel', 'IndividualProduct', 'Service', 'SomeProducts'])
 
@@ -236,12 +243,15 @@ export function priceRows(cards: OfferCard[] = [], report: Schema, complete: boo
     const entry = cell.length === 1 ? cell[0] : undefined
     const peers = entry && resolved.filter(r => r.owner === row.owner && r.variant.plan === v.plan &&
       r.shown.includes(entry) && r.variant.role && (!entry.role || entry.role === r.variant.role))
-    const unique = peers?.length === 1
+    // A concealed alternative for the same variant leaves the pair ambiguous.
+    const hiddenPeer = entry && card && card.prices.some(p => p.visible === false) && domPrices(card).some(p => !p.visible &&
+      p.plan === v.plan && (!p.role || p.role === v.role) && compatible(card,row,{ ...p, visible:true }))
+    const unique = peers?.length === 1 && !hiddenPeer
     const compared = complete && !report.invalid && card && entry?.money && unique &&
-      (!entry.struck || entry.money.value === row.value)
+      (entry.money.value === row.value || (entry.role === v.role && !v.inferred))
       ? { same:entry.money.value === row.value, web:entry.text, terms:entry.label, index:entry.index, struck:entry.struck,
           basis:(v.inferred ? 'částka' : 'podmínky') as 'částka' | 'podmínky' } : undefined
-    return { ...row, compared, ...(compared ? {} : { why:unmatched({ ...row, shown }, cell, peers?.length) }) }
+    return { ...row, compared, ...(compared ? {} : { why:hiddenPeer ? 'Karta obsahuje další skrytou cenu stejné varianty.' : unmatched({ ...row, shown }, cell, peers?.length) }) }
   })
 }
 export type PriceRow = ReturnType<typeof priceRows>[number]

@@ -37,9 +37,14 @@ function linkDiagnosticsChecks(): Case[] {
   const many = servedFields(new DOMParser().parseFromString('<a href="/item">Same</a>'.repeat(1100) +
     '<area href="/last" alt="Last"><a href="mailto:hidden@test.invalid">Contact</a>', 'text/html'), 'https://other.example.test/catalog')
   const complete = linkRows({ ...many, url: 'https://other.example.test/catalog' }, () => undefined)
+  const masked = linkRows({ ...servedFields(new DOMParser().parseFromString(
+    '<a href="/item?page=1">One</a><a href="/item?page=2">Two</a><a href="/item">Three</a><a href="/item">Four</a>', 'text/html'), page), url: page })
   const rebased = servedFields(new DOMParser().parseFromString(
     '<base href="https://example.test/"><a href="/osobni"><span aria-hidden="true">icon</span></a>', 'text/html'), page)
   return [
+    ['redaction cannot identify a target', masked.map(r => r.count ?? null), [null,null,2,2]],
+    ['only proven targets are unique', filterRows(masked,{...initial,unique:true}).map(r => r.index), [2]],
+    ['scope precedes deduplication', filterRows(masked,{...initial,unique:true,query:'Four'}).map(r => r.index), [3]],
     ['full list on another host', [complete.length, complete[0].count, many.truncated], [1102, 1100, false]],
     ['search past old limits', filterRows(complete, { ...initial, query: '/last' }).map(row => row.position), [1100]],
     ['masked action occurrence', [complete[1101].display, JSON.stringify(many).includes('hidden@test.invalid')], ['mailto:…', false]],

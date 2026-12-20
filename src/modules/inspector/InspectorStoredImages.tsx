@@ -18,7 +18,7 @@ function previewOf(url: string | undefined, variant: string | undefined) {
 }
 
 const filters = {
-  all: 'Unikátní obrázky', noAlt: 'Bez ALT', emptyAlt: 'Prázdný ALT', background: 'Pozadí CSS', hidden: 'Skryté',
+  all: 'Assety v obsahu', noAlt: 'Bez ALT', emptyAlt: 'Prázdný ALT', background: 'Pozadí CSS', hidden: 'Skryté',
 } as const
 type Filter = keyof typeof filters
 const tests: Record<Exclude<Filter, 'all'>, (o: Occurrence) => boolean> = {
@@ -51,7 +51,8 @@ function Preview({ image }: { image: Image }) {
  * dimensions, visibility, the order of the uses and their component) and says plainly what it cannot: the preview is
  * loaded from the address today, format, file size and the work with files need a current analysis.
  */
-export function InspectorStoredImages({ assets, occurrences, at, analyze, reading }: {
+export function InspectorStoredImages({ assets, occurrences, at, analyze, reading, total, urlCount }: {
+  total?: number; urlCount?: number
   assets: Pick<AssetRecord, 'id' | 'url'>[]; occurrences: Occurrence[]; at: number; analyze?: () => void; reading?: boolean
 }) {
   const [filter, setFilter] = useState<Filter>('all')
@@ -75,7 +76,9 @@ export function InspectorStoredImages({ assets, occurrences, at, analyze, readin
       <History className="mt-0.5 size-4 flex-none" aria-hidden />
       <div className="min-w-0 space-y-1 text-sm">
         <p><b className="font-semibold">Uložený sběr · {new Date(at).toLocaleString('cs')}</b></p>
-        <p className="text-muted-foreground">Uloženo je {images.length} {images.length === 1 ? 'obrázek' : images.length < 5 ? 'obrázky' : 'obrázků'} s adresou, ALT, rozměry, viditelností a pořadím výskytů.
+        <p className="text-muted-foreground">V obsahu · assety · {images.length} · unikátní URL při sběru · {urlCount ?? 'nezjištěno'} · uložené výskyty · {occurrences.length}
+          {total !== undefined && ` · výskyty na celé stránce · ${total}`}.</p>
+        <p className="text-muted-foreground">Filtry počítají assety s odpovídajícím výskytem.
           Náhled se načítá z adresy obrázku dnes a nemusí odpovídat stavu při sběru. Formát, velikost souboru, stažení a úpravy jsou dostupné po nové analýze.</p>
       </div>
       {analyze && <button type="button" className="ui-button ui-button-sm flex-none" disabled={reading} onClick={analyze}><RefreshCw className="size-4" aria-hidden />{reading ? 'Probíhá analýza…' : 'Analyzovat znovu'}</button>}

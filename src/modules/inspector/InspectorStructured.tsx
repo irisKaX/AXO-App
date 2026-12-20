@@ -1,7 +1,9 @@
 import { useMemo, useState, type ReactNode } from 'react'
 import { ArrowLeft, ArrowRight, ChevronRight, Network } from 'lucide-react'
 import type { PageMetadata } from '../../core/bridge/bridge'
-import { analyze, cleanText, plain, worst, type Check, type OtherEntity, type ProductView, type Status } from '../../tools/seo/structuredDataAnalysis'
+import type { Schema } from '../preflight/schema'
+import type { Timing } from '../preflight/Offers'
+import { analyzeGraph, cleanText, plain, worst, type Check, type OtherEntity, type ProductView, type Status } from '../../tools/seo/structuredDataAnalysis'
 import { CodeView } from './CodeView'
 import { useSectionSummary } from './summary'
 
@@ -38,8 +40,8 @@ function contentOf(other: OtherEntity) {
  * hierarchy, questions, steps, path, organisation data) and the JSON-LD itself with line numbers, zoom and copy.
  * Product facts keep their comparison with the cards on the page; prices are compared in Ceny a nabídky.
  */
-export function InspectorStructured({ data, complete, stored, onOffers }: { data: Data; complete: boolean; stored: boolean; onOffers: () => void }) {
-  const report = useMemo(() => analyze(data.structured, data.offerCards, data.url, new Date(), complete && !data.diagnostics?.invalidJson), [data, complete])
+export function InspectorStructured({ data, graph, timing, stored, onOffers }: { data: Data; graph: Schema; timing: Timing; stored: boolean; onOffers: () => void }) {
+  const report = useMemo(() => analyzeGraph(data.structured, data.offerCards, data.url, graph, timing), [data.structured, data.offerCards, data.url, graph, timing])
   const entries = useMemo(() => {
     const grouped = new Set<ProductView>()
     const result: Entry[] = report.groups.map(group => {

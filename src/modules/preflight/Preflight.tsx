@@ -24,7 +24,7 @@ import { Responsive, renderFindings, idle, type State as RenderState } from './R
 import type { BrowserTab } from '../../core/bridge/bridge'
 import { Outline } from './Outline'
 import { Actions, fromControl } from './Actions'
-import { OutcomeChip, ProfileGrid, areaNotes, sections, verdict, type Section } from './ProfileCard'
+import { OutcomeChip, PeriodNotice, ProfileGrid, areaNotes, sections, verdict, type Section } from './ProfileCard'
 import { Braces, Check, FileSearch, Heading1, Image as ImageIcon, Link2, MonitorSmartphone, Play, RotateCw, Share2, ShieldCheck, Tag } from 'lucide-react'
 
 import { dashboardResult, type DashboardResult } from './dashboardResult'
@@ -123,7 +123,8 @@ function Report({ restored, reportResult, background, port, page, url, hasQuery,
     }
   }, [allowed, port, data])
   const report = useMemo(() => schema(data?.structured ?? []), [data?.structured])
-  const timing = useOfferReport(data, report, complete, profile)
+  const reference = revision !== undefined && source !== 'snapshot' ? restored?.evaluatedAt : undefined
+  const timing = useOfferReport(data, report, complete, profile, reference)
   const requiredOrigins = missingOrigins(page.access, url && failure?.access && new URL(failure.access).origin !== new URL(url).origin ? [failure.access] : [])
   const newer = live && records.some(r => r.method === 'rendered-dom' && r.attempt.at > live.capturedAt)
   const stale = newer || saved?.current === false
@@ -140,6 +141,7 @@ function Report({ restored, reportResult, background, port, page, url, hasQuery,
   const [choosing, setChoosing] = useState(false)
   const resultCard = !choosing && reportResult && allowed && address && data && at && !stale && !page.reading && (scope === 'all' || areas.size > 0)
     ? dashboardResult(selected, { url: address, at, source, profile, purpose, rules, partial: !complete,
+        ...(scope === 'all' || areas.has('offers') ? { evaluatedAt:timing.now, changeAt:timing.changeAt } : {}),
         areas: limited ? [...areas] : undefined }) : undefined
   useEffect(() => { if (resultCard) reportResult?.(resultCard) }, [reportResult, JSON.stringify(resultCard)])
   if (background) return null
@@ -272,7 +274,8 @@ function Report({ restored, reportResult, background, port, page, url, hasQuery,
       {stale && <p role="status" className="text-xs font-medium">Zastaralá evidence, po snímku proběhl další pokus o sběr.</p>}
       {!complete && <p role="status" className="text-xs">Částečný sběr · některé kontroly nemusí být úplné.</p>}
       <ProfileGrid key={JSON.stringify([source,at,live?.imageCapture])} findings={selected} source={source} tabId={tabId} at={at!} context={context}
-        meta={<>{(!live || stale || data!.url !== address) && data!.url + ' · '}{sourceLabel} · {new Date(at!).toLocaleString('cs')} · {profile === 'Live Web' ? 'Živý web' : 'CMS náhled'}{rules ? ' · O₂ pravidla' : ''} · {complete ? 'úplný sběr' : 'částečný sběr'}</>}
+        meta={<>{(!live || stale || data!.url !== address) && data!.url + ' · '}{sourceLabel} · {new Date(at!).toLocaleString('cs')} · {profile === 'Live Web' ? 'Živý web' : 'CMS náhled'}{rules ? ' · O₂ pravidla' : ''} · {complete ? 'úplný sběr' : 'částečný sběr'}
+          {reference !== undefined && (!limited || areas.has('offers')) && <> · ceny k {new Date(reference).toLocaleString('cs')}<PeriodNotice at={timing.changeAt} /></>}</>}
         selectedAreas={limited ? areas : undefined}
         scopeNote={limited ? `Dílčí kontrola · ${areas.size} z ${all.length} oblastí` : undefined}
         settings={<details className="settings-panel open:w-full"><summary className="cursor-pointer py-1.5 text-xs text-muted-foreground">Upravit nastavení kontroly</summary>

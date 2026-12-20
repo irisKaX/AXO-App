@@ -161,8 +161,8 @@ function Evidence({ subject, port, valid }: { subject: Subject; port: chrome.run
         <details><summary>SEO</summary><dl>{[['Meta title', d.metaTitle], ['Description', d.description], ['Canonical', d.canonical],
           ...d.robots.map(r => [r.name, r.content]), ...headings.map(h => ['H' + h.level, h.text])].map(([label, value], i) =>
           <div key={i}><dt className="font-semibold">{label}</dt><dd>{value || '—'}</dd></div>)}</dl></details>
-        <details><summary>Links · {links.length}</summary><ul>{links.map((url, i) => <li key={i}>{url}</li>)}</ul></details>
-        <details><summary>Images · {d.contentImages ?? d.images ?? d.alts?.length}</summary>{alts
+        <details><summary>Links · {links.length} · webové odkazy v obsahu</summary><ul>{links.map((url, i) => <li key={i}>{url}</li>)}</ul></details>
+        <details><summary>Images · {d.contentImages ?? d.images ?? d.alts?.length} · {d.contentImages !== undefined ? 'výskyty v obsahu' : d.images !== undefined ? 'výskyty celkem' : 'unikátní ALT'}</summary>{alts
           ? <ul>{alts.map((alt, i) => <li key={i}>{alt || 'Prázdný ALT'}</li>)}</ul> : <p>Výskyty obrázků pro tento sběr nejsou dostupné.</p>}</details>
         <details><summary>Assets{d.scope.includes('images') && occurrencesAvailable && ' · ' + (images.length + componentIds.size)}</summary>{d.scope.includes('images')
           ? occurrencesAvailable ? <ul>{images.map(a => <li key={a.id}>{a.key}</li>)}</ul> : <p>Seznam assetů pro tento sběr není dostupný.</p>

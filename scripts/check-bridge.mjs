@@ -243,7 +243,7 @@ function tariffFixture() {
       '@type': 'Product', name: 'Oneplay tarif Extra Zábava s HBO Max', description: 'Rozšířený tarif.',
       additionalProperty: [property('Počet kanálů', 'Tarif zahrnuje 110 televizních kanálů.')],
       offers: [offer('Extra Zábava s HBO Max – běžná cena', '599'),
-        offer('Extra Zábava s HBO Max – akční cena (sleva z běžné ceny 599 Kč)', '399', { validThrough: '2020-01-31' }),
+        offer('Extra Zábava s HBO Max – akční cena (sleva z běžné ceny 599 Kč)', '399', { validThrough: '2020-01-31T23:59:59+01:00' }),
         offer('Extra Zábava s HBO Max – cena v rámci balíčku O2 Spolu', '549'),
         offer('Extra Zábava s HBO Max – akční cena (sleva z běžné ceny O2 Spolu 549 Kč)', '349')],
     }],
@@ -3665,16 +3665,17 @@ async function checkPreflightRules(app) {
     structured:[JSON.stringify({ '@graph':[{ '@type':'Product', name:'Tarif A', offers:{ '@id':'#offer' } },{...offer,...change},...extra] })],
   })
   assert.equal((await pricing())['Cena · Tarif A'], 'V pořádku')
-  // #135: a promotion without a comparable term is an observed difference, not a proven conflict.
-  assert.equal((await pricing({price:'299'}))['Cena · Tarif A'], 'Neověřeno')
-  assert.equal((await pricing({ price:'299', validThrough:'2027-01-02' }))['Cena · Tarif A'], 'Neověřeno')
+  // #138: absent bounds do not invalidate an otherwise proven price discrepancy.
+  assert.equal((await pricing({price:'299'}))['Cena · Tarif A'], 'Chyba')
+  assert.equal((await pricing({ price:'299', validThrough:'2099-01-02T00:00:00Z' }))['Cena · Tarif A'], 'Chyba')
+  assert.equal((await pricing({ price:'249', validThrough:'2027-01-02' }))['Cena · Tarif A'], 'V pořádku')
   // #74 (real O2 cards): the struck reference price beside a promotion is the regular price of the same plan.
   assert.equal((await pricing({ price:'499', name:'Běžná cena měsíčně · samostatně' }))['Cena · Tarif A'], 'V pořádku')
+  assert.equal((await pricing({ price:'459', name:'Běžná cena měsíčně · samostatně' }))['Cena · Tarif A'],'Chyba')
   for (const result of [
-    await pricing({ price:'459', name:'Běžná cena měsíčně · samostatně' }),
+    await pricing({ price:'299' },[{ ...card,prices:[{current:'249 Kč',old:'',label:'Samostatně měsíčně',visible:true}] }]),
     await pricing({ priceCurrency:'EUR' }), await pricing({ name:'Akční cena ročně · samostatně' }),
     await pricing({ price:'299' },[{ ...card, prices:[{...card.prices[0],visible:false}] }]),
-    await pricing({ price:'249', validThrough:'2027-01-02' }),
     await pricing({ price:'299' },[{ ...card, visible:false }]), await pricing({},[card,card]),
     await pricing({},[card],false), await pricing({},[card],true,[{ ...offer,price:'299' }]),
     await pricing({ name:'Akční cena měsíčně · v balíčku' }), await pricing({ price:'299', eligibleRegion:'CZ' }),
@@ -3688,7 +3689,7 @@ async function checkPreflightRules(app) {
     const card = {...${JSON.stringify(card)},priceNotes:['do 31. 12. 2026']}
     const row = { card, entity:{validThrough:${late ? "'2027-01-01'" : "'2026-12-31'"}}, compared:{same:true},block:0,product:card.title }
     const report = preflightPeriods.periods([card],[row],${JSON.stringify(url)},'CMS Preview',${at})
-    return [report.results.get(row).validity.state,report.next,report.findings.filter(f => f.title.startsWith('Rozpor')).length,!!report.verified[0].compared]
+    return [report.results.get(row).validity.state,report.next,report.findings.filter(f => f.title.startsWith('Rozpor')).length,!!report.amounts[0].compared]
   })()`)
   for (const offerEnd of ['2099-12-31','']) {
     assert.deepEqual(await evaluate(app,`(() => {
@@ -3701,8 +3702,8 @@ async function checkPreflightRules(app) {
   const midnight = Date.UTC(2026,11,31,23)
   assert.deepEqual(await period('https://www.o2.cz/',midnight-1),['active',midnight,0,true])
   assert.deepEqual(await period('https://www.o2.cz/',midnight),['ended',null,0,true])
-  assert.deepEqual(await period('https://www.o2.cz/',midnight-1,true),['active',midnight,1,false])
-  assert.deepEqual(await period('https://other.test/',midnight-1),['unknown',null,0,false])
+  assert.deepEqual(await period('https://www.o2.cz/',midnight-1,true),['active',midnight,1,true])
+  assert.deepEqual(await period('https://other.test/',midnight-1),['unknown',null,0,true])
   assert.equal((await check('Live Web','indexed',true,{robots:[],robotsHeader:'noindex'})).Robots,'Chyba')
   assert.equal((await check('CMS Preview','unknown',true,{robots:[{name:'robots',content:'index'}],robotsHeader:'noindex'})).Robots,'Varování')
   const more = await check('CMS Preview','unknown',true,{
@@ -3816,30 +3817,69 @@ async function checkPreflightRules(app) {
   await evaluate(app,await bundle('src/modules/preflight/prices.ts','tariffModel'))
   await evaluate(app,await bundle('src/modules/preflight/schema.ts','tariffGraph'))
   // #135: count the actual price and date findings together, just as Preflight and Dashboard do.
-  const offerFindings = (date, change) => evaluate(app,`(() => {
+  await evaluate(app,await bundle('src/modules/preflight/ProfileCard.tsx','summary138'))
+  const counts = await evaluate(app,`(() => {
+    const data = {...${JSON.stringify(evidence)}, url:'https://www.o2.cz/',diagnostics:{invalidJson:0},structured:[],
+      linkDetails:[{display:'#a',missingFragment:true},{display:'#b',missingFragment:true}],otherLinks:[]}
+    return [[[],true],[undefined,true],[[],false]].map(([offerCards,complete])=>{
+      const found = preflightRules.checkPage({...data,offerCards},complete,'Live Web','indexed')
+      const prices = found.find(f=>f.title==='Ceny')
+      const links = summary138.problems(found.filter(f=>f.title==='Nenalezená kotva'))
+      return [prices.status,prices.occurrences,links.length,links[0].occurrences]
+    })
+  })()`)
+  assert.deepEqual(counts,[['Nepoužije se',0,1,2],['Neověřeno',null,1,2],['Neověřeno',null,1,2]])
+  await evaluate(app,await bundle('src/tools/seo/structuredDataAnalysis.ts','inspectorTariffs'))
+  const offerFindings = (date, change, profile = 'Live Web', coverage) => evaluate(app,`(() => {
     const data = ${JSON.stringify({ ...evidence, url:'https://www.o2.cz/osobni/', diagnostics:{ ...evidence.diagnostics,invalidJson:0 },
       offerCards:[{...card,lines:date ? [date] : []}],
       structured:[JSON.stringify({'@type':'Product',name:'Tarif A',offers:{...offer,price:'299',...change}})] })}
     const report = tariffGraph.schema(data.structured)
-    const rows = tariffModel.priceRows(data.offerCards,report,true)
-    const timing = preflightPeriods.periods(data.offerCards,rows,data.url,'Live Web',Date.UTC(2026,1,1))
-    return preflightRules.checkPage(data,true,'Live Web','indexed',undefined,undefined,report,timing)
+    const complete = ${!coverage}
+    Object.assign(data.diagnostics,${JSON.stringify(coverage ?? {})})
+    const rows = tariffModel.priceRows(data.offerCards,report,tariffModel.priceCoverage(complete,data.diagnostics))
+    const timing = preflightPeriods.periods(data.offerCards,rows,data.url,'${profile}',Date.UTC(2026,1,1))
+    const price = inspectorTariffs.analyzeGraph(data.structured,data.offerCards,data.url,report,timing).products[0].offers[0].checks[0]
+    const findings = preflightRules.checkPage(data,complete,'${profile}','indexed',undefined,undefined,report,timing)
       .concat(timing.findings).filter(f => f.section==='offers' && f.status!=='V pořádku')
-  })()`)
+    return {findings,price}
+  })()`).then(({findings,price})=>{
+    const verdict = findings.find(f=>f.subject==='offers:price')
+    const expected = findings.some(f=>f.title==='Nespárované ceny') ? 'unknown' :
+      !verdict ? 'match' : verdict.status==='Chyba' ? 'mismatch' : 'warning'
+    assert.equal(price.status,expected,JSON.stringify({date,change,price,findings}))
+    return findings
+  })
   const march = 'do 31. 3. 2026', sameTerm = {validThrough:'2026-03-31'}
   assert.deepEqual(await offerFindings(march,{...sameTerm,price:'249'}),[])
   const conflict = await offerFindings(march,sameTerm)
   assert.deepEqual(conflict.map(f=>[f.title,f.status]),[['Cena · Tarif A','Chyba']])
   assert.deepEqual((await offerFindings(march,{priceValidUntil:'2026-03-31'})).map(f=>f.status),['Chyba'])
-  for (const [date, declaration] of [[march,{validThrough:'2026-04-30'}],['',sameTerm],[march,{}],['',{}],
-    [march,{...sameTerm,validFrom:'2026-01-01'}],
-    [march,{...sameTerm,priceValidUntil:'2026-04-30'}]]) {
+  const statuses = async (...args) => (await offerFindings(...args)).map(f=>f.status)
+  const april = {validThrough:'2026-04-30'}
+  assert.deepEqual(await statuses(march,april),['Chyba','Varování'])
+  assert.deepEqual(await statuses(march,{...april,price:'249'}),['Varování'])
+  assert.deepEqual(await statuses(march,{...sameTerm,validFrom:'2026-01-01'}),['Chyba'])
+  assert.deepEqual(await statuses(march,{...sameTerm,priceValidUntil:'2026-04-30'}),['Chyba','Varování'])
+  assert.deepEqual(await statuses(march,{...sameTerm,priceValidUntil:'2025-01-01'}),['Neověřeno','Varování','Varování'])
+  assert.deepEqual(await statuses(march,{validThrough:'2026-02-31'}),['Neověřeno','Varování'])
+  assert.deepEqual(await statuses(march,sameTerm,'Live Web',{offerCardsComplete:true,incomplete:['images']}),['Chyba'])
+  for (const coverage of [{offerCardsComplete:false},{offerCardsComplete:true,incomplete:['structured']},{invalidJson:1}])
+    assert.deepEqual(await statuses(march,sameTerm,'Live Web',coverage),['Neověřeno'])
+  const future = 'od 1. 3. 2026 do 31. 3. 2026'
+  assert.deepEqual(await statuses(future,{...sameTerm,validFrom:'2026-03-01'},'CMS Preview'),['Chyba'])
+  for (const [date, declaration] of [['',sameTerm],[march,{}],['',{}]]) {
     const findings = await offerFindings(date,declaration)
-    assert.equal(findings.length,1,JSON.stringify(findings))
+    assert.deepEqual(findings.map(f=>f.status),['Chyba','Neověřeno'])
+    assert.match(findings[1].title,/bez termínu/)
+  }
+  for (const [date, declaration] of [[march,{...april,validFrom:'2026-04-01'}],[future,{}]]) {
+    const findings = await offerFindings(date,declaration,'CMS Preview')
+    assert.equal(findings.length,date===future ? 2 : 1,JSON.stringify(findings))
     const [review] = findings
-    assert.deepEqual([review.status,review.item],['Neověřeno','offer:Samostatně/Akční/Tarif A'])
+    assert.deepEqual([review.status,review.item],[date===future ? 'Varování' : 'Neověřeno','offer:Samostatně/Akční/Tarif A'])
     assert.match(review.reason,/Částky se liší/)
-    for (const value of ['249 Kč','299 CZK',date,declaration.validFrom,declaration.validThrough,declaration.priceValidUntil].filter(Boolean))
+    for (const value of ['249 Kč','299 CZK',...date.split(/ (?=do )/),declaration.validFrom,declaration.validThrough,declaration.priceValidUntil].filter(Boolean))
       assert(review.evidence.includes(value),review.evidence)
   }
   const expired = await offerFindings(march,{validThrough:'2025-12-31'})
@@ -3903,7 +3943,6 @@ async function checkPreflightRules(app) {
     const result = preflightPeriods.periods([],rows,'https://www.o2.cz/','Live Web',Date.UTC(2026,1,1))
     return rows.map(r => result.pricePeriods.get(r)?.validity.state ?? null)
   })()`),[null,'ended'])
-  await evaluate(app,await bundle('src/tools/seo/structuredDataAnalysis.ts','inspectorTariffs'))
   const inspect = data => evaluate(app,`inspectorTariffs.analyze([${JSON.stringify(JSON.stringify({ ...service,sku:'abc',offers:data }))}],
     [${JSON.stringify({ ...internet,sku:'abc' })}],'https://www.o2.cz/').products[0].offers.map(o=>o.checks)`)
   assert.equal((await inspect({ ...offer,...volume }))[0][0].status,'unknown')
@@ -4176,6 +4215,7 @@ async function checkCollector(app) {
   const rendered = live.collections.find(({ method }) => method === 'rendered-dom')
   assert(rendered?.current && rendered.data.title.includes('Fixture /open'), 'live page read stored as current rendered evidence')
   assert.deepEqual(rendered.data.scope, ['metadata', 'headings', 'links', 'openGraph', 'structured', 'images', 'controls', 'offers'])
+  assert.deepEqual(rendered.data.offerCards, [], 'a successful empty read survives persistence')
   assert(live.occurrences.length && live.occurrences.every(({ assetId }) => live.assets.some(({ id }) => id === assetId)))
 
   const run = (expression) => settle(app, `(async () => { const c = window.axoCollector; ${expression} })()`)
@@ -4190,6 +4230,8 @@ async function checkCollector(app) {
   await run(`await c.collectRendered(${JSON.stringify(capture(100, false, shared))}, 100)
     await c.collectRendered(${JSON.stringify(capture(100, false, shared))}, 100)`)
   let state = await run(`return c.readPage(${JSON.stringify(page)})`)
+  assert.equal(state.collections[0].data.contentImageUrls, 2, 'two distinct URLs despite one CMS asset')
+  assert.equal(state.collections[0].data.offerCards, undefined, 'legacy record without scope proves no count')
   assert.equal(state.collections[0].data.canonical, page)
   assert.equal(state.collections.length, 1, 'a repeated collection adds no record')
   assert.deepEqual(state.assets.map(({ key, identity }) => `${key} ${identity}`), ['a100021 real'], 'one O2 asset with its real ID')

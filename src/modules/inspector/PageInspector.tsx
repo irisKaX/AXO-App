@@ -14,6 +14,8 @@ import { webWorkspaceImages } from '../../core/data/imageWorkspace'
 import { pageAddress } from '../../core/data/identity'
 import { InspectorStructured } from './InspectorStructured'
 import { XRayLauncher } from '../xray/XRayLauncher'
+import { PeriodNotice } from '../preflight/ProfileCard'
+import type { DashboardResult } from '../preflight/dashboardResult'
 import { useOfferReport } from '../preflight/Offers'
 import { InspectorOffers } from './InspectorOffers'
 import { InspectorDisplay } from './InspectorDisplay'
@@ -32,6 +34,7 @@ import { labels, sectionOf, sections, type Section } from './sections'
 
 type Props = {
   site: SiteAction
+  restored?: DashboardResult
   revision?: string | null; detail: string | null; item?: string | null; source: string | null; tabId?: number; tab?: BrowserTab; page: PageCaptureProps
   url: string; hasQuery?: boolean; analyze: () => void; onImageHost: (host: HTMLDivElement | null) => void; responsive: RenderState
   /** #94 I7: Quick Tools "Obrázky z webu" open the Inspector image gallery without the section navigation. */
@@ -77,7 +80,7 @@ function Single({ children }: { children: ReactNode }) {
   return <div className="layout-single"><div className="panel space-y-4" data-inspector-single="">{children}</div></div>
 }
 
-function InspectorEvidence({ url, hasQuery, page, onImageHost, gallery, detail, item, source: initialSource, revision, analyze, tabId, responsive, context, screenshots }: Props & { context: ReactNode }) {
+function InspectorEvidence({ restored, url, hasQuery, page, onImageHost, gallery, detail, item, source: initialSource, revision, analyze, tabId, responsive, context, screenshots }: Props & { context: ReactNode }) {
   const [section, choose] = useState<Section>(sectionOf(detail))
   const [linked, unlink] = useState(item ?? undefined)
   const select = (next: Section) => { unlink(undefined); choose(next) }
@@ -152,17 +155,20 @@ function InspectorEvidence({ url, hasQuery, page, onImageHost, gallery, detail, 
       {choices.map(r => <option key={r.method} value={r.method}>Uložená · {r.method === 'served-html' ? 'HTML' : 'DOM'}</option>)}
     </select></label>}
     <span data-captured={at}>{currentLive ? 'Aktuální analýza' : record?.current ? 'Poslední uložený sběr' : 'Starší evidence'} · {saved?.method === 'served-html' && !currentLive ? 'HTML ze serveru' : 'DOM'} · {new Date(at).toLocaleString('cs')} · {(currentLive ? currentLive.truncated !== false : saved?.reliability === 'partial') ? 'částečná data' : 'úplná data'}</span>
+    {!currentLive && restored?.source === saved?.method && restored?.at === at && restored.evaluatedAt !== undefined &&
+      (section === 'Offers' || section === 'Structured Data') && <span> · ceny k {new Date(restored.evaluatedAt).toLocaleString('cs')}<PeriodNotice at={restored.changeAt} /></span>}
     {record && !record.current && <span> · poslední pokus · {record.attempt.outcome === 'failed' ? 'sběr selhal' : 'částečná data'}</span>}
   </>
   // #94 P3: the item of a Preflight finding belongs to the section it was linked from and to the pinned capture only.
-  return <Profile {...{ collected, currentLive, saved, stored, record, at, source, section, select, evidence, error, tabId, page, onImageHost, context, gallery }} analyze={() => { pin(false); unlink(undefined); setSource('latest'); analyze() }}
+  return <Profile restored={restored?.at === at && restored.source === (currentLive ? 'snapshot' : saved?.method) ? restored : undefined} {...{ collected, currentLive, saved, stored, record, at, source, section, select, evidence, error, tabId, page, onImageHost, context, gallery }} analyze={() => { pin(false); unlink(undefined); setSource('latest'); analyze() }}
     item={pinned ? linked : currentLive ? fromXray : undefined}
     xrayImages={!!token && section === 'Images'}
     responsive={currentLive && nativeApp ? responsive : idle} screenshots={currentLive ? screenshots : undefined} />
 }
 
 type StoredRecord = PageEvidence['collections'][number]
-function Profile({ collected, currentLive, saved, stored, record, at, source, section, select, evidence, error, tabId, page, onImageHost, responsive, item, context, gallery, screenshots, xrayImages, analyze }: {
+function Profile({ restored, collected, currentLive, saved, stored, record, at, source, section, select, evidence, error, tabId, page, onImageHost, responsive, item, context, gallery, screenshots, xrayImages, analyze }: {
+  restored?: DashboardResult
   xrayImages: boolean; analyze?: () => void
   screenshots?: BridgePort
   gallery?: boolean; item?: string; context: ReactNode; collected: Collection | PageMetadata; currentLive?: PageMetadata; saved?: Collection
@@ -174,19 +180,19 @@ function Profile({ collected, currentLive, saved, stored, record, at, source, se
   const partial = currentLive ? currentLive.truncated !== false : saved?.reliability === 'partial'
   const complete = !partial
   const report = useMemo(() => schema(collected.structured ?? []), [collected.structured])
-  const timing = useOfferReport(collected, report, complete, 'Live Web')
+  const timing = useOfferReport(collected, report, complete, restored?.profile ?? 'Live Web', currentLive ? undefined : restored?.evaluatedAt)
   const attributed = stored && record && saved && saved.scope.includes('images') ? captureOccurrences(stored, record, saved) : undefined
   const occurrences = attributed?.occurrencesAvailable ? attributed.occurrences.filter(isPageContent) : undefined
   const ids = new Set(occurrences?.map(o => o.assetId))
   const assets = stored?.assets.filter(a => ids.has(a.id))
   const componentIds = cmsAssets(data.components)
   // #94 B2/I13: each number names what it counts and the same number appears in the overview and in its section.
-  const links = linkRows(collected)
-  const web = currentLive ? webWorkspaceImages(currentLive) : undefined
-  const images = web ? { unique: web.length, occurrences: web.reduce((n, i) => n + i.occurrences.length, 0),
+  const links = useMemo(() => linkRows(collected), [collected])
+  const web = useMemo(() => currentLive ? webWorkspaceImages(currentLive) : undefined, [currentLive])
+  const images = web ? { unit: web.some(i => !i.sourceUrl) ? "Skupiny" : "Různé URL", unique: web.length, occurrences: web.reduce((n, i) => n + i.occurrences.length, 0),
     noAlt: web.filter(i => i.occurrences.some(o => o.kind !== 'background' && o.alt === null)).length,
     noAltOccurrences: web.flatMap(i => i.occurrences).filter(o => o.kind !== 'background' && o.alt === null).length }
-    : { unique: assets?.length ?? saved?.contentImages ?? saved?.images, occurrences: occurrences?.length,
+    : { unit: 'Assety', unique: occurrences ? assets?.length : undefined, occurrences: occurrences?.length ?? saved?.contentImages,
       noAlt: occurrences && new Set(occurrences.filter(o => o.kind !== 'background' && o.alt == null).map(o => o.assetId)).size,
       noAltOccurrences: occurrences?.filter(o => o.kind !== 'background' && o.alt == null).length }
   const cards = collected.offerCards
@@ -248,6 +254,7 @@ function Profile({ collected, currentLive, saved, stored, record, at, source, se
       {/* #94 I2: on narrow screens a horizontal strip, in the 240 px column a list. */}
       {!gallery && <nav aria-label="Sekce Page Inspectoru" className="panel inspector-nav flex min-w-0 gap-1">
         {sections.map(name => <button key={name} data-section={name} className="nav-item flex shrink-0 items-center justify-between gap-2 whitespace-nowrap text-left"
+          title={name === 'Images' ? images.unit + ' v obsahu' : name === 'Links' ? 'Výskyty na celé stránce' : undefined}
           aria-current={section === name ? 'page' : undefined} onClick={() => select(name)}>
           {labels[name]}{counts[name] !== undefined && <span className="text-xs text-muted-foreground">{counts[name]}</span>}</button>)}
       </nav>}
@@ -259,7 +266,7 @@ function Profile({ collected, currentLive, saved, stored, record, at, source, se
         <header className="inspector-section-head">
           <div className="flex min-w-0 flex-wrap items-baseline gap-x-3"><h2 className="text-lg font-semibold">{labels[section]}</h2>
             {(summary || (section === 'Images' && web)) && <span className="text-xs text-muted-foreground" data-section-summary="">
-              {summary || `${images.unique} unikátních · ${images.occurrences} výskytů`}</span>}</div>
+              {summary || `Obsah · ${images.unit} · ${images.unique} · výskyty · ${images.occurrences} · celá stránka · ${currentLive?.images.length}`}</span>}</div>
           <div className="text-xs text-muted-foreground" data-evidence-line="">{evidence}{error && <p role="alert">Uloženou evidenci nelze načíst.</p>}</div>
         </header>
         {/* Each section keeps its own scroll: a new section opens at its start, a Preflight link then moves to its item. */}
@@ -273,14 +280,14 @@ function Profile({ collected, currentLive, saved, stored, record, at, source, se
         {section === 'Metadata' && <InspectorMetadata data={collected} method={currentLive ? 'rendered-dom' : saved?.method} complete={complete} evidence={currentLive?.metaEvidence} />}
         {section === 'Headings' && <InspectorHeadings headings={collected.headings} complete={headingsComplete} item={item}
           locate={locate(currentLive?.headingLocator)} />}
-        {section === 'Links' && <InspectorLinks key={JSON.stringify([source,at])} data={collected} live={locate(currentLive?.linkLocator)} item={item} />}
+        {section === 'Links' && <InspectorLinks key={JSON.stringify([source,at])} data={collected} rows={links} live={locate(currentLive?.linkLocator)} item={item} />}
         {section === 'Images' && <>
           {currentLive ? <div data-web-images="" data-scope={item?.startsWith('image:') || item?.startsWith('filter:') ? 'all' : undefined} data-xray={item?.startsWith('image:') ? item.slice(6) : xrayImages ? '' : undefined} data-filter={item?.startsWith('image:') ? 'all' : item?.startsWith('filter:') ? item.slice(7) : undefined} {...(item?.startsWith('filter:') ? { 'data-item': item } : {})} ref={onImageHost} />
             // #94 Iris 18. 12.: a stored capture keeps its gallery; it says what was stored and what a new analysis adds.
-            : occurrences && assets ? <InspectorStoredImages assets={assets} occurrences={occurrences} at={at} analyze={analyze} reading={page.reading} />
+            : occurrences && assets ? <InspectorStoredImages total={saved?.images} urlCount={saved?.contentImageUrls} assets={assets} occurrences={occurrences} at={at} analyze={analyze} reading={page.reading} />
             : <div className="stored-note" role="note" data-stored-images=""><div className="space-y-1 text-sm">
               <p><b className="font-semibold">{saved?.alts ? 'Uložené HTML ze serveru obsahuje jen ALT texty obrázků' : 'Jednotlivé obrázky tento sběr neuložil'}</b></p>
-              <p className="text-muted-foreground">Unikátní obrázky v obsahu stránky · {images.unique ?? 'nedostupné'}. Galerii s náhledy, rozměry a výskyty získáte novou analýzou otevřené stránky.</p>
+              <p className="text-muted-foreground">Výskyty v obsahu · {saved?.contentImages ?? 'nedostupné'} · unikátní URL · {saved?.contentImageUrls ?? 'nedostupné'}. Galerii s náhledy, rozměry a výskyty získáte novou analýzou otevřené stránky.</p>
               {saved?.alts && <ul className="list-inside list-disc pt-1">{saved.alts.map((alt,i) => <li key={i}>ALT · {alt || 'prázdný'}</li>)}</ul>}
               {analyze && <button type="button" className="ui-button ui-button-sm mt-2" disabled={page.reading} onClick={analyze}>Analyzovat znovu</button>}
             </div></div>}
@@ -288,7 +295,7 @@ function Profile({ collected, currentLive, saved, stored, record, at, source, se
         {section === 'Offers' && (cards?.length || timing.amounts.length
           ? <InspectorOffers data={collected} timing={timing} item={item ?? undefined} screenshots={screenshots} />
           : <p>{cards ? 'Na stránce nejsou rozpoznané karty nabídek ani ceny ve strukturovaných datech.' : 'Tento zdroj neobsahuje sběr karet nabídek. Ceny získáte analýzou otevřené stránky.'}</p>)}
-        {section === 'Structured Data' && <InspectorStructured key={at} data={data} stored={!currentLive} complete={complete} onOffers={() => select('Offers')} />}
+        {section === 'Structured Data' && <InspectorStructured key={at} data={collected} stored={!currentLive} graph={report} timing={timing} onOffers={() => select('Offers')} />}
         {section === 'Social' && <InspectorSocial data={data} page={page} />}
         {section === 'Display' && <InspectorDisplay diagnostics={collected.diagnostics} state={responsive} />}
         {section === 'Assets' && <InspectorAssets assets={assets} occurrences={occurrences} components={data.components} linking={data.imageComponents === true} ids={componentIds} previews={web?.flatMap(i => i.sourceUrl ?? [])} />}

@@ -6,12 +6,13 @@ import type { useCurrentPage } from '../../core/page/useCurrentPage'
 import { database, type CollectionRecord } from '../../core/data/database'
 import { pageAddress } from '../../core/data/identity'
 import { isCurrent } from '../../core/collector/collector'
-import { webWorkspaceImages } from '../../core/data/imageWorkspace'
+import { contentImageUrlCount } from '../../core/data/imageWorkspace'
 import { covers } from '../../core/bridge/siteAccess'
 
 import { navigate } from '../../app/routes'
 import type { DashboardTools } from '../../app/dashboardTools'
 import type { SearchIndex } from '../../tools/search/siteSearch'
+import { PeriodNotice } from '../preflight/ProfileCard'
 import type { DashboardResult } from '../preflight/dashboardResult'
 import { ImagesCard, PdfCard, QrCard, ScreenshotCard, short, when } from './Quick'
 import { XrayCard } from './XrayCard'
@@ -165,6 +166,7 @@ function Analysis({
           <div className="db-line">
             <b>{current.source !== 'snapshot' && (current.source === 'served-html' ? 'Uložené HTML · ' : 'Uložený DOM · ')}{current.areas ? `Dílčí kontrola · ${current.areas.length}/8 · ${current.state}` : xs ? current.state : current.title}</b>
             {!xs && <span>{when(current.at)}</span>}
+            <PeriodNotice at={current.changeAt} />
           </div>
           {big && (
             <>
@@ -223,8 +225,8 @@ function Analysis({
     const data = live.data
     const stats = [
       ['Headings', 'nadpisů', data.headings.length],
-      ['Links', 'odkazů', data.links.length + (data.otherLinks?.length ?? 0)],
-      ['Images', 'obrázků', webWorkspaceImages(data).length],
+      ['Links', 'odkazů celkem', data.links.length + (data.otherLinks?.length ?? 0)],
+      ['Images', 'URL obrázků v obsahu', contentImageUrlCount(data)],
       ['Structured Data', 'bloků dat', data.structured?.length ?? 0],
     ]
     const inspect = (detail = 'Overview') => {

@@ -144,7 +144,28 @@ export function verdict(findings: Finding[]) {
     : open ? 'Bez chyb · zbývá ověřit' : 'Připraveno k publikaci'
   const parts = [errors && plural(errors, 'chyba', 'chyby', 'chyb'), warnings && warnings + ' varování', open && open + ' k ověření']
     .filter(Boolean).join(' · ')
-  return { state, title, detail: parts || 'Všechny provedené kontroly prošly a žádná nezůstala neověřená.' }
+  return { state, title, errors, warnings, pending:open, ok:count('V pořádku'), detail: parts || 'Všechny provedené kontroly prošly a žádná nezůstala neověřená.' }
+}
+
+// A stored verdict stays at its evaluation time. Signal the first boundary
+// crossed since then, including after a suspended browser tab resumes.
+export function PeriodNotice({ at }: { at?: number }) {
+  const [, refresh] = useState(0)
+  const changed = at !== undefined && Date.now() >= at
+  useEffect(() => {
+    if (at === undefined || changed) return
+    let timer: number
+    const check = () => {
+      clearTimeout(timer)
+      const remaining = at - Date.now()
+      if (remaining <= 0) refresh(n => n + 1)
+      else timer = window.setTimeout(check, Math.min(86400000, remaining))
+    }
+    check()
+    document.addEventListener('visibilitychange', check)
+    return () => { clearTimeout(timer); document.removeEventListener('visibilitychange', check) }
+  }, [at, changed])
+  return changed ? <span role="status"> Od vyhodnocení se změnila platnost nabídek. Spusťte novou kontrolu.</span> : null
 }
 
 /** #94 P3: Metadata and Social values open their own field in Page Inspector. */
@@ -170,7 +191,7 @@ const groupStatus: Record<Group, string> = { errors: 'Chyba', warnings: 'Varová
  * names) with one outcome; the validity of offers is grouped by its state. Rules, outcomes and evidence are unchanged:
  * a group only lists its findings (results) and the items they concern (occurrences), which are never mixed up.
  */
-type Problem = { key: string; label: string; outcome: Outcome; section: Section; members: Finding[]; occurrences: number; unit: readonly [string, string, string] }
+type Problem = { key: string; label: string; outcome: Outcome; section: Section; members: Finding[]; occurrences: number | null; unit: readonly [string, string, string] }
 const validity: Record<string, string> = { Ukončená: 'Ukončená platnost nabídky', Budoucí: 'Platnost nabídky ještě nezačala',
   Aktivní: 'Platnost nabídky', Neověřeno: 'Platnost nabídky nelze ověřit' }
 const baseOf = (f: Finding) => f.section === 'responsive' && f.subject?.startsWith('render:') ? 'render' : f.title.split(' · ')[0]
@@ -192,15 +213,18 @@ function unitOf(f: Finding): readonly [string, string, string] {
   if (f.section === 'responsive') return ['šířka', 'šířky', 'šířek']
   return ['výskyt', 'výskyty', 'výskytů']
 }
-/** The number of items one finding concerns: its stated count, otherwise the one item it names. */
-const occurrencesOf = (f: Finding) => Number(f.evidence.match(/^Počet(?: ve snímku)? · (\d+)/)?.[1] ?? 1) || 1
+const occurrencesOf = (f: Finding) => f.occurrences === undefined ? 1 : f.occurrences
 export function problems(findings: Finding[]): Problem[] {
   const list: Problem[] = []
   for (const f of findings) {
     const section = f.section ?? 'Metadata', o = outcome(f), label = labelOf(f)
     const key = [o, section, label].join('|')
     const group = list.find(g => g.key === key)
-    if (group) { group.members.push(f); group.occurrences += occurrencesOf(f) }
+    if (group) {
+      group.members.push(f)
+      const n = occurrencesOf(f)
+      group.occurrences = group.occurrences === null || n === null ? null : group.occurrences + n
+    }
     else list.push({ key, label, outcome: o, section, members: [f], occurrences: occurrencesOf(f), unit: unitOf(f) })
   }
   return list
@@ -212,7 +236,8 @@ function memberLabel(f: Finding) {
   const variant = f.item?.match(/^offer:([^/]*)\/([^/]*)\//)
   return [named, variant && [variant[1] || 'Balíček neurčen', variant[2] || 'Role neurčena'].join(' · ')].filter(Boolean).join(' · ')
 }
-const counted = (p: Problem) => plural(p.members.length, 'výsledek', 'výsledky', 'výsledků') + ' · ' + plural(p.occurrences, ...p.unit)
+const affected = (p: Problem) => p.occurrences === null ? 'počet nedoložen' : plural(p.occurrences, ...p.unit)
+const counted = (p: Problem) => plural(p.members.length, 'výsledek', 'výsledky', 'výsledků') + ' · ' + affected(p)
 const byPriority = (a: Finding, b: Finding) => (priorities as readonly string[]).indexOf(outcome(a)) - (priorities as readonly string[]).indexOf(outcome(b))
 /** #94 Iris 18. 12.: what the editor does with each kind of open check, in plain words. */
 const pendingKinds = [
@@ -316,7 +341,7 @@ export function ProfileGrid({ findings, children, tabId, source, at, context, me
     const lead = p.members[0]
     const title = single && labelOf(lead) === baseOf(lead) ? lead.title : p.label
     const meta = <p className="mb-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground"><OutcomeChip value={p.outcome} />
-      <span>{sections[p.section]}</span><span aria-hidden>·</span><span>{single ? plural(p.occurrences, ...p.unit) : counted(p)}</span></p>
+      <span>{sections[p.section]}</span><span aria-hidden>·</span><span>{single ? (p.outcome === 'Chyba' || p.outcome === 'Varování' ? '1 problém · ' : '') + affected(p) : counted(p)}</span></p>
     // An open check with one result is one line: what it is, its evidence and its actions.
     if (single && index === undefined) return <li key={p.key} id={'issue-' + p.key} tabIndex={-1} className="issue-card issue-card-compact"
       data-problem={p.label} data-outcome={p.outcome} data-results={1} data-occurrences={p.occurrences}>
@@ -365,7 +390,7 @@ export function ProfileGrid({ findings, children, tabId, source, at, context, me
           {first && <p className="verdict-start"><span className="text-muted-foreground">Začněte:</span>
             <button type="button" className="verdict-start-link" onClick={() => go('issue-' + first.key)}>
               {first.members.length === 1 && labelOf(first.members[0]) === baseOf(first.members[0]) ? first.members[0].title : first.label}
-              <span className="font-normal text-muted-foreground"> · {plural(first.occurrences, ...first.unit)} · {sections[first.section]}</span><ArrowRight className="size-4" aria-hidden /></button></p>}
+              <span className="font-normal text-muted-foreground"> · {affected(first)} · {sections[first.section]}</span><ArrowRight className="size-4" aria-hidden /></button></p>}
           {(meta || scopeNote) && <p className="flex flex-wrap items-center gap-2 pt-1 text-xs text-muted-foreground" data-result-meta="">
             {scopeNote && <span className="status-chip" data-scope-note="">{scopeNote}</span>}{meta}</p>}
         </div>
