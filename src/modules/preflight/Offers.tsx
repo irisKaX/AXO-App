@@ -308,7 +308,7 @@ export function Offers({ data, timing, neutral, affected, item }: { data: Data; 
                       {original && <s className="ml-1.5 text-muted-foreground" aria-label={'Původní cena ' + original.text}>{original.text}</s>}
                     </p>
                     {!p.money && p.text && <p className="text-xs">Částka není čitelná.</p>}
-                    {'inferred' in p && <p className="text-xs">Role určena podle shodné částky v JSON-LD.</p>}
+                    {'inferred' in p && <p className="text-xs">Role určena podle {p.inferred.byAmount ? 'shodné částky' : 'jediné běžné ceny této varianty'} v JSON-LD.</p>}
                     {!p.visible && <p className="text-xs">Cena je na stránce skrytá.</p>}
                   </div>
                 })}

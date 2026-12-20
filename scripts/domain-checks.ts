@@ -137,7 +137,7 @@ function profileChecks(): Case[] {
     ['future offer is a notice', check({ validFrom: '2027-01-01' }), [{ label: 'Platnost nabídky (validFrom/validThrough)', status: 'warning', data: 'od 1. 1. 2027' }]],
     ['active offer and price end', check({ validThrough: '2026-12-31', priceValidUntil: '2026-12-01' }), [
       { label: 'Platnost nabídky (validFrom/validThrough)', status: 'match', data: 'do 31. 12. 2026' },
-      { label: 'Platnost ceny (priceValidUntil)', status: 'mismatch', data: 'do 1. 12. 2026' }]],
+      { label: 'Platnost ceny (priceValidUntil)', status: 'warning', data: 'do 1. 12. 2026' }]],
   ]
 }
 

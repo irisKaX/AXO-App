@@ -2942,7 +2942,7 @@ async function run() {
   // #94 B10/I8: the card and price comparison moved from Structured Data to its own Inspector section.
   assert.equal(await evaluate(app,`document.querySelectorAll('${panel} [data-tariff]').length`),0,
     'price comparison is not repeated in Structured Data')
-  assert.deepEqual([await count('match'), await count('mismatch'), await count('warning'), await count('unknown')], ['19', '4', '1', '0'])
+  assert.deepEqual([await count('match'), await count('mismatch'), await count('warning'), await count('review'), await count('unknown')], ['19', '3', '2', '0', '2'])
   assert(await hasText('Karty na webu bez strukturovaných dat · Oneplay na zkoušku'))
   // #94 I9: the group opens a readable detail; its product tree selects each product with its comparison to the card.
   await openEntity('ProductGroup')
@@ -3693,7 +3693,7 @@ async function checkPreflightRules(app) {
   })()`)
   for (const offerEnd of ['2099-12-31','']) {
     assert.deepEqual(await evaluate(app,`(() => {
-      const row = { entity:{validThrough:${JSON.stringify(offerEnd)},priceValidUntil:'2020-01-01'},block:0 }
+      const row = { entity:{validThrough:${JSON.stringify(offerEnd || undefined)},priceValidUntil:'2020-01-01'},block:0 }
       const result = preflightPeriods.periods([],[row],'https://www.o2.cz/','Live Web',Date.UTC(2026,11,31))
       return [result.results.get(row)?.validity.state ?? null,result.pricePeriods.get(row).validity.state,
         result.findings.some(f => f.title.startsWith('Platnost ceny') && f.status === 'Varování')]
@@ -3846,7 +3846,7 @@ async function checkPreflightRules(app) {
   })()`).then(({findings,price})=>{
     const verdict = findings.find(f=>f.subject==='offers:price')
     const expected = findings.some(f=>f.title==='Nespárované ceny') ? 'unknown' :
-      !verdict ? 'match' : verdict.status==='Chyba' ? 'mismatch' : 'warning'
+      !verdict ? 'match' : verdict.status==='Chyba' ? 'mismatch' : verdict.status==='Varování' ? 'warning' : 'review'
     assert.equal(price.status,expected,JSON.stringify({date,change,price,findings}))
     return findings
   })
@@ -3862,7 +3862,9 @@ async function checkPreflightRules(app) {
   assert.deepEqual(await statuses(march,{...sameTerm,validFrom:'2026-01-01'}),['Chyba'])
   assert.deepEqual(await statuses(march,{...sameTerm,priceValidUntil:'2026-04-30'}),['Chyba','Varování'])
   assert.deepEqual(await statuses(march,{...sameTerm,priceValidUntil:'2025-01-01'}),['Neověřeno','Varování','Varování'])
-  assert.deepEqual(await statuses(march,{validThrough:'2026-02-31'}),['Neověřeno','Varování'])
+  for (const invalid of ['2026-02-31','',{},['2026-03-31']])
+    assert.deepEqual(await statuses(march,{validThrough:invalid}),['Neověřeno','Varování'])
+  assert.deepEqual(await statuses('do 31/02/2026',sameTerm),['Neověřeno','Neověřeno'])
   assert.deepEqual(await statuses(march,sameTerm,'Live Web',{offerCardsComplete:true,incomplete:['images']}),['Chyba'])
   for (const coverage of [{offerCardsComplete:false},{offerCardsComplete:true,incomplete:['structured']},{invalidJson:1}])
     assert.deepEqual(await statuses(march,sameTerm,'Live Web',coverage),['Neověřeno'])
@@ -3969,10 +3971,21 @@ async function checkRealTariffs() {
     await until(() => evaluate(page, 'document.readyState === "complete"'), `O2 fixture ${name}`)
     await evaluate(page, code)
     assert.deepEqual(await settle(page, `axoRealTariffs.run(${JSON.stringify(o2Address(name))})`), matrix, `real O2 tariffs: ${name}`)
-    // #94 re-review F: the same checks with the same results as the released v0.6.8 (reference produced by its code).
+    // Keep the #94 reference intact. #138 S2 now reports the seven matching promotional
+    // prices separately from their expired JSON-LD period and missing visible term.
+    const expectedProfile = structuredClone(reference[name])
+    if (name === 'oneplay-hbo-max') {
+      const promos = matrix.offers.filter(o => o.role === 'Akční')
+      assert.equal(promos.length, 7)
+      for (const checks of Object.values(expectedProfile)) {
+        for (const { product } of promos) checks.push('Cena · ' + product + ' · V pořádku',
+          'Akční nabídka bez termínu · ' + product + ' · JSON-LD 1 · Neověřeno')
+        checks.sort()
+      }
+    }
     // The horizontal overflow check measures the test window (mobile widths only), so it is not part of the reference.
     assert.deepEqual(await evaluate(page, `(r => Object.fromEntries(Object.entries(r).map(([p, l]) => [p, l.filter(t => !t.startsWith('Vodorovný přesah'))])))(axoRealTariffs.report())`),
-      reference[name], `Preflight checks equal v0.6.8: ${name}`)
+      expectedProfile, `Preflight v0.6.8 reference + #138 price rules: ${name}`)
     await evaluate(page,'axoRealTariffs.mount()')
     await until(() => evaluate(page,'document.querySelectorAll("[data-tariff]").length===8'),'four visible products in both views')
     const visible = matrix.cards.filter(c => c.visible)
@@ -6408,7 +6421,8 @@ async function checkSidePanel() {
     .find(b => b.textContent === ${JSON.stringify(label)} || b.dataset.section === ${JSON.stringify(label)}))`), 'Inspector button ' + label)
   await until(async () => (await inspectorText())?.includes('Poslední uložený sběr'), 'Inspector reads shared evidence on entry')
   await inspectorClick('Structured Data')
-  assert((await inspectorText()).includes('Uložená evidence neobsahuje obsah produktových karet.'))
+  assert((await inspectorText()).includes('Produktové karty v uloženém sběru · 0'))
+  assert(!(await inspectorText()).includes('Uložená evidence neobsahuje obsah produktových karet.'))
   assert(!(await inspectorText()).includes('AXO Data Bridge 0.4.8'))
 
   const changeRoute = path => evaluate(inspector, `location.hash = ${JSON.stringify(path)}`)

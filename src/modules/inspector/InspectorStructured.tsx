@@ -11,8 +11,8 @@ type Data = Pick<PageMetadata, 'structured' | 'offerCards' | 'url' | 'diagnostic
 type Entity = Record<string, unknown>
 type Entry = { type: string; name: string; content: string; source: string; products?: ProductView[]; other?: OtherEntity; description?: string }
 
-const checkText: Record<Status, string> = { match: 'Shoda', mismatch: 'Nesoulad', warning: 'K ověření', unknown: 'Neověřeno' }
-const statusText: Record<Status, string> = { match: 'Shoda s webem', mismatch: 'Nesoulad', warning: 'K ověření', unknown: 'Neověřeno' }
+const checkText: Record<Status, string> = { match: 'Shoda', mismatch: 'Nesoulad', warning: 'Varování', review: 'K ověření', unknown: 'Neověřeno' }
+const statusText: Record<Status, string> = { match: 'Shoda s webem', mismatch: 'Nesoulad', warning: 'Varování', review: 'K ověření', unknown: 'Neověřeno' }
 const availability: Record<string, string> = { InStock: 'Dostupné', OutOfStock: 'Nedostupné', PreOrder: 'Předobjednávka', PreSale: 'Předprodej',
   LimitedAvailability: 'Omezená dostupnost', OnlineOnly: 'Jen online', InStoreOnly: 'Jen na prodejně', SoldOut: 'Vyprodáno', Discontinued: 'Ukončeno', BackOrder: 'Na objednávku' }
 const fallback: Record<string, string> = { BreadcrumbList: 'Drobečková navigace', FAQPage: 'Často kladené otázky', WebPage: 'Webová stránka', WebSite: 'Web' }
@@ -20,7 +20,7 @@ const czech = (n: number, one: string, few: string, many: string) => `${n} ${n =
 const list = (value: unknown) => (Array.isArray(value) ? value : value === undefined || value === null ? [] : [value]) as Entity[]
 const pretty = (source: string) => { try { return JSON.stringify(JSON.parse(source), null, 2) } catch { return source } }
 const productChecks = (p: ProductView) => [...p.checks, ...p.offers.flatMap(o => o.checks), ...p.properties.flatMap(x => x.checks)]
-const problem = (status: Status) => status === 'mismatch' || status === 'warning'
+const problem = (status: Status) => status === 'mismatch' || status === 'warning' || status === 'review'
 /** Every comparison of one product with its card, each labelled by the offer or property it belongs to. */
 const labelledChecks = (p: ProductView): Check[] => [...p.checks,
   ...p.offers.flatMap(({ name, checks }) => checks.map(check => ({ ...check, label: `${check.label} – ${name}` }))),
@@ -58,11 +58,12 @@ export function InspectorStructured({ data, graph, timing, stored, onOffers }: {
   const [open, setOpen] = useState<number>()
   const [onlyProblems, setOnlyProblems] = useState(false)
   const expired = report.products.flatMap(productChecks).filter(c => c.expired).length
-  const problems = report.counts.mismatch + report.counts.warning
+  const problems = report.counts.mismatch + report.counts.warning + report.counts.review
   useSectionSummary(data.structured.length ? `${czech(data.structured.length, 'blok', 'bloky', 'bloků')} JSON-LD · ${czech(entries.length, 'entita', 'entity', 'entit')}` : '')
   if (!data.structured.length) return <p>Stránka neobsahuje žádná strukturovaná data JSON-LD.</p>
   if (open !== undefined && entries[open]) return <EntityDetail entry={entries[open]} onBack={() => setOpen(undefined)} onOffers={onOffers} />
   return <div className="space-y-3 text-sm" data-structured="">
+    {stored && data.offerCards?.length === 0 && <p className="text-xs text-muted-foreground">Produktové karty v uloženém sběru · 0</p>}
     {!report.cardsAvailable && <p className="text-xs text-muted-foreground">{stored
       ? 'Uložená evidence neobsahuje obsah produktových karet. Porovnání s kartami je dostupné při aktuální analýze.'
       : 'Viditelný obsah karet není k dispozici. Porovnání s webem vyžaduje AXO Data Bridge 0.4.8 nebo novější.'}</p>}
@@ -70,9 +71,9 @@ export function InspectorStructured({ data, graph, timing, stored, onOffers }: {
     {report.products.length > 0 && <div aria-label="Souhrn kontroly" className="flex flex-wrap items-center gap-x-5 gap-y-2">
       <dl className="flex flex-wrap gap-x-5 gap-y-1">
         <div><dt className="inline text-muted-foreground">Kontroly produktů · </dt><dd className="inline font-semibold">{report.products.length} {report.products.length === 1 ? 'produkt' : report.products.length < 5 ? 'produkty' : 'produktů'}</dd></div>
-        {(['match', 'mismatch', 'warning', 'unknown'] as const).map(status => <div key={status} className="flex items-center gap-1.5">
+        {(['match', 'mismatch', 'warning', 'review', 'unknown'] as const).map(status => <div key={status} className="flex items-center gap-1.5">
           <dt className="text-muted-foreground">{checkText[status]}</dt><dd className="font-semibold" data-count={status}>{report.counts[status]}</dd></div>)}
-        {expired > 0 && <div><dt className="inline text-muted-foreground">Z nesouladů po platnosti · </dt><dd className="inline font-semibold">{expired}</dd></div>}
+        {expired > 0 && <div><dt className="inline text-muted-foreground">Z varování po platnosti · </dt><dd className="inline font-semibold">{expired}</dd></div>}
       </dl>
       <button type="button" className={'ui-button ui-button-sm ms-auto' + (onlyProblems ? ' ui-button-primary' : '')} aria-pressed={onlyProblems}
         onClick={() => setOnlyProblems(!onlyProblems)}>Jen problémy ({problems})</button>

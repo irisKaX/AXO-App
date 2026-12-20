@@ -247,8 +247,12 @@ export function priceRows(cards: OfferCard[] = [], report: Schema, complete: boo
     const hiddenPeer = entry && card && card.prices.some(p => p.visible === false) && domPrices(card).some(p => !p.visible &&
       p.plan === v.plan && (!p.role || p.role === v.role) && compatible(card,row,{ ...p, visible:true }))
     const unique = peers?.length === 1 && !hiddenPeer
+    // #74: one ordinary current price for an explicitly named plan can be
+    // compared to its sole regular declaration even if the amount changed.
+    const regular = entry && !entry.role && !entry.struck && v.role === 'Běžná' &&
+      !card?.prices[entry.index].old && resolved.filter(r => r.owner === row.owner && r.variant.plan === v.plan).length === 1
     const compared = complete && !report.invalid && card && entry?.money && unique &&
-      (entry.money.value === row.value || (entry.role === v.role && !v.inferred))
+      (entry.money.value === row.value || ((entry.role === v.role || regular) && !v.inferred))
       ? { same:entry.money.value === row.value, web:entry.text, terms:entry.label, index:entry.index, struck:entry.struck,
           basis:(v.inferred ? 'částka' : 'podmínky') as 'částka' | 'podmínky' } : undefined
     return { ...row, compared, ...(compared ? {} : { why:hiddenPeer ? 'Karta obsahuje další skrytou cenu stejné varianty.' : unmatched({ ...row, shown }, cell, peers?.length) }) }
@@ -260,8 +264,8 @@ export type PriceRow = ReturnType<typeof priceRows>[number]
 export function cardPrices(card: OfferCard, rows: PriceRow[]) {
   return domPrices(card).map(p => {
     if (p.role || !p.visible || p.struck || !p.money || p.ambiguous) return p
-    const same = rows.filter(r => r.card === card && r.compared?.same && !r.compared.struck && r.compared.index === p.index)
+    const same = rows.filter(r => r.card === card && r.compared && !r.compared.struck && r.compared.index === p.index)
     if (same.length !== 1) return p
-    return { ...p, role:same[0].variant.role, inferred:{ role:true } }
+    return { ...p, role:same[0].variant.role, inferred:{ role:true, byAmount:same[0].compared?.same } }
   })
 }

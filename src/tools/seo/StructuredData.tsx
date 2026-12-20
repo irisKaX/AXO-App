@@ -1,14 +1,15 @@
 import { useMemo, useState, type ReactNode } from 'react'
+import { priceCoverage } from '../../modules/preflight/prices'
 import type { OfferCard, PageMetadata } from '../../core/bridge/bridge'
 import {
   analyze, cleanText, plain, worst, type Check, type OfferView, type OtherEntity, type ProductView, type PropertyView, type Status,
 } from './structuredDataAnalysis'
 
-const statusText: Record<Status, string> = { match: 'Shoda', mismatch: 'Nesoulad', warning: 'K ověření', unknown: 'Neověřeno' }
+const statusText: Record<Status, string> = { match: 'Shoda', mismatch: 'Nesoulad', warning: 'Varování', review: 'K ověření', unknown: 'Neověřeno' }
 const statusColor: Record<Status, string> = {
-  match: 'bg-success', mismatch: 'bg-destructive', warning: 'bg-warning', unknown: 'bg-input',
+  match: 'bg-success', mismatch: 'bg-destructive', warning: 'bg-warning', review: 'bg-warning', unknown: 'bg-input',
 }
-const problem = (status: Status) => status === 'mismatch' || status === 'warning'
+const problem = (status: Status) => status === 'mismatch' || status === 'warning' || status === 'review'
 const box = 'rounded-lg border border-border bg-card'
 const action = 'ui-button ui-button-sm'
 const summaryClass = 'flex cursor-pointer items-center gap-2 font-medium'
@@ -178,7 +179,7 @@ function ProductCard({ product, onlyProblems }: { product: ProductView; onlyProb
       <header className="space-y-1">
         <h2 className="flex items-center gap-2 text-base font-semibold"><Dot status={status} />{product.name || 'Produkt bez názvu'}</h2>
         <p className="text-xs text-muted-foreground">
-          {product.type}{product.group && ` · ${product.group}`} · {count('match')} shod · {count('mismatch')} nesouladů · {count('warning')} k ověření
+          {product.type}{product.group && ` · ${product.group}`} · {count('match')} shod · {count('mismatch')} nesouladů · {count('warning')} varování · {count('review')} k ověření
         </p>
       </header>
       <div className="grid gap-4 md:grid-cols-2">
@@ -286,9 +287,9 @@ function OtherCard({ other }: { other: OtherEntity }) {
  * Inspector section Ceny a nabídky; `onOffers` points there instead of repeating it here.
  */
 export function StructuredData({ data, stored = false, complete = false, onOffers }: { data: Pick<PageMetadata, 'structured' | 'offerCards' | 'url' | 'diagnostics'>; stored?: boolean; complete?: boolean; onOffers?: () => void }) {
-  const report = useMemo(() => analyze(data.structured, data.offerCards, data.url, new Date(), complete && !data.diagnostics?.invalidJson), [data, complete])
+  const report = useMemo(() => analyze(data.structured, data.offerCards, data.url, new Date(), priceCoverage(complete, data.diagnostics)), [data, complete])
   const [onlyProblems, setOnlyProblems] = useState(false)
-  const problems = report.counts.mismatch + report.counts.warning
+  const problems = report.counts.mismatch + report.counts.warning + report.counts.review
   const products = onlyProblems
     ? report.products.filter((product) => problem(worst([...product.checks, ...product.offers.flatMap(({ checks }) => checks),
       ...product.properties.flatMap(({ checks }) => checks)])))
@@ -303,7 +304,7 @@ export function StructuredData({ data, stored = false, complete = false, onOffer
       <div aria-label="Souhrn kontroly" className="flex flex-wrap items-center gap-x-5 gap-y-2">
         <dl className="flex flex-wrap gap-x-5 gap-y-1 text-sm">
           <div><dt className="inline text-muted-foreground">Produkty </dt><dd className="inline font-semibold">{report.products.length}</dd></div>
-          {(['match', 'mismatch', 'warning', 'unknown'] as const).map((status) => (
+          {(['match', 'mismatch', 'warning', 'review', 'unknown'] as const).map((status) => (
             <div key={status} className="flex items-center gap-1.5">
               <Dot status={status} /><dt className="text-muted-foreground">{statusText[status]}</dt>
               <dd className="font-semibold" data-count={status}>{report.counts[status]}</dd>

@@ -6,7 +6,9 @@ import type { Finding, Profile } from './rules'
 import { scalar, safe } from './schema'
 
 type Offer = ReturnType<typeof priceRows>[number]
-export type Period = { evidence: string; validity: Validity }
+export type Period = { evidence: string; validity: Validity; status: Finding['status'] }
+// A supplied but unreadable value is never an open boundary.
+const bound = (value: unknown) => value === undefined ? '' : scalar(value) || 'neplatný údaj'
 const states = { future:'Budoucí', active:'Aktivní', ended:'Ukončená', unknown:'Neověřeno' }
 
 export function periodText(period: Period) {
@@ -42,11 +44,11 @@ export function periods(cards: OfferCard[] = [], offers: Offer[], url: string, p
     const validity: Validity = uncertain || (zoned && !local) ? { state:'unknown',problems:[] } : offerValidity(from,to,now)
     const evidence = (raw || [from && 'od ' + safe(from),to && 'do ' + safe(to)].filter(Boolean).join(' · ')) +
       (zoned ? ' · ' + (local ? defaultZone : 'zóna nedoložena') : '')
-    const period = { validity, evidence }
-    if (key) results.set(key,period)
     if (validity.nextChange) next = Math.min(next,validity.nextChange)
     const status = validity.problems.length ? 'Varování' : validity.state === 'unknown' ? 'Neověřeno' :
       validity.state === 'ended' || (validity.state === 'future' && profile === 'Live Web') ? 'Varování' : 'V pořádku'
+    const period: Period = { validity, evidence, status }
+    if (key) results.set(key,period)
     add(title,status,periodText(period),
       validity.problems.length ? 'Termín nebo pořadí hranic nelze použít.' : 'Stav vychází z doložených časových hranic.',
       'Ověřte období kampaně a zónu v CMS.', owner)
@@ -55,7 +57,13 @@ export function periods(cards: OfferCard[] = [], offers: Offer[], url: string, p
   for (const card of cards) {
     const text = [...new Set([...card.priceNotes,...card.lines])].join(' ')
     const visible = visibleValidity(text)
-    if (!visible || !card.visible) continue
+    if (!card.visible) continue
+    if (!visible) {
+      // Keep a date-like malformed or unsupported limit out of the undated rule.
+      const hint = text.match(/\b(?:od|do)\s+\d{1,4}[./-]\s*\d{1,2}[./-]\s*\d{1,4}\b/i)
+      if (hint) record(card,'Platnost karty · ' + card.title,'','',hint[0],true)
+      continue
+    }
     const { from,to } = visible
     const repeated = (text.match(/\d{1,2}\.\s*(?:\d{1,2}\.|\p{L}+)\s*\d{4}/gu)?.length ?? 0) > Number(!!from) + Number(!!to)
     record(card,'Platnost karty · ' + card.title,from?.date ?? '',to?.date ?? '',visible.text,
@@ -63,9 +71,9 @@ export function periods(cards: OfferCard[] = [], offers: Offer[], url: string, p
   }
   for (const row of offers) {
     const { entity, spec, card, product, block } = row
-    const from = scalar(entity.validFrom), to = scalar(entity.validThrough)
-    const priceStart = scalar(spec?.validFrom)
-    const priceEnd = scalar(spec?.priceValidUntil ?? spec?.validThrough ?? entity.priceValidUntil)
+    const from = bound(entity.validFrom), to = bound(entity.validThrough)
+    const priceStart = bound(spec?.validFrom)
+    const priceEnd = bound(spec?.priceValidUntil ?? spec?.validThrough ?? entity.priceValidUntil)
     const title = (product || 'Nabídka') + ' · JSON-LD ' + (block + 1)
     record(row,'Platnost nabídky · ' + title,from,to)
     const price = record(undefined,'Platnost ceny · ' + title,priceStart,priceEnd,undefined,false,row)

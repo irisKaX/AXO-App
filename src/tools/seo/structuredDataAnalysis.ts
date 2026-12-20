@@ -7,8 +7,8 @@ import { periods, type Period } from '../../modules/preflight/periods'
 
 type Timing = ReturnType<typeof periods>
 
-/** match: values agree · mismatch: confirmed error · warning: needs review · unknown: not available or not comparable */
-export type Status = 'match' | 'mismatch' | 'warning' | 'unknown'
+/** match: values agree · mismatch: confirmed error · warning: advisory · review: inconclusive difference · unknown: not available or not comparable */
+export type Status = 'match' | 'mismatch' | 'warning' | 'review' | 'unknown'
 export type Check = { expired?: boolean; label: string; status: Status; web?: string; data?: string; note?: string }
 type Entity = Record<string, unknown>
 
@@ -52,7 +52,7 @@ export type Report = {
   counts: Record<Status, number>
 }
 
-const rank: Record<Status, number> = { unknown: 0, match: 1, warning: 2, mismatch: 3 }
+const rank: Record<Status, number> = { unknown: 0, match: 1, review: 2, warning: 3, mismatch: 4 }
 
 export function worst(checks: Check[]): Status {
   return checks.reduce<Status>((result, { status }) => rank[status] > rank[result] ? status : result,
@@ -174,22 +174,23 @@ const availabilityValues = new Set(['InStock', 'OnlineOnly', 'InStoreOnly', 'Lim
 
 /**
  * #74: validity from documented bounds, evaluated in Europe/Prague (a date without time covers the whole day).
- * An ended offer is an error, a future one a notice (it may be expected in a CMS preview), unreadable bounds never pass.
+ * The shared evaluation supplies the severity, including future offers in a CMS preview.
  */
 function checkValidity(label: string, fromValue: unknown, toValue: unknown, period: Period | undefined, timing: Timing): Check | undefined {
   const from = plain(fromValue), to = plain(toValue)
   if (!period) return undefined
   const { validity } = period
+  const status = period.status === 'Varování' ? 'warning' : period.status === 'V pořádku' ? 'match' : 'unknown'
   const shown = (at: number) => new Date(at).toLocaleDateString('cs-CZ', { timeZone: defaultZone })
   const { starts, ends } = validity
   const data = [from && `od ${starts ? shown(starts.at) : from}`,
     to && `do ${ends ? shown(ends.dateOnly ? ends.at - 1 : ends.at) : to}`].filter(Boolean).join(' ')
-  if (validity.problems.some(p => p.startsWith('invalid'))) return { label, status: 'mismatch', data, note: 'Datum není ve formátu ISO 8601.' }
-  if (validity.problems.includes('order')) return { label, status: 'mismatch', data, note: 'Konec platnosti není po jejím začátku.' }
+  if (validity.problems.some(p => p.startsWith('invalid'))) return { label, status, data, note: 'Datum není ve formátu ISO 8601.' }
+  if (validity.problems.includes('order')) return { label, status, data, note: 'Konec platnosti není po jejím začátku.' }
   const now = `vyhodnoceno k ${shown(timing.now)} (${defaultZone})`
-  if (validity.state === 'ended') return { expired:true, label, status: 'mismatch', data, note: `Platnost skončila, ${now}.` }
+  if (validity.state === 'ended') return { expired:true, label, status, data, note: `Platnost skončila, ${now}.` }
   if (validity.state === 'unknown') return { label, status: 'unknown', data: period.evidence, note: 'Platnost nelze ověřit.' }
-  if (validity.state === 'future') return { label, status: timing.profile === 'CMS Preview' ? 'match' : 'warning', data,
+  if (validity.state === 'future') return { label, status, data,
     note: `Nabídka začne platit ${shown(starts!.at)}. V CMS náhledu může být budoucí nabídka očekávaná.` }
   if (validity.state === 'active') return { label, status: 'match', data, note: validity.daysLeft === undefined
     ? 'Nabídka byla v době vyhodnocení platná.' : validity.daysLeft === 0 ? 'Nabídka je platná, končí dnes.' : `Nabídka je platná, končí za ${validity.daysLeft} d.` }
@@ -212,6 +213,7 @@ function analyzeOffers(rows: PriceRow[], card: OfferCard | undefined, pageUrl: s
     }
     if (!currency && !row.aggregate) checks.push({ label: 'Měna', status: 'mismatch', data: 'chybí', note: 'Chybí povinný údaj priceCurrency.' })
     const comparison = row.compared
+    const decision = timing.priceStatus(row)
     const review = timing.reviews.get(row)
     const entry = comparison && prices.find(p => p.index === comparison.index && p.struck === comparison.struck)
     if (currency && entry?.money) {
@@ -242,6 +244,8 @@ function analyzeOffers(rows: PriceRow[], card: OfferCard | undefined, pageUrl: s
       specification?.priceValidUntil ?? specification?.validThrough ?? offer.priceValidUntil, timing.pricePeriods.get(row), timing)
     for (const check of [period, priceUntil]) if (check) checks.push(check)
 
+    const missingTerm = timing.missingTerms.get(row)
+    if (missingTerm) checks.push({ label:'Termín akce', status:'unknown', note:missingTerm })
     const conflict = timing.conflicts.get(row)
     if (conflict) checks.push({ label:'Rozpor termínů', status:'warning', note:conflict })
     const availability = plain(offer.availability).replace(/^https?:\/\/schema\.org\//i, '')
@@ -267,13 +271,13 @@ function analyzeOffers(rows: PriceRow[], card: OfferCard | undefined, pageUrl: s
     const data = price === undefined ? row.price || range : formatPrice(price,currency)
     // Report the observed numbers separately from a verified comparison of contract terms.
     checks.unshift(comparison
-      ? { label, status:timing.priceStatus(row) === 'Chyba' ? 'mismatch' : comparison.same ? 'match' : 'warning',
+      ? { label, status:decision === 'Chyba' ? 'mismatch' : decision === 'Varování' ? 'warning' : comparison.same ? 'match' : 'review',
           web:comparison.web + (comparison.struck ? ' · přeškrtnutá' : ' · aktuální'), data,
-          note:[review, timing.missingTerms.get(row), row.card && !comparison.struck && timing.results.get(row.card)?.evidence,
+          note:[review, row.card && !comparison.struck && timing.results.get(row.card)?.evidence,
             comparison.basis === 'částka' ? 'Balíček odvozen podle shodné částky na kartě.' :
-            entry && 'inferred' in entry ? 'Role ceny odvozena podle částky v JSON-LD.' : 'Platnost se posuzuje samostatně.'].filter(Boolean).join(' · ') }
+            entry && 'inferred' in entry ? (entry.inferred.byAmount ? 'Role ceny odvozena podle částky v JSON-LD.' : 'Jediná běžná cena této varianty v JSON-LD.') : 'Platnost se posuzuje samostatně.'].filter(Boolean).join(' · ') }
       : { label, status:'unknown', data, note:unavailable ? 'Karta obsahuje chráněná nebo skrytá data.' :
-          'Není doložena jediná odpovídající cena se stejnou měnou, variantou a periodicitou.' })
+          row.why || 'Není doložena jediná odpovídající cena se stejnou měnou, variantou a periodicitou.' })
     const tags = [variant.role ? variant.role + ' cena' : 'Role neověřena', variant.plan || 'Balíček neověřen',
       variant.period === '?' ? 'Nejasná periodicita' : variant.period].filter(Boolean)
     return {
@@ -391,7 +395,7 @@ export function analyzeGraph(blocks: string[], cards: OfferCard[] | undefined, p
 
   const all = products.flatMap((product) => [...product.checks, ...product.offers.flatMap(({ checks }) => checks),
     ...product.properties.flatMap(({ checks }) => checks)])
-  const counts: Record<Status, number> = { match: 0, mismatch: 0, warning: 0, unknown: 0 }
+  const counts: Record<Status, number> = { match: 0, mismatch: 0, warning: 0, review: 0, unknown: 0 }
   for (const { status } of all) counts[status]++
   const unmatchedCards = available.filter(card => !usedCards.has(card) && card.visible && card.prices.length > 0)
   counts.warning += unmatchedCards.length
