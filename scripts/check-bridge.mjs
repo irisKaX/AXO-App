@@ -6059,7 +6059,7 @@ async function checkXray(app, panelView) {
     ${primary}?.textContent === 'Spustit X-Ray' &&
     document.querySelectorAll('header [data-site-access] button').length === 1 &&
     !/Povolit|Je třeba povolit/.test(document.querySelector('.dashboard').innerText)`), 'Dashboard offers access directly')
-  assert(await evaluate(app, `document.querySelectorAll('[data-id=inspector] .db-areas span').length === 6 &&
+  assert(await evaluate(app, `document.querySelectorAll('[data-id=inspector] .db-areas li').length === 6 &&
     !document.querySelector('[data-id=inspector] .db-stats') && !document.querySelector('[data-id=inspector]').innerText.includes('xray-fixture')`),
     'switching from analyzed A to B shows only Inspector areas for B')
   await trustedClick(app, primary)
@@ -6489,7 +6489,7 @@ async function checkSettings(url) {
     assert(await evaluate(app, `(() => {
       const box = document.querySelector('.dashboard [data-id=inspector] .db-content')
       return box.scrollHeight <= box.clientHeight && box.scrollWidth <= box.clientWidth &&
-        !/private|hidden|#test|Povolit/.test(box.innerText) && box.querySelectorAll('.db-areas span').length === 6 &&
+        !/private|hidden|#test|Povolit/.test(box.innerText) && box.querySelectorAll('.db-areas li').length === 6 &&
         box.querySelector('.db-inspector-target').innerText === 'www.o2.cz/osobni/oneplay/hbo-a-max'
     })()`), '1366x768 Inspector overview, no variant, duplicate prompt or overflow')
     assert(!await accessPageOpen(bridgeId))

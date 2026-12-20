@@ -81,7 +81,7 @@
 .db-content [role=alert],.dashboard>p[role=alert] {color:var(--destructive)}
 .dashboard>p[role=alert] {position:absolute;bottom:0;background:var(--card);padding:10px}
 /* Buttons are pills (AXO-VIBE button 14 / 500); primary blue, hover violet, pressed dark violet. */
-.dashboard button,.db-line,.db-areas span {
+.dashboard button,.db-line {
   display:flex;align-items:center;justify-content:center;gap:7px;
   font-size:14px;font-weight:500;line-height:1.3;letter-spacing:-.011em;
   padding:6px 15px;border:0;border-radius:var(--radius-pill);
@@ -97,7 +97,7 @@
 .dashboard button.db-primary:disabled {background:var(--muted);color:var(--muted-foreground)}
 .db-content header button {flex-shrink:0}
 /* Rows of facts: white, a hairline, rounded like a field; a row that is a button gets the blue edge on hover. */
-.db-content .db-line,.db-dialog .db-line,.db-areas span {
+.db-content .db-line,.db-dialog .db-line {
   background:var(--card);box-shadow:inset 0 0 0 1px var(--border);border-radius:var(--radius-control);
   font-size:13px;font-weight:400;color:var(--foreground);
   justify-content:space-between;gap:8px;
@@ -133,8 +133,13 @@
 .db-last:hover img {translate:0 -2px;box-shadow:var(--shadow-raised)}
 .db-pair,.db-areas,.db-history,.db-content form {display:grid;gap:6px}
 .db-pair,.db-areas {grid-template-columns:repeat(2,minmax(0,1fr))}
-.db-areas {margin-top:5px}
-.db-areas span {padding:5px 9px}
+/* #128: the scope of Inspector / Preflight is a checklist (blue icon + name), not fields: only the action is a button. */
+.db-scope {display:grid;gap:7px;padding:10px 12px 11px;border-radius:var(--radius-control);background:var(--muted)}
+.db-scope>p {font-size:11.2px;font-weight:500;letter-spacing:.01em;color:var(--muted-foreground)}
+.db-areas {list-style:none;margin:0;padding:0;row-gap:7px;column-gap:12px}
+.db-areas li {display:flex;align-items:center;gap:7px;min-width:0;font-size:13px;line-height:1.25;color:var(--foreground);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:default}
+.db-areas li svg {flex:none;width:15px;height:15px;color:var(--primary)}
+.db-lead {font-size:13px;color:var(--muted-foreground)}
 .db-blank {flex:1;display:grid;place-content:center;gap:5px;text-align:center;padding:10px}
 .db-blank p,.db-content [role=status] {white-space:normal;overflow-wrap:anywhere}
 .db-actions>button {flex:1}
@@ -167,7 +172,7 @@
 .dashboard[data-edit=true] .db-content {pointer-events:none;overflow:hidden}
 .dashboard[data-edit=true] .db-content header {padding-inline:26px;min-height:22px}
 .dashboard[data-edit=true] .db-content header>:not(h2) {display:none}
-.dashboard[data-edit=true] .db-content :is(p,button,form,.db-line,.db-areas,fieldset,.db-blank,.db-actions) {opacity:.38}
+.dashboard[data-edit=true] .db-content :is(p,button,form,.db-line,.db-scope,fieldset,.db-blank,.db-actions) {opacity:.38}
 .dashboard .db-tile[data-move-source] {box-shadow:inset 0 0 0 2px var(--primary-hover),var(--shadow-raised)}
 .dashboard .widget-grid [data-drop-target] {outline:2px dashed var(--primary);outline-offset:-2px;background:var(--card)}
 .dashboard .db-target {position:absolute;bottom:8px;left:50%;translate:-50%;background:var(--primary);color:var(--primary-foreground)}
@@ -223,8 +228,10 @@ aside+.db-options .db-sizes small {display:block;padding:0}
 @media (max-width:1170px),(max-height:710px) {
   .db-content,.db-upload {padding:8px 10px;gap:3px}
   .db-content h2 {font-size:13px;gap:4px}
-  .db-content button,.db-content .db-line,.db-areas span {font-size:11px;padding:4px 6px}
-  .db-areas {gap:3px}
+  .db-content button,.db-content .db-line {font-size:11px;padding:4px 6px}
+  .db-areas li {font-size:11px}
+  .db-areas {row-gap:3px}
+  .db-scope {padding:6px 8px;gap:4px}
   .db-tile[data-size=XS] .db-drop {font-size:10px}
   .db-content p {font-size:11px}
 }
@@ -273,8 +280,8 @@ aside+.db-options .db-sizes small {display:block;padding:0}
 @media (max-height: 820px) {
   .db-content:has(.db-inspector-target) { gap: 4px; padding-block: 9px; }
   .db-content .db-inspector-target { padding-block: 4px; }
-  .db-inspector-target + div .db-areas { gap: 4px; margin-top: 3px; }
-  .db-inspector-target + div .db-areas span { padding-block: 3px; }
+  .db-inspector-target + .db-scope { gap: 5px; padding-block: 8px; }
+  .db-inspector-target + .db-scope .db-areas { row-gap: 5px; }
 }
 
 /* #128 motion on the real elements (gallery #125, AXO Widgety 04). It never covers text, never imitates progress,
@@ -297,16 +304,19 @@ aside+.db-options .db-sizes small {display:block;padding:0}
 .db-tile[data-id=preflight] .db-pair .db-line:nth-child(4)::before {background:var(--success)}
 
 /* Screenshot: taller capture options side by side; a scan line passes over them on hover (#105, AXO Widgety 04). */
-.db-modes {flex:1 1 auto;grid-auto-rows:1fr;gap:12px;min-height:0}
-.dashboard .db-modes button {position:relative;overflow:hidden;flex-direction:column;justify-content:center;gap:6px;min-height:0;padding:6px 8px;border-radius:14px;white-space:nowrap}
-.dashboard .db-modes button svg.lucide {width:22px;height:22px}
+/* #128: two compact direct options side by side, centred in the room below the header. */
+.db-modes {flex:none;grid-auto-rows:auto;gap:10px;min-height:0;margin-block:auto 2px}
+.dashboard .db-modes button {position:relative;overflow:hidden;justify-content:center;gap:8px;min-height:42px;padding:6px 12px;border-radius:14px;font-size:13.5px;white-space:nowrap}
+.dashboard .db-modes button svg.lucide {width:18px;height:18px}
+/* M has the height for stacked icon + label. */
+.db-tile[data-size=M] .db-modes button {flex-direction:column;gap:5px;min-height:64px}
 .dashboard .db-modes button::after {content:"";position:absolute;left:0;right:0;top:-3px;height:2px;opacity:0;pointer-events:none;background:var(--primary);box-shadow:0 0 9px var(--primary)}
 .dashboard .db-modes button.db-primary::after {background:#78faff;box-shadow:0 0 9px #78faff}
 .dashboard .db-modes:hover button::after,.dashboard .db-modes:focus-within button::after {animation:db-sweep 1.6s ease-in-out}
 .db-tile[data-size=S] .db-modes {width:100%;max-width:300px;margin-inline:auto}
 .db-tile[data-size=M] .db-modes {width:100%;max-width:320px;margin-inline:auto}
 .db-tile[data-size=S]:has(.db-actions) .db-modes {flex:none;max-width:none;grid-auto-rows:auto;gap:8px}
-.db-tile[data-size=S]:has(.db-actions) .db-modes button {flex-direction:row;padding:5px 10px;border-radius:var(--radius-pill)}
+.db-tile[data-size=S]:has(.db-actions) .db-modes button {flex-direction:row;min-height:0;padding:5px 10px;border-radius:var(--radius-pill)}
 .db-tile[data-size=S]:has(.db-actions) .db-modes button svg.lucide {width:16px;height:16px}
 .db-tile[data-id=screenshot] .db-actions button {box-shadow:none;color:var(--primary);font-size:13px;padding-inline:6px}
 .db-tile[data-id=screenshot] .db-actions button:not(:disabled):hover {text-decoration:underline;text-underline-offset:3px;box-shadow:none}
