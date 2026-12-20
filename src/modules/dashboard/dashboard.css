@@ -41,8 +41,7 @@
   overflow:hidden;
 }
 .db-fixed {display:grid;place-items:center}
-.dashboard-office img {width:100%;height:100%;position:absolute;inset:0;object-fit:cover;transition:opacity .9s ease}
-.dashboard-office img[data-hidden] {opacity:0}
+.dashboard-office img {width:100%;height:100%;position:absolute;inset:0;object-fit:cover;object-position:50% 40%}
 .db-clock {color:var(--primary);transition:background-color .6s ease,color .6s ease}
 .db-clock[data-night=true] {background:var(--primary);color:var(--primary-foreground)}
 .db-clock .db-colon {animation:db-blink 1s steps(1,end) infinite}

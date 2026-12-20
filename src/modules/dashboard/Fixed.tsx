@@ -2,7 +2,7 @@ import { LockKeyhole, MoreHorizontal } from 'lucide-react'
 import { useClock } from '../../components/HeaderClock'
 import { position } from './layout'
 
-const office = [new URL('./office-day.svg', import.meta.url).href, new URL('./office-night.svg', import.meta.url).href]
+const office = new URL('./office.webp', import.meta.url).href
 const digits = ['abcdef', 'bc', 'abdeg', 'abcdg', 'bcfg', 'acdfg', 'acdefg', 'abc', 'abcdefg', 'abcdfg']
 const segments = [
   '4,2 22,2 19,6 7,6',
@@ -26,9 +26,8 @@ export function Fixed({ editing, open, bridge }: { editing: boolean; open: (el: 
   return (
     <>
       <section className="db-fixed dashboard-office" style={position(0, 'M')} aria-label="Axolotl Office" title={bridge}>
-        {/* #128: day and night cross-fade on the real artwork. */}
-        <img src={office[0]} alt={night ? '' : 'Axolotl u notebooku s výhledem na Brumlovku'} data-hidden={night || undefined} />
-        <img src={office[1]} alt={night ? 'Axolotl u notebooku s výhledem na Brumlovku' : ''} data-hidden={!night || undefined} />
+        {/* #128: Iris's AXO Office artwork, the same all day and evening; the live scene comes later. */}
+        <img src={office} alt="Axolotl u notebooku s výhledem na Brumlovku" />
         {lock || (
           <button
             className="db-corner"
