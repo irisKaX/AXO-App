@@ -21,7 +21,9 @@ export function linkRows(data: LinkData, result?: (url: string, detail: Detail) 
     const evidence = index < data.links.length ? data.linkDetails?.[index] : data.otherLinks?.[index - data.links.length]
     const detail = evidence?.url === url ? evidence : undefined
     const display = detail?.display || url
-    if (url) counts.set(display, (counts.get(display) ?? 0) + 1)
+    // A masked query, shortened path or legacy URL cannot prove target identity.
+    const targetKey = url && detail?.display && !display.includes('…') ? display : undefined
+    if (targetKey) counts.set(targetKey, (counts.get(targetKey) ?? 0) + 1)
     // A redacted variant can share its request key with a checked public page.
     const check = detail?.exact === true ? result?.(url, detail) : undefined
     const issues: (keyof typeof findings)[] = []
@@ -37,10 +39,10 @@ export function linkRows(data: LinkData, result?: (url: string, detail: Detail) 
     const target = url && URL.canParse(display) ? new URL(display) : undefined
     const page = new URL(data.finalUrl || data.url)
     const anchor = !!target?.hash && target.origin + target.pathname.replace(/\/$/, '') === page.origin + page.pathname.replace(/\/$/, '')
-    return { index, position: detail?.position ?? index, url, display, detail, check, issues, anchor, location: detail?.location ?? 'unknown',
+    return { index, position: detail?.position ?? index, url, display, targetKey, detail, check, issues, anchor, location: detail?.location ?? 'unknown',
       kind: !url ? 'other' : new URL(url).origin === origin ? 'internal' : 'external' }
   })
-  return rows.sort((a,b) => a.position - b.position).map(row => ({ ...row, count: counts.get(row.display) }))
+  return rows.sort((a,b) => a.position - b.position).map(row => ({ ...row, count: row.targetKey ? counts.get(row.targetKey) : undefined }))
 }
 export type LinkRow = ReturnType<typeof linkRows>[number]
 export const initial = { kind: 'all', place: 'all', issue: 'all', query: '', unique: false, scope: 'all' as 'content' | 'all' }
@@ -64,8 +66,10 @@ export function filterRows(rows: LinkRow[], filters: typeof initial) {
     if (issue === 'any' ? !row.issues.length : issue !== 'all' && !hasProperty(row, issue)) return false
     if (query && ![row.display, row.detail?.anchor, row.detail?.cmsId, row.detail?.rel, row.detail?.target]
       .some(value => value?.toLowerCase().includes(query))) return false
-    if (unique && (!row.url || seen.has(row.display))) return false
-    seen.add(row.display)
+    if (unique) {
+      if (!row.targetKey || seen.has(row.targetKey)) return false
+      seen.add(row.targetKey)
+    }
     return true
   })
 }

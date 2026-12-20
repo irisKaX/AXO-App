@@ -319,6 +319,7 @@ export async function collectMetadata(expectedUrl, bindings, remember) {
     }
   }, 20).filter(Boolean))
 
+  const beforeOffers = cuts
   // Visible product and tariff cards (O2 d3-tariff components) for comparison with JSON-LD.
   // Some templates keep the component ID and its fields but omit the wrapper class.
   const cards = Array.from(document.querySelectorAll('.d3-tariff, [id^="tariff-a"]')).filter(card =>
@@ -471,6 +472,7 @@ export async function collectMetadata(expectedUrl, bindings, remember) {
       priceNotes:[], features:[], lines:prices.slice(0,12).map(p => p.current) })
   }
 
+  const offerCardsComplete = cuts === beforeOffers && !offers.omitted
   const { linkDetails, otherLinks } = measure('links', () => splitLinks(collect('a[href], area[href]', (element) => {
     const href = element.getAttribute('href') ?? ''
     countLink(diagnostics, href, document.baseURI)
@@ -520,7 +522,7 @@ export async function collectMetadata(expectedUrl, bindings, remember) {
   }
   const canonical = canonicalOf(document, document.baseURI, diagnostics)
   return {
-    diagnostics: { ...diagnostics, offers, images: {
+    diagnostics: { ...diagnostics, offers, offerCardsComplete, images: {
       ...altDiagnostics(images),
       missingSource: candidates.filter(({image}) => image.isConnected && !image.currentSrc && !hasImageSource(image)).length,
       noSource: images.filter(image => !image.url).length,

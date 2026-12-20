@@ -238,8 +238,8 @@ export function Editor({ quick, images, image, onOpen, onSelect, onRemove, onCon
         open(event.currentTarget.files?.[0])
         event.currentTarget.value = ''
       }} />
-      {!image ? <div className="ed-drop">
-        <div className="rounded-2xl border border-border bg-card p-4 shadow-xs"><ImageIcon size={24} /></div>
+      {!image ? <div className="ed-drop drop-zone" data-over={over}>
+        <div className="drop-zone-icon"><ImageIcon size={24} /></div>
         <h2 className="mt-3 font-semibold">Přetáhněte sem obrázek</h2>
         <p className="text-[13px] text-muted-foreground">Podporované formáty PNG, JPG a WebP</p>
         <button className="ui-button ui-button-primary mt-4 px-5 py-2 text-[13px]" onClick={() => inputRef.current?.click()}>Vybrat obrázek</button>

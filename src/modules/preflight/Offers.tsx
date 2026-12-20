@@ -3,7 +3,7 @@ import type { OfferCard, PageMetadata } from '../../core/bridge/bridge'
 import { periodText, periods } from './periods'
 import { facts } from '../../tools/seo/structuredDataAnalysis'
 import { list, scalar, safe, schema, type Schema } from './schema'
-import { priceRows, cardPrices } from './prices'
+import { priceCoverage, priceRows, cardPrices } from './prices'
 import { normalized } from './variants'
 import { Dot } from './ProfileCard'
 import type { Profile } from './rules'
@@ -12,19 +12,20 @@ export type Data = Pick<PageMetadata, 'offerCards' | 'structured' | 'diagnostics
 export type Row = ReturnType<typeof priceRows>[number]
 export type Timing = ReturnType<typeof periods>
 
-export function useOfferReport(data: Data | undefined, report: Schema, complete: boolean, profile: Profile) {
-  const prices = useMemo(() => priceRows(data?.offerCards, report, complete && !data?.diagnostics?.invalidJson),
-    [data?.offerCards, data?.diagnostics?.invalidJson, report, complete])
+export function useOfferReport(data: Data | undefined, report: Schema, complete: boolean, profile: Profile, reference?: number) {
+  const comparable = priceCoverage(complete, data?.diagnostics)
+  const prices = useMemo(() => priceRows(data?.offerCards, report, comparable),
+    [data?.offerCards, report, comparable])
   const [tick, refreshClock] = useState(0)
-  const timing = useMemo(() => periods(data?.offerCards, prices, data?.url ?? '', profile, Date.now()),
-    [prices, data?.offerCards, data?.url, profile, tick])
+  const timing = useMemo(() => periods(data?.offerCards, prices, data?.url ?? '', profile, reference ?? Date.now()),
+    [prices, data?.offerCards, data?.url, profile, tick, reference])
   useEffect(() => {
-    if (!Number.isFinite(timing.next)) return
+    if (reference !== undefined || !Number.isFinite(timing.next)) return
     const refresh = () => refreshClock(n => n + 1)
     const timer = window.setTimeout(refresh, Math.min(86400000, Math.max(1, timing.next - Date.now())))
     document.addEventListener('visibilitychange', refresh)
     return () => { window.clearTimeout(timer); document.removeEventListener('visibilitychange', refresh) }
-  }, [timing])
+  }, [timing, reference])
   return timing
 }
 
@@ -114,12 +115,13 @@ export function Declaration({ row, timing, notes, neutral }: { row: Row; timing:
   const why = 'why' in row ? row.why : undefined
   const name = safe(scalar(entity.name)), description = safe(scalar(entity.description))
   const terms = declaration(row)
-  const status = !compared ? 'Neověřeno' : compared.same ? 'V pořádku' : 'Chyba'
+  const review = timing.reviews.get(row)
+  const status = timing.priceStatus(row)
   return <div className="space-y-1">
-    <p data-comparison="" className={'flex items-start gap-2 ' + (compared?.same === false ? neutral ? 'font-medium' : 'font-medium text-destructive' : '')}>
+    <p data-comparison="" className={'flex items-start gap-2 ' + (compared?.same === false ? neutral || review ? 'font-medium' : 'font-medium text-destructive' : '')}>
       {!neutral && <span className="mt-1.5"><Dot status={status} /></span>}
       <span>{!compared ? neutral ? 'Přiřazení ke kartě nelze doložit' : 'Shodu nelze ověřit' : compared.same ? 'Částky se shodují'
-        : (neutral ? 'Částky se liší' : 'Rozpor v ceně') + ' · na stránce ' + compared.web}</span>
+        : (neutral || review ? 'Částky se liší' : 'Rozpor v ceně') + ' · na stránce ' + compared.web}</span>
     </p>
     {!compared && why && <p className="text-xs">{why}</p>}
     {(row.variant.inferred?.plan || compared?.basis === 'částka') &&
@@ -128,8 +130,9 @@ export function Declaration({ row, timing, notes, neutral }: { row: Row; timing:
     {minimum && <p>Podmínka objemu nákupu · {safe(scalar(minimum.price))} {safe(scalar(minimum.priceCurrency))}</p>}
     {pricePeriod && <p>Platnost ceny · {periodText(pricePeriod)}</p>}
     {period && <p data-validity="" className={period.validity.state === 'ended' ? 'font-medium' : ''}>Platnost nabídky · {periodText(period)}</p>}
-    {!period && !pricePeriod && row.variant.role === 'Akční' && <p className="text-xs">Termín akce není v JSON-LD uveden.</p>}
-    {timing.uncertain.has(row) && <p className="text-xs">Shoda termínů s kartou není doložena.</p>}
+    {timing.missingTerms.has(row) && <p className="text-xs">{timing.missingTerms.get(row)}</p>}
+    {review && <p className="text-xs">K ověření · {review}</p>}
+    {timing.conflicts.has(row) && <p className="text-xs">{timing.conflicts.get(row)}</p>}
     <details><summary className="cursor-pointer text-xs">Zdrojová data nabídky</summary>
       <dl className="mt-1 space-y-1 text-xs">
         <div><dt className="font-medium">Název nabídky</dt><dd>{name || 'Neuveden'}</dd></div>
@@ -229,7 +232,7 @@ export function Offers({ data, timing, neutral, affected, item }: { data: Data; 
   const unpaired = (group: typeof all[number], p: ReturnType<typeof cardPrices>[number]) => p.visible !== false && !p.struck &&
     !group.offers.some(r => r.compared && !r.compared.struck && r.compared.index === p.index)
   const open = (group: typeof all[number], v: typeof all[number]['buckets'][number]) =>
-    v.rows.some(r => !r.compared || !r.compared.same || pending(timing.results.get(r)) || pending(timing.pricePeriods.get(r)) || timing.uncertain.has(r) || timing.undated.has(r))
+    v.rows.some(r => !r.compared || !r.compared.same || pending(timing.results.get(r)) || pending(timing.pricePeriods.get(r)) || timing.conflicts.has(r) || timing.missingTerms.has(r))
     || v.prices.some(p => unpaired(group, p))
   const groups = affected ? all.map(g => ({ ...g, buckets: g.buckets.filter(v => open(g, v)) }))
     .filter(g => g.buckets.length || !g.offers.length || pending(g.card && timing.results.get(g.card))
@@ -279,7 +282,7 @@ export function Offers({ data, timing, neutral, affected, item }: { data: Data; 
           const originals = prices.filter(p => p.struck)
           const shown = buckets.filter(matches)
           const ended = common.length ? [] : endedIn[index]
-          const conflicts = offers.filter(r => r.compared?.same === false)
+          const conflicts = offers.filter(r => timing.priceStatus(r) === 'Chyba')
           // A note is shown at the offer whose JSON-LD states it; otherwise once at the card, marked as unassigned.
           const notes = card?.priceNotes ?? []
           const loose = notes.filter(n => !offers.some(r => said(r,n)))
@@ -305,7 +308,7 @@ export function Offers({ data, timing, neutral, affected, item }: { data: Data; 
                       {original && <s className="ml-1.5 text-muted-foreground" aria-label={'Původní cena ' + original.text}>{original.text}</s>}
                     </p>
                     {!p.money && p.text && <p className="text-xs">Částka není čitelná.</p>}
-                    {'inferred' in p && <p className="text-xs">Role určena podle shodné částky v JSON-LD.</p>}
+                    {'inferred' in p && <p className="text-xs">Role určena podle {p.inferred.byAmount ? 'shodné částky' : 'jediné běžné ceny této varianty'} v JSON-LD.</p>}
                     {!p.visible && <p className="text-xs">Cena je na stránce skrytá.</p>}
                   </div>
                 })}
@@ -316,7 +319,7 @@ export function Offers({ data, timing, neutral, affected, item }: { data: Data; 
               {rows.map((row,i) => <Declaration key={i} row={row} timing={timing} neutral={neutral} notes={notes.filter(n => said(row,n))} />)}
             </section>)}
             {loose.length > 0 && <p className="text-xs">Poznámka u ceny · {loose.join(' · ')} · ke které nabídce patří, nelze z JSON-LD doložit.</p>}
-            {period && (target && cardTerm || !offers.some(r => timing.results.get(r) || timing.pricePeriods.get(r))) && <p data-card-term=""
+            {period && (target && cardTerm || offers.some(r => timing.reviews.has(r) || timing.conflicts.has(r)) || !offers.some(r => timing.results.get(r) || timing.pricePeriods.get(r))) && <p data-card-term=""
               className={period.validity.state === 'ended' ? 'font-medium' : 'text-xs'}>Termín uvedený na kartě · {periodText(period)}
               {target && cardTerm && (single ? ' · varianta ' + (single.plan || 'balíček neurčen') + ' · ' + (single.role || 'role neurčena')
                 : ' · karta uvádí více cen, ke které variantě termín patří, nelze z karty doložit')}</p>}

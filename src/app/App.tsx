@@ -47,10 +47,12 @@ export function App() {
   }
   const [results,setResults] = useState<DashboardResult[]>([])
   const [restore,setRestore] = useState<DashboardResult>()
+  const [reportKey, setReportKey] = useState<string>()
   const reportResult=useCallback((result:DashboardResult)=>{
     setChecking(undefined)
+    setReportKey(configurationKey)
     setResults(list=>[result,...list.filter(r=>r.url!==result.url)].slice(0,6))
-  },[])
+  },[configurationKey])
   // The navigation intent is consumed once. Do not apply a historic configuration on another visit.
   useEffect(() => {
     if (route.section === '/preflight') setRestore(undefined)
@@ -63,6 +65,11 @@ export function App() {
   // #94 I11: responsive renders of the current live capture, shared by Preflight and Inspector for this session only.
   // A new capture, tab, grant or port gives a new key, which cancels a running capture and drops the renders.
   const live = page.capture && 'data' in page.capture ? page.capture : undefined
+  // Resume only the identical subject and revision. Never infer a live check from a redacted URL.
+  const resume = restore ?? (!preflightRead && reportKey === configurationKey ? results[0] : undefined)
+  const restored = resume && resume.url === pageAddress(url)?.href &&
+    (resume.source === 'snapshot' ? resume.at === live?.capturedAt : hasQuery === false && (!!restore || !live))
+    ? resume : undefined
   const renderable = nativeApp && tabId !== undefined && !!live?.imageCapture && page.access.managed && covers(page.access, live.data.url)
     && supports(page.connection, 'responsive')
   const responsive = useResponsive(renderable ? port : undefined,
@@ -88,9 +95,8 @@ export function App() {
       {route.section === '/dashboard' && <Dashboard {...{site,tools,results,setRestore,selectedTab,selectPage:onSelectPage,url,hasQuery,page,analyze:inspect,check,preflightRead,searchIndex}} onSearch={searchFromDashboard} />}
       {(route.section === '/preflight' || preflightRead) &&
         <Preflight key={configurationKey} reportResult={reportResult} background={route.section !== '/preflight'}
-          restored={restore && restore.url === pageAddress(url)?.href &&
-            (restore.source === 'snapshot' ? restore.at === live?.capturedAt : hasQuery === false) ? restore : undefined} {...{url,hasQuery,tabId,page,port,responsive}} analyze={check} tab={selectedTab} />}
-      {route.section === '/inspector' && <PageInspector site={site} key={route.revision} detail={route.detail} item={route.item} source={route.source} revision={route.revision} tabId={tabId} tab={selectedTab} onImageHost={setImageHost} url={url} hasQuery={hasQuery} page={page} analyze={inspect} responsive={responsive}
+          restored={restored} {...{url,hasQuery,tabId,page,port,responsive}} analyze={check} tab={selectedTab} />}
+      {route.section === '/inspector' && <PageInspector restored={restored} site={site} key={route.revision} detail={route.detail} item={route.item} source={route.source} revision={route.revision} tabId={tabId} tab={selectedTab} onImageHost={setImageHost} url={url} hasQuery={hasQuery} page={page} analyze={inspect} responsive={responsive}
         gallery={route.legacy === 'Images'} screenshots={nativeApp && supports(page.connection, 'screenshots') ? port : undefined} />}
       {route.section === '/xray' && <XRayScreen site={site} tab={selectedTab} />}
       {route.section === '/workspace' && <Workspace />}

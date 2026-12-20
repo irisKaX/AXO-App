@@ -6,6 +6,8 @@ export interface DockItem {
   label: string
   href: string
   icon: LucideIcon
+  /** AXO Glossy artwork (#128); the Lucide icon is the fallback. */
+  image?: string
   current?: boolean
 }
 
@@ -43,10 +45,10 @@ export function Dock({ label, items }: { label: string; items: readonly DockItem
   return (
     <nav className="dock" aria-label={label} onPointerMove={magnify} onPointerLeave={reset}>
       <ul ref={list} className="dock-list">
-        {items.map(({ id, label: name, href, icon: Icon, current }) => (
+        {items.map(({ id, label: name, href, icon: Icon, image, current }) => (
           <li key={id} className="dock-slot">
             <a className="dock-item" href={href} aria-label={name} aria-current={current ? 'page' : undefined}>
-              <Icon aria-hidden="true" strokeWidth={1.75} />
+              {image ? <img src={image} alt="" width="48" height="48" draggable={false} /> : <Icon aria-hidden="true" strokeWidth={1.75} />}
               <span className="dock-tooltip" aria-hidden="true">{name}</span>
             </a>
           </li>
