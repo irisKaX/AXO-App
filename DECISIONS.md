@@ -247,3 +247,7 @@ Pro [návrhy navigace #132](https://github.com/irisKaX/AXO-App/issues/132#issuec
 ### 20. 12. 2026 · Funkční kontrola a opravy v0.7.0
 
 Iris schválila [#135](https://github.com/irisKaX/AXO-App/issues/135) pro Codex. Nejprve X-Ray na HBO Max (#134), dále tři rizika z #133 a kontrola všech stávajících funkcí včetně aktualizace. Jeden společný testovací ZIP. Bez redesignu, nových funkcí, merge, pinu a publikace.
+
+### 20. 12. 2026 · Audit datové architektury
+
+Iris schválila [audit #137](https://github.com/irisKaX/AXO-App/issues/137) od sběru dat po vyhodnocení a zobrazení výsledků. Porovnat skutečné chování AXO s principy otevřených projektů. Výběr knihoven, změny aplikace a případná migrace jsou otevřená rozhodnutí.

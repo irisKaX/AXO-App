@@ -4,6 +4,8 @@ Stav 20. 12. 2026 · [Pravidla](AGENTS.md) · [Rozhodnutí](DECISIONS.md) · [Pl
 
 ## Current
 
+**[Audit datové architektury #137](https://github.com/irisKaX/AXO-App/issues/137)** · Schváleno jako analytické zadání pro Codex po předání #135. Vycházet z #136 včetně opravy vyhodnocování cen za různá období. Převzetí a výstup ověř v issue. Bez implementace.
+
 **Vydáno [v0.6.35](https://github.com/irisKaX/AXO-App/releases/tag/v0.6.35) · Rozpracováno [v0.7.0 Visual Identity #128](https://github.com/irisKaX/AXO-App/issues/128) · Web Brain pozastaven.** AXO dnes pokrývá práci s jednou stránkou od sběru přes kontrolu po zpracování podkladů. Celowebový přehled, projekty, historie změn a automatický dohled zůstávají před námi. Číslo ZIPu nevyjadřuje dokončení stejnojmenného produktového milníku.
 
 ### UX/UI revize · analytické výstupy předány 20. 12. 2026
