@@ -1,15 +1,18 @@
 import { useEffect, useRef, type ReactNode } from 'react'
 import { Bell, Settings as SettingsIcon, type LucideIcon } from 'lucide-react'
-import { linkTo, sections, type Route } from './routes'
-import type { BrowserTab, PageSelection } from '../core/bridge/bridge'
+import { linkTo, type Route } from './routes'
+import type { BridgeStatus, BrowserTab, PageSelection } from '../core/bridge/bridge'
+import type { SiteAccess } from '../core/bridge/siteAccess'
 import type { ColorBridge } from '../core/bridge/colorBridge'
 import { ColorPicker } from '../tools/color-picker/ColorPicker'
-import { SiteStatus } from '../components/SiteStatus'
 import type { SiteAction } from '../core/bridge/useSiteAction'
 import { HeaderClock } from '../components/HeaderClock'
 import logo from '../assets/axo-logo.png'
 import { QuickToolsDock } from '../components/shell/QuickToolsDock'
-import { UrlNavigation, type IndexStatus } from '../components/UrlNavigation'
+import { PageControl, type IndexStatus } from '../components/header/PageControl'
+import { HeaderNav } from '../components/header/HeaderNav'
+import { HeaderTip } from '../components/header/HeaderTip'
+import '../components/header/header.css'
 
 interface AppShellProps {
   site: SiteAction
@@ -19,13 +22,18 @@ interface AppShellProps {
   url: string
   indexStatus: IndexStatus
   tabs: BrowserTab[]
+  subjectTab?: number
+  selectedTab?: BrowserTab
+  access: SiteAccess
+  connection: BridgeStatus
+  reading: boolean
   onSelectPage: (source: PageSelection) => void
   /** Content for the left rail, reserved for the future Workspace/Notebook. Empty rails are hidden. */
   rail?: ReactNode
   children: ReactNode
 }
 
-export function AppShell({ site, colorBridge, colorAction, route, url, indexStatus, tabs, onSelectPage, rail, children }: AppShellProps) {
+export function AppShell({ site, colorBridge, colorAction, route, url, indexStatus, tabs, subjectTab, selectedTab, access, connection, reading, onSelectPage, rail, children }: AppShellProps) {
   const { section } = route
   // #103: after a switch of screens the title of the new one takes focus, so the change is announced.
   const first = useRef(true)
@@ -40,13 +48,8 @@ export function AppShell({ site, colorBridge, colorAction, route, url, indexStat
     <div className="app-shell">
       <header className="app-header flex items-center">
         <a className="brand" href={linkTo('/dashboard')} aria-label="AXO Dashboard"><img src={logo} alt="" width="70" height="34" /></a>
-        <nav className="main-nav flex items-center whitespace-nowrap" aria-label="Main navigation">
-          {sections.map(({ path, label }) => (
-            <a key={path} className={path === '/dashboard' ? 'nav-item nav-dashboard' : 'nav-item'}
-              href={linkTo(path)} aria-current={section === path ? 'page' : undefined}>{label}</a>
-          ))}
-        </nav>
-        <UrlNavigation url={url} indexStatus={indexStatus} tabs={tabs} onSelectPage={onSelectPage} status={<SiteStatus site={site} />} />
+        <HeaderNav current={section} />
+        <PageControl {...{ url, tabs, subjectTab, selectedTab, indexStatus, site, access, connection, reading, onSelectPage }} />
         <div className="header-actions">
           <ColorPicker bridge={colorBridge} actionHost={colorAction} />
           <Unavailable icon={Bell} label="Upozornění" />
@@ -57,6 +60,7 @@ export function AppShell({ site, colorBridge, colorAction, route, url, indexStat
           </a>
           <HeaderClock />
         </div>
+        <HeaderTip />
       </header>
       <aside className="app-rail" aria-label="Workspace">{rail}</aside>
       <main className="main-content">{children}</main>

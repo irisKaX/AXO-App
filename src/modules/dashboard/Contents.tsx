@@ -98,7 +98,9 @@ function Analysis({
       {title}
     </button>
   )
-  const launch = action(pre ? 'Spustit kontrolu' : 'Spustit analýzu', start)
+  // A missing site grant is asked for by the same click (#132), so the label says so.
+  const gate = !!address && connected && access.managed && !allowed
+  const launch = action((gate ? 'Povolit a spustit ' : 'Spustit ') + (pre ? 'kontrolu' : 'analýzu'), start)
   const time = (at: number) =>
     new Date(at).toLocaleDateString('cs-CZ', { day: 'numeric', month: 'numeric' }) + ' · ' + when(at)
   const open = (r: Recent) => {
