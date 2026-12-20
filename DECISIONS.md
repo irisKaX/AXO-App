@@ -259,3 +259,18 @@ Iris schválila [#138](https://github.com/irisKaX/AXO-App/issues/138) pro Codex 
 ### 20. 12. 2026 · Horní navigace
 
 [Iris rozhodla](https://github.com/irisKaX/AXO-App/issues/132#issuecomment-7892239001) zachovat vodorovnou navigaci a přímé vstupy do modulů. Trvalé textové popisky v liště nahradí ikony s názvy v tooltipech, aby se uvolnilo místo pro další moduly včetně Web Brainu. Úprava je mimo rozsah #138.
+
+### 20. 12. 2026 · Vyhodnocení cen a historie v AXO
+
+[Iris schválila možnost 1 a pravidla S1–S5 v #138](https://github.com/irisKaX/AXO-App/issues/138#issuecomment-7892342729). Pro kontrolu slouží [22 situací od Claude](https://github.com/irisKaX/AXO-App/issues/138#issuecomment-7892209315).
+
+Porovnáváme jednoznačně spárovanou variantu se stejnou rolí ceny, měnou a periodicitou. U každé nabídky evidujeme jeden cenový nález. Platnost a parametry hodnotíme samostatně.
+
+- **Možnost 1 · chybějící datum.** Pokud u aktuální nabídky datum chybí na jedné nebo obou stranách a případné uvedené období právě běží, rozdílné částky jsou **Chyba**. U akce evidovat chybějící termín zvlášť. Jde o pravidlo srovnatelnosti v AXO. Nedoplňovat domnělá data platnosti.
+- **S1 · rozpor uvnitř JSON-LD.** Rozporné termíny nabídky a ceny znamenají **Varování**. Rozdíl částek je **Chyba** jen při doloženém společném souběhu karty a obou období JSON-LD. Jinak **K ověření**.
+- **S2 · stejné částky.** Zobrazit **Shoda částek** i při nejistém období. Stav termínů uvést zvlášť.
+- **S3 · budoucí akce v CMS.** Budoucí cena na kartě a jiná částka v JSON-LD bez data znamenají **Varování**. Jde o výjimku z možnosti 1. Pokud obě strany uvádějí stejné budoucí období, rozdílné částky jsou **Chyba**.
+- **S4 · různé konce.** Jsou-li obě ceny v posuzovaném okamžiku platné, rozdílné částky jsou **Chyba**. Rozdíl termínů uvést samostatně jako **Varování**.
+- **S5 · historie.** Zachovat verdikt k původnímu okamžiku vyhodnocení. Pozdější změnu platnosti zobrazit samostatnou poznámkou.
+
+Při oddělených obdobích nebo nejistém spárování patří rozdíl částek **K ověření** bez blokace z titulu ceny. Uvést obě částky i důvod. Neplatný zápis data nesmí být považován za chybějící datum. Inspector, Strukturovaná data, Preflight i Dashboard musí nad stejným podkladem a rozsahem zachovat stejnou závažnost.

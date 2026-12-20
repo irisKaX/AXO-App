@@ -4,7 +4,7 @@ Stav 20. 12. 2026 · [Pravidla](AGENTS.md) · [Rozhodnutí](DECISIONS.md) · [Pl
 
 ## Current
 
-**[AXO Data Consistency #138](https://github.com/irisKaX/AXO-App/issues/138) · schváleno 20. 12. 2026** · Codex má na starosti cílené opravy, testy a jeden společný ZIP nad #136 na `cd3d027`. Claude má souběžně posoudit pravidla a následně provést nezávislé review. Převzetí jednotlivých částí ověř v issue. Sporné cenové scénáře zůstávají k rozhodnutí. Vydání je pozastavené.
+**[AXO Data Consistency #138](https://github.com/irisKaX/AXO-App/issues/138) · schváleno 20. 12. 2026** · Codex má na starosti cílené opravy, testy a jeden společný ZIP nad #136 na `cd3d027`. Oba převzali zadání. Claude předala [22 situací](https://github.com/irisKaX/AXO-App/issues/138#issuecomment-7892209315). [Iris schválila možnost 1 a S1–S5](https://github.com/irisKaX/AXO-App/issues/138#issuecomment-7892342729). Po předání implementace zbývá nezávislé review Claude. Vydání je pozastavené.
 
 **[Audit datové architektury #137](https://github.com/irisKaX/AXO-App/issues/137)** · Codex převzal a [předal analýzu](https://github.com/irisKaX/AXO-App/issues/137#issuecomment-7891819160) na `cd3d027` (#136). Doporučuje zachovat Collector, Bridge, Dexie a moduly; nejprve sjednotit posouzení srovnatelnosti cen, zachovat doloženou nulu při archivaci a předávat skutečný počet/jednotku nálezu. Ověřeno v izolovaném Chromiu se skutečným Collectorem a IndexedDB, simulovaným Bridge: Strukturovaná data počítají nesrovnatelnou cenu jako nesoulad, historie prázdných nabídek změní verdikt a dvě chybějící kotvy se počítají jako jeden odkaz. Audit je podkladem pro #138.
 
