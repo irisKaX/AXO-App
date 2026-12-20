@@ -853,7 +853,11 @@ async function checkConverter(url = appUrl) {
   assert(await evaluate(app, 'Array.from(document.querySelectorAll("article [role=alert]")).length === 1'))
   assert(await evaluate(app, 'document.querySelector("article").textContent.includes("6 × 4 px")'))
   await click('Porovnat', 'article')
-  await until(() => evaluate(app, 'Array.from(document.querySelectorAll("dialog[open] img")).map(img => img.naturalWidth).join(",") === "12,6"'), 'decoded original and resized previews')
+  // Decoding can finish before ResizeObserver gives the comparison layers their first size.
+  await until(() => evaluate(app, `(() => {
+    const images = Array.from(document.querySelectorAll('dialog[open] img'))
+    return images.map(img => img.naturalWidth).join(',') === '12,6' && images.every(img => img.width > 0)
+  })()`), 'decoded and laid out original and resized previews')
   await evaluate(app, `(() => {
     const range = document.querySelector('dialog[open] input[aria-label="Původní / WebP"]')
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(range,'25')
@@ -864,7 +868,7 @@ async function checkConverter(url = appUrl) {
     const bounds = img => JSON.stringify(img.getBoundingClientRect())
     return a.width > 0 && bounds(a) === bounds(b) && a.parentElement.style.clipPath.includes("75%") &&
       b.parentElement.style.clipPath.includes("25%")
-  })()`))
+  })()`), 'WebP comparison must align the two image bounds and clip at 25%')
   await click('Přiblížit', 'dialog[open]')
   assert(await evaluate(app, 'document.querySelector("dialog[open]").textContent.includes("200 %")'))
   await click('Přizpůsobit', 'dialog[open]')
@@ -3839,11 +3843,14 @@ async function checkPreflightRules(app) {
     Object.assign(data.diagnostics,${JSON.stringify(coverage ?? {})})
     const rows = tariffModel.priceRows(data.offerCards,report,tariffModel.priceCoverage(complete,data.diagnostics))
     const timing = preflightPeriods.periods(data.offerCards,rows,data.url,'${profile}',Date.UTC(2026,1,1))
-    const price = inspectorTariffs.analyzeGraph(data.structured,data.offerCards,data.url,report,timing).products[0].offers[0].checks[0]
+    const product = inspectorTariffs.analyzeGraph(data.structured,data.offerCards,data.url,report,timing).products[0]
+    const price = product.offers[0].checks[0]
+    const cardWarnings = product.checks.filter(c=>c.label==='Platnost karty' && c.status==='warning').length
     const findings = preflightRules.checkPage(data,complete,'${profile}','indexed',undefined,undefined,report,timing)
       .concat(timing.findings).filter(f => f.section==='offers' && f.status!=='V pořádku')
-    return {findings,price}
-  })()`).then(({findings,price})=>{
+    return {findings,price,cardWarnings}
+  })()`).then(({findings,price,cardWarnings})=>{
+    assert.equal(cardWarnings,findings.filter(f=>f.title.startsWith('Platnost karty') && f.status==='Varování').length)
     const verdict = findings.find(f=>f.subject==='offers:price')
     const expected = findings.some(f=>f.title==='Nespárované ceny') ? 'unknown' :
       !verdict ? 'match' : verdict.status==='Chyba' ? 'mismatch' : verdict.status==='Varování' ? 'warning' : 'review'
@@ -3884,6 +3891,7 @@ async function checkPreflightRules(app) {
     for (const value of ['249 Kč','299 CZK',...date.split(/ (?=do )/),declaration.validFrom,declaration.validThrough,declaration.priceValidUntil].filter(Boolean))
       assert(review.evidence.includes(value),review.evidence)
   }
+  assert.deepEqual(await statuses('do 31. 1. 2026',sameTerm),['Neověřeno','Varování'])
   const expired = await offerFindings(march,{validThrough:'2025-12-31'})
   assert.deepEqual(expired.map(f=>f.status),['Neověřeno','Varování'])
   assert.match(expired[1].evidence,/Ukončená/)

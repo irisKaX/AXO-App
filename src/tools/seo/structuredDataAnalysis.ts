@@ -3,7 +3,7 @@ import { productKey } from '../../modules/preflight/variants'
 import { schema } from '../../modules/preflight/schema'
 import type { OfferCard } from '../../core/bridge/bridge'
 import { defaultZone } from '../../core/collector/profile'
-import { periods, type Period } from '../../modules/preflight/periods'
+import { periods, periodText, type Period } from '../../modules/preflight/periods'
 
 type Timing = ReturnType<typeof periods>
 
@@ -359,6 +359,12 @@ export function analyzeGraph(blocks: string[], cards: OfferCard[] | undefined, p
     const name = cleanText(plain(entity.name))
     const description = cleanText(plain(entity.description))
     const checks: Check[] = []
+    // The card's own validity belongs to the product, once, not to each declaration.
+    const cardPeriod = card && timing.results.get(card)
+    if (cardPeriod && cardPeriod.status !== 'V pořádku') {
+      checks.push({ label:'Platnost karty', web:periodText(cardPeriod),
+        expired:cardPeriod.validity.state === 'ended', status:cardPeriod.status === 'Varování' ? 'warning' : 'unknown' })
+    }
     const cardName = card ? [card.title, card.subtitle].filter(Boolean).join(' · ') : undefined
 
     if (!name) checks.push({ label: 'Název produktu', status: 'mismatch', data: 'chybí', note: 'Produkt musí mít name.' })
