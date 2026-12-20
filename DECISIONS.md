@@ -278,3 +278,7 @@ Při oddělených obdobích nebo nejistém spárování patří rozdíl částek
 ### 20. 12. 2026 · Prototyp záhlaví
 
 Iris schválila [interaktivní návrh záhlaví v #132](https://github.com/irisKaX/AXO-App/issues/132#issuecomment-7892370735) na Dashboardu AXO Light. Zachovat přímé vstupy do modulů, odlišit připojení, oprávnění a indexovatelnost a ověřit prostor pro Web Brain a Impact. Implementace zůstává k samostatnému rozhodnutí.
+
+### 20. 12. 2026 · Převzetí návrhu globálního záhlaví
+
+[Iris schválila implementaci](https://github.com/irisKaX/AXO-App/issues/132#issuecomment-7892598749) přesně podle prototypu `AXO-Zahlavi-prototyp.html` včetně celého URL bloku a jeho chování. Simulace a ovládání ukázky zůstávají v prototypu. Schválení se vztahuje na návrh, praktické převzetí implementace a vydání zůstávají otevřené.
