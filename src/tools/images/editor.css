@@ -22,11 +22,10 @@
 .ed-empty { padding: clamp(12px, 2vw, 24px); }
 .ed-drop {
   display: flex; align-items: center; justify-content: center; flex-direction: column;
-  height: 100%; border: 2px dashed var(--input); border-radius: var(--radius-panel);
-  background: var(--canvas); text-align: center;
+  height: 100%; text-align: center;
 }
-.ed-empty[data-over=true] .ed-drop, .ed-work[data-over=true] .ed-stage {
-  border-color: var(--primary); background: var(--accent);
+.ed-work[data-over=true] .ed-stage {
+  outline: 2px dashed var(--primary); outline-offset: -2px;
 }
 .ed-work {
   display: grid; grid-template-columns: 48px minmax(0, 1fr) 248px; gap: 10px;

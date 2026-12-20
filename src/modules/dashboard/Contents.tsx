@@ -1,7 +1,7 @@
 import type { SiteAction } from '../../core/bridge/useSiteAction'
 import { useEffect, useState } from 'react'
 import { liveQuery } from 'dexie'
-import { LoaderCircle } from 'lucide-react'
+import { Braces, FileText, Heading, Image, Link2, LoaderCircle, MonitorSmartphone, Tag, type LucideIcon } from 'lucide-react'
 import type { useCurrentPage } from '../../core/page/useCurrentPage'
 import { database, type CollectionRecord } from '../../core/data/database'
 import { pageAddress } from '../../core/data/identity'
@@ -191,7 +191,7 @@ function Analysis({
       )
     return (
       <Card tile={tile} action={launch}>
-        {!xs && !previous.length && <p className="db-line">{url ? short(url) : 'Kontrola stránky před publikací'}</p>}
+        {!xs && !previous.length && <p className={url ? 'db-line' : 'db-lead'}>{url ? short(url) : 'Kontrola stránky před publikací'}</p>}
         {!xs &&
           previous.slice(0, 1).map((r) => (
             <button
@@ -208,16 +208,11 @@ function Analysis({
             </button>
           ))}
         {big && (
-          <div>
-            <p>Co Preflight kontroluje</p>
-            <div className="db-areas">
-              {['Metadata a indexace', 'Ceny a nabídky', 'Strukturovaná data', 'Obrázky', 'Odkazy', 'Responzivita'].map(
-                (a) => (
-                  <span key={a}>{a}</span>
-                ),
-              )}
-            </div>
-          </div>
+          <Areas
+            title="Co Preflight kontroluje"
+            items={[['Metadata a indexace', FileText], ['Ceny a nabídky', Tag], ['Strukturovaná data', Braces],
+              ['Obrázky', Image], ['Odkazy', Link2], ['Responzivita', MonitorSmartphone]]}
+          />
         )}
         {xs && <p>Kontrola stránky</p>}
       </Card>
@@ -270,13 +265,11 @@ function Analysis({
       {url ? (
         big ? <>
           <div className="db-line db-inspector-target"><b>{short(url)}</b></div>
-          <div>
-            <p>Co Inspector analyzuje</p>
-            <div className="db-areas">
-              {['Metadata a OG', 'Nadpisy a struktura', 'Odkazy a CTA', 'Obrázky a assety', 'Ceny a nabídky', 'Strukturovaná data']
-                .map(area => <span key={area}>{area}</span>)}
-            </div>
-          </div>
+          <Areas
+            title="Co Inspector analyzuje"
+            items={[['Metadata a OG', FileText], ['Nadpisy a struktura', Heading], ['Odkazy a CTA', Link2],
+              ['Obrázky a assety', Image], ['Ceny a nabídky', Tag], ['Strukturovaná data', Braces]]}
+          />
           <p>Pro tuto stránku zatím nemáte analýzu.</p>
         </> : <b>{short(url)}</b>
       ) : !xs && available.length ? (
@@ -290,6 +283,23 @@ function Analysis({
         <p>Prozkoumejte stránku</p>
       )}
     </Card>
+  )
+}
+
+/** #128: what the tool covers, read as a checklist (icon + name), never as fields or buttons; the action stays the one button. */
+function Areas({ title, items }: { title: string; items: [string, LucideIcon][] }) {
+  return (
+    <div className="db-scope">
+      <p>{title}</p>
+      <ul className="db-areas">
+        {items.map(([name, Icon]) => (
+          <li key={name}>
+            <Icon aria-hidden="true" />
+            {name}
+          </li>
+        ))}
+      </ul>
+    </div>
   )
 }
 

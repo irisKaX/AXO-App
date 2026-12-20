@@ -158,9 +158,9 @@ export function Converter({ quick, images, setImages, onEdit, hidden }: {
         </div>
         {message && <p role="status" className="text-sm">{message}</p>}
         {images.length === 0 ?
-          <button type="button" className="widget flex min-h-64 flex-1 cursor-pointer flex-col items-center justify-center gap-2 border-2 border-dashed border-input text-center hover:border-foreground"
+          <button type="button" className="drop-zone flex min-h-64 flex-1 cursor-pointer flex-col items-center justify-center gap-2 text-center"
             onClick={() => inputRef.current?.click()}>
-            <span className="mb-2 rounded-full bg-muted p-4"><ImagePlus size={30} strokeWidth={1.5}/></span>
+            <span className="drop-zone-icon mb-2"><ImagePlus size={30} strokeWidth={1.5}/></span>
             <strong className="font-semibold">Přetáhněte obrázky sem nebo klikněte pro výběr</strong>
             <span className="text-sm text-muted-foreground">Maximální velikost souboru je 40 MB</span>
             <span className="ui-button ui-button-primary mt-3">Vybrat obrázky</span>

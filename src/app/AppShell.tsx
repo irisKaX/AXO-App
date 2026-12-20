@@ -7,6 +7,7 @@ import { ColorPicker } from '../tools/color-picker/ColorPicker'
 import { SiteStatus } from '../components/SiteStatus'
 import type { SiteAction } from '../core/bridge/useSiteAction'
 import { HeaderClock } from '../components/HeaderClock'
+import logo from '../assets/axo-logo.png'
 import { QuickToolsDock } from '../components/shell/QuickToolsDock'
 import { UrlNavigation, type IndexStatus } from '../components/UrlNavigation'
 
@@ -38,7 +39,7 @@ export function AppShell({ site, colorBridge, colorAction, route, url, indexStat
   return (
     <div className="app-shell">
       <header className="app-header flex items-center">
-        <a className="brand" href={linkTo('/dashboard')} aria-label="AXO Dashboard">AXO</a>
+        <a className="brand" href={linkTo('/dashboard')} aria-label="AXO Dashboard"><img src={logo} alt="" width="70" height="34" /></a>
         <nav className="main-nav flex items-center whitespace-nowrap" aria-label="Main navigation">
           {sections.map(({ path, label }) => (
             <a key={path} className={path === '/dashboard' ? 'nav-item nav-dashboard' : 'nav-item'}

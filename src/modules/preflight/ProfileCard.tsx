@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
-import { ChevronRight, ExternalLink, RotateCw, X } from 'lucide-react'
+import { ArrowRight, ChevronDown, CircleCheck, CircleHelp, ExternalLink, OctagonX, RotateCw, TriangleAlert, X } from 'lucide-react'
 import { outcome, outcomes, type Finding, type InspectorSection, type Outcome } from './rules'
 
 export const sections = {
@@ -40,10 +40,25 @@ const placed = new Set(['title', 'description', 'metaTitle', 'canonical', 'robot
 /** Image checks shown at the statistic that filters the same images (Images.tsx). */
 export const imageChecks = ['Chybí ALT', 'Prázdný ALT', 'Bez zdrojových rozměrů', 'Nenačtené']
 
+/**
+ * Brings an element into view by scrolling only its own scrolling panel, so the app's header and toolbar never move
+ * (#94 Iris 18. 12.). `nearest` scrolls only when the element is not fully visible.
+ */
+export function reveal(element: Element | null, block: 'start' | 'nearest' = 'start') {
+  if (!element) return
+  let panel = element.parentElement
+  while (panel && !(panel.scrollHeight > panel.clientHeight && /auto|scroll/.test(getComputedStyle(panel).overflowY))) panel = panel.parentElement
+  if (!panel) return element.scrollIntoView({ block })
+  const box = element.getBoundingClientRect(), frame = panel.getBoundingClientRect()
+  const top = box.top - frame.top - 12, bottom = box.bottom - frame.bottom + 12
+  if (block === 'nearest' && top >= 0 && bottom <= 0) return
+  panel.scrollTop += block === 'start' || top < 0 || box.height > frame.height ? top : bottom
+}
+
 export function jump(section: Section) {
   const card = document.getElementById(id(section))
   card?.focus({ preventScroll: true })
-  card?.scrollIntoView({ block: 'start' })
+  reveal(card)
 }
 
 export function Dot({ status }: { status: string }) {
@@ -142,10 +157,10 @@ export function OutcomeChip({ value }: { value: Outcome | string }) {
   return <span className="status-chip" data-outcome={value}><Dot status={value} />{value === 'Ruční ověření' ? 'Ruční' : value}</span>
 }
 
-/** The four equal result filters of the Stitch results (Chyby, Varování, K ověření, V pořádku). */
+/** The four result counts, the same as the Dashboard's (Chyby, Varování, K ověření, V pořádku). */
 const groups = { errors: 'Chyby', warnings: 'Varování', pending: 'K ověření', passed: 'V pořádku' } as const
 type Group = keyof typeof groups
-/** #94 Iris 18. 12.: "Nepoužije se" is neither a success nor open; it is counted apart from the four filters. */
+/** #94 Iris 18. 12.: "Nepoužije se" is neither a success nor open; it is counted apart from the four groups. */
 const groupOf = (f: Finding): Group | undefined => { const o = outcome(f)
   return o === 'Chyba' ? 'errors' : o === 'Varování' ? 'warnings' : pending(o) ? 'pending' : o === 'V pořádku' ? 'passed' : undefined }
 const groupStatus: Record<Group, string> = { errors: 'Chyba', warnings: 'Varování', pending: 'Neověřeno', passed: 'V pořádku' }
@@ -198,6 +213,15 @@ function memberLabel(f: Finding) {
   return [named, variant && [variant[1] || 'Balíček neurčen', variant[2] || 'Role neurčena'].join(' · ')].filter(Boolean).join(' · ')
 }
 const counted = (p: Problem) => plural(p.members.length, 'výsledek', 'výsledky', 'výsledků') + ' · ' + plural(p.occurrences, ...p.unit)
+const byPriority = (a: Finding, b: Finding) => (priorities as readonly string[]).indexOf(outcome(a)) - (priorities as readonly string[]).indexOf(outcome(b))
+/** #94 Iris 18. 12.: what the editor does with each kind of open check, in plain words. */
+const pendingKinds = [
+  ['Neověřeno', 'Nelze ověřit automaticky', 'AXO nemá dost dokladů pro jednoznačný výsledek. Zkontrolujte hodnotu sami.'],
+  ['Ruční ověření', 'Ruční kontrola', 'Pravidlo vyžaduje lidský úsudek, například smysl textu nebo záměr skrytého obsahu.'],
+  ['Nespuštěno', 'Nespuštěné kontroly', 'Kontrola zatím neproběhla. Spusťte ji, nebo ji ověřte jinak.'],
+] as const
+const members = 5
+const verdictIcons = { Chyba: OctagonX, Varování: TriangleAlert, Neověřeno: CircleHelp, 'V pořádku': CircleCheck } as const
 
 export function ProfileGrid({ findings, children, tabId, source, at, context, meta, scopeNote, settings, onRun, runLabel }: {
   /** The collapsed settings of this result, after the verdict. */
@@ -212,18 +236,27 @@ export function ProfileGrid({ findings, children, tabId, source, at, context, me
   onRun?: () => void; runLabel?: string
 }) {
   const [grouping, setGrouping] = useState<'severity' | 'area'>('severity')
-  const [filter, setFilter] = useState<Group>()
   const [open, setOpen] = useState<Finding>()
   const [expanded, setExpanded] = useState(new Set<string>())
+  const [passedOpen, setPassedOpen] = useState(false)
   const [target, setTarget] = useState<Section>()
+  const [place, setPlace] = useState<string>()
   // A finding opens its section in the area view; focus moves there once it is rendered.
   useEffect(() => {
     if (grouping !== 'area' || !target) return
     jump(target)
     setTarget(undefined)
   }, [grouping, target])
+  // A count or "Začněte" moves to its place in the list once the list is shown.
+  useEffect(() => {
+    if (grouping !== 'severity' || !place) return
+    const element = document.getElementById(place)
+    element?.focus({ preventScroll: true })
+    reveal(element)
+    setPlace(undefined)
+  }, [grouping, place])
   // The detail of a finding comes into view when it opens (Preflight 05).
-  useEffect(() => { if (open) document.querySelector('[data-finding-detail]')?.scrollIntoView({ block: 'nearest' }) }, [open])
+  useEffect(() => { if (open) reveal(document.querySelector('[data-finding-detail]'), 'nearest') }, [open])
   // A new result closes a detail that no longer exists.
   useEffect(() => { if (open && !findings.includes(open) && !findings.some(f => f.title === open.title && f.section === open.section)) setOpen(undefined) }, [findings, open])
   const link = (section: Section, item?: string) => '#/inspector?' + new URLSearchParams({
@@ -243,106 +276,133 @@ export function ProfileGrid({ findings, children, tabId, source, at, context, me
   const outcomeCount = (o: Outcome) => findings.filter(f => outcome(f) === o).length
   const notApplicable = findings.filter(f => outcome(f) === 'Nepoužije se')
   const toSection = (section: Section) => { setOpen(undefined); setGrouping('area'); setTarget(section) }
-  const listed = findings.filter(f => filter ? groupOf(f) === filter : !passed(f))
-    .sort((a, b) => (priorities as readonly string[]).indexOf(outcome(a)) - (priorities as readonly string[]).indexOf(outcome(b)))
-  const ready = summary.state === 'V pořádku'
+  // #94 Iris 18. 12.: what to fix (errors, then warnings) apart from what only needs a check.
+  const fix = problems(findings.filter(f => problem(f)).sort(byPriority))
+  const check = findings.filter(f => groupOf(f) === 'pending')
+  const checkProblems = problems(check)
+  const errorProblems = fix.filter(p => p.outcome === 'Chyba').length, warningProblems = fix.length - errorProblems
+  const first = fix[0] ?? checkProblems[0]
+  const headline = errorProblems ? 'Zatím nepublikujte'
+    : warningProblems ? 'Před publikací projděte ' + plural(warningProblems, 'problém', 'problémy', 'problémů')
+    : checkProblems.length ? 'Bez chyb · ověřte ještě ' + plural(checkProblems.length, 'bod', 'body', 'bodů') : 'Připraveno k publikaci'
+  const lede = errorProblems ? 'Opravte ' + plural(errorProblems, 'chybu', 'chyby', 'chyb') + (warningProblems ? ' a projděte ' + plural(warningProblems, 'další problém', 'další problémy', 'dalších problémů') : '') + '.'
+    : warningProblems ? 'Varování publikaci nebrání, ale stránka bez úprav může obsahovat nepravdivé nebo zastaralé informace.'
+    : checkProblems.length ? 'Automatické kontroly nenašly chybu. Několik bodů může potvrdit jen člověk.'
+    : 'Všechny provedené kontroly prošly a žádná nezůstala neověřená.'
+  const Icon = verdictIcons[summary.state as keyof typeof verdictIcons] ?? CircleHelp
   const toggleGroup = (key: string) => setExpanded(previous => { const next = new Set(previous); if (next.has(key)) next.delete(key); else next.add(key); return next })
+  const go = (where: string) => { setOpen(undefined); if (where === 'preflight-passed') setPassedOpen(true); setGrouping('severity'); setPlace(where) }
   const inspectorLink = (f: Finding, label: string) => <a className="icon-button" href={link(f.section ?? 'Metadata', itemOf(f))}
     title={'Otevřít v Inspectoru · ' + sectionLabel[f.section ?? 'Metadata']} aria-label={'Otevřít v Inspectoru · ' + label}><ExternalLink className="size-4" aria-hidden /></a>
-  /** One finding as a row: in a group it names what tells it apart, alone it names its check. */
-  const findingRow = (f: Finding, member: boolean, key: string | number) => <li key={key} role="row" data-finding={f.title} data-outcome={outcome(f)} className={member ? 'finding-member' : undefined}>
-    <span role="cell">{!member && <OutcomeChip value={outcome(f)} />}</span>
-    <span role="cell" className="min-w-0"><span className={'block ' + (member ? 'font-medium' : 'font-semibold')}>{member ? memberLabel(f) || f.title : labelOf(f) === baseOf(f) ? f.title : labelOf(f)}</span>
-      {f.evidence && <span className="block truncate text-xs text-muted-foreground" title={f.evidence}>{(!member && labelOf(f) !== baseOf(f) && memberLabel(f) ? memberLabel(f) + ' · ' : '') + f.evidence}</span>}</span>
-    <span role="cell" className="text-muted-foreground">{member ? '' : sections[f.section ?? 'Metadata']}</span>
-    <span role="cell" className="flex items-center justify-end gap-1">{inspectorLink(f, f.title)}
-      <button type="button" className="ui-button ui-button-sm" data-open-detail="" onClick={() => setOpen(f)}>Detail</button></span>
-  </li>
-  /** #94 Iris: one row per problem; its findings open beneath it with their own evidence, detail and Inspector link. */
-  const problemRows = (rows: Finding[]) => problems(rows).map(p => p.members.length === 1 ? findingRow(p.members[0], false, p.key)
-    : <li key={p.key} className="finding-problem" data-problem={p.label} data-outcome={p.outcome} data-results={p.members.length} data-occurrences={p.occurrences}>
-      <div className="finding-problem-head">
-        <span><OutcomeChip value={p.outcome} /></span>
-        <span className="min-w-0"><span className="block font-semibold">{p.label}</span><span className="block text-xs text-muted-foreground">{counted(p)}</span></span>
-        <span className="text-muted-foreground">{sections[p.section]}</span>
-        <span className="flex items-center justify-end gap-1">{inspectorLink(p.members[0], p.label)}
-          <button type="button" className="ui-button ui-button-sm" aria-expanded={expanded.has(p.key)} onClick={() => toggleGroup(p.key)}>
-            {expanded.has(p.key) ? 'Sbalit' : 'Rozbalit'}<ChevronRight className={'size-4 transition-transform ' + (expanded.has(p.key) ? 'rotate-90' : '')} aria-hidden /></button></span>
+  /** One finding: what it names and its evidence, its Inspector link, and its detail opening in place. */
+  const findingRow = (f: Finding, name: string, key: string | number, hidden?: boolean, lead?: ReactNode) => {
+    const current = open === f
+    return <li key={key} role="row" hidden={hidden} data-finding={f.title} data-outcome={outcome(f)} className="issue-row">
+      <span role="cell" className="min-w-0">{lead}<span className={'block [overflow-wrap:anywhere] ' + (lead ? 'font-semibold' : 'font-medium')}>{name}</span>
+        {f.evidence && f.evidence !== name && <span className="block text-xs text-muted-foreground [overflow-wrap:anywhere]">{f.evidence}</span>}</span>
+      <span role="cell" className="flex items-center justify-end gap-1">{inspectorLink(f, f.title)}
+        <button type="button" className="ui-button ui-button-sm" data-open-detail="" aria-expanded={current} onClick={() => setOpen(current ? undefined : f)}>
+          Detail<ChevronDown className={'size-4 transition-transform ' + (current ? 'rotate-180' : '')} aria-hidden /></button></span>
+      {current && <div role="cell" className="issue-row-detail"><FindingDetail finding={f} context={context?.(f)} href={link(f.section ?? 'Metadata', itemOf(f))}
+        onSection={() => toSection(f.section ?? 'Metadata')} onClose={() => setOpen(undefined)} /></div>}
+    </li>
+  }
+  /** #94 Iris 18. 12.: one card per problem: what it is, why it matters, what to do and every item it concerns. */
+  const problemCard = (p: Problem, index: number | undefined) => {
+    const single = p.members.length === 1, all = expanded.has(p.key)
+    const limit = index === undefined && !single ? (all ? Infinity : 0) : all ? Infinity : members
+    const lead = p.members[0]
+    const title = single && labelOf(lead) === baseOf(lead) ? lead.title : p.label
+    const meta = <p className="mb-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground"><OutcomeChip value={p.outcome} />
+      <span>{sections[p.section]}</span><span aria-hidden>·</span><span>{single ? plural(p.occurrences, ...p.unit) : counted(p)}</span></p>
+    // An open check with one result is one line: what it is, its evidence and its actions.
+    if (single && index === undefined) return <li key={p.key} id={'issue-' + p.key} tabIndex={-1} className="issue-card issue-card-compact"
+      data-problem={p.label} data-outcome={p.outcome} data-results={1} data-occurrences={p.occurrences}>
+      <ul role="table" aria-label={title} className="issue-rows issue-rows-flat">{findingRow(lead, title, 0, false, meta)}</ul></li>
+    return <li key={p.key} id={'issue-' + p.key} tabIndex={-1} className={'issue-card' + (index === undefined ? ' issue-card-compact' : '')}
+      data-problem={p.label} data-outcome={p.outcome} data-results={p.members.length} data-occurrences={p.occurrences}>
+      <div className="issue-card-head">
+        {index !== undefined && <span className="issue-index" data-outcome={p.outcome} aria-hidden>{index + 1}</span>}
+        <div className="min-w-0 flex-1 space-y-1">
+          {meta}
+          <h3 className="font-semibold [overflow-wrap:anywhere]">{title}</h3>
+          {index !== undefined && (lead.reason || lead.advice) && <p className="text-muted-foreground">{lead.reason}{lead.advice && <> <b className="font-medium text-foreground">Co udělat:</b> {lead.advice}</>}</p>}
+        </div>
+        {!single && index === undefined && <button type="button" className="ui-button ui-button-sm" aria-expanded={all} onClick={() => toggleGroup(p.key)}>
+          {all ? 'Sbalit' : 'Zobrazit ' + p.members.length}<ChevronDown className={'size-4 transition-transform ' + (all ? 'rotate-180' : '')} aria-hidden /></button>}
       </div>
-      <ul hidden={!expanded.has(p.key)}>{p.members.map((f, i) => findingRow(f, true, i))}</ul>
-    </li>)
-  /** #94 Iris: passed checks by area, each area opening its checks; "Nepoužije se" apart and not counted as passed. */
-  const passedList = <section className="passed-list space-y-2" data-passed="" aria-label="Úspěšné kontroly">
-    <h3 className="text-sm font-medium">Úspěšné kontroly · {count('passed')}</h3>
-    <div className="divide-y divide-border rounded-lg border border-border">{cards.map(({ section, rows }) => {
+      <ul role="table" aria-label={title + ' · výsledky'} className="issue-rows">{p.members.map((f, i) => findingRow(f, single ? (labelOf(f) === baseOf(f) ? f.evidence || f.title : memberLabel(f) || f.title) : memberLabel(f) || f.title, i, i >= limit))}</ul>
+      {index !== undefined && !single && p.members.length > members && <button type="button" className="issue-more" aria-expanded={all} onClick={() => toggleGroup(p.key)}>
+        {all ? 'Zobrazit méně' : 'Zobrazit všech ' + p.members.length}</button>}
+    </li>
+  }
+  /** #94 Iris: passed checks collapsed into one line, each area opening its checks; "Nepoužije se" apart. */
+  const passedList = <details className="passed-summary" id="preflight-passed" tabIndex={-1} data-passed="" open={passedOpen}
+    onToggle={e => setPassedOpen(e.currentTarget.open)}>
+    <summary><CircleCheck className="size-5 text-success" aria-hidden /><h3 className="font-semibold">Úspěšné kontroly · {count('passed')}</h3>
+      <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{cards.filter(c => c.rows.some(f => outcome(f) === 'V pořádku'))
+        .map(c => sections[c.section] + ' ' + c.rows.filter(f => outcome(f) === 'V pořádku').length).join(' · ')}</span>
+      <ChevronDown className="passed-chevron size-4" aria-hidden /></summary>
+    <div className="passed-areas">{cards.map(({ section, rows }) => {
       const ok = rows.filter(f => outcome(f) === 'V pořádku')
       return ok.length > 0 && <details key={section} data-passed-area={section} className="px-3 py-2"><summary className="flex cursor-pointer items-center gap-2 text-sm">
         <Dot status="V pořádku" /><span className="font-medium">{sections[section]}</span><span className="ms-auto tabular-nums text-muted-foreground">{ok.length}</span></summary>
         <List rows={ok} label={'Úspěšné kontroly · ' + sections[section]} /></details> })}</div>
-    {notApplicable.length > 0 && <details data-not-applicable="" className="text-sm"><summary className="cursor-pointer text-muted-foreground">Nepoužije se · {notApplicable.length} · nezapočítává se mezi úspěšné</summary>
+    {notApplicable.length > 0 && <details data-not-applicable="" className="px-3 pb-2 text-sm"><summary className="cursor-pointer text-muted-foreground">Nepoužije se · {notApplicable.length} · nezapočítává se mezi úspěšné</summary>
       <List rows={notApplicable} label="Kontroly, které se nepoužijí" /></details>}
-  </section>
+  </details>
+  const tallyTarget: Record<Group, string> = { errors: 'preflight-fix', warnings: 'preflight-fix', pending: 'preflight-verify', passed: 'preflight-passed' }
   return <Findings.Provider value={findings}>
-    <section aria-label="Výsledek kontroly" className="space-y-3">
-      <div className="space-y-1">
-        <p className="flex flex-wrap items-center gap-2"><span className="verdict-badge" data-verdict-summary={summary.state} title={summary.detail}><Dot status={summary.state} />{summary.title}</span>
-          {scopeNote && <span className="status-chip" data-scope-note="">{scopeNote}</span>}</p>
-        {meta && <p className="text-xs text-muted-foreground" data-result-meta="">{meta}</p>}
+    {/* #94 Iris 18. 12.: one answer within seconds: may I publish, where to start, and how much is left. */}
+    <section aria-label="Výsledek kontroly" className="verdict-hero" data-verdict-summary={summary.state}>
+      <div className="flex items-start gap-4">
+        <span className="verdict-icon" aria-hidden><Icon className="size-6" /></span>
+        <div className="min-w-0 flex-1 space-y-1.5">
+          <h2 className="verdict-title" title={summary.detail}>{headline}</h2>
+          <p>{lede}</p>
+          {first && <p className="verdict-start"><span className="text-muted-foreground">Začněte:</span>
+            <button type="button" className="verdict-start-link" onClick={() => go('issue-' + first.key)}>
+              {first.members.length === 1 && labelOf(first.members[0]) === baseOf(first.members[0]) ? first.members[0].title : first.label}
+              <span className="font-normal text-muted-foreground"> · {plural(first.occurrences, ...first.unit)} · {sections[first.section]}</span><ArrowRight className="size-4" aria-hidden /></button></p>}
+          {(meta || scopeNote) && <p className="flex flex-wrap items-center gap-2 pt-1 text-xs text-muted-foreground" data-result-meta="">
+            {scopeNote && <span className="status-chip" data-scope-note="">{scopeNote}</span>}{meta}</p>}
+        </div>
       </div>
-      {/* #94 Preflight: four equal filters; each shows only its group, a second click shows the open findings again. */}
-      <div role="group" aria-label="Výsledky podle závažnosti · filtr" className="grid grid-cols-2 gap-2 lg:grid-cols-4">
-        {(Object.keys(groups) as Group[]).map(g => <button key={g} type="button" className="stat-filter result-filter" data-group={g} aria-pressed={filter === g}
+      <div role="group" aria-label="Počty výsledků" className="verdict-tally">
+        {(Object.keys(groups) as Group[]).map(g => <button key={g} type="button" className="stat-filter result-filter" data-group={g} disabled={!count(g)}
           title={g === 'pending' ? [plural(outcomeCount('Neověřeno'), 'neověřená', 'neověřené', 'neověřených'), plural(outcomeCount('Ruční ověření'), 'ruční', 'ruční', 'ručních'),
-            plural(outcomeCount('Nespuštěno'), 'nespuštěná', 'nespuštěné', 'nespuštěných')].join(' · ') : undefined}
-          onClick={() => { setFilter(filter === g ? undefined : g); setGrouping('severity'); setOpen(undefined) }}>
+            plural(outcomeCount('Nespuštěno'), 'nespuštěná', 'nespuštěné', 'nespuštěných')].join(' · ') : 'Přejít na ' + groups[g].toLocaleLowerCase('cs')}
+          onClick={() => go(tallyTarget[g])}>
           <span className="flex items-center gap-2"><Dot status={groupStatus[g]} />{groups[g]}</span><b>{count(g)}</b></button>)}
       </div>
     </section>
-    {ready && severity && !filter ? <section aria-label="Oblasti kontroly" className="space-y-3" data-grouping="severity">
-      <h2 className="font-semibold">Všechny oblasti prošly bez nálezů ({cards.filter(c => c.rows.length).length} / {cards.length})</h2>
-      <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">{cards.map(c => <button key={c.section} type="button" className="area-row" onClick={() => toSection(c.section)}>
-        <span className="font-medium">{sections[c.section]}</span><OutcomeChip value={c.rows.length ? c.status : 'Nespuštěno'} /></button>)}</div>
-      {settings}
-      {passedList}
-    </section> : <>
-      <div className="flex flex-wrap items-start justify-end gap-2 text-xs">
-        {settings}
-        <span role="group" aria-label="Seskupení nálezů" className="segmented ms-auto">
-          {([['severity', 'Podle závažnosti'], ['area', 'Podle oblasti']] as const).map(([value, label]) =>
-            <button key={value} type="button" aria-pressed={grouping === value} onClick={() => { setGrouping(value); setOpen(undefined) }}>{label}</button>)}
-        </span>
-      </div>
-      {severity && <div data-grouping="severity" className={open ? 'finding-split' : 'space-y-3'}>
-        {open ? <>
-          <ul className="finding-list" aria-label="Nálezy">{problems(listed).map(p => <li key={p.key} data-problem={p.label}>
-            {p.members.length > 1 && <p className="finding-list-group"><OutcomeChip value={p.outcome} />{p.label} · {plural(p.occurrences, ...p.unit)}</p>}
-            <ul>{p.members.map((f, i) => <li key={i} data-finding={f.title} data-outcome={outcome(f)}>
-              <button type="button" data-open-detail="" aria-current={f === open || undefined} onClick={() => setOpen(f)}>
-                {p.members.length === 1 && <span className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground"><OutcomeChip value={outcome(f)} />{sections[f.section ?? 'Metadata']}</span>}
-                <span className="block font-semibold">{p.members.length > 1 ? memberLabel(f) || f.title : p.label === baseOf(f) ? f.title : p.label}</span><ChevronRight className="size-4 flex-none" aria-hidden /></button></li>)}</ul></li>)}</ul>
-          <FindingDetail finding={open} context={context?.(open)} href={link(open.section ?? 'Metadata', itemOf(open))}
-            onSection={() => toSection(open.section ?? 'Metadata')} onClose={() => setOpen(undefined)} />
-        </> : filter === 'passed' ? passedList : <>
-          <div className="finding-table" role="table" aria-label="Nálezy">
-            <div role="row" className="finding-head"><span role="columnheader">Stav</span><span role="columnheader">Nález</span>
-              <span role="columnheader">Oblast</span><span role="columnheader" className="text-right">Akce</span></div>
-            {(['errors', 'warnings', 'pending'] as Group[]).map(g => {
-              const rows = listed.filter(f => groupOf(f) === g)
-              if (!rows.length) return null
-              const grouped = problems(rows), items = grouped.reduce((n, p) => n + p.occurrences, 0)
-              const label = (g === 'errors' ? plural(rows.length, 'chyba', 'chyby', 'chyb') : g === 'warnings' ? rows.length + ' varování'
-                : plural(rows.length, 'kontrola', 'kontroly', 'kontrol') + ' k ověření') + ' · ' + plural(grouped.length, 'problém', 'problémy', 'problémů') + ' · ' + plural(items, 'výskyt', 'výskyty', 'výskytů')
-              return <section key={g} aria-label={groups[g] + ' · ' + rows.length} role="rowgroup" data-results={rows.length} data-problems={grouped.length} data-occurrences={items}>
-                <h3 className="finding-group">{label}</h3>
-                <ul>{problemRows(rows)}</ul>
-              </section>
-            })}
-            {!listed.length && <p className="p-3 text-sm">{filter ? 'V této skupině není žádný výsledek.' : 'Žádný nález. Všechny provedené kontroly prošly.'}</p>}
+    <div className="flex flex-wrap items-start gap-2 text-xs">
+      <span role="group" aria-label="Seskupení nálezů" className="segmented">
+        {([['severity', 'Co řešit'], ['area', 'Podle oblasti']] as const).map(([value, label]) =>
+          <button key={value} type="button" aria-pressed={grouping === value} onClick={() => { setGrouping(value); setOpen(undefined) }}>{label}</button>)}
+      </span>
+      <span className="ms-auto">{settings}</span>
+    </div>
+    {severity && <div data-grouping="severity" className="space-y-6">
+      <section id="preflight-fix" tabIndex={-1} aria-labelledby="preflight-fix-title" className="space-y-3">
+        <header className="result-head"><h2 id="preflight-fix-title">Opravte před publikací</h2>
+          <span>{fix.length ? plural(fix.length, 'problém', 'problémy', 'problémů') + ' · seřazeno podle závažnosti' : ''}</span></header>
+        {fix.length ? <ol className="issue-list" aria-label="Problémy k opravě">{fix.map((p, i) => problemCard(p, i))}</ol>
+          : <p className="result-empty"><CircleCheck className="size-5 text-success" aria-hidden />Nic k opravě. Kontroly nenašly žádnou chybu ani varování.</p>}
+      </section>
+      {check.length > 0 && <section id="preflight-verify" tabIndex={-1} aria-labelledby="preflight-verify-title" className="space-y-3">
+        <header className="result-head"><h2 id="preflight-verify-title">Ověřte před publikací</h2>
+          <span>{plural(checkProblems.length, 'bod', 'body', 'bodů')} · nejsou to chyby, AXO je nemůže rozhodnout samo</span></header>
+        {pendingKinds.map(([kind, label, note]) => {
+          const rows = check.filter(f => outcome(f) === kind)
+          if (!rows.length) return null
+          return <div key={kind} className="space-y-2" data-pending={kind}>
+            <p className="text-xs"><b className="font-semibold">{label}</b><span className="text-muted-foreground"> · {note}</span></p>
+            <ul className="issue-list" aria-label={label}>{problems(rows).map(p => problemCard(p, undefined))}</ul>
           </div>
-          {!filter && passedList}
-        </>}
-      </div>}
-    </>}
+        })}
+      </section>}
+    </div>}
     {!severity && <nav aria-label="Souhrn kontrol" className="space-y-3" data-grouping="area">
       <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
         {cards.map(({ section, status, problems }) => <button key={section} type="button" className="area-row" onClick={() => jump(section)}>
@@ -362,7 +422,7 @@ export function ProfileGrid({ findings, children, tabId, source, at, context, me
         const own = rows.filter(f => !f.subject || !(placed.has(f.subject) || f.subject.startsWith('offers:')))
           .sort((a,b) => rank.indexOf(outcome(a)) - rank.indexOf(outcome(b)))
         const unresolved = own.filter(f => !passed(f)), ok = own.filter(f => outcome(f) === 'V pořádku'), na = own.filter(f => outcome(f) === 'Nepoužije se')
-        const shown = severity ? section === 'responsive' && !open && (rows.length > 0 || !!children[section]) : true
+        const shown = severity ? section === 'responsive' && (rows.length > 0 || !!children[section]) : true
         return <article key={section} id={id(section)} tabIndex={-1} aria-labelledby={id(section) + '-title'} hidden={!shown || !rows.length && section !== 'responsive'}
           className={'widget min-w-0 scroll-mt-6 space-y-3 rounded-lg focus-visible:outline-2 ' + (section === 'offers' || section === 'responsive' ? 'lg:col-span-2' : '')}>
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -383,7 +443,8 @@ export function ProfileGrid({ findings, children, tabId, source, at, context, me
         </article>
       })}
     </div>
-    {ready && onRun && <footer className="preflight-footer"><span>{scopeNote ? 'Dílčí' : 'Kompletní'} kontrola dokončena bez chyb, varování a nevyřízených kontrol.</span>
+    {severity && passedList}
+    {summary.state === 'V pořádku' && onRun && <footer className="preflight-footer"><span>{scopeNote ? 'Dílčí' : 'Kompletní'} kontrola dokončena bez chyb, varování a nevyřízených kontrol.</span>
       <button type="button" className="ui-button ui-button-primary" onClick={onRun}><RotateCw className="size-4" aria-hidden />{runLabel ?? 'Zkontrolovat znovu'}</button></footer>}
   </Findings.Provider>
 }
@@ -408,11 +469,11 @@ const sectionLabel: Record<Section, string> = {
 /** #94 P3 / Preflight 05: one finding: its evidence in context, why it matters and what to do, and where to see it. */
 function FindingDetail({ finding, href, onSection, onClose, context }: { finding: Finding; href: string; onSection: () => void; onClose: () => void; context?: ReactNode }) {
   const section = finding.section ?? 'Metadata'
-  return <aside className="finding-detail" aria-label={'Detail nálezu · ' + finding.title} data-finding-detail={finding.title}>
+  return <aside className="finding-detail finding-detail-inline" aria-label={'Detail nálezu · ' + finding.title} data-finding-detail={finding.title}>
     <header className="flex items-start gap-2">
       <div className="min-w-0 flex-1 space-y-1">
         <p className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground"><OutcomeChip value={outcome(finding)} />{sections[section]}</p>
-        <h3 className="text-lg font-semibold">{finding.title}</h3>
+        <h4 className="font-semibold">{finding.title}</h4>
       </div>
       <button type="button" className="icon-button" aria-label="Zavřít detail" onClick={onClose}><X className="size-4" aria-hidden /></button>
     </header>
