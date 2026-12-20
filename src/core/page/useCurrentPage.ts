@@ -60,6 +60,7 @@ export function useCurrentPage(inspecting: boolean, initialTab?: number, selectO
     : 'Neznámý stav' as const
 
   const pendingPage = !inspecting && !selection && url ? { url, analyze } : undefined
-  return { selectPage, clear, analyze, configurationKey, selectedTab, tabId: selectedTab?.id, hasQuery, tabs, port, url, indexStatus, access,
+  return { selectPage, clear, analyze, configurationKey, selectedTab, tabId: selectedTab?.id,
+    subjectTab: subject?.kind === 'tab' ? subject.tabId : undefined, hasQuery, tabs, port, url, indexStatus, access,
     page: { connection: status, access, selected: Boolean(selection), pendingPage, reading, capture } }
 }

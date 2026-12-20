@@ -153,7 +153,7 @@ export async function checkQr({ appUrl, profile, newPage, evaluate, call, until,
   await click('URL')
   await evaluate(app, 'document.querySelector(".url-trigger").click()')
   await set('document.querySelector("#manual-url")', 'https://example.org/from-header')
-  await click('Use URL')
+  await evaluate(app, 'document.querySelector(".url-dialog form").requestSubmit()')
   assert.equal(await evaluate(app, 'location.hash'), '#/tools/qr')
   await click('Použít URL z lišty')
   const expected = 'https://example.org/from-header'

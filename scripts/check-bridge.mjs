@@ -469,6 +469,9 @@ async function checkDashboard(app) {
     assert(layout.dockLabels.every(([, text]) => !text), 'The dock shows icons without permanent labels')
     assert(layout.dockBottom <= height, 'The dock is inside the viewport')
     assert(layout.cards.every(card => card.height > 70))
+    if (layout.scrollWidth !== layout.clientWidth) console.log('Horizontal overflow at', width, await evaluate(app, `JSON.stringify([...document.querySelectorAll('body *')]
+      .filter(e => e.getBoundingClientRect().right > document.documentElement.clientWidth + 1).slice(0, 8)
+      .map(e => e.tagName + '.' + e.className + ' ' + Math.round(e.getBoundingClientRect().left) + '-' + Math.round(e.getBoundingClientRect().right)))`))
     assert.equal(layout.scrollWidth, layout.clientWidth, "Dashboard has no horizontal scroll")
     if (width > 720) {
       assert.equal(layout.scrollHeight, height, `Dashboard has no vertical scroll at ${width} × ${height}`)
@@ -755,7 +758,7 @@ async function checkHeaderClock() {
   for (const screen of ['Page Inspector', 'Obrázky', 'QR', 'Hledání', 'Workspace', 'Settings', 'Dashboard']) {
     const section = { QR: 'QR generátor', 'Obrázky': 'WebP Konvertor', Settings: 'Nastavení AXO', Dashboard: 'Přehled AXO' }[screen] ?? screen
     if (['Workspace', 'Settings', 'Dashboard'].includes(screen)) {
-      await evaluate(app, `Array.from(document.querySelectorAll('.app-header a.nav-item'))
+      await evaluate(app, `Array.from(document.querySelectorAll('.app-header a.nav-item, .app-header a.nav-icon'))
         .find(link => link.textContent.trim() === ${JSON.stringify(screen === 'Settings' ? 'Nastavení' : screen)}).click()`)
     } else await openTool(app, screen)
     await until(() => evaluate(app, `document.querySelector('main > section:not([hidden])')?.getAttribute('aria-label') === ${JSON.stringify(section)}`),
@@ -794,7 +797,7 @@ async function checkConverter(url = appUrl) {
   await openTool(app, 'Obrázky')
   await imageTool(app, 'Konvertor')
   assert.equal(await evaluate(app, 'document.querySelector("input[type=range]").value'), '85')
-  assert.equal(await evaluate(app, 'document.querySelector(".url-trigger").textContent.trim()'), 'Choose URL')
+  assert.equal(await evaluate(app, 'document.querySelector(".url-trigger").ariaLabel'), 'Vyberte stránku')
 
   const downloads = join(profile, 'downloads')
   await mkdir(downloads)
@@ -1266,7 +1269,7 @@ async function checkColorPicker() {
   await until(() => evaluate(app, 'Boolean(document.querySelector("main .dashboard"))'), 'color history restored')
   await evaluate(app, `document.querySelector('header a[href="#/settings"]').click()`)
   await until(() => evaluate(app, 'document.querySelector("main > section:not([hidden])")?.getAttribute("aria-label") === "Nastavení AXO"'), 'Settings')
-  assert.equal(await evaluate(app, 'document.querySelector(".url-trigger").textContent.trim()'), 'Choose URL')
+  assert.equal(await evaluate(app, 'document.querySelector(".url-trigger").ariaLabel'), 'Vyberte stránku')
 
   await call('Browser.setWindowBounds', { windowId: appWindow, bounds: { left: 0, top: 0, width: 650, height: 700 } })
   const { targetId: sampleTarget } = await call('Target.createTarget', { url: fixture + '/color-fixture', newWindow: true })
@@ -1533,7 +1536,7 @@ async function checkSiteAccess() {
   const panel = ':is(section[aria-label="Page Inspector"], .screen[data-image-tool]:not([hidden]))'
   const notice = (origin) => `document.querySelector('${panel} [data-access=${JSON.stringify(origin)}]')`
   const panelText = () => evaluate(app, `document.querySelector('${panel}')?.textContent ?? ''`)
-  await until(() => evaluate(app, 'document.querySelector(".url-trigger")?.textContent.trim() === "Choose URL"'), 'app ready')
+  await until(() => evaluate(app, 'document.querySelector(".url-trigger")?.ariaLabel === "Vyberte stránku"'), 'app ready')
   await evaluate(app, 'document.querySelector(".url-trigger").click()')
   await until(() => evaluate(app, 'document.querySelector(".url-dialog")?.textContent.includes("Fixture /open")'), 'fixture in URL picker')
   await evaluate(app, `Array.from(document.querySelectorAll('.url-dialog button')).find(button => button.textContent.includes('Fixture /open')).click()`)
@@ -1547,7 +1550,12 @@ async function checkSiteAccess() {
     analyze.click()
     return true
   })()`), 'enabled Inspector action for the consent request')
-  const refused = () => until(() => evaluate(app, `!!document.querySelector('header [data-status=denied] a[href="#/settings"]')`), 'refusal offers management in AXO')
+  // #132: the denied chip explains the refusal and offers access management in AXO.
+  const refused = () => until(() => evaluate(app, `(() => {
+    const chip = document.querySelector('header [data-status=denied] .access-chip')
+    if (chip && !document.querySelector('header .page-info')) chip.click()
+    return !!document.querySelector('header .page-info a[href="#/settings"]')
+  })()`), 'refusal offers management in AXO')
 
   // Refused on the access page, then in Chrome's own dialog.
   await ask()
@@ -1665,7 +1673,7 @@ async function checkSiteAccess() {
   await evaluate(native, `${nativeAnalyze}.click()`)
   await (await accessPage(bridgeId)).choose('session')
   await answerChromeDialog(false)
-  await until(() => evaluate(native, `${nativeNotice}?.textContent.includes('Přístup nebyl povolen.')`), 'native AXO shows the refusal')
+  await until(() => evaluate(native, `${nativeNotice}?.textContent.includes('Přístup zamítnut')`), 'native AXO shows the refusal')
   await evaluate(native, `${nativeAnalyze}.click()`)
   await (await accessPage(bridgeId)).choose('persistent')
   await answerChromeDialog(true)
@@ -1784,8 +1792,8 @@ async function checkScreenshots() {
     })()`)
   }
 
-  await until(() => evaluate(app, 'document.querySelector(".url-trigger")?.textContent.trim() === "Choose URL"'), 'app ready')
-  await click('Choose URL')
+  await until(() => evaluate(app, 'document.querySelector(".url-trigger")?.ariaLabel === "Vyberte stránku"'), 'app ready')
+  await evaluate(app, 'document.querySelector(".url-trigger").click()')
   await until(() => evaluate(app, 'document.querySelector(".url-dialog")?.textContent.includes("Screenshot fixture")'), 'screenshot tab in URL picker')
   await evaluate(app, `Array.from(document.querySelectorAll('.url-dialog button'))
     .find(button => button.textContent.includes('Screenshot fixture')).click()`)
@@ -2506,8 +2514,8 @@ async function checkPublicImages() {
 
   const app = await newPage(appUrl, true)
   const click = (predicate) => evaluate(app, `Array.from(document.querySelectorAll('button')).find(b => ${predicate}).click()`)
-  await until(() => evaluate(app, 'document.querySelector(".url-trigger")?.textContent.trim() === "Choose URL"'), 'live AXO UI')
-  await click('b.textContent.trim() === "Choose URL"')
+  await until(() => evaluate(app, 'document.querySelector(".url-trigger")?.ariaLabel === "Vyberte stránku"'), 'live AXO UI')
+  await click('b.ariaLabel === "Vyberte stránku"')
   await until(() => evaluate(app, 'document.querySelector(".url-dialog")?.textContent.includes("www.o2.cz/osobni/oneplay")'), 'Oneplay tab discovered')
   await click('b.textContent.includes("www.o2.cz/osobni/oneplay")')
   const url = await evaluate(subject, 'location.href')
@@ -2609,8 +2617,8 @@ async function checkLegacyVisibility() {
   await newPage(fixture + '/open')
   const app = await newPage(appUrl, true)
   const click = (predicate) => evaluate(app, `Array.from(document.querySelectorAll('button')).find(b => ${predicate}).click()`)
-  await until(() => evaluate(app, 'document.querySelector(".url-trigger")?.textContent.trim() === "Choose URL"'), 'legacy AXO')
-  await click('b.textContent.trim() === "Choose URL"')
+  await until(() => evaluate(app, 'document.querySelector(".url-trigger")?.ariaLabel === "Vyberte stránku"'), 'legacy AXO')
+  await click('b.ariaLabel === "Vyberte stránku"')
   await until(() => evaluate(app, 'document.querySelector(".url-dialog")?.textContent.includes("Fixture /open")'), 'legacy bridge sees the tab')
   await click('b.textContent.includes("Fixture /open")')
   await openTool(app, 'Obrázky z webu')
@@ -2670,14 +2678,9 @@ async function run() {
   const indicatorColor = () => evaluate(app, 'getComputedStyle(document.querySelector(".index-dot")).backgroundColor')
   // #128: AXO status colours: unknown #696970, noindex error #C51634, indexable success #007441.
   await until(() => evaluate(app, 'Boolean(document.querySelector("main .dashboard"))'), 'dashboard')
-  assert.equal(await indicator(), 'Neznámý stav')
-  assert.equal(await indicatorColor(), 'rgb(105, 105, 112)')
-  assert(await evaluate(app, `(() => {
-    const dot = document.querySelector('.index-dot').getBoundingClientRect()
-    const url = document.querySelector('.url-trigger').getBoundingClientRect()
-    return dot.width === 8 && dot.height === 8 && dot.top + dot.height / 2 === url.top + url.height / 2
-  })()`))
-  await click('b.textContent.trim() === "Choose URL"')
+  // #132: indexability is its own chip, shown only for a readable selected page.
+  assert.equal(await indicator(), undefined)
+  await click('b.ariaLabel === "Vyberte stránku"')
   await until(() => hasText('Fixture /open'), 'automatic tab list')
   await click('b.textContent.includes("Fixture /open")')
   await until(() => evaluate(app, `document.querySelector('.url-trigger')?.title === ${JSON.stringify(fixture + '/open')}`), 'header selects the fixture')
@@ -2911,9 +2914,9 @@ async function run() {
   await click('b.classList.contains("url-trigger")')
   await evaluate(app, `const input = document.querySelector('#manual-url')
     input.value = ${JSON.stringify(fixture + '/redirect')}; input.form.requestSubmit()`)
-  await until(async () => await indicator() === 'Neznámý stav', 'robots indicator reset while loading')
+  // #132: no stale indexability while the new address loads; the chip returns with the new result.
+  await until(async () => await indicator() !== 'index/follow', 'robots indicator reset while loading')
   assert(!(await listed(fixture + '/image/canonical?variant=original')))
-  assert.equal(await indicatorColor(), 'rgb(105, 105, 112)')
   await until(() => listed(fixture + '/image/manual?variant=original'), 'updated images after changing the selected URL')
   assert.equal(await evaluate(app, `document.querySelector('${activeSection}').getAttribute('aria-label')`), 'Page Inspector')
   await navigate('OG')
@@ -4471,7 +4474,7 @@ async function checkExtensionFoundation(app, extensionId) {
   await until(() => evaluate(native, `document.body?.textContent.includes('Connected · v${manifest.version}')`), 'native AXO connected')
   const nativeHello = await settle(native, `new Promise((resolve) => chrome.runtime.sendMessage({ type: 'AXO_HELLO' }, resolve))`)
   assert(nativeHello.capabilities.includes('native-app'))
-  await evaluate(native, `Array.from(document.querySelectorAll('button')).find((button) => button.textContent.trim() === 'Choose URL').click()`)
+  await evaluate(native, `Array.from(document.querySelectorAll('button')).find((button) => button.ariaLabel === 'Vyberte stránku').click()`)
   await until(() => evaluate(native, 'document.body.textContent.includes("Fixture /nofollow")'), 'native tab list')
   await evaluate(native, `Array.from(document.querySelectorAll('button')).find((button) => button.textContent.includes('Fixture /nofollow')).click()`)
   await until(() => evaluate(native, 'document.body.textContent.includes("Metadata /nofollow")'), 'native page metadata')
@@ -5177,7 +5180,7 @@ async function checkDataOnly() {
   const app = await newAccessCaller(appUrl)
   const click = (predicate) => evaluate(app, `Array.from(document.querySelectorAll('button')).find(b => ${predicate}).click()`)
   await until(() => evaluate(app, 'Boolean(document.querySelector("main .dashboard"))'), 'dashboard')
-  await click('b.textContent.trim() === "Choose URL"')
+  await click('b.ariaLabel === "Vyberte stránku"')
   await until(() => evaluate(app, 'document.body.textContent.includes("Fixture /open")'), 'tab list')
   await click('b.textContent.includes("Fixture /open")')
   for (const path of ['/open', '/changed', '/manual']) {
@@ -6195,9 +6198,9 @@ async function checkXray(app, panelView) {
   await until(() => evaluate(app,`Boolean(${fresh})`),'fresh target in header')
   await trustedClick(app, fresh)
   await until(() => evaluate(app,`document.querySelector('.url-trigger')?.title.includes('/xray-grant') &&
-    ${primary}?.textContent === 'Spustit X-Ray' &&
+    ${primary}?.textContent === 'Povolit a spustit X-Ray' &&
     document.querySelectorAll('header [data-site-access] button').length === 1 &&
-    !/Povolit|Je třeba povolit/.test(document.querySelector('.dashboard').innerText)`), 'Dashboard offers access directly')
+    !/Je třeba povolit/.test(document.querySelector('.dashboard').innerText)`), 'Dashboard offers access directly')
   assert(await evaluate(app, `document.querySelectorAll('[data-id=inspector] .db-areas li').length === 6 &&
     !document.querySelector('[data-id=inspector] .db-stats') && !document.querySelector('[data-id=inspector]').innerText.includes('xray-fixture')`),
     'switching from analyzed A to B shows only Inspector areas for B')
@@ -6463,8 +6466,10 @@ async function checkSidePanel() {
   }
   assert.equal(await attempt(), inspectorAt, 'section navigation reuses the explicit capture')
   const manual = async url => {
-    await evaluate(inspector, `document.querySelector('.url-trigger').click();
-      document.querySelector('#manual-url').value = ${JSON.stringify(url)};
+    await evaluate(inspector, `document.querySelector('.url-trigger').click()`)
+    // #132: the picker renders after the click.
+    await until(() => evaluate(inspector, `!!document.querySelector('#manual-url')`), 'URL picker open')
+    await evaluate(inspector, `document.querySelector('#manual-url').value = ${JSON.stringify(url)};
       document.querySelector('.url-dialog form').requestSubmit()`)
     await until(async () => (await inspectorText()).includes('Stránka zatím nebyla analyzována') &&
       !(await inspectorText()).includes('Strukturovaná data'), 'manual URL isolates query evidence; categories wait for evidence')
@@ -6629,7 +6634,9 @@ async function checkSettings(url) {
     assert(await evaluate(app, `(() => {
       const box = document.querySelector('.dashboard [data-id=inspector] .db-content')
       return box.scrollHeight <= box.clientHeight && box.scrollWidth <= box.clientWidth &&
-        !/private|hidden|#test|Povolit/.test(box.innerText) && box.querySelectorAll('.db-areas li').length === 6 &&
+        // #132: the widget's single primary action asks for access in the same click; no second prompt.
+        box.querySelector('.db-primary')?.innerText === 'Povolit a spustit analýzu' &&
+        !/private|hidden|#test|Povolit/.test(box.innerText.replace('Povolit a spustit analýzu', '')) && box.querySelectorAll('.db-areas li').length === 6 &&
         box.querySelector('.db-inspector-target').innerText === 'www.o2.cz/osobni/oneplay/hbo-a-max'
     })()`), '1366x768 Inspector overview, no variant, duplicate prompt or overflow')
     assert(!await accessPageOpen(bridgeId))

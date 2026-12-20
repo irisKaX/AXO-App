@@ -27,7 +27,7 @@ export function App() {
   // Old bookmarks retain the tool’s live refresh after an explicit URL selection.
   const inspecting = (!route.legacy && route.section === '/inspector') || route.section === '/preflight'
   const selectOnly = nativeApp && (route.section === '/dashboard' || route.section === '/xray' || route.section === '/settings')
-  const { selectPage, clear, analyze, configurationKey, selectedTab, tabId, hasQuery, tabs, port, url, indexStatus, page: current } = useCurrentPage(inspecting, route.inspectorTab, selectOnly)
+  const { selectPage, clear, analyze, configurationKey, selectedTab, tabId, subjectTab, hasQuery, tabs, port, url, indexStatus, page: current } = useCurrentPage(inspecting, route.inspectorTab, selectOnly)
   const site = useSiteAction(current.access, url, selectedTab, configurationKey, port)
   const page = { ...current, pendingPage: current.pendingPage && { url, analyze: inspect } }
   const [checking, setChecking] = useState<string>()
@@ -91,6 +91,7 @@ export function App() {
 
   return (
     <AppShell site={site} colorBridge={colorBridge} colorAction={colorAction} route={route} url={url} tabs={tabs}
+      subjectTab={subjectTab} selectedTab={selectedTab} access={page.access} connection={page.connection} reading={!!page.reading}
       onSelectPage={onSelectPage} indexStatus={indexStatus}>
       {route.section === '/dashboard' && <Dashboard {...{site,tools,results,setRestore,selectedTab,selectPage:onSelectPage,url,hasQuery,page,analyze:inspect,check,preflightRead,searchIndex}} onSearch={searchFromDashboard} />}
       {(route.section === '/preflight' || preflightRead) &&

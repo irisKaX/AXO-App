@@ -79,7 +79,7 @@ export function XrayCard({ site, tile, selectedTab: tab, page }: ContentProps) {
       </button>
     ) : nativeApp && tab ? (
       <button className="db-primary" disabled={busy || !page.access.managed} onClick={() => void launch()}>
-        Spustit X-Ray
+        {page.access.managed && !covers(page.access, tab.url) ? 'Povolit a spustit X-Ray' : 'Spustit X-Ray'}
       </button>
     ) : (
       <button className="db-primary" onClick={() => navigate('/xray')}>
