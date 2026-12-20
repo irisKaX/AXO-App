@@ -37,7 +37,7 @@ export async function run(address: string, now = Date.UTC(2026, 11, 16)) {
 export function report(now = Date.UTC(2026, 11, 16)) {
   return Object.fromEntries((['CMS Preview', 'Live Web'] as const).map(profile => {
     const timing = periods(snapshot.offerCards, priceRows(snapshot.offerCards, schema(snapshot.structured), !snapshot.truncated), snapshot.url, profile, now)
-    const findings = checkPage(snapshot, !snapshot.truncated, profile, 'indexed', undefined, undefined, schema(snapshot.structured), timing.verified)
+    const findings = checkPage(snapshot, !snapshot.truncated, profile, 'indexed', undefined, undefined, schema(snapshot.structured), timing)
       .filter(f => f.title !== 'HTTP dostupnost odkazů').concat(timing.findings)
     return [profile, findings.map(f => f.title + ' · ' + outcome(f)).sort()]
   }))

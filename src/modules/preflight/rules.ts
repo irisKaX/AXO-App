@@ -51,7 +51,7 @@ export function indexedText(record?: Collection, page?: StoredPage) {
 }
 
 export function checkPage(data: Evidence, complete: boolean, profile: Profile, purpose: Purpose, o2?: O2Rules, body?: string, report = schema(data.structured),
-  prices = periods(data.offerCards,priceRows(data.offerCards,report,complete && !data.diagnostics?.invalidJson),data.url,profile,Date.now()).verified): Finding[] {
+  timing = periods(data.offerCards,priceRows(data.offerCards,report,complete && !data.diagnostics?.invalidJson),data.url,profile,Date.now())): Finding[] {
   const findings: Finding[] = []
   let category = 'SEO'
   let section: Finding['section'] = 'Metadata'
@@ -141,12 +141,20 @@ export function checkPage(data: Evidence, complete: boolean, profile: Profile, p
     'Zkontrolujte vlastnosti vyznačených entit, včetně odkazů na další uzly.')
 
   category = 'Ceny a platnost nabídek'; section = 'offers'
-  for (const { compared, product, price, currency, block, variant } of prices) {
+  const prices = timing.verified
+  for (const row of prices) {
+    const { compared, product, price, currency, block, variant, card } = row
     if (!compared) continue
-    add('Cena · ' + product, compared.same ? ok : error,
-      [variant.plan,variant.role,compared.terms].filter(Boolean).join(' · ') + (compared.struck ? ' · přeškrtnutá ' : ' · karta ') + compared.web + ' · JSON-LD (blok ' + (block + 1) + ') ' + price + ' ' + currency,
-      compared.basis === 'částka' ? 'Balíček je odvozen ze shodné částky na kartě.' : 'Porovnání částek pro stejnou variantu.',
-      'Ověřte cenu a platnost nabídky podle ceníku.', { subject: 'offers:price' })
+    const review = timing.reviews.get(row)
+    const dom = card && timing.results.get(card), offer = timing.results.get(row), priceTerm = timing.pricePeriods.get(row)
+    const terms = review ? [
+      dom && 'Karta · ' + dom.evidence, offer && 'Nabídka · ' + offer.evidence, priceTerm && 'Cena · ' + priceTerm.evidence,
+    ].filter(Boolean) : []
+    add('Cena · ' + product, review ? unknown : compared.same ? ok : error,
+      [variant.plan,variant.role,compared.terms].filter(Boolean).join(' · ') + (compared.struck ? ' · přeškrtnutá ' : ' · karta ') + compared.web + ' · JSON-LD (blok ' + (block + 1) + ') ' + price + ' ' + currency +
+        (terms.length ? ' · ' + terms.join(' / ') : ''),
+      review ? 'Částky se liší. ' + review : compared.basis === 'částka' ? 'Balíček je odvozen ze shodné částky na kartě.' : 'Porovnání částek pro stejnou variantu.',
+      review ? 'Porovnejte ceny této varianty pro stejné období.' : 'Ověřte cenu a platnost nabídky podle ceníku.', { subject: 'offers:price' })
     findings[findings.length - 1].item = 'offer:' + variant.plan + '/' + variant.role + '/' + product
   }
   if (!prices.length && !data.offerCards?.length) add('Ceny', complete && data.offerCards ? 'Nepoužije se' : unknown,

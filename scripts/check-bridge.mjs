@@ -3665,9 +3665,9 @@ async function checkPreflightRules(app) {
     structured:[JSON.stringify({ '@graph':[{ '@type':'Product', name:'Tarif A', offers:{ '@id':'#offer' } },{...offer,...change},...extra] })],
   })
   assert.equal((await pricing())['Cena · Tarif A'], 'V pořádku')
-  assert.equal((await pricing({price:'299'}))['Cena · Tarif A'], 'Chyba')
-  // A missing date on the card must not erase a documented difference for the same variant.
-  assert.equal((await pricing({ price:'299', validThrough:'2027-01-02' }))['Cena · Tarif A'], 'Chyba')
+  // #135: a promotion without a comparable term is an observed difference, not a proven conflict.
+  assert.equal((await pricing({price:'299'}))['Cena · Tarif A'], 'Neověřeno')
+  assert.equal((await pricing({ price:'299', validThrough:'2027-01-02' }))['Cena · Tarif A'], 'Neověřeno')
   // #74 (real O2 cards): the struck reference price beside a promotion is the regular price of the same plan.
   assert.equal((await pricing({ price:'499', name:'Běžná cena měsíčně · samostatně' }))['Cena · Tarif A'], 'V pořádku')
   for (const result of [
@@ -3815,6 +3815,37 @@ async function checkPreflightRules(app) {
   await evaluate(app,'window.disposeOffers()')
   await evaluate(app,await bundle('src/modules/preflight/prices.ts','tariffModel'))
   await evaluate(app,await bundle('src/modules/preflight/schema.ts','tariffGraph'))
+  // #135: count the actual price and date findings together, just as Preflight and Dashboard do.
+  const offerFindings = (date, change) => evaluate(app,`(() => {
+    const data = ${JSON.stringify({ ...evidence, url:'https://www.o2.cz/osobni/', diagnostics:{ ...evidence.diagnostics,invalidJson:0 },
+      offerCards:[{...card,lines:date ? [date] : []}],
+      structured:[JSON.stringify({'@type':'Product',name:'Tarif A',offers:{...offer,price:'299',...change}})] })}
+    const report = tariffGraph.schema(data.structured)
+    const rows = tariffModel.priceRows(data.offerCards,report,true)
+    const timing = preflightPeriods.periods(data.offerCards,rows,data.url,'Live Web',Date.UTC(2026,1,1))
+    return preflightRules.checkPage(data,true,'Live Web','indexed',undefined,undefined,report,timing)
+      .concat(timing.findings).filter(f => f.section==='offers' && f.status!=='V pořádku')
+  })()`)
+  const march = 'do 31. 3. 2026', sameTerm = {validThrough:'2026-03-31'}
+  assert.deepEqual(await offerFindings(march,{...sameTerm,price:'249'}),[])
+  const conflict = await offerFindings(march,sameTerm)
+  assert.deepEqual(conflict.map(f=>[f.title,f.status]),[['Cena · Tarif A','Chyba']])
+  assert.deepEqual((await offerFindings(march,{priceValidUntil:'2026-03-31'})).map(f=>f.status),['Chyba'])
+  for (const [date, declaration] of [[march,{validThrough:'2026-04-30'}],['',sameTerm],[march,{}],['',{}],
+    [march,{...sameTerm,validFrom:'2026-01-01'}],
+    [march,{...sameTerm,priceValidUntil:'2026-04-30'}]]) {
+    const findings = await offerFindings(date,declaration)
+    assert.equal(findings.length,1,JSON.stringify(findings))
+    const [review] = findings
+    assert.deepEqual([review.status,review.item],['Neověřeno','offer:Samostatně/Akční/Tarif A'])
+    assert.match(review.reason,/Částky se liší/)
+    for (const value of ['249 Kč','299 CZK',date,declaration.validFrom,declaration.validThrough,declaration.priceValidUntil].filter(Boolean))
+      assert(review.evidence.includes(value),review.evidence)
+  }
+  const expired = await offerFindings(march,{validThrough:'2025-12-31'})
+  assert.deepEqual(expired.map(f=>f.status),['Neověřeno','Varování'])
+  assert.match(expired[1].evidence,/Ukončená/)
+  console.log('Verified same, conflicting, missing and expired offer periods without duplicate price findings.')
   const service = { '@type':'Service', name:'Internet 500', offers:offer }
   const internet = { ...card,title:service.name }
   const model = (entities, cards = [internet]) => evaluate(app,`tariffModel.priceRows(${JSON.stringify(cards)},

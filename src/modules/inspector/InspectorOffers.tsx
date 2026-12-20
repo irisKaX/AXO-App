@@ -38,7 +38,9 @@ function validity(rows: Row[], timing: Timing, card?: Product['card']) {
     const offer = timing.results.get(row), price = timing.pricePeriods.get(row)
     if (offer) values.add('Nabídka · ' + periodText(offer))
     if (price) values.add('Cena · ' + periodText(price))
-    if (timing.uncertain.has(row)) values.add('Shoda termínů neověřena')
+    const review = timing.reviews.get(row)
+    if (review) values.add('K ověření · ' + review)
+    else if (timing.uncertain.has(row)) values.add('Shoda termínů neověřena')
   }
   const visible = card && timing.results.get(card)
   if (visible) values.add('Karta · ' + periodText(visible))
@@ -179,7 +181,7 @@ function OfferDetail({ product, timing, item, onBack, screenshots }: { product: 
               <span className="block text-xs text-muted-foreground">{[struck && (struck === price ? 'Přeškrtnutá cena na stránce' : 'Přeškrtnutá cena ' + struck.text), price?.label, row?.variant.inferred?.plan && 'Balíček určen podle ceny'].filter(Boolean).join(' · ')}</span></td>
             <td className="text-right font-semibold">{price?.text || <span className="font-normal text-muted-foreground">Neuvedeno</span>}</td>
             <td className="text-right font-semibold">{row ? amountOf(row) : <span className="font-normal text-muted-foreground">Neuvedeno</span>}</td>
-            <td className="ps-4 font-mono text-xs text-muted-foreground">{validity(bucket.rows, timing)}</td>
+            <td className="ps-4 font-mono text-xs text-muted-foreground">{validity(bucket.rows, timing, bucket.rows.some(r => timing.reviews.has(r)) ? card : undefined)}</td>
             <td><Status result={results[i]} /></td>
           </tr>
         })}</tbody>

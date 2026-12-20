@@ -131,7 +131,7 @@ function Report({ restored, reportResult, background, port, page, url, hasQuery,
   const responsive = allowed && !stale && nativeApp && tabId !== undefined && supports(page.connection,'responsive') && live?.imageCapture
     ? shared : idle
   const social = useSocial(allowed ? data : undefined,page,!!live && !stale)
-  const findings = data && allowed ? checkPage(data, complete, profile, purpose, rules, indexedText(saved?.data, stored?.indexed), report, timing.verified)
+  const findings = data && allowed ? checkPage(data, complete, profile, purpose, rules, indexedText(saved?.data, stored?.indexed), report, timing)
     .filter(f => f.title !== 'HTTP dostupnost odkazů').concat(timing.findings,renderFindings(responsive),social.findings) : []
   // #94 Preflight 02: a custom selection evaluates only its areas; the rest is not run.
   const limited = scope === 'custom' && areas.size < Object.keys(sections).length

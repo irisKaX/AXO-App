@@ -114,12 +114,13 @@ export function Declaration({ row, timing, notes, neutral }: { row: Row; timing:
   const why = 'why' in row ? row.why : undefined
   const name = safe(scalar(entity.name)), description = safe(scalar(entity.description))
   const terms = declaration(row)
-  const status = !compared ? 'Neověřeno' : compared.same ? 'V pořádku' : 'Chyba'
+  const review = timing.reviews.get(row)
+  const status = !compared || review ? 'Neověřeno' : compared.same ? 'V pořádku' : 'Chyba'
   return <div className="space-y-1">
-    <p data-comparison="" className={'flex items-start gap-2 ' + (compared?.same === false ? neutral ? 'font-medium' : 'font-medium text-destructive' : '')}>
+    <p data-comparison="" className={'flex items-start gap-2 ' + (compared?.same === false ? neutral || review ? 'font-medium' : 'font-medium text-destructive' : '')}>
       {!neutral && <span className="mt-1.5"><Dot status={status} /></span>}
       <span>{!compared ? neutral ? 'Přiřazení ke kartě nelze doložit' : 'Shodu nelze ověřit' : compared.same ? 'Částky se shodují'
-        : (neutral ? 'Částky se liší' : 'Rozpor v ceně') + ' · na stránce ' + compared.web}</span>
+        : (neutral || review ? 'Částky se liší' : 'Rozpor v ceně') + ' · na stránce ' + compared.web}</span>
     </p>
     {!compared && why && <p className="text-xs">{why}</p>}
     {(row.variant.inferred?.plan || compared?.basis === 'částka') &&
@@ -128,8 +129,9 @@ export function Declaration({ row, timing, notes, neutral }: { row: Row; timing:
     {minimum && <p>Podmínka objemu nákupu · {safe(scalar(minimum.price))} {safe(scalar(minimum.priceCurrency))}</p>}
     {pricePeriod && <p>Platnost ceny · {periodText(pricePeriod)}</p>}
     {period && <p data-validity="" className={period.validity.state === 'ended' ? 'font-medium' : ''}>Platnost nabídky · {periodText(period)}</p>}
-    {!period && !pricePeriod && row.variant.role === 'Akční' && <p className="text-xs">Termín akce není v JSON-LD uveden.</p>}
-    {timing.uncertain.has(row) && <p className="text-xs">Shoda termínů s kartou není doložena.</p>}
+    {!review && !period && !pricePeriod && row.variant.role === 'Akční' && <p className="text-xs">Termín akce není v JSON-LD uveden.</p>}
+    {review ? <p className="text-xs">K ověření · {review}</p> :
+      timing.uncertain.has(row) && <p className="text-xs">Shoda termínů s kartou není doložena.</p>}
     <details><summary className="cursor-pointer text-xs">Zdrojová data nabídky</summary>
       <dl className="mt-1 space-y-1 text-xs">
         <div><dt className="font-medium">Název nabídky</dt><dd>{name || 'Neuveden'}</dd></div>
@@ -279,7 +281,7 @@ export function Offers({ data, timing, neutral, affected, item }: { data: Data; 
           const originals = prices.filter(p => p.struck)
           const shown = buckets.filter(matches)
           const ended = common.length ? [] : endedIn[index]
-          const conflicts = offers.filter(r => r.compared?.same === false)
+          const conflicts = offers.filter(r => r.compared?.same === false && !timing.reviews.has(r))
           // A note is shown at the offer whose JSON-LD states it; otherwise once at the card, marked as unassigned.
           const notes = card?.priceNotes ?? []
           const loose = notes.filter(n => !offers.some(r => said(r,n)))
@@ -316,7 +318,7 @@ export function Offers({ data, timing, neutral, affected, item }: { data: Data; 
               {rows.map((row,i) => <Declaration key={i} row={row} timing={timing} neutral={neutral} notes={notes.filter(n => said(row,n))} />)}
             </section>)}
             {loose.length > 0 && <p className="text-xs">Poznámka u ceny · {loose.join(' · ')} · ke které nabídce patří, nelze z JSON-LD doložit.</p>}
-            {period && (target && cardTerm || !offers.some(r => timing.results.get(r) || timing.pricePeriods.get(r))) && <p data-card-term=""
+            {period && (target && cardTerm || offers.some(r => timing.reviews.has(r)) || !offers.some(r => timing.results.get(r) || timing.pricePeriods.get(r))) && <p data-card-term=""
               className={period.validity.state === 'ended' ? 'font-medium' : 'text-xs'}>Termín uvedený na kartě · {periodText(period)}
               {target && cardTerm && (single ? ' · varianta ' + (single.plan || 'balíček neurčen') + ' · ' + (single.role || 'role neurčena')
                 : ' · karta uvádí více cen, ke které variantě termín patří, nelze z karty doložit')}</p>}
