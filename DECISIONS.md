@@ -227,3 +227,7 @@ Iris určila jako hlavní účel [první verze Workspace](PRODUCT_VISION.md#6-wo
 ### 20. 12. 2026 · První rozsah Web Brainu
 
 [Iris upřesnila #77](https://github.com/irisKaX/AXO-App/issues/77#issuecomment-7885572857): první fáze je vyhledávání přesných souvislých frází (stejné pořadí a tvary slov, bez volného hledání) a podle přesného CMS ID assetu, nikoli ID komponenty. Hlavní jednotkou výsledku je unikátní URL stránky; zahrnout i jediný výskyt. Uvádět pokrytí a aktuálnost indexu. Počet výskytů na stránce je doplňující návrh PM, další typy vyhledávání a procházení databáze zůstávají budoucí náměty. Technická příprava a implementace nadále pozastavené; priorita před Workspace platí.
+
+### 20. 12. 2026 · Navigace a ověření výsledků
+
+Po předání #130 a #131 Iris schválila souběžnou přípravu [tří interaktivních prototypů navigace](https://github.com/irisKaX/AXO-App/issues/132) a [nezávislou diagnostiku důvěryhodnosti výsledků](https://github.com/irisKaX/AXO-App/issues/133). V návrzích počítat s Web Brainem a záložkami Workspace. Zatím bez výběru varianty, změn aplikace či vydání.
