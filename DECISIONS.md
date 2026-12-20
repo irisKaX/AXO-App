@@ -235,3 +235,7 @@ Po předání #130 a #131 Iris schválila souběžnou přípravu [tří interakt
 ### 20. 12. 2026 · Impact
 
 Iris potvrdila [pracovní postup Impactu](PRODUCT_VISION.md#impact) od zadání změny přes dohledání konkrétních výskytů a evidenci oprav po opakovanou kontrolu. Umístění v navigaci zůstává otevřené pro [#132](https://github.com/irisKaX/AXO-App/issues/132). Implementace nezačíná.
+
+### 20. 12. 2026 · Content Radar odložen
+
+Iris odkládá Content Radar bez termínu. V [návrzích navigace #132](https://github.com/irisKaX/AXO-App/issues/132#issuecomment-7885833361) pro něj není potřeba vyhrazovat místo. Původní náměty zůstávají ve vizi.
