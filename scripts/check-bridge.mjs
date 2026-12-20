@@ -5549,6 +5549,24 @@ async function checkUniversalXray(app, panelView) {
       await until(() => evaluate(target,"location.href === 'about:blank'"),'between FAQ entries')
     }
   }
+  // Same HBO document and host permission as the three application controls, with a real shortcut and Side Panel.
+  await call('Page.navigate',{url:base},target)
+  await call('Page.bringToFront',{},target)
+  await until(() => settle(app,`chrome.tabs.get(${tab.id}).then(t=>t.active && t.status==='complete' && t.url===${JSON.stringify(base)})`),'active HBO tab')
+  execFileSync('xdotool',['key','alt+shift+x'])
+  const mounted = () => settle(app,`chrome.runtime.sendMessage({type:'AXO_XRAY_STATUS',id:${tab.id}}).then(Boolean)`)
+  await until(mounted,'HBO shortcut mounted')
+  await input('.close',true)
+  await until(async () => !await mounted(),'shortcut stopped')
+  execFileSync('xdotool',['key','alt+shift+p'])
+  const panelStart = `[...(${panelView}?.document.querySelectorAll('button') ?? [])].find(b=>b.textContent==='Spustit X-Ray'&&!b.disabled)`
+  await until(() => evaluate(app,`!!(${panelStart})`),'HBO panel launcher')
+  await evaluate(app,`(${panelStart}).click()`)
+  await until(mounted,'HBO Side Panel mounted')
+  assert(await inside("!!root.querySelector('.mode').getClientRects().length"))
+  await input('.close',true)
+  await until(async () => !await mounted(),'panel stopped')
+  console.log('Verified HBO FAQ fixture from Inspector, X-Ray, Dashboard, keyboard shortcut and Side Panel.')
   console.log('Verified nested O₂ FAQ hash changes, repeated/alternate openings, Links toolbar, pin, copy, resume and unrelated navigation.')
   await settle(app,`chrome.tabs.remove(${tab.id})`)
   console.log('Verified standalone X-Ray, universal pin, masked copy, changed target and exact live Inspector occurrence.')
@@ -6594,8 +6612,35 @@ function focusedChecks() {
     await checkSettings(appUrl)
     await checkLayout()
   }
-  if (process.env.AXO_RC_STAGE) return () => checkReleaseProfile({ root: process.env.AXO_RC_ROOT, stage: process.env.AXO_RC_STAGE,
-    nativeUrl, bridgeId, version: manifest.version, trustedClick, newTab, newPage, call, evaluate, settle, until, allowSite, readDatabase })
+  if (process.env.AXO_RC_STAGE) return async () => {
+    // #135: keep the intercepted tab open across the existing unpacked-extension reload.
+    const stage = process.env.AXO_RC_STAGE
+    const url = 'https://www.o2.cz' + faqPath
+    if (stage === 'candidate') {
+      xrayFixtureSession = await newPage('about:blank')
+      await call('Fetch.enable', {patterns:[{urlPattern:'*'}]}, xrayFixtureSession)
+      await call('Page.navigate',{url},xrayFixtureSession)
+      await until(() => evaluate(xrayFixtureSession,`location.href===${JSON.stringify(url)} && document.readyState==='complete'`),'HBO before reload')
+      await evaluate(xrayFixtureSession,'window.axoBeforeReload=true')
+    }
+    await checkReleaseProfile({ root: process.env.AXO_RC_ROOT, stage,
+      nativeUrl, bridgeId, version: manifest.version, trustedClick, newTab, newPage, call, evaluate, settle, until, allowSite, readDatabase })
+    if (stage !== 'candidate') return
+    const app = await newPage(nativeUrl)
+    await until(() => evaluate(app,'!!document.querySelector("header nav")'),'candidate ready')
+    const tab = await settle(app,`chrome.tabs.query({}).then(ts=>ts.find(t=>t.url===${JSON.stringify(url)}))`)
+    const launch = () => settle(app,`chrome.runtime.sendMessage({type:'AXO_XRAY_LAUNCH',id:${tab.id},windowId:${tab.windowId},url:${JSON.stringify(url)}})`)
+    assert.equal(await launch(),false,'reload cannot grant new access')
+    await call('Page.bringToFront',{},app)
+    await allowSite(app,url,'session')
+    for (let i=0;i<2;i++) {
+      assert(await launch(),'launch after reload and repeat')
+      assert(await evaluate(xrayFixtureSession,`window.axoBeforeReload && !!document.querySelector('[aria-label="AXO X-Ray"]:popover-open')`))
+      await settle(app,`chrome.runtime.sendMessage({type:'AXO_XRAY_STOP',id:${tab.id}})`)
+      await until(() => evaluate(xrayFixtureSession,`!document.querySelector('[aria-label="AXO X-Ray"]')`),'X-Ray stopped after update')
+    }
+    console.log('Verified X-Ray on the same intercepted HBO document across extension reload, denial, grant and repeated launch.')
+  }
   if (process.env.AXO_COLOR_SAFE_ONLY) return checkMacColorHistory
   if (process.env.AXO_PREFLIGHT_ONLY) return async () => {
     await checkRealTariffs()
