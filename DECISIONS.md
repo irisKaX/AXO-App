@@ -213,3 +213,7 @@ Podle [schválení Iris zaznamenaného Claudem](https://github.com/irisKaX/AXO-A
 Iris přijímá [Dashboard jako vizuální základ](https://github.com/irisKaX/AXO-App/issues/128#issuecomment-7885389436). Před vývojem dalších modulů má prioritu ucelené řešení UX/UI aplikace. Už návrh navigace musí počítat s Web Brainem a dalšími plánovanými moduly. Konkrétní uspořádání zůstává otevřené.
 
 Prvním dalším funkčním modulem bude [Web Brain](https://github.com/irisKaX/AXO-App/issues/77), před Workspace. Technické práce na Web Brainu zůstávají pozastavené. Rozhodnutí určuje prioritu, samo nespouští implementaci ani vydání.
+
+### 20. 12. 2026 · Zahájení analytické části UX/UI revize
+
+Iris schválila souběžnou [inventuru Codexu #130](https://github.com/irisKaX/AXO-App/issues/130), [nezávislý audit Claude #131](https://github.com/irisKaX/AXO-App/issues/131) a společnou práci Iris a PM na informační architektuře AXO 1.0. Výchozí stav je #129 na `5aa300a`. Konkrétní řešení navigace a implementace budou předmětem dalšího rozhodnutí.

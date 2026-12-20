@@ -6,18 +6,22 @@ Audit 18. 12. 2026 · [Pravidla](AGENTS.md) · [Rozhodnutí](DECISIONS.md) · [P
 
 **Vydáno [v0.6.35](https://github.com/irisKaX/AXO-App/releases/tag/v0.6.35) · Rozpracováno [v0.7.0 Visual Identity #128](https://github.com/irisKaX/AXO-App/issues/128) · Web Brain pozastaven.** AXO dnes pokrývá práci s jednou stránkou od sběru přes kontrolu po zpracování podkladů. Celowebový přehled, projekty, historie změn a automatický dohled zůstávají před námi. Číslo ZIPu nevyjadřuje dokončení stejnojmenného produktového milníku.
 
-### Nejbližší výsledek
+### UX/UI revize · zadání připravena 20. 12. 2026
 
-[Claude převzala #128](https://github.com/irisKaX/AXO-App/issues/128#issuecomment-7849951929). **Společný kandidát v0.7.0 implementován a ověřen v CI, čeká na praktické převzetí Iris.** Draft [PR #129](https://github.com/irisKaX/AXO-App/pull/129) na `40b64a2` (`claude/visual-identity-128`, základ `axo-0.3-polish` 47a14ef + #124 + #127). [PR CI](https://github.com/irisKaX/AXO-App/actions/runs/50374364420) a [push CI](https://github.com/irisKaX/AXO-App/actions/runs/50374356058) PASS, včetně package, panel-bridge, screenshots-rollback a verified. [Opravný handoff Claude](https://github.com/irisKaX/AXO-App/issues/128#issuecomment-7851663043): aserce stavových barev odpovídají nové identitě, fokus v nízkém okně opraven, lokální QR timeout vyřešen nastavením UTF-8 bez změny aplikace/testu; 45 náhledů a 27 stažení PASS. [PM report](https://github.com/irisKaX/AXO-App/issues/128#issuecomment-7851613409) dokládá integritu archivů a shodu SHA-256 vnitřního instalačního ZIPu s CI a lokálním buildem. [AXO-native-review](https://github.com/irisKaX/AXO-App/actions/runs/50374364420/artifacts/17259829846): vnitřní `AXO-Extension-v0.7.0.zip`, 660 560 B, SHA-256 `fc5ae2de5b12700f569fa4ce94f6e8bcc65dbdbf3eef390ce8e15756b9f48e80`. Další krok: jedno praktické převzetí na macOS, včetně QR telefonem; tisk a Windows zatím neověřeny. Předchozí CI blokace odstraněna, žádná autorizace merge/vydání.
+[Codex #130](https://github.com/irisKaX/AXO-App/issues/130) má zadání pro funkční inventuru, [Claude #131](https://github.com/irisKaX/AXO-App/issues/131) pro nezávislý UX audit. Obě analýzy mohou začít souběžně. Iris a PM mezitím navrhují informační architekturu AXO 1.0 s místem pro Web Brain před Workspace. Vývoj Web Brainu zůstává pozastavený.
 
-Schválená je implementace a jeden společný test. Zachovat funkce, data, oprávnění a vlastní rozložení. Bez změny sdílených větví vývojářem, merge PR, release pinu či publikace. Vydání vyžaduje samostatný souhlas Iris ke konkrétní verzi a SHA-256 podle [AGENTS.md](AGENTS.md).
+### Testovací základ
+
+[PR #129](https://github.com/irisKaX/AXO-App/pull/129) na `5aa300a` zahrnuje #124, #127, statický AXO Office a tři upravené widgety. [PR CI](https://github.com/irisKaX/AXO-App/actions/runs/50615269030) a [push CI](https://github.com/irisKaX/AXO-App/actions/runs/50615264291) prošly. [Společný ZIP v0.7.0](https://github.com/irisKaX/AXO-App/actions/runs/50615269030/artifacts/17362245817) má ověřený SHA-256 `aab9251cb732774f53460bda805babe65a565d24aafadc45c61656757d08389a`. Iris [přijímá vzhled Dashboardu jako základ](https://github.com/irisKaX/AXO-App/issues/128#issuecomment-7885389436). Převzetí celého balíku zůstává otevřené.
+
+Revize zatím zahrnuje pouze analýzu a návrh struktury. Bez implementace, merge, pinu nebo vydání.
 
 ## Co je dostupné
 
 | Oblast | Ve stabilní v0.6.35 | Co zbývá nebo je mimo stabilní vydání |
 | --- | --- | --- |
 | Jádro a data | Nativní MV3, Collector, Bridge, lokální IndexedDB/Dexie, předvolby, přenos dat, přístup k webům na vyžádání | Rozlišovat živý DOM, uložený sběr, náhled CMS a skutečně ověřený zdroj. Identita CMS a hranice hlavního obsahu mají známé limity [#32](https://github.com/irisKaX/AXO-App/issues/32). |
-| Dashboard | Volba stránky, upravitelná mřížka a stavy widgetů, rychlé akce, propojení s kontrolami | Přenést vzhled a pohyb na reálné prvky ve všech variantách. [Živá kancelář](https://github.com/irisKaX/AXO-App/issues/105#issuecomment-7849796023) s pracujícím AXO a světlem podle času je samostatný budoucí záměr. Současné denní a noční ilustrace jsou provizorní. |
+| Dashboard | Volba stránky, upravitelná mřížka a stavy widgetů, rychlé akce, propojení s kontrolami | Přenést vzhled a pohyb na reálné prvky ve všech variantách. [Živá kancelář](https://github.com/irisKaX/AXO-App/issues/105#issuecomment-7849796023) s pracujícím AXO a světlem podle času je samostatný budoucí záměr. V #129 je dočasně stejný obrázek Brumlovky pro den i noc. |
 | Page Inspector | 10 sekcí včetně metadat, nadpisů, odkazů, obrázků, nabídek, strukturovaných dat a Assetů | #124 sjednocuje výšku panelů, upravuje texty, galerii, práci s ALT a překryv při scrollování. U uloženého sběru může náhled z URL ukázat dnešní soubor. |
 | Preflight | Volitelný rozsah, verdikt, nálezy, důkazy a responzivní náhledy | #124 přidává priority a první doporučený krok. Odborné UX posouzení obou modulů zůstává v #94. Neověřený údaj nesmí působit jako úspěšná kontrola. |
 | X-Ray a Side Panel | Vrstvy nad stránkou, detail vybraného prvku a přechod do Inspectoru | Při integraci hlídat konkrétní opakovaný výskyt včetně menu a patičky. Další úpravy Side Panelu odloženy. |
@@ -27,7 +31,7 @@ Schválená je implementace a jeden společný test. Zachovat funkce, data, opr�
 
 ## Otevřená práce a rozhodnutí
 
-Při auditu zůstává otevřeno sedm issues a šest PR. Stav PR sám o sobě neurčuje, co už uživatel má.
+Stav PR sám o sobě neurčuje, co už uživatel má.
 
 - **[#94](https://github.com/irisKaX/AXO-App/issues/94) / [#124](https://github.com/irisKaX/AXO-App/pull/124)** · 890839c, testovací v0.6.36. [Ověřeno](https://github.com/irisKaX/AXO-App/issues/94#issuecomment-7849074934), [Iris převzala s výhradami](https://github.com/irisKaX/AXO-App/issues/94#issuecomment-7849214981). V #128 zachovat výsledky, další velké UX kolo odloženo.
 - **[#126](https://github.com/irisKaX/AXO-App/issues/126) / [#127](https://github.com/irisKaX/AXO-App/pull/127)** · 538a378, testovací v0.6.37. [Codex předal](https://github.com/irisKaX/AXO-App/issues/126#issuecomment-7849972044) 20 stylů, 20 vzorů, 16 palet, úpravu rohů, log a lokální kontrolu exportu. [PR CI](https://github.com/irisKaX/AXO-App/actions/runs/50361875004) a [push CI](https://github.com/irisKaX/AXO-App/actions/runs/50361865682) prošly. U vlastní kombinace Sloupky / Polštář / Čtverec při 450 px jednou selhalo čtení jsQR. Průhlednost testována na bílé. Telefon, tisk a praktické převzetí QR zůstávají otevřené.
