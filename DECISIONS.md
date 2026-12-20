@@ -217,3 +217,7 @@ Prvním dalším funkčním modulem bude [Web Brain](https://github.com/irisKaX/
 ### 20. 12. 2026 · Zahájení analytické části UX/UI revize
 
 Iris schválila souběžnou [inventuru Codexu #130](https://github.com/irisKaX/AXO-App/issues/130), [nezávislý audit Claude #131](https://github.com/irisKaX/AXO-App/issues/131) a společnou práci Iris a PM na informační architektuře AXO 1.0. Výchozí stav je #129 na `5aa300a`. Konkrétní řešení navigace a implementace budou předmětem dalšího rozhodnutí.
+
+### 20. 12. 2026 · Workspace jako osobní evidence
+
+Iris určila jako hlavní účel [první verze Workspace](PRODUCT_VISION.md#6-workspace) vedení vlastních tabulek a poznámek přímo v AXO místo dosavadní evidence v Excelu. Projekty a úkoly se odkládají na později. Pořadí priorit zůstává UX/UI → [Web Brain #77](https://github.com/irisKaX/AXO-App/issues/77) → Workspace. Jde o upřesnění vize bez zahájení vývoje.

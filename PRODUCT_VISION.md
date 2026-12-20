@@ -64,7 +64,9 @@ Snapshoty, časová osa, textové a vizuální porovnání, metadata, obrázky, 
 AI nad vlastními ověřenými daty webu. Odpovědi s URL, zdroji a důkazy; až po vybudování datového základu a schválení zpracování dat.
 
 ## 6. Workspace
-Projekty, úkoly, checklisty, poznámky, uložené stránky, rozpracované analýzy a historie. Tok: Impact → checklist → X-Ray → úprava v CMS → Preflight → opakovaná kontrola → uzavření.
+**První verze** má editorce umožnit vést přímo v AXO každodenní evidenci, kterou si dnes ukládá do Excelu. Základem jsou jednoduché tabulky a poznámky. Příkladem je seznam URL, přehled tarifů s odkazy do příslušných nákupních cest nebo evidence assetů s doplňujícími informacemi. Editorka si může záznamy průběžně doplňovat a rychle dohledat správný odkaz či údaj.
+
+**Pozdější možnosti** zahrnují projekty, úkoly, checklisty, rozpracované analýzy a historii. Dlouhodobý pracovní postup zůstává Impact → checklist → X-Ray → úprava v CMS → Preflight → opakovaná kontrola → uzavření.
 
 ## 7. Design
 [Schválený směr AXO Light pro plnou aplikaci](https://github.com/irisKaX/AXO-App/issues/128) nahrazuje dočasné Basic UI. Z O₂ Light přebíráme bílé karty na bílé ploše, měkké stíny a modré primární akce. Identita zůstává AXO. Používáme Outfit a Source Code Pro, Big Shoulders pro značku. Ovládání používá Lucide, dock produktové ikony AXO Glossy. Pohyb reaguje na skutečné prvky widgetů a respektuje omezení pohybu. Dark Mode a živá kancelář mají vlastní budoucí rozsah.
