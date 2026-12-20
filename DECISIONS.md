@@ -274,3 +274,7 @@ Porovnáváme jednoznačně spárovanou variantu se stejnou rolí ceny, měnou a
 - **S5 · historie.** Zachovat verdikt k původnímu okamžiku vyhodnocení. Pozdější změnu platnosti zobrazit samostatnou poznámkou.
 
 Při oddělených obdobích nebo nejistém spárování patří rozdíl částek **K ověření** bez blokace z titulu ceny. Uvést obě částky i důvod. Neplatný zápis data nesmí být považován za chybějící datum. Inspector, Strukturovaná data, Preflight i Dashboard musí nad stejným podkladem a rozsahem zachovat stejnou závažnost.
+
+### 20. 12. 2026 · Prototyp záhlaví
+
+Iris schválila [interaktivní návrh záhlaví v #132](https://github.com/irisKaX/AXO-App/issues/132#issuecomment-7892370735) na Dashboardu AXO Light. Zachovat přímé vstupy do modulů, odlišit připojení, oprávnění a indexovatelnost a ověřit prostor pro Web Brain a Impact. Implementace zůstává k samostatnému rozhodnutí.
