@@ -251,3 +251,7 @@ Iris schválila [#135](https://github.com/irisKaX/AXO-App/issues/135) pro Codex.
 ### 20. 12. 2026 · Audit datové architektury
 
 Iris schválila [audit #137](https://github.com/irisKaX/AXO-App/issues/137) od sběru dat po vyhodnocení a zobrazení výsledků. Porovnat skutečné chování AXO s principy otevřených projektů. Výběr knihoven, změny aplikace a případná migrace jsou otevřená rozhodnutí.
+
+### 20. 12. 2026 · AXO Data Consistency
+
+Iris schválila [#138](https://github.com/irisKaX/AXO-App/issues/138) pro Codex a Claude. Sjednotit vyhodnocení cen a platnosti, obnovu doložených dat, jednotky počtů a sdílení výpočtů v dotčených částech. Zachovat stávající architekturu. Pravidla pro sporné případy projdou nezávislým posouzením. Přesné hledání frází zůstává u budoucího Web Brainu. Jeden společný testovací ZIP, bez merge a publikace.
