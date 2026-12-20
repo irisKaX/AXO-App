@@ -68,10 +68,16 @@ Potvrzené výskyty, možné shody a nepokryté stránky se zobrazují oddělen�
 Předpublikační kontrola metadat, nadpisů, strukturovaných dat, canonical, robots, odkazů, obrázků, přístupnosti, mobilního zobrazení a dostupných firemních pravidel. Report s chybami, varováními, úspěšnými i neproveditelnými kontrolami a doporučeními. Není zárukou bezchybnosti. Cílem je jediná komplexní kontrola před publikací s transparentními hranicemi důkazu: postupně rozšiřovat pokrytí obsahu, dostupnosti odkazů, přístupnosti a mobilního zobrazení, nikoli vykazovat neprovedené kontroly jako PASS. Lokalizace nálezů přes X-Ray jen při doložené živé vazbě.
 Pro AXO 0.3 schváleno Iris 9. 12. 2026: samostatný Core modul, vstupy z Dashboardu, Side Panelu a Inspectoru, filtrování čtyř stavů kontrol s důkazy a doporučeními, CMS Preview/Live Web a volitelná O2 Rules, sdílený Collector a znovupoužitelná pravidla. Propojení s Inspectorem a X-Ray, explicitní opakovaná kontrola. Rozsah a omezení viz [#22](https://github.com/irisKaX/AXO-App/issues/22). Zahájení implementace schváleno Iris 9. 12. 2026 (Codex).
 ### SEO Intelligence
+**Odloženo bez termínu.**
+
 GSC, Adobe Analytics a Web Brain: content gap, cannibalization, interní odkazy, quick wins, content decay, FAQ, entity mapping, GEO/AEO, výkon před a po úpravách. Bez nepodložených skóre; dostupnost dat závisí na integracích.
 ### Time Machine
+**Odloženo bez termínu.**
+
 Snapshoty, časová osa, textové a vizuální porovnání, metadata, obrázky, odkazy, komponenty, strukturovaná data, výkon. Historie jen od zahájení sběru.
 ### Ask AXO
+**Odloženo bez termínu.**
+
 AI nad vlastními ověřenými daty webu. Odpovědi s URL, zdroji a důkazy; až po vybudování datového základu a schválení zpracování dat.
 
 ## 6. Workspace

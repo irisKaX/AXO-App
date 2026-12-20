@@ -239,3 +239,7 @@ Iris potvrdila [pracovní postup Impactu](PRODUCT_VISION.md#impact) od zadání 
 ### 20. 12. 2026 · Content Radar odložen
 
 Iris odkládá Content Radar bez termínu. V [návrzích navigace #132](https://github.com/irisKaX/AXO-App/issues/132#issuecomment-7885833361) pro něj není potřeba vyhrazovat místo. Původní náměty zůstávají ve vizi.
+
+### 20. 12. 2026 · Rozsah budoucích modulů
+
+Pro [návrhy navigace #132](https://github.com/irisKaX/AXO-App/issues/132#issuecomment-7885888857) zůstávají vedle dnešních funkcí Web Brain, Workspace a Impact. Iris odkládá i Time Machine včetně snapshotů, Visual Diff a Content Diff, Intelligence, monitoring, automatické kontroly a Ask AXO. Stávající funkce a analýza #133 zůstávají beze změny.

@@ -25,9 +25,9 @@ Stav 20. 12. 2026. Skutečné dokončení pouze podle doložených výsledků.
 | 0.3 (stabilizace + UX) | Polish & Fixes 2 | První balík vydán ve v0.6.4. Druhý balík včetně oprav Link Inspectoru vydán ve v0.6.5. |
 | 0.4 | Web Brain | Prioritně Oneplay, mobilní tarify a internet v /osobni; hromadná indexace přes Collector, fráze, assety, vztahy, Global Search. Pozastaveno. Chybí ověřený zdroj veřejného obsahu. [Podmínky další práce](https://github.com/irisKaX/AXO-App/issues/77) a [hledání podle ID assetu](https://github.com/irisKaX/AXO-App/issues/77#issuecomment-7840267638). |
 | 0.5 | Workflow | Workspace umožní evidovat URL, nákupní cesty a assety na stránkách s tabulkami, poznámkami a obrázky. Více stránek lze otevřít v záložkách. Pokročilá správa projektů a Impact jsou samostatné budoucí cíle. Content Radar je odložený bez termínu. Workspace je zatím prázdná obrazovka. |
-| 0.6 | History | Snapshoty, Time Machine, Visual Diff. Plán. Uložené sběry jsou dílčí základ. Chybí porovnání verzí stránky v čase. |
-| 0.7 | Intelligence | GSC, Adobe, SEO/GEO. Plán. Dnešní kontroly jednotlivé stránky nepokrývají propojení s výkonovými daty. |
-| 0.8 | Autonomous | Pravidelné skeny přes AXO Collector, monitoring, notifikace, Ask AXO. Plán. Chybí plánované běhy a aktivní upozornění. |
+| 0.6 | History | Snapshoty, Time Machine, Visual Diff. Odloženo bez termínu. Uložené sběry jsou dílčí základ. Chybí porovnání verzí stránky v čase. |
+| 0.7 | Intelligence | GSC, Adobe, SEO/GEO. Odloženo bez termínu. Dnešní kontroly jednotlivé stránky nepokrývají propojení s výkonovými daty. |
+| 0.8 | Autonomous | Pravidelné skeny přes AXO Collector, monitoring, notifikace, Ask AXO. Odloženo bez termínu. Chybí plánované běhy a aktivní upozornění. |
 | 1.0 | Web Editor OS | Integrovaná nativní Chrome extension. Dlouhodobý cíl. Nativní aplikace je dostupná, propojení výše uvedených pracovních postupů zbývá. |
 
 ## Historie a původní zadání
