@@ -1,14 +1,17 @@
 # AXO – Start here
 
-Audit 18. 12. 2026 · [Pravidla](AGENTS.md) · [Rozhodnutí](DECISIONS.md) · [Plán](ROADMAP.md) · [Živé úkoly](https://github.com/irisKaX/AXO-App/issues) · [PR](https://github.com/irisKaX/AXO-App/pulls)
+Stav 20. 12. 2026 · [Pravidla](AGENTS.md) · [Rozhodnutí](DECISIONS.md) · [Plán](ROADMAP.md) · [Živé úkoly](https://github.com/irisKaX/AXO-App/issues) · [PR](https://github.com/irisKaX/AXO-App/pulls)
 
 ## Current
 
 **Vydáno [v0.6.35](https://github.com/irisKaX/AXO-App/releases/tag/v0.6.35) · Rozpracováno [v0.7.0 Visual Identity #128](https://github.com/irisKaX/AXO-App/issues/128) · Web Brain pozastaven.** AXO dnes pokrývá práci s jednou stránkou od sběru přes kontrolu po zpracování podkladů. Celowebový přehled, projekty, historie změn a automatický dohled zůstávají před námi. Číslo ZIPu nevyjadřuje dokončení stejnojmenného produktového milníku.
 
-### UX/UI revize · zadání připravena 20. 12. 2026
+### UX/UI revize · analytické výstupy předány 20. 12. 2026
 
-[Codex #130](https://github.com/irisKaX/AXO-App/issues/130) má zadání pro funkční inventuru, [Claude #131](https://github.com/irisKaX/AXO-App/issues/131) pro nezávislý UX audit. Obě analýzy mohou začít souběžně. Iris a PM mezitím navrhují informační architekturu AXO 1.0 s místem pro Web Brain před Workspace. Vývoj Web Brainu zůstává pozastavený.
+- **#130 Codex:** [funkční mapa](https://github.com/irisKaX/AXO-App/issues/130#issuecomment-7885687657) předána pro `5aa300a`; 11 widgetů, 29 velikostních variant, 10 kritických regresních přechodů. Rozlišuje přímé ověření, CI, kód a neověřené chování. Čeká na vyhodnocení, nikoli implementaci.
+- **#131 Claude:** [nezávislý UX audit](https://github.com/irisKaX/AXO-App/issues/131#issuecomment-7885713575) předán pro stejnou revizi. Dva hlášené P1: nesourodé hodnocení nabídek a počtů mezi moduly; widget Preflight může po navigaci ukazovat výsledek jiné URL bez výstrahy. P2/P3: nejasný rozsah Hledání, jazyk a oprávnění, dílčí verdikt, přístupnost a navigace. Nálezy podle reportu, nikoli nezávislé technické potvrzení PM; příčiny a rozsah oprav otevřené. Hlášené P1 jsou blokací vydání do vyřešení. Ověření skutečného Side Panelu, macOS/Windows a dialogu Chrome zůstává otevřené.
+- **Další krok:** Iris a PM vyhodnotí oba reporty, oddělí blokující vady od návrhů UX a schválí rozsah případných oprav a informační architekturu. Doporučené seskupení navigace není schválené. Bez zahájení implementace.
+- **Web Brain #77:** [upřesnění Iris](https://github.com/irisKaX/AXO-App/issues/77#issuecomment-7885572857): první fáze přesná souvislá fráze a přesné CMS ID assetu; výstup seznam různých URL s transparentním pokrytím a aktuálností. Před Workspace, technické práce stále pozastavené; bezpečný zdroj veřejného obsahu nedoložen.
 
 ### Testovací základ
 
@@ -43,7 +46,7 @@ Stav PR sám o sobě neurčuje, co už uživatel má.
 
 ## Podmínky jednoho společného převzetí
 
-1. CI blokace #129 odstraněna a přesný ZIP s SHA-256 doložen. Iris prakticky ověří společný výsledek v reálném rozšíření; přijetí zatím nepotvrzeno.
+1. CI blokace #129 odstraněna a přesný ZIP s SHA-256 doložen. Praktické převzetí celého balíku nepotvrzeno; nejprve vyhodnotit a vyřešit dva P1 hlášené v #131. Žádné vydání před splněním podmínek.
 2. Dashboard při 1366 × 768 bez scrollu, zachované uživatelské rozložení a stavy. Screenshot má obě volby, WebP funkční přetažení. Zkontrolovat fokus, omezený pohyb a dlouhé české texty.
 3. Zkontrolovat návaznosti po spojení větví. Jedna žádost o přístup, správný výskyt z X-Ray, galerie bez překryvu, stejný rozsah a verdikt Preflightu po návratu z Dashboardu.
 4. U QR zkontrolovat předání z Dashboardu, čitelnost skutečného exportu telefonem v cílové velikosti a známou kombinaci při 450 px. Tisk evidovat samostatně podle skutečného ověření. Nepovažovat CI za praktické převzetí.
