@@ -231,3 +231,7 @@ Iris určila jako hlavní účel [první verze Workspace](PRODUCT_VISION.md#6-wo
 ### 20. 12. 2026 · Navigace a ověření výsledků
 
 Po předání #130 a #131 Iris schválila souběžnou přípravu [tří interaktivních prototypů navigace](https://github.com/irisKaX/AXO-App/issues/132) a [nezávislou diagnostiku důvěryhodnosti výsledků](https://github.com/irisKaX/AXO-App/issues/133). V návrzích počítat s Web Brainem a záložkami Workspace. Zatím bez výběru varianty, změn aplikace či vydání.
+
+### 20. 12. 2026 · Impact
+
+Iris potvrdila [pracovní postup Impactu](PRODUCT_VISION.md#impact) od zadání změny přes dohledání konkrétních výskytů a evidenci oprav po opakovanou kontrolu. Umístění v navigaci zůstává otevřené pro [#132](https://github.com/irisKaX/AXO-App/issues/132). Implementace nezačíná.

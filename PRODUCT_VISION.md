@@ -52,7 +52,16 @@ Interaktivní informační vrstvy nad stránkou. Pro AXO 0.3 schváleno Iris 9. 
 - Chyby přístupnosti a rozdíly desktop/mobil jako pozdější rozšíření; termín a metoda samostatně schváleny, bez předstírání úplného auditu.
 - Kliknutí na prvek otevře detail v Side Panelu; propojení na Inspector, později výskyty ve Web Brainu a úkoly Impactu. Zachovat bezpečný režim bez editace stránky.
 ### Impact
-Analýza dopadů změn cen, názvů, kampaní, URL a sdílených assetů. Potvrzené a potenciální výskyty odděleně. Checklisty, stav úprav a opakovaná kontrola. Uživatel zadá zamýšlenou změnu (např. staré a nové ceny produktu); Impact nad Web Brainem vyhledá potenciálně dotčené stránky, komponenty, sdílené assety a texty, sestaví pracovní checklist ve Workspace a po dokončení úprav znovu prověří dotčené stránky a zbylé staré informace. Potvrzené a potenciální zásahy i nepokryté stránky zůstávají odlišené. Úpravy provádí uživatel v CMS, nikoli AXO.
+
+Impact pomáhá řídit změny cen, názvů, kampaní, URL a sdílených assetů. Referenční scénář potvrzený Iris 20. 12. 2026 je změna ceny tarifu Oneplay Komfort ze 199 Kč na 249 Kč.
+
+1. Editorka zadá produkt, původní hodnotu a novou hodnotu.
+2. Impact využije Web Brain k vyhledání dotčených URL a ukáže konkrétní výskyty v textech, cenovkách a strukturovaných datech. Podle typu změny dohledá i související komponenty a sdílené assety.
+3. Z nálezů sestaví seznam potřebných úprav. Editorka upravuje obsah v CMS a eviduje dokončené položky. Propojení checklistu s Workspace patří do pozdější fáze.
+4. Při opakované kontrole Impact znovu prověří dotčené stránky a ukáže, kde původní údaj přetrvává. Ruční označení úkolu jako hotového a ověření výsledku jsou samostatné stavy.
+
+Potvrzené výskyty, možné shody a nepokryté stránky se zobrazují odděleně. Samotný výskyt částky 199 Kč u jiného produktu není důkazem nutnosti změny.
+
 ### Content Radar
 Prošlé kampaně, nekonzistentní ceny, terminologie, nefunkční odkazy, duplicity, metadata, obrázky, indexovatelnost, pokles výkonu a obsahové příležitosti. Vlastní firemní pravidla, závažnost a konkrétní důkazy. První verze přehledu údržby nad Web Brainem v 0.5, pravidelné autonomní kontroly a upozornění v 0.8; žádná automatická editace webu.
 ### Preflight
