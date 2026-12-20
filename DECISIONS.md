@@ -255,3 +255,7 @@ Iris schválila [audit #137](https://github.com/irisKaX/AXO-App/issues/137) od s
 ### 20. 12. 2026 · AXO Data Consistency
 
 Iris schválila [#138](https://github.com/irisKaX/AXO-App/issues/138) pro Codex a Claude. Sjednotit vyhodnocení cen a platnosti, obnovu doložených dat, jednotky počtů a sdílení výpočtů v dotčených částech. Zachovat stávající architekturu. Pravidla pro sporné případy projdou nezávislým posouzením. Přesné hledání frází zůstává u budoucího Web Brainu. Jeden společný testovací ZIP, bez merge a publikace.
+
+### 20. 12. 2026 · Horní navigace
+
+[Iris rozhodla](https://github.com/irisKaX/AXO-App/issues/132#issuecomment-7892239001) zachovat vodorovnou navigaci a přímé vstupy do modulů. Trvalé textové popisky v liště nahradí ikony s názvy v tooltipech, aby se uvolnilo místo pro další moduly včetně Web Brainu. Úprava je mimo rozsah #138.
