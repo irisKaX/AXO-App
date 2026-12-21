@@ -6477,6 +6477,11 @@ async function checkSidePanel() {
   await until(() => evaluate(inspector, "!window.beforeRestart && !!document.querySelector('.astra-visit') && !document.querySelector('[data-captured]')"),
     'reopening Inspector keeps history but starts without a result')
   assert.equal(await attempt(), panelAt, 'no automatic read on restart')
+  // IndexedDB may finish before Chrome sends the tab list on a cold reopen.
+  await until(() => evaluate(inspector, `!!document.querySelector('.astra-segment button:last-child:enabled') &&
+    document.querySelector('.url-trigger')?.title.includes('/open')`), 'restored tab is selectable after reload').catch(async error => {
+      throw new Error(error.message + ' · ' + await evaluate(inspector, `location.hash + ' ' + document.querySelector('.url-trigger')?.title + ' ' + document.querySelector('main')?.innerText.slice(0,320)`))
+    })
   await evaluate(inspector, `document.querySelector('.astra-segment button:last-child').click()`)
   await until(() => evaluate(inspector,`document.querySelector('.astra-segment button:last-child')?.ariaPressed === 'true' && !!document.querySelector('.astra-visit')`), 'filter history to this page')
   await evaluate(inspector,`document.querySelector('.astra-visit').click()`)
