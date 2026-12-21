@@ -1,3 +1,4 @@
+import pdfIcon from '../../assets/dock/pdf.png'
 import type { PdfAction } from '../../app/dashboardTools'
 import { useLayoutEffect, useRef, useState } from 'react'
 import { Archive, Check, Download, ExternalLink, Info, LoaderCircle, RefreshCw, Search, X } from 'lucide-react'
@@ -182,7 +183,11 @@ export function PdfList({ request, source, targets, capturedAt, access, reading 
   </div>
 
   if (!targets.length) return <div className="panel pdf-panel">{header}
-    <p className="pdf-empty">Na stránce nebyly nalezeny žádné odkazy na PDF.</p></div>
+    <div className="astra-no-pdf"><img src={pdfIcon} width="76" height="76" alt=""/>
+      <h2>Na stránce nebyly nalezeny žádné odkazy na PDF.</h2>
+      <p>Pokud se dokumenty zobrazí až po rozbalení sekce, otevřete ji na stránce a obnovte seznam.</p>
+      {refresh && <button className="ui-button" disabled={busy || reading} onClick={refresh}>Obnovit seznam</button>}
+    </div></div>
 
   const toolbar = progress ? <div className="pdf-toolbar">
     <div className="pdf-progress">

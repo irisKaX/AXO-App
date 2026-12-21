@@ -251,8 +251,8 @@ function Analysis({
           </div>
         )}
         {big && (
-          <p>
-            {data.truncated ? 'Částečná analýza' : 'Aktuální analýza'} · {data.title}
+          <p className="astra-dashboard-source" title={data.title}>
+            <strong>{data.truncated ? 'Částečná analýza' : 'Aktuální analýza'}</strong> {data.title}
           </p>
         )}
       </Card>

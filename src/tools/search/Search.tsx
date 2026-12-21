@@ -273,10 +273,11 @@ export function Search({ hidden, port, connection, access, dashboardSearch, onIn
 
   return (
     <Screen hidden={hidden} title="Hledání" description="Vyhledávání slov a frází v uložených stránkách webu">
-      <div className="panel space-y-4">
+      <div className="panel space-y-4 astra-search">
       <div className={box}>
+        <h2>Index stránek</h2>
         <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <p role="status">AXO Data Bridge · {connection.label}{'version' in connection && ` · v${connection.version}`}
+          <p role="status" className="astra-bridge">AXO Data Bridge <b>{connection.label === 'Connected' ? 'Připojeno' : connection.label}</b> {'version' in connection && `v${connection.version}`}
             {connection.label === 'Connected' && !bridgeSupports(connection) && ' · sběr vyžaduje verzi 0.5.0 nebo novější'}</p>
           <p className="text-sm text-muted-foreground">Poslední aktualizace dat: {formatTime(state.updatedAt)}
             {fetchedTimes.length > 0 && ` · nejstarší stránka ${formatTime(Math.min(...fetchedTimes))}`}</p>
@@ -325,6 +326,7 @@ export function Search({ hidden, port, connection, access, dashboardSearch, onIn
       </div>
 
       <form className={box} onSubmit={submit} role="search">
+        <h2>Hledat v obsahu</h2>
         <div className="flex flex-wrap gap-2">
           <input className={`${field} min-w-48 flex-1 text-base`} type="search" value={options.query} aria-label="Hledaná fráze"
             placeholder="Hledaná fráze nebo slovo" onChange={(event) => setOption('query', event.target.value)} />

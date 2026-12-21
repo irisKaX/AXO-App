@@ -396,6 +396,8 @@ export function ProfileGrid({ findings, children, tabId, source, at, context, me
         </div>
       </div>
       <div role="group" aria-label="Počty výsledků" className="verdict-tally">
+        <div className="astra-outcomes" aria-hidden>{(Object.keys(groups) as Group[]).map(g =>
+          count(g) > 0 && <span key={g} data-outcome={g} style={{flex:count(g)}}/>)}</div>
         {(Object.keys(groups) as Group[]).map(g => <button key={g} type="button" className="stat-filter result-filter" data-group={g} disabled={!count(g)}
           title={g === 'pending' ? [plural(outcomeCount('Neověřeno'), 'neověřená', 'neověřené', 'neověřených'), plural(outcomeCount('Ruční ověření'), 'ruční', 'ruční', 'ručních'),
             plural(outcomeCount('Nespuštěno'), 'nespuštěná', 'nespuštěné', 'nespuštěných')].join(' · ') : 'Přejít na ' + groups[g].toLocaleLowerCase('cs')}
@@ -504,7 +506,7 @@ function FindingDetail({ finding, href, onSection, onClose, context }: { finding
       </div>
       <button type="button" className="icon-button" aria-label="Zavřít detail" onClick={onClose}><X className="size-4" aria-hidden /></button>
     </header>
-    {finding.evidence && <p className="[overflow-wrap:anywhere]"><span className="text-muted-foreground">Doklad · </span>{finding.evidence}</p>}
+    {finding.evidence && <p className="astra-finding-proof [overflow-wrap:anywhere]"><span className="block font-semibold">Doklad</span>{finding.evidence}</p>}
     {context && <div className="space-y-1 rounded-md border border-border bg-muted p-3 text-xs [overflow-wrap:anywhere]" data-finding-context="">{context}</div>}
     {(finding.reason || finding.advice) && <p className="rounded-md border border-border p-3">{finding.reason}{finding.advice && <><br /><b className="font-medium">Doporučení:</b> {finding.advice}</>}</p>}
     <footer className="mt-auto flex flex-wrap items-center gap-2 border-t border-border pt-3">

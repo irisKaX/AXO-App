@@ -8,6 +8,7 @@ import { finishPreferences } from './core/data/transfer'
 
 import '@fontsource-variable/outfit'
 import './styles.css'
+import './astra.css'
 
 const root = createRoot(document.getElementById('root')!)
 if (new URLSearchParams(location.search).has('transfer')) root.render(<Transfer />)

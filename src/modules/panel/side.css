@@ -1,0 +1,16 @@
+.astra-panel {font-family:'Outfit Variable',sans-serif;line-height:1.5;font-size:14px;overflow-wrap:anywhere}
+.astra-panel h1 {display:flex;align-items:center;font-size:21px;letter-spacing:-.03em;gap:10px;padding-block:6px 12px;border-bottom:1px solid var(--border)}
+.astra-panel h1::before {content:'';height:23px;width:7px;border-radius:20px;background:linear-gradient(var(--primary),var(--axo-violet))}
+.astra-panel > a {display:inline-flex;align-items:center;min-height:34px;padding-inline:12px;border-radius:18px;border:1px solid var(--border);text-decoration:none;font-weight:600}
+.astra-panel > a:first-of-type,.astra-panel [aria-label=X-Ray] >button {background:var(--primary);color:white;border-color:transparent}
+.astra-panel .widget,.astra-panel [aria-label=X-Ray] {border-radius:16px;border:1px solid #dfe4ed;padding:14px;box-shadow:0 4px 16px #0e24570d}
+.astra-panel :is(button,a):focus-visible,.astra-panel summary:focus-visible {outline:2px solid var(--primary);outline-offset:3px}
+.astra-panel .widget h2 {font-size:17px;letter-spacing:-.02em}
+.astra-panel details {border-top:1px solid #e3e7ef;padding-top:10px}
+.astra-panel details[open] summary {color:var(--primary)}
+.astra-panel summary {cursor:pointer;font-weight:600}
+.astra-panel summary b {float:right;font-variant-numeric:tabular-nums;color:var(--primary)}
+.astra-panel summary small {display:block;margin-left:15px;color:var(--muted-foreground);font-size:13px;font-weight:400}
+.astra-panel :is(li,dl>div) {padding:8px 0;border-bottom:1px solid #edf0f7}
+.astra-panel li {font-family:var(--font-mono);font-size:13px}
+.astra-panel button {cursor:pointer;border-radius:20px}

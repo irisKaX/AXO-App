@@ -3142,9 +3142,15 @@ async function checkInspectorScroll(app, click, navigate) {
     await until(() => evaluate(app, `document.querySelectorAll('${scroller} [data-web-images] article').length >= 90`), 'long images listed')
     const images = await state('[data-web-images] article')
     assert.equal(images.list, 0, 'Images do not inherit the position of Links')
-    for (let step = 0; step < 120 && !(await state('[data-web-images] article')).last; step++) await wheel(scroller, 600)
-    const imagesEnd = await state('[data-web-images] article')
-    assert(imagesEnd.last && imagesEnd.readable > 0 && imagesEnd.covered === 0 && imagesEnd.page === 0, `the last image is reachable at ${width} × ${height}`)
+    // A sliver of the last row is not the end of the list. Keep using the real
+    // wheel until the scroll limit, including after image metadata settles.
+    let imagesEnd = images
+    for (let step = 0; step < 120 && (!imagesEnd.last || imagesEnd.max - imagesEnd.list > 1); step++) {
+      await wheel(scroller, 600)
+      imagesEnd = await state('[data-web-images] article')
+    }
+    assert(imagesEnd.max - imagesEnd.list <= 1, 'image list reaches its end: ' + JSON.stringify(imagesEnd))
+    assert(imagesEnd.last && imagesEnd.readable > 0 && imagesEnd.covered === 0 && imagesEnd.page === 0, `the last image is reachable at ${width} × ${height} ${JSON.stringify(imagesEnd)}`)
   }
   // #103 re-review: just above the 584 px limit wrapped filters would fill the list. They then scroll away with the
   // content; whole rows stay readable and every control reached with Tab is the element under its own centre.
@@ -5698,7 +5704,7 @@ async function checkXray(app, panelView) {
   await answerChromeDialog(true)
   await until(async () => (await panelText()).includes('Spustit X-Ray'), 'X-Ray permission granted')
   await panelButton('Obnovit z karty')
-  await until(() => panel(`querySelector('article details:last-child summary')?.textContent === 'Assets · 3'`),
+  await until(() => panel(`querySelector('article details:last-child summary')?.textContent === 'Assety 3'`),
     'panel counts two image identities and one real component, excluding repeated occurrences and the page ID')
   const id = await settle(app, `chrome.tabs.query({}).then(ts => ts.find(t=>t.url===${JSON.stringify(url)}).id)`)
   const host = '[aria-label="AXO X-Ray"][popover]'
@@ -5901,7 +5907,7 @@ async function checkXray(app, panelView) {
   await evaluate(target, "document.querySelector('[alt=Lazy]').scrollIntoView()")
   await until(() => evaluate(target, "document.querySelector('[alt=Lazy]').naturalWidth > 0"), 'replacement lazy image loaded')
   await panelButton('Obnovit z karty')
-  await until(() => panel(`querySelector('article details:last-child summary')?.textContent === 'Assets · 4'`),
+  await until(() => panel(`querySelector('article details:last-child summary')?.textContent === 'Assety 4'`),
     'panel includes the newly loaded image identity').catch(async error => {
       throw new Error(error.message + ' · ' + await panelText())
     })
@@ -6379,7 +6385,7 @@ async function checkPanelRelevance(app, subject, has, inPanel) {
   const links = ['/home', '/order', '/intro-gallery-link', '/parent', '/content-link', '/gallery-link', '/contact'].map(path => fixture + path)
   const content = ['Product intro', 'Intro gallery heading', 'Relevance heading', 'Section heading', 'Gallery heading', 'Footer heading',
     ...links, 'Site logo', 'Intro image', 'Intro gallery image', 'Hero image', 'Slide one', 'Slide two', 'Accordion image',
-    'Tab image', 'Lazy image', 'Gallery image', 'Footer logo', 'Images · 11', 'Links · 7']
+    'Tab image', 'Lazy image', 'Gallery image', 'Footer logo', 'Obrázky 11', 'Odkazy 7']
   const global = ['Menu heading', fixture + '/menu-offer', fixture + '/drawer-link', 'Menu phone offer', 'Header promo',
     'Drawer image', 'Footer hidden']
   // Menu controls in the header (to a navigation, with aria-haspopup) link nothing.
@@ -6396,7 +6402,7 @@ async function checkPanelRelevance(app, subject, has, inPanel) {
   await call('Page.navigate', { url: fixture + '/relevance-plain' }, subject)
   await until(async () => await has(fixture + '/relevance-plain') && await has('zatím není dostupná evidence'), 'panel follows page without main')
   await capture('/relevance-plain', 'Plain heading')
-  await verify('/relevance-plain', ['Plain heading', 'Plain image', 'Plain tab image', fixture + '/brand', 'Images · 2', 'Links · 1'],
+  await verify('/relevance-plain', ['Plain heading', 'Plain image', 'Plain tab image', fixture + '/brand', 'Obrázky 2', 'Odkazy 1'],
     ['Plain menu image', 'Plain nav image', fixture + '/plain-menu', fixture + '/plain-nav'],
     [4, ['Plain menu image', 'Plain nav image'], 4, 2, 3, 1])
 }
@@ -6522,7 +6528,7 @@ async function checkSidePanel() {
     await evaluate(session, `document.images[0].alt = ${JSON.stringify(marker)};
       location.hash = ${JSON.stringify(hash)}`)
     await until(() => has('zatím není dostupná evidence'), 'fragment has no attributable snapshot: ' + marker)
-    assert.equal(await has('Images ·'), false, 'no previous image list before an explicit capture')
+    assert.equal(await has('Obrázky '), false, 'no previous image list before an explicit capture')
   }
   await hashView(subject, 'one-private28', 'first image')
   await inPanel('querySelector("main button").click()')
@@ -6571,10 +6577,10 @@ async function checkSidePanel() {
   await inPanel('querySelector("main button").click()')
   await until(() => has('Starší evidence'), 'partial refresh retains older complete evidence')
   assert(await has('částečná data'))
-  assert(await has('Images · 5'))
+  assert(await has('Obrázky 5'))
   assert(await has('Výskyty obrázků pro tento sběr nejsou dostupné.'))
   assert(await has('Seznam assetů pro tento sběr není dostupný.'))
-  assert.equal(await has('Assets ·'), false)
+  assert.equal(await has('Assety '), false)
   const other = await newPage(fixture + '/changed')
   await call('Page.bringToFront', {}, other)
   assert.equal(await settle(app, `chrome.tabs.query({active:true,currentWindow:true}).then(async ([tab]) =>

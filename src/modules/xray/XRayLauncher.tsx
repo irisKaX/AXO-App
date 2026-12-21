@@ -18,7 +18,7 @@ export async function launchXray(tab: BrowserTab, layer?:string, allow?: (origin
   return started ? 'started' : 'unavailable'
 }
 
-export function XRayLauncher({ site, tab }: { site: SiteAction; tab?: BrowserTab }) {
+export function XRayLauncher({ site, tab, layer }: { site: SiteAction; tab?: BrowserTab; layer?:string }) {
   const failed = 'X-Ray se nespustil. Ověřte přístup a zkuste to po načtení stránky.'
   const [message, setMessage] = useState(() => location.hash.endsWith('&xray=failed') ? failed : '')
   const [busy, setBusy] = useState(false)
@@ -30,7 +30,7 @@ export function XRayLauncher({ site, tab }: { site: SiteAction; tab?: BrowserTab
     }
     setBusy(true)
     try {
-      const result = await launchXray(tab, undefined, site.ask)
+      const result = await launchXray(tab, layer, site.ask)
       if (result !== 'started') setMessage(result === 'denied' ? 'Přístup zamítnut' : failed)
     } catch { setMessage('Karta není dostupná. Vyberte živou kartu v horní URL liště.') }
     finally { setBusy(false) }

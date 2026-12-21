@@ -14,6 +14,8 @@ import { finishPreferences } from '../../core/data/transfer'
 import { pageAddress } from '../../core/data/identity'
 import { isHostedApp } from '../../../extension/protocol.js'
 import '../../styles.css'
+import '@fontsource-variable/outfit'
+import './side.css'
 
 type Subject = { id: number; windowId: number; url: string; address: string; variant: boolean }
 
@@ -65,7 +67,7 @@ function Panel() {
   }, [])
   const revision = generation.current
   const allowed = subject && bridge.access.managed && covers(bridge.access, subject.url)
-  return <main className="space-y-3 p-4 text-sm">
+  return <main className="astra-panel space-y-3 p-4 text-sm">
     <h1 className="text-lg font-bold">AXO Side Panel</h1>
     {subject ? <>
       <a className="underline" target="_blank" rel="noopener noreferrer"
@@ -153,7 +155,7 @@ function Evidence({ subject, port, valid }: { subject: Subject; port: chrome.run
       const images = evidence!.assets.filter(a => ids.has(a.id))
       const componentIds = cmsAssets(components)
       return <article className="widget space-y-3 break-words" key={record.method}>
-        <h2 className="font-bold">Overview · {record.method === 'rendered-dom' ? 'DOM' : 'HTML'}</h2>
+        <h2 className="font-bold">Přehled · {record.method === 'rendered-dom' ? 'DOM' : 'HTML'}</h2>
         <p>{record.current ? (record.method === 'rendered-dom' && captured === d.collectedAt ? 'Aktuální analýza karty' : 'Poslední uložený sběr · historie stránky') : 'Starší evidence'} · {new Date(d.collectedAt).toLocaleString()}
           {d.reliability === 'partial' && ' · částečná data'}</p>
         {!record.current && <p>Poslední pokus · {record.attempt.outcome === 'failed' ? 'sběr selhal' : 'částečná data'}</p>}
@@ -161,10 +163,10 @@ function Evidence({ subject, port, valid }: { subject: Subject; port: chrome.run
         <details><summary>SEO</summary><dl>{[['Meta title', d.metaTitle], ['Description', d.description], ['Canonical', d.canonical],
           ...d.robots.map(r => [r.name, r.content]), ...headings.map(h => ['H' + h.level, h.text])].map(([label, value], i) =>
           <div key={i}><dt className="font-semibold">{label}</dt><dd>{value || '—'}</dd></div>)}</dl></details>
-        <details><summary>Links · {links.length} · webové odkazy v obsahu</summary><ul>{links.map((url, i) => <li key={i}>{url}</li>)}</ul></details>
-        <details><summary>Images · {d.contentImages ?? d.images ?? d.alts?.length} · {d.contentImages !== undefined ? 'výskyty v obsahu' : d.images !== undefined ? 'výskyty celkem' : 'unikátní ALT'}</summary>{alts
+        <details><summary>Odkazy <b>{links.length}</b> <small>Webové odkazy v obsahu</small></summary><ul>{links.map((url, i) => <li key={i}>{url}</li>)}</ul></details>
+        <details><summary>Obrázky <b>{d.contentImages ?? d.images ?? d.alts?.length ?? '—'}</b> <small>{d.contentImages !== undefined ? 'výskyty v obsahu' : d.images !== undefined ? 'výskyty celkem' : 'unikátní ALT'}</small></summary>{alts
           ? <ul>{alts.map((alt, i) => <li key={i}>{alt || 'Prázdný ALT'}</li>)}</ul> : <p>Výskyty obrázků pro tento sběr nejsou dostupné.</p>}</details>
-        <details><summary>Assets{d.scope.includes('images') && occurrencesAvailable && ' · ' + (images.length + componentIds.size)}</summary>{d.scope.includes('images')
+        <details><summary>Assety{d.scope.includes('images') && occurrencesAvailable && <> <b>{images.length + componentIds.size}</b></>}</summary>{d.scope.includes('images')
           ? occurrencesAvailable ? <ul>{images.map(a => <li key={a.id}>{a.key}</li>)}</ul> : <p>Seznam assetů pro tento sběr není dostupný.</p>
           : <p>HTML sběr obrazové assety neposkytuje.</p>}
           {componentIds.size > 0 && <ul>{Array.from(componentIds, ([id, c]) =>
@@ -173,7 +175,7 @@ function Evidence({ subject, port, valid }: { subject: Subject; port: chrome.run
       </article>
     })}
     <XRayPanel subject={subject} />
-    <p className="text-muted-foreground">Analytics a History · plánované funkce</p>
+
   </>
 }
 
