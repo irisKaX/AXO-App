@@ -18,7 +18,16 @@ export function useCurrentPage(inspecting: boolean, initialTab?: number, selectO
       setSelection(null)
     }
   }
-  function selectPage(source: PageSelection) {
+  function selectPage(source: PageSelection, readNow = false) {
+    // Re-selecting a tab is not a new document. Real navigation, disconnect and
+    // revocation are invalidated independently by the bridge, even for the same URL.
+    if (readNow) {
+      setSubject(source)
+      setSelection({ ...source })
+      return
+    }
+    if (inspecting && source.kind === 'tab' && subject?.kind === 'tab' && subject.tabId === source.tabId &&
+        selection && capture && 'data' in capture) return
     setSubject(source)
     const address = source.kind === 'url' ? source.url : tabs.find(tab => tab.id === source.tabId)?.url
     setSelection(inspecting || selectOnly || (nativeApp && (!address || !access.managed || !covers(access, address))) ? null : source)

@@ -111,10 +111,10 @@ export function InspectorHeadings({ headings, complete, locate, item }: Props) {
   const expanded = grouped ? groups.some(g => g.length > 1 && opened.has(sourceIndex.get(g[0])!)) : !collapsed.size
   const canFold = grouped ? groups.some(g => g.length > 1) : children.some(n => n > 0)
   const actions = (heading: Heading, index: number) => <span className="row-actions">
-    <button type="button" className="icon-button" disabled={!locate || busy} title={locate ? 'Ukázat na stránce' : 'Ukázat na stránce · jen pro aktuální analýzu otevřené karty'}
+    <button type="button" className="icon-button" disabled={!locate || busy} data-tip={locate ? 'Ukázat na stránce' : 'Ukázat na stránce · jen pro aktuální analýzu otevřené karty'}
       aria-label={`Ukázat na stránce H${heading.level} ${heading.text}`} onClick={() => void show(heading)}><Crosshair className="size-4" aria-hidden /></button>
     <CopyIcon label={`text H${heading.level}`} value={heading.text} />
-    <button type="button" className="icon-button" aria-pressed={evidence === index} title="HTML důkaz" aria-label={`HTML důkaz H${heading.level} ${heading.text}`}
+    <button type="button" className="icon-button" aria-pressed={evidence === index} data-tip="HTML důkaz" aria-label={`HTML důkaz H${heading.level} ${heading.text}`}
       onClick={() => setEvidence(evidence === index ? undefined : index)}><Code2 className="size-4" aria-hidden /></button>
   </span>
   const evidenceRow = (heading: Heading, index: number) => evidence === index && locate !== undefined

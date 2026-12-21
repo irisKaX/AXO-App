@@ -7,7 +7,8 @@ import { isPageContent } from '../../core/collector/relevance'
 import { pageAddress } from '../../core/data/identity'
 import type { ResponsiveRender } from '../../core/bridge/responsive'
 import type { LinkRow } from './linkAnalysis'
-import { characters, guides, type LengthGuide } from './metadataRules'
+import { guides } from './metadataRules'
+import { LengthMeter } from './InspectorMetadata'
 import { covers, type SiteAccess } from '../../core/bridge/siteAccess'
 import type { Timing } from '../preflight/Offers'
 import { labels, type Section } from './sections'
@@ -68,17 +69,6 @@ function Card({ section, icon, title, aside, wide, children }: { section: Sectio
   </li>
 }
 
-function Meter({ label, value, guide }: { label: string; value: string; guide: LengthGuide }) {
-  const length = characters(value)
-  const scale = Math.max(guide.scale, length)
-  return <span className="block min-w-0">
-    <span className="flex justify-between gap-2 text-xs text-muted-foreground"><span>{label}</span>
-      <span className="tabular-nums whitespace-nowrap">{length} znaků ({guide.min}–{guide.max})</span></span>
-    <span className="bento-meter" aria-hidden><span style={{ left: guide.min / scale * 100 + '%', width: (guide.max - guide.min) / scale * 100 + '%' }} className="bento-range" />
-      <span className="bento-value" data-outside={length < guide.min || length > guide.max} style={{ width: Math.min(100, length / scale * 100) + '%' }} /></span>
-  </span>
-}
-
 const stat = (value: ReactNode, label: string) => <span className="bento-stat"><span className="bento-number">{value ?? '—'}</span><span>{label}</span></span>
 
 function Preview({ url }: { url: string }) {
@@ -134,8 +124,8 @@ export function InspectorOverview(props: OverviewProps) {
         <span className="block text-sm text-muted-foreground">{collected.description || 'Description neuvedena'}</span>
       </span>
       <span className="grid gap-4 sm:grid-cols-2">
-        <Meter label="Délka Title" value={collected.title} guide={guides.title} />
-        <Meter label="Délka Description" value={collected.description} guide={guides.description} />
+        <LengthMeter compact label="Title" value={collected.title} guide={guides.title} />
+        <LengthMeter compact label="Description" value={collected.description} guide={guides.description} />
       </span>
       <span className="bento-foot">
         <span>Canonical: <b>{!collected.canonical ? 'neuveden' : !canonical ? 'neplatná adresa' : canonical.href === pageAddress(collected.url)?.href ? 'tato adresa' : 'jiná adresa'}</b></span>

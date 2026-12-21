@@ -80,6 +80,25 @@ export function App() {
     navigate('/tools/search')
   }
 
+  function fromHistory(address: string, at: number, repeat: boolean) {
+    if (!covers(page.access, address)) return
+    // A masked query must never be treated as the plain URL.
+    const match = (tab: typeof selectedTab) => tab?.url === address && tab.hasQuery === false
+    const target = match(selectedTab) ? selectedTab : tabs.find(match)
+    setChecking(undefined)
+    setRestore(undefined)
+    const source: PageSelection = target ? { kind: 'tab', tabId: target.id } : { kind: 'url', url: address }
+    selectPage(source, repeat)
+    const params = new URLSearchParams()
+    if (target) params.set('tab', String(target.id))
+    if (!repeat) {
+      params.set('source', 'rendered-dom')
+      params.set('at', String(at))
+      params.set('detail', 'Overview')
+    }
+    window.location.hash = '/inspector' + (params.size ? '?' + params : '')
+  }
+
   function onSelectPage(source: PageSelection) {
     setRestore(undefined)
     setChecking(undefined)
@@ -97,7 +116,7 @@ export function App() {
       {(route.section === '/preflight' || preflightRead) &&
         <Preflight key={configurationKey} reportResult={reportResult} background={route.section !== '/preflight'}
           restored={restored} {...{url,hasQuery,tabId,page,port,responsive}} analyze={check} tab={selectedTab} />}
-      {route.section === '/inspector' && <PageInspector restored={restored} site={site} key={route.revision} detail={route.detail} item={route.item} source={route.source} revision={route.revision} tabId={tabId} tab={selectedTab} onImageHost={setImageHost} url={url} hasQuery={hasQuery} page={page} analyze={inspect} responsive={responsive}
+      {route.section === '/inspector' && <PageInspector onHistory={fromHistory} restored={restored} site={site} key={route.revision} detail={route.detail} item={route.item} source={route.source} revision={route.revision} tabId={tabId} tab={selectedTab} onImageHost={setImageHost} url={url} hasQuery={hasQuery} page={page} analyze={inspect} responsive={responsive}
         gallery={route.legacy === 'Images'} screenshots={nativeApp && supports(page.connection, 'screenshots') ? port : undefined} />}
       {route.section === '/xray' && <XRayScreen site={site} tab={selectedTab} />}
       {route.section === '/workspace' && <Workspace />}

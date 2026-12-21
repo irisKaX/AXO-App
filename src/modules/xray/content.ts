@@ -398,8 +398,23 @@ async function read(url: string, token?: string | null) {
   if (!data) return data
   const captures = window.axoCaptures ??= new Map()
   function remember(rows: object[]) {
-    const id = crypto.randomUUID()
     const elements = rows.map(row => bindings.get(row))
+    // Several AXO views can read this document. Reuse an identical node list instead
+    // of evicting an active read just because the panel read the same page again.
+    // The target's own text, level, href and visibility are still checked by resolve().
+    for (const [id, previous] of captures) {
+      if (previous.length === elements.length && elements.every((item, i) => {
+        const old = previous[i]
+        if (!item || !old) return item === old
+        const node = item.ref.deref()
+        return !!node && node === old.ref.deref() && item.href === old.href && item.base === old.base
+      })) {
+        captures.delete(id)
+        captures.set(id, previous)
+        return id
+      }
+    }
+    const id = crypto.randomUUID()
     captures.set(id, elements)
     for (const old of [...captures.keys()].slice(0, -16)) captures.delete(old)
     return id

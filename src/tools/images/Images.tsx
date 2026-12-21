@@ -299,7 +299,6 @@ export function Images({ host, images, visibilityAvailable, request, onImport, o
   }, [needsInfo, request, images])
 
   const occurrences = images.reduce((sum, image) => sum + image.occurrences.length, 0)
-  const both = (key: Filter) => images.filter(byAlt(key)).length + ' (výskyty · ' + images.flatMap(i => i.occurrences).filter(occurrenceFilters[key]!).length + ')'
   const selection = images.filter(({ id }) => selected.has(id))
   const outside = selection.length ? selection.length - listed.filter(image => selected.has(image.id)).length : 0
   const detail = listed.findIndex(image => image.id === open)
@@ -406,9 +405,21 @@ export function Images({ host, images, visibilityAvailable, request, onImport, o
   // Keep the user's filter, selection and filenames across tool switches. Only the live
   // Inspector host mounts previews and their metadata requests.
   if (!host) return null
-  const summary = <span data-image-summary="">Unikátní obrázky v {host.dataset.scope === 'all' ? 'celé stránce' : 'obsahu stránky'} · {images.length} · výskyty · {occurrences}
-          {' · různé URL · '}{images.filter(i => i.sourceUrl).length}
-          {' · unikátní bez ALT · '}{both('noAlt')}{' · s prázdným ALT · '}{both('emptyAlt')}{' · pozadí CSS · '}{both('background')}</span>
+  const summary = <details className="astra-image-details">
+    <summary>Výskyty <b>{occurrences}</b></summary>
+    <table data-image-summary="" data-unique={images.length} data-occurrences={occurrences}>
+      <caption>{host.dataset.scope === 'all' ? 'Celá stránka' : 'Obsah stránky'}</caption>
+      <thead><tr><th>Zdroj</th><th>Obrázky</th><th>Výskyty</th></tr></thead>
+      <tbody>
+        {(['noAlt','emptyAlt','background'] as const).map(key => <tr key={key} data-kind={key}>
+          <th>{key === 'noAlt' ? 'Chybí atribut ALT' : key === 'emptyAlt' ? 'Prázdný ALT' : 'Pozadí CSS'}</th>
+          <td>{images.filter(byAlt(key)).length}</td>
+          <td>{images.flatMap(i => i.occurrences).filter(occurrenceFilters[key]!).length}</td></tr>)}
+        <tr><th>Různé URL</th><td>{images.filter(i => i.sourceUrl).length}</td><td>—</td></tr>
+      </tbody>
+    </table>
+  </details>
+  const filteredCount = filtered && <span role="status">Zobrazeno {listed.length} z {images.length}</span>
   return createPortal(
     <section className="space-y-3" aria-label="Galerie obrázků" data-image-gallery="" data-image-filter={view.extra ?? (view.alt !== 'all' ? view.alt : view.visibility)}>
       {/* #94 B2: unique images and their occurrences are named apart; the same numbers as the Inspector overview. */}
@@ -436,8 +447,8 @@ export function Images({ host, images, visibilityAvailable, request, onImport, o
           {view.extra && <span className="ui-button ui-button-sm" data-image-extra="">{extras[view.extra]}
             <button type="button" aria-label={'Zrušit filtr ' + extras[view.extra]} onClick={() => set({ extra: undefined })}><X className="size-3.5" aria-hidden /></button></span>}
           {inspector && <div className="pi-image-results">
-            <span role="status">Zobrazeno {listed.length} z {images.length}</span>
-            <details><summary>Výskyty · {occurrences}</summary>{summary}</details>
+            {filteredCount}
+            {summary}
           </div>}
           <span className="ms-auto flex items-center gap-2">
           {filtered && inspector && <button type="button" className="ui-button ui-button-sm" disabled={busy}
@@ -469,10 +480,7 @@ export function Images({ host, images, visibilityAvailable, request, onImport, o
       {!visibilityAvailable && <p role="status" className="text-sm">Viditelnost nelze určit. Připojený Data Bridge neposlal údaje
         o viditelnosti. Aktualizujte rozšíření na 0.4.5 nebo novější.</p>}
       {!request && images.length > 0 && <p className="text-sm">Pro úplná metadata a práci se soubory použijte Data Bridge 0.4.2 nebo novější.</p>}
-      {!inspector && <p className="flex flex-wrap items-center gap-x-3 text-xs text-muted-foreground">
-        {summary}
-        <span role="status">Zobrazeno {listed.length} z {images.length}</span>
-      </p>}
+      {!inspector && <div className="flex flex-wrap items-center gap-3 text-sm">{summary}{filteredCount}</div>}
       {message && <p role="status" className="text-sm">{message}</p>}
       {!listed.length ? <p>{images.length ? 'Filtrům neodpovídá žádný obrázek.' : 'Na stránce nejsou žádné obrázky.'}</p>
         : <div className={current ? 'image-split' : undefined}>

@@ -21,7 +21,7 @@ export function RelationStat({ icon: Icon, label, active, count, total, onClick,
 }) {
   const ratio = total ? count / total : 0
   return <button type="button" className="stat-filter" data-stat={id} aria-pressed={active} onClick={onClick}
-    title={total ? `${label} · ${count} z ${total} (${Math.round(ratio * 100)} %)` : label}>
+    data-tip={total ? `${label} · ${count} z ${total} (${Math.round(ratio * 100)} %)` : label}>
     <span className="pi-share" aria-hidden="true">
       <svg viewBox="0 0 40 40" fill="none" stroke="currentColor" strokeWidth="3" aria-hidden>
         <circle cx="20" cy="20" r="18" opacity=".16" />
@@ -99,14 +99,14 @@ export function LinkTable({ rows, data, controls, show, evidence, status, linked
     const label = row.detail?.anchor || row.display || 'odkaz bez cíle'
     return <span className="row-actions">
       {single && <button type="button" className="icon-button" disabled={!show || !row.detail || !row.url}
-        title={show && row.detail && row.url ? 'Ukázat na stránce' : 'Ukázat na stránce · jen pro aktuální analýzu otevřené karty'}
+        data-tip={show && row.detail && row.url ? 'Ukázat na stránce' : 'Ukázat na stránce · jen pro aktuální analýzu otevřené karty'}
         aria-label={'Ukázat na stránce ' + label} onClick={() => show?.(row)}><Crosshair className="size-4" aria-hidden /></button>}
       {row.url ? <CopyIcon label={'URL ' + label} value={row.display} />
-        : <button type="button" className="icon-button" disabled title="Kopírovat URL · odkaz nemá cílovou URL" aria-label={'Kopírovat URL ' + label}><Copy className="size-4" aria-hidden /></button>}
+        : <button type="button" className="icon-button" disabled data-tip="Kopírovat URL · odkaz nemá cílovou URL" aria-label={'Kopírovat URL ' + label}><Copy className="size-4" aria-hidden /></button>}
       <button type="button" className="icon-button" disabled={!openable(row.url)}
-        title={openable(row.url) ? 'Otevřít v nové kartě' : 'Otevřít v nové kartě · odkaz nemá webovou cílovou URL'}
+        data-tip={openable(row.url) ? 'Otevřít v nové kartě' : 'Otevřít v nové kartě · odkaz nemá webovou cílovou URL'}
         aria-label={'Otevřít v nové kartě ' + label} onClick={() => window.open(row.url, '_blank', 'noopener')}><ExternalLink className="size-4" aria-hidden /></button>
-      {single && <button type="button" className="icon-button" aria-expanded={open === row.index} aria-pressed={open === row.index} title="HTML důkaz" aria-label={'HTML důkaz ' + label}
+      {single && <button type="button" className="icon-button" aria-expanded={open === row.index} aria-pressed={open === row.index} data-tip="HTML důkaz" aria-label={'HTML důkaz ' + label}
         onClick={() => setOpen(open === row.index ? undefined : row.index)}><Code2 className="size-4" aria-hidden /></button>}
     </span>
   }
@@ -158,9 +158,9 @@ export function LinkTable({ rows, data, controls, show, evidence, status, linked
           {Object.entries({ ...properties, ...localFindings }).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
         </select>
         <span className="ms-auto flex gap-2">
-          <button type="button" title="Seskupit shodné cíle" aria-label="Seskupit shodné" className={'ui-button ui-button-sm pi-group-targets' + (grouped ? ' ui-button-primary' : '')} aria-pressed={grouped}
+          <button type="button" data-tip="Seskupit shodné cíle" aria-label="Seskupit shodné" className={'ui-button ui-button-sm pi-group-targets' + (grouped ? ' ui-button-primary' : '')} aria-pressed={grouped}
             onClick={() => { setGrouped(!grouped); setOpened(new Set()); change({ unique: false }) }}><Layers className="size-4" aria-hidden /><span>Seskupit shodné</span></button>
-          <button type="button" className="icon-button" disabled={!filtered && !grouped && !unnamed} title="Zrušit filtry" aria-label="Zrušit filtry"
+          <button type="button" className="icon-button" disabled={!filtered && !grouped && !unnamed} data-tip="Zrušit filtry" aria-label="Zrušit filtry"
             onClick={() => { change(reset); setGrouped(false); setUnnamed(false) }}><FilterX className="size-4" aria-hidden /></button>
         </span>
       </div>
@@ -172,7 +172,7 @@ export function LinkTable({ rows, data, controls, show, evidence, status, linked
           {unknown > 0 && <span title="Maskované adresy nelze bezpečně sloučit"> · Bez rozlišitelné URL · {unknown}</span>}
         </p>
         {!!flagged && <button className="pi-link-finding" aria-pressed={issue === 'any'} type="button"
-          title="Odkazy s alespoň jedním nálezem v aktuálním rozsahu" onClick={() => change({issue: issue === 'any' ? 'all' : 'any'})}>
+          data-tip="Odkazy s alespoň jedním nálezem v aktuálním rozsahu" onClick={() => change({issue: issue === 'any' ? 'all' : 'any'})}>
           <CircleAlert size={14} aria-hidden />S nálezem · {flagged}</button>}
         {!!items.length && <button type="button" onClick={() => {
           buttonList.current?.focus({ preventScroll: true })

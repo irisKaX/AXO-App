@@ -61,7 +61,7 @@ export function features(row?: Row, card?: OfferCard) {
   return { params, description, compared }
 }
 
-export function Properties({ row, card, neutral }: { row?:Row; card?:OfferCard; neutral?: boolean }) {
+export function Properties({ row, card, neutral, expanded }: { row?:Row; card?:OfferCard; neutral?: boolean; expanded?:boolean }) {
   const { params, description, compared } = features(row, card)
   // #86: one comparison of each parameter: the value on the page, in JSON-LD and the result. The source is evidence.
   return <>
@@ -74,11 +74,11 @@ export function Properties({ row, card, neutral }: { row?:Row; card?:OfferCard; 
           <td><strong>{value || 'Nedostupné'}</strong></td>
           <td>{!feature ? '—' : candidates.size === 1 ? amount : candidates.size ? 'Více hodnot' : 'Neuvedeno'}</td>
           <td className={differs ? neutral ? 'font-medium' : 'font-medium text-destructive' : ''}>{!value ? 'Nelze ověřit' : !feature ? 'Neporovnává se'
-            : differs ? 'Rozdíl mezi zdroji' : candidates.size === 1 ? 'Shoda' : 'V JSON-LD neuvedeno'}</td>
+            : differs ? 'Rozdíl mezi zdroji' : candidates.size === 1 ? 'Shoda' : candidates.size ? 'Více hodnot v JSON-LD' : 'V JSON-LD chybí'}</td>
         </tr>
       })}</tbody>
     </table>}
-    {(params.length > 0 || description) && <details><summary className="cursor-pointer">Parametry v JSON-LD · {params.length}</summary>
+    {(params.length > 0 || description) && <details className="astra-props" open={expanded}><summary className="cursor-pointer">Parametry v JSON-LD <b>{params.length}</b></summary>
       {description && <p className="mt-1"><span className="text-muted-foreground">Popis produktu · </span>{description}</p>}
       <dl className="mt-1 space-y-1">{params.map((p,i) => <div key={i}>
         <dt className="font-medium">{p.name || 'Bez názvu'}</dt><dd>{p.value || 'Hodnota neuvedena'}</dd>

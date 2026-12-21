@@ -185,3 +185,41 @@
   .pi-copy h2 { margin-block:8px; font-size:clamp(28px,3.8vw,42px); }
   .pi-areas { padding-block:14px; }
 }
+
+/* ASTRA · analysis desk */
+.pi-start:has(.astra-history) .pi-hero { padding-block:clamp(12px,2vh,28px); }
+.pi-start:has(.astra-history) .pi-art svg { max-height:clamp(195px,38vh,440px); }
+.astra-history { margin:0 4.5%; position:relative; border-top:1px solid var(--border); padding-block:16px; }
+.astra-history header, .astra-history h3, .astra-history li, .astra-history p, .astra-segment { display:flex; align-items:center; gap:12px; }
+.astra-history header { flex-wrap:wrap; margin-bottom:10px }
+.astra-history h3 { font-weight:650; font-size:18px; letter-spacing:-.02em; margin-right:auto }
+.astra-history h3 svg,.astra-history p svg {color:var(--primary); flex:none}
+.astra-segment { padding:3px; border:1px solid var(--border); background:white; border-radius:100px; gap:2px }
+.astra-segment button {padding:5px 13px; font-size:13px; font-weight:560; border-radius:inherit}
+.astra-segment button[aria-pressed=true] {background:var(--foreground); color:white}
+.astra-segment button:disabled {color:var(--muted-foreground)}
+.astra-history p {min-height:56px; padding:10px 16px; color:var(--muted-foreground);background:#f6f8fc; border-radius:12px; font-size:14px}
+.astra-history ul {max-height:clamp(76px,20vh,260px);overflow:auto;scrollbar-gutter:stable}
+.astra-history li {padding-inline:6px; border-radius:10px}
+.astra-history li+li {border-top:1px solid #e6e9f2}
+.astra-history li:is(:hover,:focus-within) {background:#f6f8fc;color:var(--primary)}
+.astra-visit {flex:1; min-width:0; display:grid; grid-template-columns:minmax(0,1.3fr) minmax(0,1fr) auto auto;gap:12px;align-items:center;text-align:left;padding-block:10px;font-size:14px}
+.astra-visit strong,.astra-visit div:first-child span {display:block;overflow-wrap:anywhere}
+.astra-visit div:first-child span,.astra-visit time {font-size:13px;color:var(--muted-foreground);font-variant-numeric:tabular-nums}
+.astra-findings {display:flex;flex-wrap:wrap;gap:4px 12px;font-weight:550;font-size:13px}
+.astra-limited {display:flex;align-items:center;gap:12px;justify-content:space-between;font-size:13px;padding:8px var(--pi-padding);border-bottom:1px solid var(--border);flex:none}
+.astra-origin {display:inline-flex;align-items:center;flex-wrap:wrap;gap:4px 10px;font-weight:550;color:var(--foreground);font-variant-numeric:tabular-nums}
+.astra-origin time,.astra-origin span {font-weight:450;color:var(--muted-foreground)}
+.astra-origin span {padding-left:9px;border-left:1px solid var(--border)}
+@media(max-height:820px) and (min-width:920px) {
+  .pi-start:has(.astra-history) .pi-art svg {max-height:32vh}
+  .pi-start:has(.astra-history) .pi-copy h2 {font-size:clamp(40px,3.8vw,57px);margin-block:10px}
+  .pi-start:has(.astra-history) .pi-start-actions {margin-top:16px}
+}
+@media(max-width:850px) {
+ .astra-visit {grid-template-columns:1fr auto;gap:5px}
+ .astra-findings {grid-column:1/-1;grid-row:2}
+ .astra-visit time {grid-row:3}
+ .astra-history ul {max-height:320px}
+ .astra-limited {flex-wrap:wrap;gap:5px}
+}

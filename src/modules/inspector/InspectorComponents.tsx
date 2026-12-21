@@ -132,7 +132,7 @@ export function InspectorAssets({ assets, occurrences, components, ids, previews
               <td className="py-2 pe-3"><span className="flex min-w-0 items-center gap-3">
                 {row.thumbnail && !failed.has(row.key) ? <img src={row.thumbnail} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setFailed(f => new Set(f).add(row.key))} className="size-9 flex-none rounded border border-border bg-muted object-cover" />
                   : <span className="pi-asset-icon">{row.kind === 'image' ? <ImageIcon className="size-4" aria-hidden /> : <LayoutTemplate className="size-4" aria-hidden />}</span>}
-                <button type="button" className="pi-asset-name" title={row.name} onClick={() => toggle(row.key)}
+                <button type="button" className="pi-asset-name" data-tip={row.name} onClick={() => toggle(row.key)}
                   aria-expanded={expanded}>{row.name}</button></span></td>
               <td>{row.id ? <span className="flex items-center gap-1 font-mono text-xs">{row.id}<CopyIcon label={'CMS ID ' + row.id} value={row.id} /></span>
                 : <span className="text-xs text-muted-foreground" title={row.idNote}>—</span>}</td>

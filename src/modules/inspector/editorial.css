@@ -264,3 +264,21 @@
 }
 @keyframes pi-ruler-in { from { transform: scaleX(0); } }
 @keyframes pi-share-in { from { opacity: .35; transform: translateY(3px); } }
+.astra-meter { display:block; font-size:13px; font-variant-numeric:tabular-nums; margin:10px 0 0; --tone:var(--primary); }
+.astra-meter[data-band=long],.astra-meter[data-band=missing] { --tone:#af4100 }
+.astra-measure { display:flex; flex-wrap:wrap; align-items:baseline; gap:4px 8px; color:var(--muted-foreground) }
+.astra-measure b { font-size:24px; font-weight:650; color:var(--tone); letter-spacing:-.04em; line-height:1.25 }
+.astra-measure :last-child { margin-left:auto; color:var(--tone); font-weight:550 }
+.astra-ruler { display:block; height:8px; margin-block:8px 6px; border-radius:12px; position:relative; background:#e4e6ed }
+.astra-range { position:absolute; inset:0 0 0 auto; border-radius:0 9px 9px 0; background:repeating-linear-gradient(120deg,#7fa6ff 0 3px,#c3d6ff 3px 6px) }
+.astra-pointer { display:block; position:relative; border-radius:inherit; height:100%; background:var(--tone) }
+.astra-pointer::after { content:''; position:absolute; width:12px; height:12px; border-radius:50%; top:50%; right:0; transform:translate(50%,-50%); background:white; box-shadow:0 0 0 3px var(--tone) }
+.astra-ticks { display:flex; justify-content:space-between; color:var(--muted-foreground); position:relative; font-size:13px }
+.astra-ticks span:nth-child(2) {position:absolute;transform:translateX(-73%);font-weight:550}
+.astra-ticks span:nth-child(2)::before {position:absolute;content:'';right:27%;bottom:100%;height:14px;border-left:1px solid var(--foreground)}
+.astra-meter.compact {margin-top:0; container-type:inline-size}
+.astra-meter.compact b {font-size:17px;margin-left:auto}
+.astra-meter.compact .astra-measure :last-child {margin-left:0}
+.astra-meter.compact .astra-pointer::after {width:7px;height:7px;box-shadow:0 0 0 2px var(--tone)}
+.astra-meter.compact .astra-ruler {height:5px}
+@container(max-width:205px){ .astra-meter.compact .astra-ticks span:nth-child(2) {position:static;transform:none}.astra-meter.compact .astra-ticks span:nth-child(2)::before{display:none} }

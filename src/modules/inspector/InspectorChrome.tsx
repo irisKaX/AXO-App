@@ -40,7 +40,8 @@ const areas = [
   [CodeXml, 'Technické detaily', 'JSON-LD, assety a zobrazení na zařízeních'],
 ] as const
 
-export function InspectorStart({ page, url, allowed, site, launch, context, notice, loading }: {
+export function InspectorStart({ page, url, allowed, site, launch, context, notice, loading, history }: {
+  history?: ReactNode
   page: PageCaptureProps; url: string; allowed: boolean; site: SiteAction; launch: () => void
   context: ReactNode; notice: ReactNode; loading: boolean
 }) {
@@ -65,14 +66,14 @@ export function InspectorStart({ page, url, allowed, site, launch, context, noti
           {url ? <button className="ui-button ui-button-primary" data-inspect="" disabled={reading || waiting || disconnected}
             onClick={launch}><ScanSearch size={20}/>{reading ? 'Probíhá analýza…' : 'Analyzovat'}</button>
             : <button className="ui-button ui-button-primary" onClick={choose}><PanelsTopLeft size={17}/>Vybrat stránku</button>}
-          {url && !context && !reading && !loading && allowed && <span>Stránka zatím nebyla analyzována</span>}
+          {url && !context && !reading && !loading && allowed && <span>Kompletní analýza stránky</span>}
         </div>
       </div>
       <PageLayers/>
     </div>
-    <div className="pi-areas">{areas.map(([Icon, name, text]) => <div key={name}>
+    {history || <div className="pi-areas">{areas.map(([Icon, name, text]) => <div key={name}>
       <Icon aria-hidden size={24}/><div><h3>{name}</h3><p>{text}</p></div>
-    </div>)}</div>
+    </div>)}</div>}
   </div>
 }
 

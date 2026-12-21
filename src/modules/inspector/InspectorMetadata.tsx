@@ -8,44 +8,26 @@ import { characters, guides, lengthBand, mayBeCut, type LengthGuide } from './me
 
 type Data = Pick<Collection, 'url' | 'title' | 'metaTitle' | 'description' | 'canonical' | 'robots' | 'robotsHeader' | 'diagnostics'>
 
-const bands = {
-  missing: 'chybí',
-  short: 'pod orientačním rozsahem',
-  within: 'v orientačním rozsahu',
-  long: 'nad orientačním rozsahem',
-} as const
-
-/**
- * Actual length against the indicative range; the shaded band is the range, the bar the value.
- * Compact (Preflight, #86) colours the bar by the result. Otherwise (Inspector, #94 R4) it is an analytical
- * visualisation only: one neutral bar and the measured fact, without a result.
- */
+/** Fixed editorial scale. Real counts remain available beyond the marker. */
 export function LengthMeter({ label, value, guide, compact }: { compact?: boolean; label: string; value: string; guide: LengthGuide }) {
-  const length = characters(value)
-  const band = lengthBand(length, guide)
+  const count = characters(value)
+  const band = lengthBand(count, guide)
   const cut = mayBeCut(value)
-  const scale = Math.max(guide.scale, length)
-  const at = (n: number) => (n / scale * 100) + '%'
-  return <div className="space-y-1" data-meter={label}>
-    <div role="meter" aria-label={label + ' · délka'} aria-valuemin={0} aria-valuemax={scale} aria-valuenow={length}
-      aria-valuetext={compact ? `${length} znaků${cut ? ', možná více' : ''}, ${bands[band]} ${guide.min}–${guide.max}`
-        : `${length} znaků${cut ? ', možná více' : ''}, orientační rozsah ${guide.min}–${guide.max}`}
-      className="relative h-2 max-w-md overflow-hidden rounded bg-accent">
-      <div className="absolute inset-y-0 bg-input" style={{ left: at(guide.min), width: at(guide.max - guide.min) }} />
-      <div className={compact ? 'absolute inset-y-0 left-0 ' + (band === 'within' ? 'bg-success' : 'bg-warning') : 'absolute inset-y-0 left-0 bg-primary'} style={{ width: at(length) }} />
-    </div>
-    <p className="text-xs text-muted-foreground">{length}{cut ? '+' : ''} znaků{compact ? '' : cut ? ' (hodnota mohla být při sběru zkrácena)' : ''} · orientačně {guide.min}–{guide.max}</p>
-  </div>
+  const min = guide.min / guide.max * 100 + '%'
+  const state = !count ? 'Chybí' : band === 'long' ? 'Přesah +' + (count-guide.max) : band === 'short' ? 'Do minima chybí ' + (guide.min-count) : 'V rozmezí'
+  return <span data-meter={label} className={'astra-meter' + (compact ? ' compact' : '')} data-band={band}>
+    <span className="astra-measure"><span>{compact ? label : 'Počet znaků'}</span>
+      <b>{count}{cut ? '+' : ''}</b><span>{compact ? 'znaků' : state}</span>
+      {compact && band === 'long' && <strong>{state}</strong>}</span>
+    <span className="astra-ruler" role="meter" aria-label={label + ' · délka'} aria-valuemin={0} aria-valuemax={guide.max}
+      aria-valuenow={Math.min(count,guide.max)} aria-valuetext={count + ' znaků, doporučeno ' + guide.min + '–' + guide.max + ', ' + state}>
+      <span className="astra-range" style={{left:min}}/>
+      <span className="astra-pointer" style={{width:Math.min(count/guide.max,1)*100+'%'}}/>
+    </span>
+    <span className="astra-ticks" aria-hidden><span>0</span><span style={{left:min}}>min. {guide.min}</span><span>max. {guide.max}</span></span>
+    {cut && <span>Délka je nejméně {count} znaků. Text mohl být při sběru zkrácen.</span>}
+  </span>
 }
-
-export const o2Messages = {
-  ok: 'V pořádku · začíná „O2 |“ a nemá duplicitní označení na konci.',
-  missing: 'Meta Title chybí, pravidlo nelze ověřit.',
-  unverified: 'Neověřeno · začíná „O2 |“, ale titulek mohl být při sběru zkrácen, takže jeho konec nelze zkontrolovat.',
-  'missing-prefix': 'Chybí „O2 |“ na začátku.',
-  'suffix-only': 'Označení O2 je na konci; mělo by být na začátku jako „O2 |“.',
-  duplicate: 'Duplicitní označení · „O2“ na začátku i na konci.',
-} as const
 
 /** Copies one value; shared by Inspector and Preflight (#94 C3). */
 export function Copy({ label, value }: { label: string; value: string }) {
@@ -80,7 +62,7 @@ export function CopyIcon({ label, value }: { label: string; value: string }) {
     try { await navigator.clipboard.writeText(value); setState('done') } catch { setState('failed') }
     setTimeout(() => setState(''), 1500)
   }
-  return <button type="button" className="icon-button" aria-label={'Kopírovat ' + label} title={state === 'failed' ? 'Kopírování se nezdařilo' : 'Kopírovat ' + label} onClick={copy}>
+  return <button type="button" className="icon-button" aria-label={'Kopírovat ' + label} data-tip={state === 'failed' ? 'Kopírování se nezdařilo' : 'Kopírovat ' + label} onClick={copy}>
     {state === 'done' ? <Check className="size-4" aria-hidden /> : <CopyGlyph className="size-4" aria-hidden />}
     <span className="sr-only" aria-live="polite">{state === 'done' ? 'Zkopírováno' : state === 'failed' ? 'Kopírování se nezdařilo' : ''}</span>
   </button>
@@ -88,21 +70,16 @@ export function CopyIcon({ label, value }: { label: string; value: string }) {
 
 /** One aligned row of the ledger: label and its measure on the left, the value with its meter and copy on the right. */
 function Row({ label, note, value, guide, mono, children }: { label: string; note?: ReactNode; value: string; guide?: LengthGuide; mono?: boolean; children?: ReactNode }) {
-  const length = characters(value)
-  const scale = guide ? Math.max(guide.scale, length) : 1
   const Mark = mono ? Link2 : label === 'Description' ? TextAlignStart : Type
   return <div className="ledger-row" data-field={label}>
     <dt><Mark size={16} aria-hidden /><span className="font-semibold">{label}</span>
-      <span className="block text-xs text-muted-foreground tabular-nums">{guide ? <><strong className="whitespace-nowrap">{length}{mayBeCut(value) ? '+' : ''} zn.</strong> · <span className="whitespace-nowrap">orientačně {guide.min}–{guide.max}</span></> : note}</span></dt>
+      {note && <span className="block text-xs text-muted-foreground tabular-nums">{note}</span>}</dt>
     <dd className="min-w-0">
       <span className="flex items-start gap-3">
         <span className={'min-w-0 flex-1 [overflow-wrap:anywhere] ' + (mono ? 'font-mono text-xs leading-6' : label === 'Title' ? 'text-lg font-semibold' : 'text-[15px]')}>{value || 'Neuvedeno'}</span>
         <CopyIcon label={label} value={value} />
       </span>
-      {guide && value && <span className="ledger-meter" role="meter" aria-label={label + ' · délka'} aria-valuemin={0} aria-valuemax={scale} aria-valuenow={length}
-        aria-valuetext={`${length} znaků, orientační rozsah ${guide.min}–${guide.max}`}>
-        <span className="ledger-range" style={{ left: guide.min / scale * 100 + '%', width: (guide.max - guide.min) / scale * 100 + '%' }} />
-        <span className="ledger-value" style={{ width: Math.min(100, length / scale * 100) + '%' }} /></span>}
+      {guide && <LengthMeter label={label} value={value} guide={guide} />}
       {children}
     </dd>
   </div>
@@ -166,3 +143,11 @@ export function InspectorMetadata({ data, method, complete, evidence }: { data: 
     </aside>
   </div>
 }
+export const o2Messages = {
+  ok: 'V pořádku · začíná „O2 |“ a nemá duplicitní označení na konci.',
+  missing: 'Meta Title chybí, pravidlo nelze ověřit.',
+  unverified: 'Neověřeno · začíná „O2 |“, ale titulek mohl být při sběru zkrácen, takže jeho konec nelze zkontrolovat.',
+  'missing-prefix': 'Chybí „O2 |“ na začátku.',
+  'suffix-only': 'Označení O2 je na konci; mělo by být na začátku jako „O2 |“.',
+  duplicate: 'Duplicitní označení · „O2“ na začátku i na konci.',
+} as const

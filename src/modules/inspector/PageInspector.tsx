@@ -1,9 +1,10 @@
 import type { SiteAction } from '../../core/bridge/useSiteAction'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { liveQuery } from 'dexie'
-import { ListChecks, RefreshCw, LoaderCircle } from 'lucide-react'
+import { History, ListChecks, RefreshCw, LoaderCircle } from 'lucide-react'
 import { InspectorStart, InspectorNav } from './InspectorChrome'
 import './studio.css'
+import { AnalysisHistory, type Visit } from './AnalysisHistory'
 import { AccessNotice } from '../../components/AccessNotice'
 import { PageContext } from '../../components/PageContext'
 import { Screen } from '../../components/shell/Screen'
@@ -36,6 +37,7 @@ import { linkRows } from './linkAnalysis'
 import { labels, sectionOf, type Section } from './sections'
 
 type Props = {
+  onHistory: Visit
   site: SiteAction
   restored?: DashboardResult
   revision?: string | null; detail: string | null; item?: string | null; source: string | null; tabId?: number; tab?: BrowserTab; page: PageCaptureProps
@@ -49,6 +51,12 @@ type Props = {
 export function PageInspector(props: Props) {
   const { page, url } = props
   const [refresh, setRefresh] = useState(false)
+  const [browsing, browse] = useState(false)
+  const chooseVisit: Visit = (address, at, repeat) => {
+    setRefresh(false)
+    browse(false)
+    props.onHistory(address, at, repeat)
+  }
   const failure = page.capture && 'error' in page.capture ? page.capture : undefined
   const requiredOrigins = missingOrigins(page.access, url && failure?.access && new URL(failure.access).origin !== new URL(url).origin ? [failure.access] : [])
   const allowed = url && page.connection.label === 'Connected' && covers(page.access, url)
@@ -62,10 +70,11 @@ export function PageInspector(props: Props) {
       {failure && <p role="alert">{failure.error}</p>}
     </>} /> : null
   const busy = page.reading || props.site.status === 'asking'
-  const launch = () => { setRefresh(true); props.analyze() }
+  const launch = () => { browse(false); setRefresh(true); props.analyze() }
   const screen = (body: ReactNode, start = false) => <Screen title={props.gallery ? 'Obrázky z webu' : 'Page Inspector'} label="Page Inspector" data-detail={props.detail}
     data-inspector={props.gallery ? undefined : 'studio'}
     actions={<>
+      {!props.gallery && !start && <button className="ui-button" onClick={() => browse(true)}><History size={16}/>Historie</button>}
       {(!start || props.gallery) && <button className="ui-button ui-button-primary" data-inspect="" disabled={!url || page.connection.label !== 'Connected' || busy}
         onClick={launch}>{busy ? <LoaderCircle className="spin" size={16}/> : <RefreshCw size={15}/>}{page.reading ? 'Probíhá analýza…' : 'Analyzovat'}</button>}
       <a className="ui-button" href={'#/preflight' + (props.tabId === undefined ? '' : '?tab=' + props.tabId)}><ListChecks size={17}/>Preflight</a>
@@ -75,8 +84,9 @@ export function PageInspector(props: Props) {
   </Screen>
   const start = (notice?: ReactNode, loading = false) => screen(props.gallery
     ? <Single>{context}{notice}<p>{url ? 'Spusťte analýzu pro vybranou stránku.' : 'Vyberte webovou kartu nebo zadejte adresu v horní URL liště.'}</p></Single>
-    : <InspectorStart {...{ context, notice, loading, launch, url, allowed: !!allowed }} site={props.site} page={page} />, true)
-  if (!allowed) return start()
+    : <InspectorStart history={!busy && !loading && <AnalysisHistory page={page} url={props.hasQuery ? '' : address} visit={chooseVisit}
+        resume={browsing && allowed ? () => browse(false) : undefined} />} {...{ context, notice, loading, launch, url, allowed: !!allowed }} site={props.site} page={page} />, true)
+  if (!allowed || (browsing && !busy)) return start()
   return <InspectorEvidence key={JSON.stringify([props.tabId,url,props.hasQuery,props.detail,props.item,props.source,props.revision,refresh])} {...props}
     screen={screen} start={start} context={context} revision={refresh ? null : props.revision} source={refresh ? null : props.source} />
 }
@@ -145,6 +155,9 @@ function InspectorEvidence({ screen, start, restored, url, hasQuery, page, onIma
   const saved = record?.data
   const collected = currentLive ?? saved
   const at = currentLive ? result!.capturedAt : saved?.collectedAt
+  // Evidence in IndexedDB is not consent to open an old result. A normal entry
+  // always starts at the analysis desk. Deep links and active reads retain context.
+  if (!live && !gallery && !pinned && !detail && !initialSource) return start(undefined, false)
   // A Preflight deep link refers to one capture, even if a newer record arrived between screens.
   if (pinned && (String(at) !== revision || (source === 'snapshot' ? !currentLive : saved?.method !== source || !!currentLive))) {
     if (source !== 'snapshot' && !stored && !error) return start(undefined, true)
@@ -163,7 +176,10 @@ function InspectorEvidence({ screen, start, restored, url, hasQuery, page, onIma
       {live && <option value="latest">Aktuální analýza · DOM</option>}
       {choices.map(r => <option key={r.method} value={r.method}>Uložená · {r.method === 'served-html' ? 'HTML' : 'DOM'}</option>)}
     </select></label>}
-    <span data-captured={at} data-current={currentLive ? currentLive.truncated === false ? 'live' : 'partial' : 'saved'}>{currentLive ? 'Aktuální analýza' : record?.current ? 'Poslední uložený sběr' : 'Starší evidence'} · {saved?.method === 'served-html' && !currentLive ? 'HTML ze serveru' : 'DOM'} · {new Date(at).toLocaleString('cs')} · {(currentLive ? currentLive.truncated !== false : saved?.reliability === 'partial') ? 'částečná data' : 'úplná data'}</span>
+    <span className="astra-origin" data-captured={at} data-current={currentLive ? currentLive.truncated === false ? 'live' : 'partial' : 'saved'}>{currentLive ? 'Aktuální analýza' : record?.current ? 'Poslední uložený sběr' : 'Starší evidence'}
+      <time dateTime={new Date(at).toISOString()}>{new Date(at).toLocaleString('cs')}</time>
+      <span>{saved?.method === 'served-html' && !currentLive ? 'HTML ze serveru' : 'DOM'}</span>
+      <span>{(currentLive ? currentLive.truncated !== false : saved?.reliability === 'partial') ? 'částečná data' : 'úplná data'}</span></span>
     {!currentLive && restored?.source === saved?.method && restored?.at === at && restored.evaluatedAt !== undefined &&
       (section === 'Offers' || section === 'Structured Data') && <span> · ceny k {new Date(restored.evaluatedAt).toLocaleString('cs')}<PeriodNotice at={restored.changeAt} /></span>}
     {record && !record.current && <span> · poslední pokus · {record.attempt.outcome === 'failed' ? 'sběr selhal' : 'částečná data'}</span>}
@@ -267,10 +283,17 @@ function Profile({ restored, collected, currentLive, saved, stored, record, at, 
       <article className="inspector-section min-w-0 break-words" data-inspector-section={section}>
         <header className="inspector-section-head">
           <div className="pi-section-label flex min-w-0 flex-wrap items-baseline gap-x-3"><h2 className="text-lg font-semibold">{labels[section]}</h2>
-            {(summary || (section === 'Images' && web)) && <span className="text-xs text-muted-foreground" data-section-summary="">
-              {summary || `Obsah · ${images.unit} · ${images.unique} · výskyty · ${images.occurrences} · celá stránka · ${currentLive?.images.length}`}</span>}</div>
+            {summary && <span className="text-xs text-muted-foreground" data-section-summary="">{summary}</span>}</div>
           <div className="text-xs text-muted-foreground" data-evidence-line="">{evidence}{error && <p role="alert">Uloženou evidenci nelze načíst.</p>}</div>
         </header>
+        {(!currentLive || tabId === undefined) && ['Links','Headings','Display','Images','Assets','Offers'].includes(section) &&
+          <div className="astra-limited" role="status">
+            <span>{currentLive ? 'Dočasná karta se po načtení zavřela.' : 'Uložená data nemají vazbu na živé prvky.'}
+              {' '}{tabId === undefined ? 'Pro práci s prvky vyberte otevřenou kartu a analyzujte ji.' : 'Pro práci s prvky spusťte analýzu této karty.'}</span>
+            <button type="button" className="ui-button ui-button-sm" onClick={tabId === undefined
+              ? () => document.querySelector<HTMLButtonElement>('.app-header .url-trigger')?.click() : analyze}>
+              {tabId === undefined ? 'Vybrat kartu' : 'Analyzovat kartu'}</button>
+          </div>}
         {/* Each section keeps its own scroll: a new section opens at its start, a Preflight link then moves to its item. */}
         <SummaryContext.Provider value={setSummary}>
         <div key={section} ref={scrollArea} className="inspector-scroll space-y-3" data-inspector-scroll="" tabIndex={0} aria-label={labels[section]}>
