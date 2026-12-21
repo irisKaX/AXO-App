@@ -282,3 +282,7 @@ Iris schválila [interaktivní návrh záhlaví v #132](https://github.com/irisK
 ### 20. 12. 2026 · Převzetí návrhu globálního záhlaví
 
 [Iris schválila implementaci](https://github.com/irisKaX/AXO-App/issues/132#issuecomment-7892598749) přesně podle prototypu `AXO-Zahlavi-prototyp.html` včetně celého URL bloku a jeho chování. Simulace a ovládání ukázky zůstávají v prototypu. Schválení se vztahuje na návrh, praktické převzetí implementace a vydání zůstávají otevřené.
+
+### 21. 12. 2026 · Ručně zadaná URL v záhlaví
+
+[Iris potvrdila v #132](https://github.com/irisKaX/AXO-App/issues/132#issuecomment-7904947277), že AXO načte ručně zadanou adresu v dočasné kartě na pozadí a po sběru ji zavře. Tím se upřesňuje chování oproti prototypu. Zachovat ochranu citlivých částí URL.
