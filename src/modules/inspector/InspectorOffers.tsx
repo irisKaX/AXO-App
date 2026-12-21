@@ -10,6 +10,7 @@ import { downloadImage } from '../../core/services/webp'
 import { Segmented } from './InspectorHeadings'
 import './commerce.css'
 import { useSectionSummary } from './summary'
+import { Note } from '../../design/Note'
 
 type Bucket = ReturnType<typeof variants>[number]
 type Product = Group & { buckets: Bucket[] }
@@ -175,7 +176,7 @@ export function InspectorOffers({ data, timing, item, screenshots }: { data: Dat
       })}</tbody>
     </table></div>}
     <CardDiagnostics data={data} />
-    <p className="text-xs text-muted-foreground">Shoda částek nepotvrzuje platnost nabídky ani správnost vůči obchodnímu ceníku. Varianty bez určeného balíčku nebo role se zobrazují u každé volby.</p>
+    <Note>Shoda částek nepotvrzuje platnost nabídky ani správnost vůči obchodnímu ceníku. Varianty bez určeného balíčku nebo role se zobrazují u každé volby.</Note>
   </div>
 }
 

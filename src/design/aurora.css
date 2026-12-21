@@ -1,0 +1,567 @@
+/*
+ * AXO Aurora — the design layer of the AXO redesign copy.
+ *
+ * Builds on AXO Light (#128) and keeps its brand (Outfit, Lucide, #0050FF primary, violet hover, the brand gradient)
+ * and the approved shell geometry (64 px header, 72 px title band, 88 px dock, equal gutters). What changes:
+ *  - depth: a cool canvas with a soft aurora glow, white cards lifted by layered shadows and a hairline ring;
+ *  - readability: no secondary text below 12.5 px, calmer greys with AA contrast, more air in rows and tables;
+ *  - structure: summaries as chips, notes as quiet callouts, grouped navigation, tables with clear row rhythm;
+ *  - motion: a sliding indicator in both navigations (Motion), content that rises in, lifting cards, growing charts.
+ * Every movement stops with prefers-reduced-motion. Loaded after all other styles, unlayered, so it refines them.
+ */
+
+:root {
+  --canvas: #f4f5fa;
+  --muted: #f2f3f8;
+  --muted-foreground: #4a4c5c;
+  --subtle-foreground: #666879;
+  --border: #e4e6ef;
+  /* Kept neutral: it also draws the transparency checkerboard, which must stay grey. */
+  --accent: #dfdfe2;
+  --input: #cfd2de;
+
+  --ring-hair: 0 0 0 1px rgb(20 28 72 / 6%);
+  --shadow-card: 0 1px 2px rgb(20 28 72 / 4%), 0 4px 12px -2px rgb(20 28 72 / 6%), 0 18px 36px -16px rgb(28 40 150 / 14%);
+  --shadow-raised: 0 2px 4px rgb(20 28 72 / 5%), 0 14px 32px -8px rgb(28 40 150 / 22%);
+  --shadow-overlay: 0 24px 60px -12px rgb(10 14 50 / 28%), 0 4px 12px rgb(20 28 72 / 8%);
+  --shadow-xs: 0 1px 2px rgb(20 28 72 / 6%), 0 4px 10px -4px rgb(28 40 150 / 14%);
+  --glow-primary: 0 8px 20px -6px rgb(0 80 255 / 55%);
+
+  --gradient-action: linear-gradient(135deg, #2466ff 0%, #0050ff 45%, #4b2fe0 100%);
+  --gradient-hover: linear-gradient(135deg, #7a3ff0 0%, #6d29d9 55%, #4b13bf 100%);
+  --aurora:
+    radial-gradient(900px 420px at 8% -8%, rgb(109 41 217 / 9%), transparent 65%),
+    radial-gradient(800px 420px at 96% -6%, rgb(0 80 255 / 8%), transparent 62%),
+    radial-gradient(700px 500px at 50% 112%, rgb(0 140 255 / 6%), transparent 60%);
+
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --t-fast: 160ms;
+  --t-base: 260ms;
+  --radius-panel: 22px;
+}
+
+html { background: var(--canvas); }
+body {
+  min-height: 100dvh;
+  background-image: var(--aurora);
+  background-attachment: fixed;
+  text-rendering: optimizeLegibility;
+}
+
+/* Readable secondary text everywhere: the 12 px utility grows to 12.5 px with more line height. */
+.text-xs { font-size: 12.5px; line-height: 1.5; }
+.text-sm { line-height: 1.55; }
+.text-muted-foreground { color: var(--muted-foreground); }
+
+* { scrollbar-width: thin; scrollbar-color: #c6cad9 transparent; }
+
+::selection { background: rgb(0 80 255 / 18%); }
+
+/* ---------- Shell ---------- */
+
+.app-header {
+  background: rgb(255 255 255 / 72%);
+  backdrop-filter: saturate(1.8) blur(18px);
+  -webkit-backdrop-filter: saturate(1.8) blur(18px);
+  box-shadow: 0 1px 0 rgb(20 28 72 / 7%), 0 8px 24px -18px rgb(20 28 72 / 30%);
+}
+
+.brand { box-shadow: 0 6px 16px -6px rgb(75 19 191 / 55%); }
+.brand:hover { box-shadow: 0 10px 22px -8px rgb(75 19 191 / 70%); }
+
+.main-nav { background: rgb(20 28 72 / 5%); box-shadow: inset 0 1px 2px rgb(20 28 72 / 6%); }
+.nav-icon { isolation: isolate; transition: color var(--t-fast) ease, background-color var(--t-fast) ease, scale var(--t-fast) var(--ease-spring); }
+.nav-icon:active { scale: .92; }
+.nav-icon[aria-current="page"], .nav-icon[aria-current="page"]:hover { background: transparent; box-shadow: none; color: #fff; }
+
+/* The sliding highlight (Motion layoutId) behind the current item of a navigation. */
+.ax-glide {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: var(--gradient-action);
+  box-shadow: var(--glow-primary), inset 0 1px 0 rgb(255 255 255 / 22%);
+  pointer-events: none;
+}
+
+.page-control { box-shadow: inset 0 0 0 1px var(--border), 0 1px 2px rgb(20 28 72 / 4%); background: rgb(255 255 255 / 85%); }
+.page-control:hover { box-shadow: inset 0 0 0 1px #b8bdd2, 0 4px 14px -6px rgb(28 40 150 / 22%); }
+
+.screen-header h1 {
+  font-weight: 750;
+  letter-spacing: -0.045em;
+  background: linear-gradient(100deg, #00001e 0%, #1b1d4a 55%, #3b1d9a 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+/* Cards: white, a hairline ring and a layered shadow; nested cards keep only the hairline. */
+.panel, .widget {
+  box-shadow: var(--ring-hair), var(--shadow-card);
+}
+:is(.panel, .widget) :is(.panel, .widget):not(.drop-zone) { border-color: var(--border); }
+
+.dock-list {
+  background: rgb(255 255 255 / 78%);
+  backdrop-filter: saturate(1.8) blur(18px);
+  -webkit-backdrop-filter: saturate(1.8) blur(18px);
+  box-shadow: var(--ring-hair), var(--shadow-raised);
+}
+.dock-item { transition: width 260ms var(--ease-spring), height 260ms var(--ease-spring), translate 260ms var(--ease-spring), scale 160ms ease; }
+.dock-item:hover { translate: 0 -6px; scale: 1.08; }
+.dock-tooltip { border-radius: 10px; padding: 6px 11px; }
+
+/* ---------- Controls ---------- */
+
+.ui-button {
+  border-radius: 12px;
+  transition: background var(--t-fast) ease, color var(--t-fast) ease, box-shadow var(--t-base) var(--ease-out),
+    translate var(--t-base) var(--ease-out), scale var(--t-fast) ease;
+}
+.ui-button:hover:not(:disabled) { translate: 0 -1px; box-shadow: inset 0 0 0 1px var(--primary), var(--shadow-xs); }
+.ui-button:active:not(:disabled) { translate: 0 0; scale: .97; }
+.ui-button-primary {
+  background: var(--gradient-action);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 20%), 0 6px 16px -8px rgb(0 80 255 / 70%);
+}
+.ui-button-primary:hover:not(:disabled) {
+  background: var(--gradient-hover);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 20%), 0 10px 22px -8px rgb(109 41 217 / 70%);
+}
+.ui-button-primary:active:not(:disabled) { background: var(--primary-pressed); }
+
+:is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"]), select, textarea):not(.sr-only) {
+  border-radius: 12px;
+  transition: border-color var(--t-fast) ease, box-shadow var(--t-base) var(--ease-out), background-color var(--t-fast) ease;
+}
+:is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"]), select, textarea):focus-visible {
+  outline: none;
+  border-color: var(--ring);
+  box-shadow: 0 0 0 4px rgb(109 41 217 / 16%);
+}
+
+/* Segmented choices: a soft track with a white raised thumb, the iOS / Linear idiom, calmer than a blue fill. */
+.segmented { background: var(--muted); box-shadow: inset 0 0 0 1px rgb(20 28 72 / 4%); border-radius: 12px; }
+.segmented button { border-radius: 9px; color: var(--muted-foreground); font-weight: 550; transition: background-color var(--t-fast) ease, color var(--t-fast) ease, box-shadow var(--t-base) var(--ease-out); }
+.segmented button[aria-pressed="true"] { background: var(--card); color: var(--primary); box-shadow: 0 1px 2px rgb(20 28 72 / 10%), 0 4px 10px -4px rgb(28 40 150 / 25%); }
+
+/* Counting filters: tiles with an icon, big tabular number, a gradient when chosen. */
+.stat-filter {
+  border-radius: 16px;
+  border-color: var(--border);
+  transition: border-color var(--t-fast) ease, box-shadow var(--t-base) var(--ease-out), translate var(--t-base) var(--ease-out), background var(--t-fast) ease;
+}
+.stat-filter b { font-size: 20px; font-weight: 700; letter-spacing: -.02em; }
+.stat-filter:hover:not(:disabled) { box-shadow: var(--shadow-xs); }
+.stat-filter[aria-pressed="true"] { background: var(--gradient-action); border-color: transparent; box-shadow: var(--glow-primary); }
+
+.icon-button { inline-size: 32px; block-size: 32px; border-radius: 10px; transition: color var(--t-fast) ease, background-color var(--t-fast) ease, scale var(--t-fast) var(--ease-spring); }
+.icon-button:hover:not(:disabled) { border-color: transparent; background: rgb(0 80 255 / 8%); color: var(--primary); }
+.icon-button:active:not(:disabled) { scale: .9; }
+
+.status-chip, .type-badge, .bento-chip, .state-chip, .pdf-badge { border-radius: 999px; font-size: 12px; font-weight: 550; padding: 3px 10px; }
+.level-badge { border-radius: 7px; font-size: 11.5px; padding: 2px 7px; }
+
+/* Tooltips and popovers float on a deeper shadow. */
+.header-tooltip, .header-pop, .color-picker-panel.widget { box-shadow: var(--shadow-overlay); }
+.header-tooltip { border-radius: 10px; }
+
+/* ---------- Tables and lists: one clear row rhythm ---------- */
+
+.link-table th, .pdf-table thead th, .offer-params th {
+  color: var(--subtle-foreground);
+  font-size: 11.5px;
+  font-weight: 650;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+}
+.link-table th { padding-block: 10px; background: var(--muted); }
+.link-table th:first-child { border-start-start-radius: 12px; border-end-start-radius: 12px; padding-inline-start: 14px; }
+.link-table th:last-child { border-start-end-radius: 12px; border-end-end-radius: 12px; padding-inline-end: 14px; }
+.link-table th { border-block-end: 0; }
+.link-table td { padding-block: 12px; border-color: #eef0f6; transition: background-color var(--t-fast) ease; }
+.link-table td:first-child { padding-inline-start: 14px; }
+.link-table tbody tr:hover > td { background: #f6f8ff; }
+.link-table code, .link-table .font-mono { color: var(--subtle-foreground); }
+
+.tree-row { min-block-size: 42px; border-radius: 12px; transition: background-color var(--t-fast) ease; }
+.tree-row:hover, .tree-row-open { background: #f6f8ff; }
+
+.pdf-table td { padding-block: 11px; }
+.pdf-table tr:hover td { background: #f8f9fd; }
+
+/* ---------- Page Inspector ---------- */
+
+.pi-studio .panel.inspector-nav, .pi-studio .panel.inspector-content { border: 0; box-shadow: var(--ring-hair), var(--shadow-card); }
+
+.pi-studio .inspector-nav { padding: 12px 10px; }
+.pi-studio .inspector-nav .nav-item {
+  position: relative;
+  isolation: isolate;
+  border-radius: 12px;
+  font-weight: 550;
+  color: #2a2c40;
+  transition: color var(--t-fast) ease, background-color var(--t-fast) ease, scale var(--t-fast) ease;
+}
+.pi-studio .inspector-nav .nav-item:active { scale: .97; }
+.pi-studio .inspector-nav .nav-item[aria-current=page] { background: transparent; box-shadow: none; color: #fff; }
+.pi-studio .inspector-nav .nav-item:hover:not([aria-current=page]) { background: rgb(0 80 255 / 6%); color: var(--primary); }
+.pi-studio .inspector-nav .nav-item > span:not(.ax-glide) {
+  min-inline-size: 26px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--muted);
+  color: var(--muted-foreground);
+  font-size: 12px;
+  font-weight: 650;
+  text-align: center;
+  transition: background-color var(--t-fast) ease, color var(--t-fast) ease;
+}
+.pi-studio .inspector-nav .nav-item[aria-current=page] > span:not(.ax-glide) { background: rgb(255 255 255 / 22%); color: #fff; }
+.pi-studio .inspector-nav .ax-nav-group {
+  margin-left: 0;
+  flex: none;
+  align-self: stretch;
+  text-align: start;
+  padding: 12px 14px 4px;
+  color: var(--subtle-foreground);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: .09em;
+  text-transform: uppercase;
+}
+@media (min-width: 901px) {
+  .pi-studio .inspector-nav .nav-item:is([data-section=Metadata],[data-section="Structured Data"]) { margin-top: 0; }
+  .pi-studio .inspector-nav .nav-item:is([data-section=Metadata],[data-section="Structured Data"])::before { content: none; }
+}
+@media (min-width: 901px) and (max-height: 700px) { .pi-studio .inspector-nav .ax-nav-group { padding-block: 6px 2px; } }
+@media (max-width: 900px) { .ax-nav-group { display: none; } }
+
+/* Section title: a gradient icon tile, the name and the counts as chips; the evidence as a status pill. */
+.pi-studio .inspector-section-head {
+  align-items: center;
+  padding-block: 14px;
+  background: linear-gradient(180deg, rgb(244 246 255 / 80%), rgb(255 255 255 / 0%));
+  border-block-end-color: #eceef5;
+}
+.pi-studio .inspector-section-head h2 { font-size: 22px; font-weight: 700; letter-spacing: -.035em; }
+.ax-section-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  inline-size: 36px;
+  block-size: 36px;
+  border-radius: 11px;
+  background: var(--gradient-action);
+  color: #fff;
+  box-shadow: 0 6px 14px -6px rgb(0 80 255 / 60%), inset 0 1px 0 rgb(255 255 255 / 25%);
+}
+.ax-chips { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.ax-chip-wrap { display: contents; }
+.ax-sep { display: none; }
+.ax-chip {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 90%);
+  box-shadow: inset 0 0 0 1px var(--border);
+  color: var(--muted-foreground);
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+.ax-chip-value { color: var(--foreground); font-weight: 700; font-variant-numeric: tabular-nums; }
+.ax-chip[data-kind="value"] .ax-chip-value { font-weight: 600; }
+
+.pi-studio [data-evidence-line] { font-size: 12.5px; }
+.pi-studio [data-captured] {
+  padding: 4px 11px 4px 9px;
+  border-radius: 999px;
+  background: rgb(0 116 65 / 8%);
+  color: #0b5a37;
+  font-weight: 550;
+}
+.pi-studio [data-current=live]::before { box-shadow: 0 0 0 0 rgb(0 116 65 / 45%); }
+.pi-studio [data-current=partial] { background: rgb(153 67 0 / 8%); color: var(--warning); }
+.pi-studio [data-current=saved] { background: var(--muted); color: var(--muted-foreground); }
+
+/* Solid, not a blurred backdrop: the filters stick over scrolling rows and must stay cheap to repaint. */
+.pi-studio .inspector-filters { background: var(--card); border-block-end-color: #eceef5; }
+
+/* Overview bento: airy cards that lift, a colour per area in the icon. */
+.pi-studio .bento { gap: 16px; }
+.pi-studio .bento-button {
+  gap: 14px;
+  padding: 20px;
+  border-radius: 20px;
+  border-color: #e8eaf2;
+  transition: border-color var(--t-fast) ease, box-shadow var(--t-base) var(--ease-out), translate var(--t-base) var(--ease-out);
+}
+.pi-studio .bento-button:hover { border-color: rgb(0 80 255 / 35%); translate: 0 -3px; box-shadow: var(--shadow-raised); }
+.pi-studio .bento-title { font-size: 16.5px; font-weight: 650; }
+.pi-studio .bento-title svg {
+  box-sizing: content-box;
+  padding: 7px;
+  border-radius: 10px;
+  background: rgb(0 80 255 / 8%);
+}
+.pi-studio [data-card="Links"] .bento-title svg, .pi-studio [data-card="Headings"] .bento-title svg { color: var(--axo-violet); background: rgb(109 41 217 / 9%); }
+.pi-studio [data-card="Offers"] .bento-title svg, .pi-studio [data-card="Social"] .bento-title svg { color: #c2410c; background: rgb(255 138 0 / 12%); }
+.pi-studio [data-card="Structured Data"] .bento-title svg, .pi-studio [data-card="Assets"] .bento-title svg { color: var(--success); background: rgb(0 116 65 / 9%); }
+.pi-studio .bento-aside svg { padding: 0; background: none; }
+.pi-studio .bento-foot { font-size: 12.5px; border-color: #eef0f6; }
+.pi-studio .bento-number, .pi-img-numbers .bento-number { font-size: 30px; font-weight: 700; letter-spacing: -.04em; }
+.pi-histogram i { background: var(--gradient-action); border-radius: 8px 8px 3px 3px; }
+.pi-histogram span:nth-child(n+3) i { background: linear-gradient(180deg, #8b4dff, #6d29d9); }
+.pi-histogram span:nth-child(n+5) i { background: linear-gradient(180deg, #6d29d9, #4b13bf); }
+.pi-ring b { font-size: 26px; font-weight: 700; }
+.bento-meter, .ledger-meter { block-size: 6px; background: var(--accent); }
+.bento-value, .ledger-value { background: var(--gradient-action); }
+
+.pi-attention { padding: 10px 12px !important; border-radius: 16px; background: linear-gradient(90deg, rgb(255 138 0 / 9%), rgb(255 138 0 / 2%)); box-shadow: inset 0 0 0 1px rgb(255 138 0 / 20%); }
+.pi-attention button { border-radius: 999px; background: var(--card); border-color: rgb(20 28 72 / 8%); padding: 6px 12px; transition: border-color var(--t-fast) ease, color var(--t-fast) ease, translate var(--t-base) var(--ease-out), box-shadow var(--t-base) var(--ease-out); }
+.pi-attention button:hover { translate: 0 -1px; box-shadow: var(--shadow-xs); }
+
+/* Metadata ledger and side panels. */
+.ledger-row { padding-block: 16px; border-color: #eef0f6; }
+.ledger-side { border-radius: 20px; background: linear-gradient(180deg, #f6f7fc, #f1f3fa); box-shadow: inset 0 0 0 1px rgb(20 28 72 / 4%); }
+.serp-card { border-radius: 14px; box-shadow: var(--shadow-xs); border-color: transparent; }
+.robots-table dt, .robots-table dd { padding-block: 9px; border-color: #e8eaf2; }
+
+/* Offers, images, structured data, social and display cards share the same lift. */
+.offer-card, .image-card, .share-card, .area-card, .issue-card, .faq-item, .verdict-hero, .passed-summary, .finding-detail {
+  border-radius: 18px;
+  border-color: #e8eaf2;
+}
+.offer-card, .image-card, .area-card { transition: border-color var(--t-fast) ease, box-shadow var(--t-base) var(--ease-out), translate var(--t-base) var(--ease-out); }
+.offer-card:hover { translate: 0 -2px; box-shadow: var(--shadow-raised); border-color: rgb(0 80 255 / 30%); }
+.image-card:hover { box-shadow: var(--shadow-raised); border-color: rgb(0 80 255 / 30%); }
+.price-box { border-radius: 14px; }
+.image-card-thumb { background: repeating-conic-gradient(#f2f2f4 0% 25%, #fff 0% 50%) 0 0 / 14px 14px; }
+.structured-node { border-radius: 12px; }
+.structured-node[aria-current] { background: rgb(0 80 255 / 6%); border-color: rgb(0 80 255 / 40%); }
+.code-view { border-radius: 16px; overflow: hidden; }
+.code-view-body { background: #0f1230; color: #e7e9ff; }
+.code-view-body .code-number { color: #6e72a8; }
+.code-view-body .code-key { color: #9cc0ff; }
+.code-view-body .code-string { color: #ffb4e0; }
+.device-screen { border-radius: 16px; border-color: #151634; box-shadow: var(--shadow-card); }
+.device-empty { border-color: #d6d9e6; background: repeating-linear-gradient(135deg, #f6f7fc 0 10px, #f1f2f8 10px 20px); }
+
+/* Quiet explanatory notes: one callout style instead of grey small print under the data. */
+.ax-note, .pi-studio .pi-rel-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 11px 14px;
+  border-radius: 14px;
+  background: rgb(0 80 255 / 5%);
+  box-shadow: inset 0 0 0 1px rgb(0 80 255 / 10%);
+  color: #33354a;
+  font-size: 13px;
+  line-height: 1.55;
+}
+.ax-note > svg { flex: none; margin-top: 2px; color: var(--primary); }
+
+/* Inspector start screen. */
+.pi-start { border: 0; box-shadow: var(--ring-hair), var(--shadow-card); background:
+  radial-gradient(600px 300px at 85% 30%, rgb(0 80 255 / 7%), transparent 70%),
+  radial-gradient(500px 300px at 70% 80%, rgb(109 41 217 / 6%), transparent 70%), var(--card); }
+.pi-copy em { background: var(--gradient-action); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.pi-start-actions .ui-button { border-radius: 14px; }
+.pi-areas > div { transition: translate var(--t-base) var(--ease-out); }
+.pi-areas > div:hover { translate: 0 -2px; }
+.pi-areas svg { box-sizing: content-box; padding: 9px; border-radius: 12px; background: rgb(0 80 255 / 8%); }
+.pi-areas > div:nth-child(2) svg { background: rgb(109 41 217 / 9%); }
+.pi-areas > div:last-child svg { background: rgb(0 116 65 / 9%); }
+
+/* ---------- Dashboard and widgets ---------- */
+
+.widget { transition: box-shadow var(--t-base) var(--ease-out), translate var(--t-base) var(--ease-out); }
+
+/* ---------- Motion ---------- */
+
+/* Content fades in place (opacity only): an animating card never moves, resizes or extends a scroll area, and the
+   fade stays cheap on slow machines, so layout, scroll snapping, measurements and clicks stay exact while it plays.
+   Long collections (image gallery) fade as one block, not card by card. */
+@keyframes ax-rise { from { opacity: 0; } }
+@keyframes ax-fade { from { opacity: 0; } }
+@keyframes ax-pop { from { opacity: 0; } }
+@keyframes ax-pulse { 0% { box-shadow: 0 0 0 0 rgb(0 116 65 / 45%); } 70%, 100% { box-shadow: 0 0 0 6px rgb(0 116 65 / 0%); } }
+
+@media (prefers-reduced-motion: no-preference) {
+  .screen:not([hidden]) > .screen-header { animation: ax-fade .4s var(--ease-out) backwards; }
+  .screen:not([hidden]) > .screen-body > * { animation: ax-rise .55s var(--ease-out) backwards; }
+  .layout-nav > :nth-child(2) { animation-delay: 60ms; }
+
+  .pi-studio .inspector-section-head { animation: ax-fade .35s var(--ease-out) backwards; }
+  .pi-studio .inspector-scroll > * { animation: ax-rise .5s var(--ease-out) backwards; }
+  .pi-studio .inspector-scroll > :nth-child(2) { animation-delay: 50ms; }
+  .pi-studio .inspector-scroll > :nth-child(3) { animation-delay: 100ms; }
+  .pi-studio .inspector-scroll > :nth-child(4) { animation-delay: 150ms; }
+  .pi-studio .inspector-scroll > :nth-child(n+5) { animation-delay: 200ms; }
+
+  .bento > li, .offer-grid > *, .area-grid > *, .issue-list > :nth-child(-n+6) { animation: ax-rise .55s var(--ease-out) backwards; }
+  :is(.bento, .offer-grid, .area-grid, .issue-list) > :nth-child(2) { animation-delay: 50ms; }
+  :is(.bento, .offer-grid, .area-grid, .issue-list) > :nth-child(3) { animation-delay: 100ms; }
+  :is(.bento, .offer-grid, .area-grid, .issue-list) > :nth-child(4) { animation-delay: 150ms; }
+  :is(.bento, .offer-grid, .area-grid, .issue-list) > :nth-child(5) { animation-delay: 200ms; }
+  :is(.bento, .offer-grid, .area-grid, .issue-list) > :nth-child(n+6) { animation-delay: 250ms; }
+
+  .ax-chip { animation: ax-pop .35s var(--ease-spring) backwards; }
+  .pi-studio [data-current=live]::before { animation: ax-pulse 2.4s ease-out infinite; }
+  .header-pop, .url-dialog { animation: ax-pop .22s var(--ease-out); transform-origin: top center; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ui-button:hover:not(:disabled), .stat-filter:hover:not(:disabled), .bento-button:hover, .offer-card:hover, .image-card:hover, .dock-item:hover { translate: none; scale: none; }
+}
+
+/* Chosen counting tiles in every section share the action gradient. */
+html .pi-studio .stat-filter[aria-pressed=true]:not(:disabled) {
+  border-color: transparent;
+  background: var(--gradient-action);
+  color: #fff;
+  box-shadow: var(--glow-primary), inset 0 1px 0 rgb(255 255 255 / 20%);
+}
+html .pi-studio .stat-filter[aria-pressed=true]:hover:not(:disabled) { background: var(--gradient-hover); }
+html .pi-studio .stat-filter[aria-pressed=true] :is(b, svg, span) { color: inherit; }
+
+/* Summary labels start with a capital letter, without changing their text. */
+.ax-chip-label { display: inline-block; }
+.ax-chip-label::first-letter { text-transform: uppercase; }
+
+/* The evidence pill: the state in bold, the method, time and completeness quieter. */
+.ax-evidence-rest { font-weight: 450; opacity: .82; }
+@media (max-width: 1280px) { .ax-evidence-time { display: none; } }
+
+/* Hidden checkboxes and screen-reader labels stay inside their scrolling workspace, so a long panel (Preflight
+   results) never extends the page itself and shows a second scrollbar. */
+.switch, .screen-body { position: relative; }
+
+/* ---------- Dashboard ---------- */
+
+.db-fixed, .db-tile, .db-empty {
+  box-shadow: var(--ring-hair), var(--shadow-card);
+  transition: box-shadow var(--t-base) var(--ease-out), translate var(--t-base) var(--ease-out);
+}
+.dashboard[data-edit=false] :is(.db-tile, .db-fixed):hover, .dashboard:not([data-edit=true]) :is(.db-tile, .db-fixed):hover {
+  box-shadow: var(--ring-hair), var(--shadow-raised);
+}
+.dashboard button { transition: background var(--t-fast) ease, color var(--t-fast) ease, box-shadow var(--t-base) var(--ease-out), scale var(--t-fast) ease; }
+.dashboard button.db-primary {
+  background: var(--gradient-action);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 20%), 0 6px 14px -8px rgb(0 80 255 / 70%);
+}
+.dashboard button.db-primary:not(:disabled):hover {
+  background: var(--gradient-hover);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 20%), 0 8px 18px -8px rgb(109 41 217 / 70%);
+}
+.db-date strong { background: var(--gradient-action); }
+.db-clock[data-night=true] { background: var(--gradient-action); }
+.db-content h2 { letter-spacing: -.02em; }
+.db-content h2 svg { color: var(--primary); }
+.dashboard-global-search form { background: rgb(255 255 255 / 85%); box-shadow: inset 0 0 0 1px var(--border), 0 1px 2px rgb(20 28 72 / 4%); }
+.dashboard-office img { transition: scale 1.2s var(--ease-out); }
+.dashboard-office:hover img { scale: 1.03; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .widget-grid > * { animation: ax-rise .6s var(--ease-out) backwards; }
+  .widget-grid > :nth-child(2) { animation-delay: 40ms; }
+  .widget-grid > :nth-child(3) { animation-delay: 80ms; }
+  .widget-grid > :nth-child(4) { animation-delay: 120ms; }
+  .widget-grid > :nth-child(5) { animation-delay: 160ms; }
+  .widget-grid > :nth-child(6) { animation-delay: 200ms; }
+  .widget-grid > :nth-child(7) { animation-delay: 240ms; }
+  .widget-grid > :nth-child(n+8) { animation-delay: 280ms; }
+}
+
+/* ---------- Preflight ---------- */
+
+.verdict-hero { box-shadow: inset 5px 0 0 var(--verdict, var(--border)), var(--shadow-xs); background:
+  linear-gradient(90deg, color-mix(in oklab, var(--verdict, transparent) 7%, transparent), transparent 55%), var(--card); }
+.verdict-icon { inline-size: 48px; block-size: 48px; background: color-mix(in oklab, var(--verdict, var(--muted)) 10%, white); box-shadow: none; }
+.verdict-title { font-size: 22px; font-weight: 700; letter-spacing: -.025em; }
+.verdict-tally .result-filter { border-radius: 14px; }
+.issue-card { transition: box-shadow var(--t-base) var(--ease-out), border-color var(--t-fast) ease; }
+.issue-card:hover { box-shadow: var(--shadow-xs); border-color: rgb(0 80 255 / 22%); }
+.issue-index { box-shadow: 0 4px 10px -4px currentColor; }
+.area-card { border-radius: 20px; }
+button.area-card:hover { translate: 0 -2px; box-shadow: var(--shadow-raised); }
+.area-icon { border-radius: 12px; background: rgb(0 80 255 / 8%); box-shadow: none; }
+.progress-track { block-size: 10px; border-radius: 999px; }
+.progress-indeterminate { border-radius: 999px; background: var(--gradient-action); }
+.passed-summary > summary { border-radius: inherit; transition: background-color var(--t-fast) ease; }
+.passed-summary > summary:hover { background: #f8f9fd; }
+.drop-zone { border-color: rgb(0 80 255 / 55%); background: linear-gradient(180deg, rgb(0 80 255 / 3%), rgb(109 41 217 / 3%)), var(--card); }
+
+/* Empty states: centred, readable, with a soft illustration instead of one line of small print. */
+.pdf-empty, .result-empty, .render-empty {
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: 12px;
+  min-block-size: 220px;
+  color: var(--muted-foreground);
+  font-size: 15px;
+  text-align: center;
+}
+.pdf-empty::before {
+  content: "";
+  inline-size: 72px;
+  block-size: 72px;
+  border-radius: 22px;
+  background:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%230050ff' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z'/%3E%3Cpath d='M14 2v4a2 2 0 0 0 2 2h4'/%3E%3Cpath d='m9 15 2 2 4-4'/%3E%3C/svg%3E") center / 34px no-repeat,
+    linear-gradient(135deg, rgb(0 80 255 / 10%), rgb(109 41 217 / 10%));
+}
+@media (prefers-reduced-motion: no-preference) { .pdf-empty::before { animation: ax-pop .5s var(--ease-spring) backwards; } }
+
+/* Narrow window: the section strip scrolls sideways without a scrollbar, its edges fade out. */
+@media (max-width: 900px) {
+  .pi-studio .panel.inspector-nav {
+    scrollbar-width: none;
+    mask-image: linear-gradient(90deg, transparent 0, #000 14px, #000 calc(100% - 28px), transparent);
+  }
+}
+
+/* Facts (image detail, structured data): a calm two-column sheet with clear labels. */
+.image-facts { font-size: 14px; }
+.image-fact { padding-block: 10px; border-color: #eef0f6; align-items: baseline; }
+.image-fact dt { color: var(--subtle-foreground); font-size: 13px; }
+.image-fact dd { font-weight: 500; overflow-wrap: anywhere; }
+[data-entity-detail] > .image-facts, [data-entity-detail] > dl {
+  padding: 6px 18px;
+  border-radius: 18px;
+  background: var(--card);
+  box-shadow: inset 0 0 0 1px #e8eaf2;
+}
+
+/* Tabs: the chosen tab carries the action gradient as its underline. */
+.tab-bar { gap: 28px; border-color: #eceef5; }
+.tab-bar button { position: relative; font-weight: 550; border-block-end-color: transparent !important; transition: color var(--t-fast) ease; }
+.tab-bar button::after {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  inset-block-end: -1px;
+  block-size: 3px;
+  border-radius: 3px 3px 0 0;
+  background: var(--gradient-action);
+  opacity: 0;
+  transform: scaleX(.4);
+  transition: opacity var(--t-base) var(--ease-out), transform var(--t-base) var(--ease-out);
+}
+.tab-bar button[aria-selected="true"]::after { opacity: 1; transform: none; }
+.tab-bar button:hover { color: var(--primary); }
+
+/* Gallery cards keep the base line metrics: the rows' pitch is part of the measured scroll behaviour
+   (whole rows readable after wheel scrolling at 1093 × 614 in check-bridge). */
+.image-card .text-xs { font-size: 12px; line-height: 16px; }
+.image-card .text-sm { line-height: 20px; }

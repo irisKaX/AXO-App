@@ -69,7 +69,8 @@ function clamp(value: number, limit: number) {
   return Math.max(-limit, Math.min(value, limit))
 }
 
-const checker = 'repeating-conic-gradient(var(--muted) 0% 25%,var(--border) 0% 50%)'
+// AXO Aurora: the transparency grid stays neutral grey whatever the tint of the surfaces.
+const checker = 'repeating-conic-gradient(var(--checker-light, #f4f4f5) 0% 25%,var(--checker-dark, #dfdfe2) 0% 50%)'
 
 export function WebpComparison({ image, onClose, onEdit }: {
   image: WorkspaceImage

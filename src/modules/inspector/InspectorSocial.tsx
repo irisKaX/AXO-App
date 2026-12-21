@@ -7,6 +7,7 @@ import { downloadImage } from '../../core/services/webp'
 import { ImageLightbox } from '../../tools/images/ImageLightbox'
 import { CopyIcon } from './InspectorMetadata'
 import { useSectionSummary } from './summary'
+import { Note } from '../../design/Note'
 
 const basic = ['og:title', 'og:description', 'og:image', 'og:url', 'og:type']
 const priority = (name: string) => {
@@ -111,14 +112,14 @@ function SharePanel({ data, page, onSize }: { data: Pick<Collection, 'openGraph'
             {platform === 'linkedin' && <small className="block text-muted-foreground">{site}</small>}
           </figcaption></>}
     </figure>
-    {platform === 'x' && <p className="text-xs text-muted-foreground">X upřednostňuje značky Twitter Card. Tento náhled používá náhradní hodnoty z Open Graph.</p>}
+    {platform === 'x' && <Note>X upřednostňuje značky Twitter Card. Tento náhled používá náhradní hodnoty z Open Graph.</Note>}
     <div className="flex flex-wrap gap-2">
       <button type="button" className="ui-button ui-button-sm" disabled={!shown} onClick={() => void download()}><Download className="size-4" aria-hidden />Stáhnout</button>
       {web ? <a className="ui-button ui-button-sm" href={image} target="_blank" rel="noopener noreferrer"><ExternalLink className="size-4" aria-hidden />Otevřít originál</a>
         : <button type="button" className="ui-button ui-button-sm" disabled><ExternalLink className="size-4" aria-hidden />Otevřít originál</button>}
     </div>
     {status && <p role="status" className="text-xs">{status}</p>}
-    <p className="text-xs text-muted-foreground">Podoba se na jednotlivých sociálních sítích liší a mění.</p>
+    <Note>Podoba se na jednotlivých sociálních sítích liší a mění.</Note>
   </aside>
 }
 
