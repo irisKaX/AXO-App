@@ -31,8 +31,8 @@ export function HeaderNav({ current }: { current: string }) {
       return <Fragment key={path}>
         <a className="nav-icon" href={linkTo(path)} aria-current={active ? 'page' : undefined}
           data-tip={title} data-tip-note={note + (active ? ' · otevřeno' : '')}>
-          {active && <Glide id="main-nav-glide" className="ax-glide" />}
           <Icon size={20} strokeWidth={1.9} aria-hidden="true" /><span className="sr-only">{label}</span>
+          {active && <Glide id="main-nav-glide" className="ax-glide" />}
         </a>
         {groupEnd.has(path) && <span className="nav-sep" aria-hidden="true" />}
       </Fragment>

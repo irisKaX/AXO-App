@@ -35,8 +35,9 @@ export function InspectorNav({ counts, section, select, imageUnit }: {
       {group && <span className="ax-nav-group" aria-hidden="true">{group}</span>}
       <button data-section={name} className="nav-item" ref={name === section ? active : undefined}
         title={unit} aria-current={section === name ? 'page' : undefined} onClick={() => select(name)}>
-        {section === name && <Glide id="pi-nav-glide" className="ax-glide" />}
         <Icon size={18} strokeWidth={1.85} aria-hidden/>{labels[name]}{counts[name] !== undefined && <span>{counts[name]}</span>}
+        {/* Last child: the count stays the button's first span. */}
+        {section === name && <Glide id="pi-nav-glide" className="ax-glide" />}
       </button>
       </Fragment>
     })}

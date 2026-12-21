@@ -16,7 +16,8 @@
   --muted-foreground: #4a4c5c;
   --subtle-foreground: #666879;
   --border: #e4e6ef;
-  --accent: #e7e9f2;
+  /* Kept neutral: it also draws the transparency checkerboard, which must stay grey. */
+  --accent: #dfdfe2;
   --input: #cfd2de;
 
   --ring-hair: 0 0 0 1px rgb(20 28 72 / 6%);
@@ -154,7 +155,7 @@ body {
   transition: border-color var(--t-fast) ease, box-shadow var(--t-base) var(--ease-out), translate var(--t-base) var(--ease-out), background var(--t-fast) ease;
 }
 .stat-filter b { font-size: 20px; font-weight: 700; letter-spacing: -.02em; }
-.stat-filter:hover:not(:disabled) { translate: 0 -2px; box-shadow: var(--shadow-xs); }
+.stat-filter:hover:not(:disabled) { box-shadow: var(--shadow-xs); }
 .stat-filter[aria-pressed="true"] { background: var(--gradient-action); border-color: transparent; box-shadow: var(--glow-primary); }
 
 .icon-button { inline-size: 32px; block-size: 32px; border-radius: 10px; transition: color var(--t-fast) ease, background-color var(--t-fast) ease, scale var(--t-fast) var(--ease-spring); }
@@ -220,7 +221,8 @@ body {
   transition: background-color var(--t-fast) ease, color var(--t-fast) ease;
 }
 .pi-studio .inspector-nav .nav-item[aria-current=page] > span:not(.ax-glide) { background: rgb(255 255 255 / 22%); color: #fff; }
-.ax-nav-group {
+.pi-studio .inspector-nav .ax-nav-group {
+  margin-left: 0;
   flex: none;
   align-self: stretch;
   text-align: start;
@@ -235,7 +237,7 @@ body {
   .pi-studio .inspector-nav .nav-item:is([data-section=Metadata],[data-section="Structured Data"]) { margin-top: 0; }
   .pi-studio .inspector-nav .nav-item:is([data-section=Metadata],[data-section="Structured Data"])::before { content: none; }
 }
-@media (min-width: 901px) and (max-height: 700px) { .ax-nav-group { padding-block: 6px 2px; } }
+@media (min-width: 901px) and (max-height: 700px) { .pi-studio .inspector-nav .ax-nav-group { padding-block: 6px 2px; } }
 @media (max-width: 900px) { .ax-nav-group { display: none; } }
 
 /* Section title: a gradient icon tile, the name and the counts as chips; the evidence as a status pill. */
@@ -337,9 +339,10 @@ body {
   border-color: #e8eaf2;
 }
 .offer-card, .image-card, .area-card { transition: border-color var(--t-fast) ease, box-shadow var(--t-base) var(--ease-out), translate var(--t-base) var(--ease-out); }
-.offer-card:hover, .image-card:hover { translate: 0 -2px; box-shadow: var(--shadow-raised); border-color: rgb(0 80 255 / 30%); }
+.offer-card:hover { translate: 0 -2px; box-shadow: var(--shadow-raised); border-color: rgb(0 80 255 / 30%); }
+.image-card:hover { box-shadow: var(--shadow-raised); border-color: rgb(0 80 255 / 30%); }
 .price-box { border-radius: 14px; }
-.image-card-thumb { background: repeating-conic-gradient(#f1f2f8 0% 25%, #fff 0% 50%) 0 0 / 14px 14px; }
+.image-card-thumb { background: repeating-conic-gradient(#f2f2f4 0% 25%, #fff 0% 50%) 0 0 / 14px 14px; }
 .structured-node { border-radius: 12px; }
 .structured-node[aria-current] { background: rgb(0 80 255 / 6%); border-color: rgb(0 80 255 / 40%); }
 .code-view { border-radius: 16px; overflow: hidden; }
@@ -383,9 +386,11 @@ body {
 
 /* ---------- Motion ---------- */
 
-@keyframes ax-rise { from { opacity: 0; translate: 0 12px; filter: blur(3px); } }
+/* Content comes into focus in place (opacity and blur only): an animating card never moves, resizes or extends a
+   scroll area, so layout, measurements and clicks stay exact while it plays. */
+@keyframes ax-rise { from { opacity: 0; filter: blur(6px) saturate(.6); } }
 @keyframes ax-fade { from { opacity: 0; } }
-@keyframes ax-pop { from { opacity: 0; scale: .96; } }
+@keyframes ax-pop { from { opacity: 0; } }
 @keyframes ax-pulse { 0% { box-shadow: 0 0 0 0 rgb(0 116 65 / 45%); } 70%, 100% { box-shadow: 0 0 0 6px rgb(0 116 65 / 0%); } }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -410,7 +415,6 @@ body {
   .ax-chip { animation: ax-pop .35s var(--ease-spring) backwards; }
   .pi-studio [data-current=live]::before { animation: ax-pulse 2.4s ease-out infinite; }
   .header-pop, .url-dialog { animation: ax-pop .22s var(--ease-out); transform-origin: top center; }
-  .widget:hover { translate: 0 -2px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -434,3 +438,123 @@ html .pi-studio .stat-filter[aria-pressed=true] :is(b, svg, span) { color: inher
 /* The evidence pill: the state in bold, the method, time and completeness quieter. */
 .ax-evidence-rest { font-weight: 450; opacity: .82; }
 @media (max-width: 1280px) { .ax-evidence-time { display: none; } }
+
+/* Hidden checkboxes and screen-reader labels stay inside their scrolling workspace, so a long panel (Preflight
+   results) never extends the page itself and shows a second scrollbar. */
+.switch, .screen-body { position: relative; }
+
+/* ---------- Dashboard ---------- */
+
+.db-fixed, .db-tile, .db-empty {
+  box-shadow: var(--ring-hair), var(--shadow-card);
+  transition: box-shadow var(--t-base) var(--ease-out), translate var(--t-base) var(--ease-out);
+}
+.dashboard[data-edit=false] :is(.db-tile, .db-fixed):hover, .dashboard:not([data-edit=true]) :is(.db-tile, .db-fixed):hover {
+  box-shadow: var(--ring-hair), var(--shadow-raised);
+}
+.dashboard button { transition: background var(--t-fast) ease, color var(--t-fast) ease, box-shadow var(--t-base) var(--ease-out), scale var(--t-fast) ease; }
+.dashboard button.db-primary {
+  background: var(--gradient-action);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 20%), 0 6px 14px -8px rgb(0 80 255 / 70%);
+}
+.dashboard button.db-primary:not(:disabled):hover {
+  background: var(--gradient-hover);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 20%), 0 8px 18px -8px rgb(109 41 217 / 70%);
+}
+.db-date strong { background: var(--gradient-action); }
+.db-clock[data-night=true] { background: var(--gradient-action); }
+.db-content h2 { letter-spacing: -.02em; }
+.db-content h2 svg { color: var(--primary); }
+.dashboard-global-search form { background: rgb(255 255 255 / 85%); box-shadow: inset 0 0 0 1px var(--border), 0 1px 2px rgb(20 28 72 / 4%); }
+.dashboard-office img { transition: scale 1.2s var(--ease-out); }
+.dashboard-office:hover img { scale: 1.03; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .widget-grid > * { animation: ax-rise .6s var(--ease-out) backwards; }
+  .widget-grid > :nth-child(2) { animation-delay: 40ms; }
+  .widget-grid > :nth-child(3) { animation-delay: 80ms; }
+  .widget-grid > :nth-child(4) { animation-delay: 120ms; }
+  .widget-grid > :nth-child(5) { animation-delay: 160ms; }
+  .widget-grid > :nth-child(6) { animation-delay: 200ms; }
+  .widget-grid > :nth-child(7) { animation-delay: 240ms; }
+  .widget-grid > :nth-child(n+8) { animation-delay: 280ms; }
+}
+
+/* ---------- Preflight ---------- */
+
+.verdict-hero { box-shadow: inset 5px 0 0 var(--verdict, var(--border)), var(--shadow-xs); background:
+  linear-gradient(90deg, color-mix(in oklab, var(--verdict, transparent) 7%, transparent), transparent 55%), var(--card); }
+.verdict-icon { inline-size: 48px; block-size: 48px; background: color-mix(in oklab, var(--verdict, var(--muted)) 10%, white); box-shadow: none; }
+.verdict-title { font-size: 22px; font-weight: 700; letter-spacing: -.025em; }
+.verdict-tally .result-filter { border-radius: 14px; }
+.issue-card { transition: box-shadow var(--t-base) var(--ease-out), border-color var(--t-fast) ease; }
+.issue-card:hover { box-shadow: var(--shadow-xs); border-color: rgb(0 80 255 / 22%); }
+.issue-index { box-shadow: 0 4px 10px -4px currentColor; }
+.area-card { border-radius: 20px; }
+button.area-card:hover { translate: 0 -2px; box-shadow: var(--shadow-raised); }
+.area-icon { border-radius: 12px; background: rgb(0 80 255 / 8%); box-shadow: none; }
+.progress-track { block-size: 10px; border-radius: 999px; }
+.progress-indeterminate { border-radius: 999px; background: var(--gradient-action); }
+.passed-summary > summary { border-radius: inherit; transition: background-color var(--t-fast) ease; }
+.passed-summary > summary:hover { background: #f8f9fd; }
+.drop-zone { border-color: rgb(0 80 255 / 55%); background: linear-gradient(180deg, rgb(0 80 255 / 3%), rgb(109 41 217 / 3%)), var(--card); }
+
+/* Empty states: centred, readable, with a soft illustration instead of one line of small print. */
+.pdf-empty, .result-empty, .render-empty {
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: 12px;
+  min-block-size: 220px;
+  color: var(--muted-foreground);
+  font-size: 15px;
+  text-align: center;
+}
+.pdf-empty::before {
+  content: "";
+  inline-size: 72px;
+  block-size: 72px;
+  border-radius: 22px;
+  background:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%230050ff' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z'/%3E%3Cpath d='M14 2v4a2 2 0 0 0 2 2h4'/%3E%3Cpath d='m9 15 2 2 4-4'/%3E%3C/svg%3E") center / 34px no-repeat,
+    linear-gradient(135deg, rgb(0 80 255 / 10%), rgb(109 41 217 / 10%));
+}
+@media (prefers-reduced-motion: no-preference) { .pdf-empty::before { animation: ax-pop .5s var(--ease-spring) backwards; } }
+
+/* Narrow window: the section strip scrolls sideways without a scrollbar, its edges fade out. */
+@media (max-width: 900px) {
+  .pi-studio .panel.inspector-nav {
+    scrollbar-width: none;
+    mask-image: linear-gradient(90deg, transparent 0, #000 14px, #000 calc(100% - 28px), transparent);
+  }
+}
+
+/* Facts (image detail, structured data): a calm two-column sheet with clear labels. */
+.image-facts { font-size: 14px; }
+.image-fact { padding-block: 10px; border-color: #eef0f6; align-items: baseline; }
+.image-fact dt { color: var(--subtle-foreground); font-size: 13px; }
+.image-fact dd { font-weight: 500; overflow-wrap: anywhere; }
+[data-entity-detail] > .image-facts, [data-entity-detail] > dl {
+  padding: 6px 18px;
+  border-radius: 18px;
+  background: var(--card);
+  box-shadow: inset 0 0 0 1px #e8eaf2;
+}
+
+/* Tabs: the chosen tab carries the action gradient as its underline. */
+.tab-bar { gap: 28px; border-color: #eceef5; }
+.tab-bar button { position: relative; font-weight: 550; border-block-end-color: transparent !important; transition: color var(--t-fast) ease; }
+.tab-bar button::after {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  inset-block-end: -1px;
+  block-size: 3px;
+  border-radius: 3px 3px 0 0;
+  background: var(--gradient-action);
+  opacity: 0;
+  transform: scaleX(.4);
+  transition: opacity var(--t-base) var(--ease-out), transform var(--t-base) var(--ease-out);
+}
+.tab-bar button[aria-selected="true"]::after { opacity: 1; transform: none; }
+.tab-bar button:hover { color: var(--primary); }
