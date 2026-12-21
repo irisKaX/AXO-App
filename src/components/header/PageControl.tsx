@@ -176,7 +176,8 @@ export function PageControl(props: PageControlProps) {
   const leadTone = state === 'off' || state === 'update' ? 'warn' : state === 'closed' || state === 'blocked' || state === 'loading' ? 'mut' : ''
   const Chip = info.chip?.[1]
   return <>
-    <div className={`page-control ${state}${flash ? ' flash' : ''}`} data-page-state={state}>
+    <div className={`page-control ${state}${flash ? ' flash' : ''}`} data-page-state={state}
+      data-bridge-version={connection.label === 'Connected' ? connection.version : undefined}>
       <button ref={trigger} type="button" className="url-trigger" title={page?.url}
         aria-haspopup="dialog" aria-expanded={open === 'picker'} onClick={() => setOpen(open === 'picker' ? null : 'picker')}
         aria-label={page ? `Vybraná stránka: ${page.title}, ${shown(page.url)}. Změnit` : 'Vyberte stránku'}>

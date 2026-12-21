@@ -8,11 +8,13 @@ import { collectRendered, recordFailure } from '../collector/collector'
 
 export function useCurrentPage(inspecting: boolean, initialTab?: number, selectOnly = false) {
   const [selection, setSelection] = useState<PageSelection | null>(null)
+  const [invalidated, invalidate] = useState<'document' | 'access'>()
   const [subject, setSubject] = useState<PageSelection | null>(() =>
     initialTab === undefined ? null : { kind: 'tab', tabId: initialTab })
   const [routeTab, setRouteTab] = useState(initialTab)
   if (routeTab !== initialTab) {
     setRouteTab(initialTab)
+    if (initialTab !== undefined && initialTab !== routeTab) invalidate(undefined)
     if (initialTab !== undefined && (subject?.kind !== 'tab' || subject.tabId !== initialTab)) {
       setSubject({ kind: 'tab', tabId: initialTab })
       setSelection(null)
@@ -21,6 +23,7 @@ export function useCurrentPage(inspecting: boolean, initialTab?: number, selectO
   function selectPage(source: PageSelection, readNow = false) {
     // Re-selecting a tab is not a new document. Real navigation, disconnect and
     // revocation are invalidated independently by the bridge, even for the same URL.
+    invalidate(undefined)
     if (readNow) {
       setSubject(source)
       setSelection({ ...source })
@@ -33,14 +36,19 @@ export function useCurrentPage(inspecting: boolean, initialTab?: number, selectO
     setSelection(inspecting || selectOnly || (nativeApp && (!address || !access.managed || !covers(access, address))) ? null : source)
   }
   function analyze() {
+    invalidate(undefined)
     if (subject) setSelection({ ...subject })
   }
   const [addressRevision, setAddressRevision] = useState(0)
   // Legacy tool routes refresh an active read on navigation. Revocation always ends it.
-  const clear = () => setSelection(null)
-  const { status, tabs, capture, port, access, reading } = useBridge(selection, inspecting || selectOnly ? clear : undefined, id => {
+  const clear = () => { setSelection(null); invalidate(undefined) }
+  const end = (reason: 'document' | 'access') => {
+    if (selection) invalidate(reason)
+    setSelection(null)
+  }
+  const { status, tabs, capture, port, access, reading } = useBridge(selection, inspecting || selectOnly ? () => end('document') : undefined, id => {
     if (subject?.kind === 'tab' && (id === undefined || subject.tabId === id)) setAddressRevision(n => n + 1)
-  }, nativeApp ? subject : undefined, clear)
+  }, nativeApp ? subject : undefined, () => end('access'))
   const configurationKey = JSON.stringify([subject, addressRevision])
   const selectedTab = subject?.kind === 'tab' ? tabs.find((tab) => tab.id === subject.tabId) : undefined
   const url = subject?.kind === 'url' ? subject.url : selectedTab?.url ?? ''
@@ -71,5 +79,5 @@ export function useCurrentPage(inspecting: boolean, initialTab?: number, selectO
   const pendingPage = !inspecting && !selection && url ? { url, analyze } : undefined
   return { selectPage, clear, analyze, configurationKey, selectedTab, tabId: selectedTab?.id,
     subjectTab: subject?.kind === 'tab' ? subject.tabId : undefined, hasQuery, tabs, port, url, indexStatus, access,
-    page: { connection: status, access, selected: Boolean(selection), pendingPage, reading, capture } }
+    page: { connection: status, invalidated, access, selected: Boolean(selection), pendingPage, reading, capture } }
 }

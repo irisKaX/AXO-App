@@ -57,6 +57,10 @@ export function InspectorStart({ page, url, allowed, site, launch, context, noti
         <div className="pi-status" role="status">{reading || loading || waiting ? <LoaderCircle size={16} className="spin"/> : <Globe2 size={16}/>}{status}</div>
         <h2>{reading ? <>Analyzuji <em>stránku</em></> : !url ? <>Vyberte <em>stránku</em></> : <>Prozkoumejte <em>stránku</em></>}</h2>
         {context}{notice}
+        {!disconnected && !reading && !loading && !notice && page.invalidated && <p role="status" className="pi-expired">
+          {page.invalidated === 'access' ? 'Přístup k webu byl odebrán. Po jeho povolení spusťte novou analýzu.' :
+            'Původní dokument už není k dispozici. Po změně nebo obnovení karty spusťte novou analýzu.'}
+        </p>}
         {!context && <p className="pi-lead">{!url ? 'Vyberte otevřenou kartu nebo zadejte adresu webu. Potom spusťte kompletní analýzu.'
           : reading ? 'Načítám obsah stránky a připravuji přehled pro všechny oblasti.'
           : waiting ? 'Potvrďte přístup k vybrané stránce v okně prohlížeče.'
