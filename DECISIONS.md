@@ -286,3 +286,7 @@ Iris schválila [interaktivní návrh záhlaví v #132](https://github.com/irisK
 ### 21. 12. 2026 · Ručně zadaná URL v záhlaví
 
 [Iris potvrdila v #132](https://github.com/irisKaX/AXO-App/issues/132#issuecomment-7904947277), že AXO načte ručně zadanou adresu v dočasné kartě na pozadí a po sběru ji zavře. Tím se upřesňuje chování oproti prototypu. Zachovat ochranu citlivých částí URL.
+
+### 21. 12. 2026 · Page Inspector – úvodní obrazovka
+
+[Iris rozhodla v #128](https://github.com/irisKaX/AXO-App/issues/128#issuecomment-7905902127): Page Inspector vždy spustí kompletní analýzu vybrané stránky. Před spuštěním se nevybírají jednotlivé kontroly; případný přehled oblastí slouží pouze k orientaci. Rozhodnutí samo nezahajuje implementaci.
