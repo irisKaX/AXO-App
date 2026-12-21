@@ -19,7 +19,17 @@ declare global {
 }
 
 // The background worker connects to this exact document once. Ordinary Collector reads install no listeners.
-function prepare(url: string, nonce: string, layer?: Mode) {
+async function prepare(url: string, nonce: string, layer?: Mode) {
+  // tabs.update(active:true) can resolve before the renderer becomes visible.
+  if (document.hidden) await new Promise<void>(resolve => {
+    const finish = () => {
+      clearTimeout(timer)
+      document.removeEventListener('visibilitychange', finish)
+      resolve()
+    }
+    const timer = setTimeout(finish, 1500)
+    document.addEventListener('visibilitychange', finish)
+  })
   if (location.href !== url || document.hidden) return false
   function accept(port: chrome.runtime.Port) {
     if (port.name !== nonce || port.sender?.id !== chrome.runtime.id ||
@@ -81,9 +91,12 @@ async function inspect(port: chrome.runtime.Port, url: string, initial?: Mode) {
         opening = { question, id, until: performance.now() + 1500 }
     }
     navigation?.addEventListener('currententrychange', event => {
+      const type = (event as Event & { navigationType?: string }).navigationType
+      // State-only writes (analytics, scroll restoration) keep this exact document and address.
+      // Do not consume a pending FAQ fragment when its handler first saves the current state.
+      if (event.isTrusted && (type === 'push' || type === 'replace') && location.href === url) return
       const pending = opening
       opening = undefined
-      const type = (event as Event & { navigationType?: string }).navigationType
       if (!pending || !event.isTrusted || (type !== 'push' && type !== 'replace') ||
           document.hidden || performance.now() > pending.until ||
           document.getElementById(pending.id) !== pending.question ||
@@ -140,6 +153,7 @@ async function inspect(port: chrome.runtime.Port, url: string, initial?: Mode) {
     let showCounts: (() => void) | undefined
     const single = ui.createElement('div')
     single.className = 'box active'
+    let ready = false
     function render() {
       frame = 0
       if (location.href !== url || !host.isConnected) return stop()
@@ -173,6 +187,14 @@ async function inspect(port: chrome.runtime.Port, url: string, initial?: Mode) {
       const active = measured.find(m => m.entry === selected && !m.hidden)
       view.update(layer, selected ? layers[layer].indexOf(selected) : -1, layers[layer].length, !!partial)
       view.render(active?.entry, active?.rect, !!locked)
+      if (!ready) {
+        const rect = mode.getBoundingClientRect()
+        if (!host.matches(':popover-open') || !surface.checkVisibility() || !rect.width || !rect.height ||
+            rect.right <= 0 || rect.bottom <= 0 || rect.left >= surface.clientWidth || rect.top >= surface.clientHeight)
+          return stop('Lišta X-Ray není viditelná.')
+        ready = true
+        publish()
+      }
     }
     function schedule() { if (!frame) frame = requestAnimationFrame(render) }
     function drawLayer() {
@@ -219,6 +241,7 @@ async function inspect(port: chrome.runtime.Port, url: string, initial?: Mode) {
       schedule()
     }
     function publish() {
+      if (!ready || signal.aborted) return
       forgetSelection()
       let target: LiveTarget | undefined
       if (locked && !locked.control && (locked.layer === 'Headings' || locked.layer === 'Links')) {

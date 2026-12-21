@@ -1,49 +1,99 @@
 /*
- * AXO design tokens: the original minimalist black-and-white basic design.
- * One neutral scale, black for primary actions and selection, white surfaces on a light grey canvas,
- * system font. Colour appears only where it carries a state (error, success, warning).
+ * AXO Light (#128): the AXO visual identity on O₂ Light.
+ * White page and cards, cards separated by shadow instead of outlines, blue primary action (#0050FF),
+ * hover violet (#6D29D9), pressed dark violet (#4B13BF), ink text (#00001E). Violet and the brand gradient are
+ * used sparingly (logo, focus, hover); no pastel surfaces. Typography is AXO-VIBE: Outfit, Source Code Pro for
+ * URL, ID and code. Status colours are the brand proposal and always come with text or an icon.
  * Components read the tokens through Tailwind utilities (bg-primary, text-muted-foreground, border-border …)
  * or var(--…); no component defines its own colours.
  */
 
-:root {
-  --radius: 8px;
+@font-face {
+  font-family: 'AXO Mono';
+  src: url('@fontsource-variable/source-code-pro/files/source-code-pro-latin-wght-normal.woff2') format('woff2-variations');
+  font-weight: 200 900;
+  font-display: swap;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
 
-  --canvas: #f7f7f7;
+@font-face {
+  font-family: 'AXO Mono';
+  src: url('@fontsource-variable/source-code-pro/files/source-code-pro-latin-ext-wght-normal.woff2') format('woff2-variations');
+  font-weight: 200 900;
+  font-display: swap;
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+:root {
+  --radius: 12px;
+
+  /* Brand AXO */
+  --axo-black: #161617;
+  --axo-violet: #6d29d9;
+  --axo-purple: #4b13bf;
+  --axo-blue: #0050ff;
+  --axo-gradient: linear-gradient(90deg, #6d29d9 0%, #4b13bf 50%, #0050ff 100%);
+
+  /* Surfaces and text */
+  --canvas: #ffffff;
   --background: #ffffff;
-  --foreground: #171717;
+  --foreground: #00001e;
   --card: #ffffff;
   --popover: #ffffff;
-  --primary: #171717;
-  --primary-foreground: #ffffff;
-  --muted: #f5f5f5;
-  --muted-foreground: #525252;
-  --subtle-foreground: #737373;
-  --accent: #e5e5e5;
-  --border: #dedede;
-  --input: #d4d4d4;
-  --ring: #171717;
+  --muted: #f4f4f5;
+  --muted-foreground: #46464d;
+  --subtle-foreground: #696970;
+  --accent: #dfdfe2;
+  --border: #dfdfe2;
+  --input: #c4c4ca;
+  --input-strong: #696970;
 
-  --destructive: #b91c1c;
-  --success: #15803d;
-  --warning: #f97316;
-  --info: #1d4ed8;
+  /* Actions: default, hover, pressed; focus is violet so it never reads as a selected state. */
+  --primary: #0050ff;
+  --primary-hover: #6d29d9;
+  --primary-pressed: #4b13bf;
+  --primary-foreground: #ffffff;
+  --ring: #6d29d9;
+  --link-hover: #4b13bf;
+
+  /* Status */
+  --destructive: #c51634;
+  --success: #007441;
+  --warning: #994300;
+  --warning-mark: #ff8a00;
+  --info: #0050ff;
+
+  /* Elevation */
+  --shadow-card: 2px 4px 12px rgba(0, 56, 178, 0.17);
+  --shadow-raised: 2px 8px 22px rgba(0, 56, 178, 0.22);
+  --shadow-overlay: 0 18px 48px rgba(0, 0, 30, 0.18), 0 2px 8px rgba(0, 56, 178, 0.12);
+
+  /* Motion */
+  --ease-out: cubic-bezier(0.2, 0.7, 0.2, 1);
+  --t-fast: 140ms;
+  --t-base: 220ms;
 
   /* AXO Layout System (#103): bands, edges, gaps and radii shared by every screen. */
   --header-h: 64px;
   --title-h: 72px;
   --footer-h: 88px;
-  --dock-h: 56px;
-  --dock-size: 40px;
+  --dock-h: 64px;
+  --dock-size: 48px;
   --gutter: clamp(16px, 3vw, 48px);
   --panel-gap: 16px;
   --panel-pad: 20px;
-  --radius-panel: 12px;
-  --radius-control: 8px;
+  --radius-panel: 20px;
+  --radius-control: 12px;
+  --radius-pill: 999px;
+
+  /* AXO-VIBE typography (Typografie.md): size / weight / line height / tracking. */
+  --font-text: 'Outfit Variable', 'Outfit', system-ui, sans-serif;
+  --font-code: 'AXO Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace;
 }
 
 @theme inline {
-  --font-sans: system-ui, sans-serif;
+  --font-sans: var(--font-text);
+  --font-mono: var(--font-code);
   --color-canvas: var(--canvas);
   --color-background: var(--background);
   --color-foreground: var(--foreground);
@@ -62,8 +112,12 @@
   --color-success: var(--success);
   --color-warning: var(--warning);
   --color-info: var(--info);
-  --radius-sm: calc(var(--radius) - 4px);
-  --radius-md: calc(var(--radius) - 2px);
+  --radius-sm: 6px;
+  --radius-md: 8px;
   --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) + 4px);
+  --radius-xl: 16px;
+  --radius-2xl: var(--radius-panel);
+  --shadow-sm: var(--shadow-card);
+  --shadow: var(--shadow-card);
+  --shadow-xs: 0 1px 3px rgba(0, 56, 178, 0.12);
 }

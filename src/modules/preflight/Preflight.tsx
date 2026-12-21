@@ -24,8 +24,8 @@ import { Responsive, renderFindings, idle, type State as RenderState } from './R
 import type { BrowserTab } from '../../core/bridge/bridge'
 import { Outline } from './Outline'
 import { Actions, fromControl } from './Actions'
-import { OutcomeChip, ProfileGrid, areaNotes, sections, verdict, type Section } from './ProfileCard'
-import { Braces, Check, FileSearch, Heading1, Image as ImageIcon, Info, Link2, MonitorSmartphone, Play, RotateCw, Share2, Tag } from 'lucide-react'
+import { OutcomeChip, PeriodNotice, ProfileGrid, areaNotes, sections, verdict, type Section } from './ProfileCard'
+import { Braces, Check, FileSearch, Heading1, Image as ImageIcon, Link2, MonitorSmartphone, Play, RotateCw, Share2, ShieldCheck, Tag } from 'lucide-react'
 
 import { dashboardResult, type DashboardResult } from './dashboardResult'
 
@@ -123,7 +123,8 @@ function Report({ restored, reportResult, background, port, page, url, hasQuery,
     }
   }, [allowed, port, data])
   const report = useMemo(() => schema(data?.structured ?? []), [data?.structured])
-  const timing = useOfferReport(data, report, complete, profile)
+  const reference = revision !== undefined && source !== 'snapshot' ? restored?.evaluatedAt : undefined
+  const timing = useOfferReport(data, report, complete, profile, reference)
   const requiredOrigins = missingOrigins(page.access, url && failure?.access && new URL(failure.access).origin !== new URL(url).origin ? [failure.access] : [])
   const newer = live && records.some(r => r.method === 'rendered-dom' && r.attempt.at > live.capturedAt)
   const stale = newer || saved?.current === false
@@ -131,15 +132,17 @@ function Report({ restored, reportResult, background, port, page, url, hasQuery,
   const responsive = allowed && !stale && nativeApp && tabId !== undefined && supports(page.connection,'responsive') && live?.imageCapture
     ? shared : idle
   const social = useSocial(allowed ? data : undefined,page,!!live && !stale)
-  const findings = data && allowed ? checkPage(data, complete, profile, purpose, rules, indexedText(saved?.data, stored?.indexed), report, timing.verified)
+  const findings = data && allowed ? checkPage(data, complete, profile, purpose, rules, indexedText(saved?.data, stored?.indexed), report, timing)
     .filter(f => f.title !== 'HTTP dostupnost odkazů').concat(timing.findings,renderFindings(responsive),social.findings) : []
   // #94 Preflight 02: a custom selection evaluates only its areas; the rest is not run.
+  const limited = scope === 'custom' && areas.size < Object.keys(sections).length
   const selected = scope === 'all' ? findings : findings.filter(f => areas.has(f.section ?? 'Metadata'))
   // The Dashboard restores only this capture and its actual scope, including a partial check.
   const [choosing, setChoosing] = useState(false)
   const resultCard = !choosing && reportResult && allowed && address && data && at && !stale && !page.reading && (scope === 'all' || areas.size > 0)
     ? dashboardResult(selected, { url: address, at, source, profile, purpose, rules, partial: !complete,
-        areas: scope === 'custom' ? [...areas] : undefined }) : undefined
+        ...(scope === 'all' || areas.has('offers') ? { evaluatedAt:timing.now, changeAt:timing.changeAt } : {}),
+        areas: limited ? [...areas] : undefined }) : undefined
   useEffect(() => { if (resultCard) reportResult?.(resultCard) }, [reportResult, JSON.stringify(resultCard)])
   if (background) return null
   const locate = (locator?: string) => !stale && nativeApp && tabId !== undefined && live && locator
@@ -254,18 +257,27 @@ function Report({ restored, reportResult, background, port, page, url, hasQuery,
           <span className="ms-auto"><OutcomeChip value={section === 'responsive' ? 'Samostatně' : 'Probíhá'} /></span></li> })}</ul>
       <p className="text-xs text-muted-foreground">Oblasti se vyhodnotí najednou z jednoho sběru stránky. Responzivní náhledy se snímají samostatně po kontrole.</p>
     </section> : !results ? <>
+      {/* #94 Iris 18. 12.: one clear start: what the check answers, how long it takes, and the action. */}
+      <section className="start-hero" aria-label="Spuštění kontroly">
+        <span className="verdict-icon" aria-hidden><ShieldCheck className="size-6" /></span>
+        <div className="min-w-0 flex-1 space-y-1">
+          <h2 className="verdict-title">Zkontrolujte stránku před publikací</h2>
+          <p>{custom ? `Dílčí kontrola vyhodnotí jen vybrané oblasti (${areas.size} z ${all.length}). Nevybrané se nespouštějí.`
+            : `Preflight projde ${all.length} oblastí ${rules ? 's aktivními O₂ pravidly ' : ''}a řekne, zda můžete publikovat, čím začít a co opravit. Trvá to několik sekund.`}</p>
+          {allowed && <p role="status" className="text-xs text-muted-foreground">{outdated ? 'Původní výsledek není dostupný. Spusťte kontrolu znovu.' : !data || at === undefined ? 'Pro tento zdroj chybí snímek. Spusťte kontrolu nebo vyberte uloženou evidenci.' : ''}</p>}
+        </div>
+        <button type="button" className="ui-button ui-button-primary" disabled={!address || !page.access.managed || page.connection.label !== 'Connected' || responsive.busy || (custom && !areas.size)} onClick={run}><Play className="size-4" aria-hidden />{runLabel}</button>
+      </section>
       {setup}
-      {allowed && <p role="status" className="text-xs text-muted-foreground">{outdated ? 'Původní výsledek není dostupný. Spusťte kontrolu znovu.' : !data || at === undefined ? 'Pro tento zdroj chybí snímek. Spusťte kontrolu nebo vyberte uloženou evidenci.' : ''}</p>}
       {areaPicker}
-      <footer className="preflight-footer"><span className="flex items-center gap-2"><Info className="size-4" aria-hidden />
-        {custom ? 'Dílčí kontrola hodnotí jen výběr. Nevybrané oblasti se nespouštějí.' : 'Kontrola proběhne nad aktuální stránkou' + (rules ? ' s aktivními O₂ pravidly.' : '.')}</span>
-        <button type="button" className="ui-button ui-button-primary" disabled={!address || !page.access.managed || page.connection.label !== 'Connected' || responsive.busy || (custom && !areas.size)} onClick={run}><Play className="size-4" aria-hidden />{runLabel}</button></footer>
     </> : <>
       {stale && <p role="status" className="text-xs font-medium">Zastaralá evidence, po snímku proběhl další pokus o sběr.</p>}
       {!complete && <p role="status" className="text-xs">Částečný sběr · některé kontroly nemusí být úplné.</p>}
       <ProfileGrid key={JSON.stringify([source,at,live?.imageCapture])} findings={selected} source={source} tabId={tabId} at={at!} context={context}
-        meta={<>{(!live || stale || data!.url !== address) && data!.url + ' · '}{sourceLabel} · {new Date(at!).toLocaleString('cs')} · {profile === 'Live Web' ? 'Živý web' : 'CMS náhled'}{rules ? ' · O₂ pravidla' : ''} · {complete ? 'úplný sběr' : 'částečný sběr'}</>}
-        scopeNote={custom ? `Dílčí kontrola · ${areas.size} z ${all.length} oblastí` : undefined}
+        meta={<>{(!live || stale || data!.url !== address) && data!.url + ' · '}{sourceLabel} · {new Date(at!).toLocaleString('cs')} · {profile === 'Live Web' ? 'Živý web' : 'CMS náhled'}{rules ? ' · O₂ pravidla' : ''} · {complete ? 'úplný sběr' : 'částečný sběr'}
+          {reference !== undefined && (!limited || areas.has('offers')) && <> · ceny k {new Date(reference).toLocaleString('cs')}<PeriodNotice at={timing.changeAt} /></>}</>}
+        selectedAreas={limited ? areas : undefined}
+        scopeNote={limited ? `Dílčí kontrola · ${areas.size} z ${all.length} oblastí` : undefined}
         settings={<details className="settings-panel open:w-full"><summary className="cursor-pointer py-1.5 text-xs text-muted-foreground">Upravit nastavení kontroly</summary>
           <div className="space-y-3 pt-3">{setup}{custom && areaPicker}</div></details>}
         onRun={run}>

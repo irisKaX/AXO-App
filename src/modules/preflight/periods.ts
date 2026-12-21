@@ -6,7 +6,9 @@ import type { Finding, Profile } from './rules'
 import { scalar, safe } from './schema'
 
 type Offer = ReturnType<typeof priceRows>[number]
-export type Period = { evidence: string; validity: Validity }
+export type Period = { evidence: string; validity: Validity; status: Finding['status'] }
+// A supplied but unreadable value is never an open boundary.
+const bound = (value: unknown) => value === undefined ? '' : scalar(value) || 'neplatný údaj'
 const states = { future:'Budoucí', active:'Aktivní', ended:'Ukončená', unknown:'Neověřeno' }
 
 export function periodText(period: Period) {
@@ -19,7 +21,15 @@ export function periods(cards: OfferCard[] = [], offers: Offer[], url: string, p
   const results = new Map<Offer | OfferCard,Period>()
   const pricePeriods = new Map<Offer,Period>()
   const findings: Finding[] = []
-  const uncertain = new Set<Offer>()
+  const missingTerms = new Map<Offer,string>()
+  const conflicts = new Map<Offer,string>()
+  const reviews = new Map<Offer, string>()
+  const futureWarnings = new Set<Offer>()
+  function priceStatus(row: Offer): Finding['status'] {
+    if (futureWarnings.has(row)) return 'Varování'
+    if (!row.compared || reviews.has(row)) return 'Neověřeno'
+    return row.compared.same ? 'V pořádku' : 'Chyba'
+  }
   const local = isO2(url)
   let next = Infinity
   // #94 re-review P3: a validity finding opens its own product and variant in Page Inspector.
@@ -34,11 +44,11 @@ export function periods(cards: OfferCard[] = [], offers: Offer[], url: string, p
     const validity: Validity = uncertain || (zoned && !local) ? { state:'unknown',problems:[] } : offerValidity(from,to,now)
     const evidence = (raw || [from && 'od ' + safe(from),to && 'do ' + safe(to)].filter(Boolean).join(' · ')) +
       (zoned ? ' · ' + (local ? defaultZone : 'zóna nedoložena') : '')
-    const period = { validity, evidence }
-    if (key) results.set(key,period)
     if (validity.nextChange) next = Math.min(next,validity.nextChange)
     const status = validity.problems.length ? 'Varování' : validity.state === 'unknown' ? 'Neověřeno' :
       validity.state === 'ended' || (validity.state === 'future' && profile === 'Live Web') ? 'Varování' : 'V pořádku'
+    const period: Period = { validity, evidence, status }
+    if (key) results.set(key,period)
     add(title,status,periodText(period),
       validity.problems.length ? 'Termín nebo pořadí hranic nelze použít.' : 'Stav vychází z doložených časových hranic.',
       'Ověřte období kampaně a zónu v CMS.', owner)
@@ -47,7 +57,13 @@ export function periods(cards: OfferCard[] = [], offers: Offer[], url: string, p
   for (const card of cards) {
     const text = [...new Set([...card.priceNotes,...card.lines])].join(' ')
     const visible = visibleValidity(text)
-    if (!visible || !card.visible) continue
+    if (!card.visible) continue
+    if (!visible) {
+      // Keep a date-like malformed or unsupported limit out of the undated rule.
+      const hint = text.match(/\b(?:od|do)\s+\d{1,4}[./-]\s*\d{1,2}[./-]\s*\d{1,4}\b/i)
+      if (hint) record(card,'Platnost karty · ' + card.title,'','',hint[0],true)
+      continue
+    }
     const { from,to } = visible
     const repeated = (text.match(/\d{1,2}\.\s*(?:\d{1,2}\.|\p{L}+)\s*\d{4}/gu)?.length ?? 0) > Number(!!from) + Number(!!to)
     record(card,'Platnost karty · ' + card.title,from?.date ?? '',to?.date ?? '',visible.text,
@@ -55,47 +71,56 @@ export function periods(cards: OfferCard[] = [], offers: Offer[], url: string, p
   }
   for (const row of offers) {
     const { entity, spec, card, product, block } = row
-    const from = scalar(entity.validFrom), to = scalar(entity.validThrough)
-    const priceStart = scalar(spec?.validFrom)
-    const priceEnd = scalar(spec?.priceValidUntil ?? spec?.validThrough ?? entity.priceValidUntil)
+    const from = bound(entity.validFrom), to = bound(entity.validThrough)
+    const priceStart = bound(spec?.validFrom)
+    const priceEnd = bound(spec?.priceValidUntil ?? spec?.validThrough ?? entity.priceValidUntil)
     const title = (product || 'Nabídka') + ' · JSON-LD ' + (block + 1)
     record(row,'Platnost nabídky · ' + title,from,to)
     const price = record(undefined,'Platnost ceny · ' + title,priceStart,priceEnd,undefined,false,row)
     if (price) pricePeriods.set(row,price)
-    if (price && ((priceStart && priceStart !== from) || (priceEnd && priceEnd !== to))) uncertain.add(row)
-    const dom = card && results.get(card), json = results.get(row)
-    if (!row.compared || (!dom && !json)) continue
-    // #86: the card's term describes its promotion; a match against the struck original price does not carry it.
-    if (row.compared.struck && !json) continue
-    if (!card || card.prices.length !== 1 || !dom || !json || dom.validity.state === 'unknown' ||
-        json.validity.state === 'unknown') {
-      uncertain.add(row)
-      continue
-    }
-    const differs = (['starts','ends'] as const).some(k => {
-      const a = dom.validity[k], b = json.validity[k]
-      return a && b && a.at !== b.at
+    // The promotion on the card does not date the struck reference amount.
+    const dom = !row.compared?.struck && card ? results.get(card) : undefined
+    const offer = results.get(row)
+    const ambiguous = dom && card?.prices.length !== 1
+    const terms = [dom, offer, price].filter((p): p is Period => !!p)
+    const differs = (a?: Period, b?: Period) => (['starts','ends'] as const).some(k => {
+      const first = a?.validity[k], second = b?.validity[k]
+      return first && second && first.at !== second.at
     })
-    if (differs || !!dom.validity.starts !== !!json.validity.starts || !!dom.validity.ends !== !!json.validity.ends) uncertain.add(row)
-    if (differs) add('Rozpor termínů · ' + title,'Varování',dom.evidence + ' / ' + json.evidence,
-      'Karta a nabídka se stejnými podmínkami uvádějí odlišný termín.', 'Sjednoťte období na stránce a v JSON-LD.', row)
+    const internal = differs(offer, price) || !!(offer && price &&
+      Math.max(offer.validity.starts?.at ?? -Infinity,price.validity.starts?.at ?? -Infinity) >=
+      Math.min(offer.validity.ends?.at ?? Infinity,price.validity.ends?.at ?? Infinity))
+    const unreadable = terms.some(t => t.validity.problems.length || t.validity.state === 'unknown')
+    // Half-open intervals. A date-only end has already been advanced to local midnight.
+    const start = Math.max(...terms.map(t => t.validity.starts?.at ?? -Infinity))
+    const end = Math.min(...terms.map(t => t.validity.ends?.at ?? Infinity))
+    const separate = start >= end
+    const ended = end <= now
+    if (internal || (row.compared && !ambiguous && !unreadable && !separate && !ended &&
+        (differs(dom,offer) || differs(dom,price)))) {
+      const reason = internal ? 'Rozporné termíny nabídky a ceny v JSON-LD.' : 'Karta a JSON-LD uvádějí odlišné hranice platnosti.'
+      conflicts.set(row, reason)
+      add('Rozpor termínů · ' + title,'Varování',terms.map(t => t.evidence).join(' / '),
+        reason, 'Ověřte období na stránce a v JSON-LD.', row)
+    }
+    const missing = !dom || (!offer && !price)
+    if (missing && row.variant?.role === 'Akční' && (row.compared || (!offer && !price))) {
+      const reason = 'Termín akce chybí ' + (!terms.length && card ? 'u obou cen' : !offer && !price ? 'v JSON-LD' : 'na kartě') + '.'
+      missingTerms.set(row, reason)
+      add('Akční nabídka bez termínu · ' + title, 'Neověřeno', reason,
+        'Samotná absence termínu nevylučuje porovnání částek.', 'Ověřte časové omezení akce.', row)
+    }
+    if (!row.compared || row.compared.same) continue
+    if (ambiguous) reviews.set(row, 'Termín celé karty nelze přiřadit konkrétní ceně.')
+    else if (unreadable) reviews.set(row, 'Platnost nelze spolehlivě určit.')
+    else if (separate) reviews.set(row, 'Období se nepřekrývají.')
+    else if (ended) reviews.set(row, 'Alespoň jedno období již skončilo.')
+    else if (start > now && (missing || profile === 'Live Web')) {
+      if (profile === 'CMS Preview') futureWarnings.add(row)
+      reviews.set(row, missing ? 'U budoucí akce není znám termín druhé ceny.' : 'Souběžná platnost dosud nezačala.')
+    }
   }
-  // #86: a regular price without a time limit needs no date. Only a promotion without any stated term is reported.
-  const undated = offers.filter(o => o.variant?.role === 'Akční' && !results.has(o) && !pricePeriods.has(o) && !(o.card && results.has(o.card)))
-  if (undated.length) findings.push({ section:'offers', category:'Nabídky', title:'Akční nabídky bez termínu', status:'Neověřeno', basis:'manual',
-    evidence:'Počet · ' + undated.length, reason:'Akční cena nemá na kartě ani v JSON-LD uvedený termín. Chybějící datum není chyba.',
-    advice:'Ověřte, zda má akce časové omezení.', item:itemOf(undated[0]) })
-  if (Number.isFinite(next)) next = Math.min(next,parseBound(zoneDate(now),'end')?.at ?? Infinity)
-  const verified = offers.map(row => {
-    if (!uncertain.has(row)) return row
-    const copy = { ...row, compared: undefined }
-    const period = results.get(row)
-    if (period) results.set(copy,period)
-    const price = pricePeriods.get(row)
-    if (price) pricePeriods.set(copy,price)
-    return copy
-  })
-  // A reported difference in dates may rule out a contractual conclusion, while
-  // the two observed amounts and their sources are still comparable in the UI.
-  return { results, pricePeriods, findings, next, verified, amounts:offers, uncertain, undated:new Set(undated) }
+  const changeAt = Number.isFinite(next) ? next : undefined
+  if (changeAt) next = Math.min(next,parseBound(zoneDate(now),'end')?.at ?? Infinity)
+  return { now, profile, results, pricePeriods, findings, next, changeAt, amounts:offers, priceStatus, conflicts, reviews, missingTerms }
 }

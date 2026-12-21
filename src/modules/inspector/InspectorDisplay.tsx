@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
-import { Camera, Download, Info, RotateCw, Square, ZoomIn } from 'lucide-react'
+import { Camera, CheckCircle2, CircleAlert, Download, Info, LoaderCircle, Maximize, Ratio, RotateCw, Ruler, Square, ZoomIn } from 'lucide-react'
 import type { Diagnostics } from '../../core/collector/diagnostics'
 import { downloadImage } from '../../core/services/webp'
 import { devices, type State } from '../preflight/Responsive'
 import { useSectionSummary } from './summary'
+import './media.css'
 
 type Frame = State['frames'][number]
 const time = (at: number) => new Date(at).toLocaleString('cs', { day: 'numeric', month: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit' })
@@ -23,12 +24,19 @@ function useObjectUrl(file?: Blob) {
 function DeviceFrame({ frame, label, sync, onScroll, register }: { frame: Frame; label: string; sync: boolean
   onScroll: (from: HTMLDivElement) => void; register: (element: HTMLDivElement | null) => void }) {
   const url = useObjectUrl(frame.file)
+  const progress = useRef<HTMLDivElement>(null)
   const fit = { width: (100 * frame.layout.content / frame.layout.width) + '%' }
-  return <div ref={register} role="region" tabIndex={0} aria-label={`Posouvat stránku · ${label} · ${frame.viewportWidth} × ${frame.viewportHeight} CSS px`}
+  return <><div ref={register} role="region" tabIndex={0} aria-label={`Posouvat stránku · ${label} · ${frame.viewportWidth} × ${frame.viewportHeight} CSS px`}
     className="device-screen" style={{ aspectRatio: frame.layout.width + ' / ' + frame.viewportHeight }}
-    onScroll={event => { if (sync) onScroll(event.currentTarget) }}>
+    onScroll={event => {
+      const area = event.currentTarget
+      if (progress.current) progress.current.style.transform = 'scaleX(' + (area.scrollTop / Math.max(1, area.scrollHeight - area.clientHeight)) + ')'
+      if (sync) onScroll(area)
+    }}>
     {url && <img className="block h-auto max-w-none" style={fit} alt={'Celá stránka · ' + label} src={url} />}
   </div>
+    <div className="pi-reading-track" aria-hidden><div ref={progress} /></div>
+  </>
 }
 
 /**
@@ -51,10 +59,14 @@ export function InspectorDisplay({ diagnostics, state }: { diagnostics?: Diagnos
     requestAnimationFrame(() => { moving.current = false })
   }
   const failure = (requested: number) => state.failures?.find(f => f.requested === requested)?.message ?? (!state.busy && state.failed === requested ? state.message : undefined)
-  return <div className="space-y-3 text-sm" data-display="">
+  const layout = diagnostics?.layout
+  const exceeds = layout && layout.content > layout.width
+  return <div className="pi-display text-sm" data-display="">
     <div className="inspector-filters flex flex-wrap items-center gap-3">
-      <p role="status" className="min-w-0 flex-1 text-xs text-muted-foreground">{state.message}</p>
-      <label className="switch"><input type="checkbox" role="switch" checked={sync} onChange={e => setSync(e.target.checked)} /><span aria-hidden />Synchronizovat posouvání</label>
+      <p role="status" className="pi-display-intro">
+        {state.busy ? <LoaderCircle aria-hidden /> : <Ratio aria-hidden />}
+        {state.message ?? 'Porovnejte celou stránku ve třech šířkách.'}</p>
+      {state.frames.length > 1 && <label className="switch"><input type="checkbox" role="switch" checked={sync} onChange={e => setSync(e.target.checked)} /><span aria-hidden />Synchronizovat posouvání</label>}
       <button type="button" className="icon-button" aria-pressed={info} aria-label="Jak snímání funguje" title="Jak snímání funguje" onClick={() => setInfo(!info)}><Info className="size-4" aria-hidden /></button>
       {state.start && (state.busy
         ? <button type="button" className="ui-button ui-button-sm" onClick={state.cancel}><Square className="size-4" aria-hidden />Zastavit snímání</button>
@@ -67,35 +79,57 @@ export function InspectorDisplay({ diagnostics, state }: { diagnostics?: Diagnos
         Dlouhou stránku složí ve snížené ostrosti (nejvýše 120 částí na šířku). Když okno nemůže mít požadovanou šířku, AXO dočasně upraví přiblížení karty
         a po snímání vrátí původní. Selhání jedné šířky nezastaví ostatní. Dotyk, mobilní prohlížeč ani nové načtení stránky se nesimulují.</p>
     </div>}
-    {!state.start && <p className="text-xs">Náhledy vyžadují aktuální analýzu otevřené karty v nativním AXO.</p>}
+
     <div className="device-row">
       {devices.map(({ label, Icon, requested }, index) => {
         const frame = state.frames.find(f => f.requested === requested)
         const reason = failure(requested)
         const status = frame ? 'Nasnímáno' : state.busy && !reason ? 'Probíhá' : reason ? 'Selhalo' : 'Zatím nenasnímáno'
-        return <section key={requested} className="device" data-device={requested} aria-label={`${label} ${requested} px`}>
+        const exceedsFrame = frame && frame.layout.content > frame.layout.width
+        return <section key={requested} className="device" data-device={requested} data-ready={!!frame} aria-label={`${label} ${requested} px`}>
           <header className="flex flex-wrap items-center gap-x-1">
-            <span className="flex items-center gap-1 whitespace-nowrap"><Icon className="size-4" aria-hidden /><h3 className="font-semibold">{label}</h3><span className="font-mono text-xs text-muted-foreground">{requested} px</span></span>
-            <span className="ms-auto flex">
-              <button type="button" className="icon-button" disabled={!frame} aria-label={'Zvětšit ' + label} title="Zvětšit" onClick={() => setZoomed(index)}><ZoomIn className="size-4" aria-hidden /></button>
-              <button type="button" className="icon-button" disabled={!frame} aria-label={'Stáhnout ' + label} title="Stáhnout PNG"
-                onClick={() => frame && downloadImage(frame.file, `axo-${label.toLowerCase()}-${requested}.png`)}><Download className="size-4" aria-hidden /></button>
-              <button type="button" className="icon-button" disabled={!state.start || state.busy} aria-label={'Nasnímat znovu ' + label} title="Nasnímat tuto šířku znovu"
-                onClick={() => state.start?.([requested])}><RotateCw className="size-4" aria-hidden /></button>
-            </span>
+            <h3><Icon aria-hidden />{label}</h3>
+            {frame || reason ? <span className="font-mono">{requested} px</span> : null}
           </header>
-          <p className="text-xs text-muted-foreground" data-device-status={status}>{status}{frame && frame.zoom && frame.zoom !== 1 ? ` · přiblížení karty ${Math.round(frame.zoom * 100)} %` : ''}
-            {frame ? ` · stránka ${frame.layout.content} × ${frame.pageHeight} CSS px` + (frame.layout.content > frame.layout.width ? ' · obsah přesahuje šířku' : '') : ''}</p>
-          {frame ? <DeviceFrame frame={frame} label={label} sync={sync} onScroll={follow}
-            register={element => { if (element) screens.current.set(requested, element); else screens.current.delete(requested) }} />
-            : <div className="device-screen device-empty" style={{ aspectRatio: requested === 1440 ? '16 / 10' : requested === 768 ? '3 / 4' : '9 / 19' }}>
-              {reason ? <span className="space-y-1 p-3 text-center"><b className="block">Snímek této šířky se nepodařilo pořídit.</b><span className="block text-xs" data-render-failure={requested}>{reason}</span></span>
-                : <span className="text-muted-foreground">{state.busy ? 'Čeká na snímek…' : 'Zatím nenasnímáno'}</span>}</div>}
+          <div className="pi-device-stage">
+            {frame ? <DeviceFrame frame={frame} label={label} sync={sync} onScroll={follow}
+              register={element => { if (element) screens.current.set(requested, element); else screens.current.delete(requested) }} />
+              : <div className="device-screen device-empty">
+                {reason ? <div role="alert" className="pi-device-error"><CircleAlert aria-hidden /><b>Snímek se nepodařilo pořídit.</b><span data-render-failure={requested}>{reason}</span></div>
+                  : <div className="pi-device-guide" aria-hidden>
+                    {state.busy && <LoaderCircle />}
+                    <span>{requested} px</span>
+                  </div>}
+              </div>}
+          </div>
+          <footer>
+            <span className="pi-device-actions">
+              {frame && <>
+              <button type="button" className="icon-button" aria-label={'Zvětšit ' + label} title="Zvětšit" onClick={() => setZoomed(index)}><ZoomIn className="size-4" aria-hidden /></button>
+              <button type="button" className="icon-button" aria-label={'Stáhnout ' + label} title="Stáhnout PNG"
+                onClick={() => downloadImage(frame.file, `axo-${label.toLowerCase()}-${requested}.png`)}><Download className="size-4" aria-hidden /></button>
+              </>}
+              {state.start && <button type="button" className="icon-button" disabled={state.busy}
+                aria-label={(frame || reason ? 'Nasnímat znovu ' : 'Nasnímat pouze ') + label} title={frame || reason ? 'Nasnímat tuto šířku znovu' : 'Pořídit jen tento náhled'}
+                onClick={() => state.start?.([requested])}>{frame || reason ? <RotateCw className="size-4" aria-hidden /> : <Camera className="size-4" aria-hidden />}</button>}
+            </span>
+            <p data-device-status={status}>
+              {frame ? (exceedsFrame ? <CircleAlert aria-hidden /> : <CheckCircle2 aria-hidden />) : null}
+              {exceedsFrame ? 'Obsah přesahuje šířku' : status}
+            </p>
+          </footer>
+          {frame && <p className="pi-device-size">{frame.layout.content} × {frame.pageHeight} CSS px
+            {frame.zoom && frame.zoom !== 1 ? ` · přiblížení karty ${Math.round(frame.zoom * 100)} %` : ''}</p>}
         </section>
       })}
     </div>
-    <p className="text-xs text-muted-foreground">Meta viewport · <span className="font-mono">{diagnostics?.viewport || 'Neuveden'}</span>
-      {diagnostics?.layout && ` · při analýze šířka ${diagnostics.layout.width} CSS px, obsah ${diagnostics.layout.content} CSS px`} · Náhledy patří k této analýze a relaci; AXO je neukládá.</p>
+    <dl className="pi-viewport">
+      <div><dt><Maximize aria-hidden /> Meta viewport</dt><dd>{diagnostics?.viewport || 'Neuveden'}</dd></div>
+      {layout && <div><dt><Ruler aria-hidden /> Při analýze</dt>
+        <dd>Okno {layout.width} px · obsah {layout.content} px</dd></div>}
+      {exceeds && <div><dt><CircleAlert aria-hidden /> Přesah</dt><dd>{layout.content - layout.width} px</dd></div>}
+    </dl>
+    <p className="pi-display-note">Náhledy lze posouvat uvnitř zařízení. Jsou dostupné jen pro tuto analýzu v aktuální relaci.</p>
     {zoomed !== undefined && <Zoom state={state} index={zoomed} onIndex={setZoomed} onClose={() => setZoomed(undefined)} />}
   </div>
 }
@@ -106,7 +140,7 @@ function Zoom({ state, index, onIndex, onClose }: { state: State; index: number;
   const frame = state.frames.find(f => f.requested === requested)
   const url = useObjectUrl(frame?.file)
   return <dialog ref={d => { if (d && !d.open) d.showModal() }} onClose={onClose} aria-label={`Náhled · ${label}`}
-    className="m-auto w-[94vw] max-w-none rounded-lg bg-card p-3 backdrop:bg-black/60">
+    className="pi-display-zoom m-auto w-[94vw] max-w-none rounded-lg bg-card p-3 backdrop:bg-black/60">
     <div className="mb-3 flex flex-wrap items-center gap-3">
       <span className="segmented" role="group" aria-label="Zařízení">{devices.map((d, i) => <button key={d.requested} type="button" aria-pressed={i === index}
         disabled={!state.frames.some(f => f.requested === d.requested)} onClick={() => onIndex(i)}>{d.label} · {d.requested} px</button>)}</span>
@@ -117,7 +151,7 @@ function Zoom({ state, index, onIndex, onClose }: { state: State; index: number;
       </span>
     </div>
     <div tabIndex={0} role="region" aria-label="Posun náhledu" className="max-h-[76dvh] overflow-auto overscroll-contain rounded bg-muted">
-      {url && frame ? <img className="mx-auto max-w-none" style={actual ? undefined : { width: Math.min(100, 100 * frame.layout.content / frame.layout.width) + '%' }} alt={label} src={url} />
+      {url && frame ? <img className="mx-auto max-w-none" style={actual ? undefined : { width: '100%' }} alt={label} src={url} />
         : <p className="p-6 text-center">Tato šířka není nasnímána.</p>}
     </div>
   </dialog>

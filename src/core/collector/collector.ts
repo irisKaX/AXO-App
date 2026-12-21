@@ -10,6 +10,7 @@ import type { ComponentIdentity } from '../domains/adapter'
 import { storablePage, storableCanonical, storedSocial } from '../data/identity'
 import { componentsOf } from '../domains/inspect'
 import { parsePage, servedDocument, servedFields } from './html'
+import { contentImageUrlCount } from '../data/imageWorkspace'
 import { isPageContent } from './relevance'
 
 /**
@@ -73,6 +74,7 @@ export type Collection = {
   images?: number
   /** rendered-dom: of `images`, those in the page's own content (relevance.ts); absent in older evidence. */
   contentImages?: number
+  contentImageUrls?: number
   /** served-html: ALT texts of images in the HTML. */
   alts?: string[]
   /** served-html: components under the domain adapter's rules, with real, derived or unknown identity. */
@@ -139,10 +141,10 @@ export async function collectRendered(data: PageMetadata, capturedAt: number) {
     ...(data.components ? { components: data.components } : {}),
     ...(data.controls ? { controls: data.controls } : {}),
     ...(data.imageComponents ? { imageComponents: true as const } : {}),
-    ...(data.offerCards?.length ? { offerCards: data.offerCards } : {}),
+    ...(data.offerCards ? { offerCards: data.offerCards } : {}),
     title: data.title, metaTitle: data.metaTitle, description: data.description, canonical: storableCanonical(data.canonical) ?? '',
     robots: data.robots, headings: data.headings, links: data.links, linkDetails: data.linkDetails, otherLinks: data.otherLinks, openGraph: data.openGraph, structured: data.structured,
-    images: data.images.length, contentImages: data.images.filter(isPageContent).length, diagnostics: data.diagnostics,
+    images: data.images.length, contentImageUrls: contentImageUrlCount(data), contentImages: data.images.filter(isPageContent).length, diagnostics: data.diagnostics,
   }
   const db = await database()
   return db.transaction('rw', [db.assets, db.occurrences, db.captures, db.collections], async () => {
@@ -247,7 +249,16 @@ export async function readPage(address: string): Promise<PageEvidence | undefine
     const assets = (await db.assets.bulkGet(ids)).filter((asset): asset is AssetRecord => Boolean(asset))
     return {
       url: page.href, occurrences, assets,
-      collections: records.map(record => ({ ...storedSocial(record), current: isCurrent(record) })),
+      collections: records.map(record => {
+        const safe = storedSocial(record)
+        const d = safe.data
+        // Older rendered captures omitted empty arrays, but recorded the successful read in scope.
+        if (d?.method === 'rendered-dom' && d.reliability === 'complete' &&
+            d.offerCards === undefined && d.scope?.includes('offers')) {
+          return { ...safe, data: { ...d, offerCards: [] }, current: isCurrent(record) }
+        }
+        return { ...safe, current: isCurrent(record) }
+      }),
     }
   })
 }

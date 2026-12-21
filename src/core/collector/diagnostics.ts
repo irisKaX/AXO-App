@@ -87,6 +87,7 @@ export function altDiagnostics(images: { alt: string | null }[]) {
 export type Diagnostics = Omit<ReturnType<typeof documentDiagnostics>, 'incomplete' | 'canonicalInvalid'> & {
   incomplete?: Area[]
   canonicalInvalid?: boolean
+  offerCardsComplete?: boolean
   offers?: { components: number; microdata: number; protected: number; omitted: number }
   layout?: { width: number; content: number }
   images?: ReturnType<typeof altDiagnostics> & { missingSource: number; noSource?: number; noSize?: number }

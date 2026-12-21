@@ -19,18 +19,22 @@ export async function launchXray(tab: BrowserTab, layer?:string, allow?: (origin
 }
 
 export function XRayLauncher({ site, tab }: { site: SiteAction; tab?: BrowserTab }) {
-  const [message, setMessage] = useState('')
+  const failed = 'X-Ray se nespustil. Ověřte přístup a zkuste to po načtení stránky.'
+  const [message, setMessage] = useState(() => location.hash.endsWith('&xray=failed') ? failed : '')
+  const [busy, setBusy] = useState(false)
   async function launch() {
     setMessage('')
     if (!tab) {
       document.querySelector<HTMLButtonElement>('.url-trigger')?.click()
       return
     }
+    setBusy(true)
     try {
       const result = await launchXray(tab, undefined, site.ask)
-      if (result !== 'started') setMessage(result === 'denied' ? 'Přístup zamítnut' : 'Karta není dostupná.')
+      if (result !== 'started') setMessage(result === 'denied' ? 'Přístup zamítnut' : failed)
     } catch { setMessage('Karta není dostupná. Vyberte živou kartu v horní URL liště.') }
+    finally { setBusy(false) }
   }
-  return <><button className="ui-button" disabled={site.status === 'asking'} onClick={() => void launch()}>Spustit X-Ray</button>
+  return <><button className="ui-button" disabled={busy || site.status === 'asking'} onClick={() => void launch()}>{busy ? 'Spouštím…' : 'Spustit X-Ray'}</button>
     {message && <p role="status">{message} {tab && <a className="underline" href={'#/inspector?tab=' + tab.id}>Inspector</a>}</p>}</>
 }

@@ -1,17 +1,18 @@
 import type { SiteAction } from '../../core/bridge/useSiteAction'
 import { useEffect, useState } from 'react'
 import { liveQuery } from 'dexie'
-import { LoaderCircle } from 'lucide-react'
+import { Braces, FileText, Heading, Image, Link2, LoaderCircle, MonitorSmartphone, Tag, type LucideIcon } from 'lucide-react'
 import type { useCurrentPage } from '../../core/page/useCurrentPage'
 import { database, type CollectionRecord } from '../../core/data/database'
 import { pageAddress } from '../../core/data/identity'
 import { isCurrent } from '../../core/collector/collector'
-import { webWorkspaceImages } from '../../core/data/imageWorkspace'
+import { contentImageUrlCount } from '../../core/data/imageWorkspace'
 import { covers } from '../../core/bridge/siteAccess'
 
 import { navigate } from '../../app/routes'
 import type { DashboardTools } from '../../app/dashboardTools'
 import type { SearchIndex } from '../../tools/search/siteSearch'
+import { PeriodNotice } from '../preflight/ProfileCard'
 import type { DashboardResult } from '../preflight/dashboardResult'
 import { ImagesCard, PdfCard, QrCard, ScreenshotCard, short, when } from './Quick'
 import { XrayCard } from './XrayCard'
@@ -97,7 +98,9 @@ function Analysis({
       {title}
     </button>
   )
-  const launch = action(pre ? 'Spustit kontrolu' : 'Spustit analýzu', start)
+  // A missing site grant is asked for by the same click (#132), so the label says so.
+  const gate = !!address && connected && access.managed && !allowed
+  const launch = action((gate ? 'Povolit a spustit ' : 'Spustit ') + (pre ? 'kontrolu' : 'analýzu'), start)
   const time = (at: number) =>
     new Date(at).toLocaleDateString('cs-CZ', { day: 'numeric', month: 'numeric' }) + ' · ' + when(at)
   const open = (r: Recent) => {
@@ -163,8 +166,9 @@ function Analysis({
           })}
         >
           <div className="db-line">
-            <b>{current.areas ? `Dílčí kontrola · ${current.areas.length}/8 · ${current.state}` : xs ? current.state : current.title}</b>
+            <b>{current.source !== 'snapshot' && (current.source === 'served-html' ? 'Uložené HTML · ' : 'Uložený DOM · ')}{current.areas ? `Dílčí kontrola · ${current.areas.length}/8 · ${current.state}` : xs ? current.state : current.title}</b>
             {!xs && <span>{when(current.at)}</span>}
+            <PeriodNotice at={current.changeAt} />
           </div>
           {big && (
             <>
@@ -191,11 +195,12 @@ function Analysis({
       )
     return (
       <Card tile={tile} action={launch}>
-        {!xs && !previous.length && <p className="db-line">{url ? short(url) : 'Kontrola stránky před publikací'}</p>}
+        {!xs && <p className={url && !previous.length ? 'db-line' : 'db-lead'} title={address}>{url ? short(url) : 'Kontrola stránky před publikací'}</p>}
         {!xs &&
           previous.slice(0, 1).map((r) => (
             <button
               key={r.at}
+              title={'Otevřít uloženou kontrolu · ' + short(r.url)}
               className="db-line"
               onClick={() => {
                 selectPage({ kind: 'url', url: r.url })
@@ -203,21 +208,16 @@ function Analysis({
                 navigate('/preflight')
               }}
             >
-              <b>{short(r.url)}</b>
+              <b>Historie · {short(r.url)}</b>
               <span>{time(r.at)}</span>
             </button>
           ))}
         {big && (
-          <div>
-            <p>Co Preflight kontroluje</p>
-            <div className="db-areas">
-              {['Metadata a indexace', 'Ceny a nabídky', 'Strukturovaná data', 'Obrázky', 'Odkazy', 'Responzivita'].map(
-                (a) => (
-                  <span key={a}>{a}</span>
-                ),
-              )}
-            </div>
-          </div>
+          <Areas
+            title="Co Preflight kontroluje"
+            items={[['Metadata a indexace', FileText], ['Ceny a nabídky', Tag], ['Strukturovaná data', Braces],
+              ['Obrázky', Image], ['Odkazy', Link2], ['Responzivita', MonitorSmartphone]]}
+          />
         )}
         {xs && <p>Kontrola stránky</p>}
       </Card>
@@ -227,8 +227,8 @@ function Analysis({
     const data = live.data
     const stats = [
       ['Headings', 'nadpisů', data.headings.length],
-      ['Links', 'odkazů', data.links.length + (data.otherLinks?.length ?? 0)],
-      ['Images', 'obrázků', webWorkspaceImages(data).length],
+      ['Links', 'odkazů celkem', data.links.length + (data.otherLinks?.length ?? 0)],
+      ['Images', 'URL obrázků v obsahu', contentImageUrlCount(data)],
       ['Structured Data', 'bloků dat', data.structured?.length ?? 0],
     ]
     const inspect = (detail = 'Overview') => {
@@ -270,13 +270,11 @@ function Analysis({
       {url ? (
         big ? <>
           <div className="db-line db-inspector-target"><b>{short(url)}</b></div>
-          <div>
-            <p>Co Inspector analyzuje</p>
-            <div className="db-areas">
-              {['Metadata a OG', 'Nadpisy a struktura', 'Odkazy a CTA', 'Obrázky a assety', 'Ceny a nabídky', 'Strukturovaná data']
-                .map(area => <span key={area}>{area}</span>)}
-            </div>
-          </div>
+          <Areas
+            title="Co Inspector analyzuje"
+            items={[['Metadata a OG', FileText], ['Nadpisy a struktura', Heading], ['Odkazy a CTA', Link2],
+              ['Obrázky a assety', Image], ['Ceny a nabídky', Tag], ['Strukturovaná data', Braces]]}
+          />
           <p>Pro tuto stránku zatím nemáte analýzu.</p>
         </> : <b>{short(url)}</b>
       ) : !xs && available.length ? (
@@ -290,6 +288,23 @@ function Analysis({
         <p>Prozkoumejte stránku</p>
       )}
     </Card>
+  )
+}
+
+/** #128: what the tool covers, read as a checklist (icon + name), never as fields or buttons; the action stays the one button. */
+function Areas({ title, items }: { title: string; items: [string, LucideIcon][] }) {
+  return (
+    <div className="db-scope">
+      <p>{title}</p>
+      <ul className="db-areas">
+        {items.map(([name, Icon]) => (
+          <li key={name}>
+            <Icon aria-hidden="true" />
+            {name}
+          </li>
+        ))}
+      </ul>
+    </div>
   )
 }
 
