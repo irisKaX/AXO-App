@@ -5,6 +5,7 @@ import { patternCovers, webOrigin } from '../../../extension/protocol.js'
 import { nativeApp, type BridgeStatus, type BrowserTab, type PageSelection } from '../../core/bridge/bridge'
 import type { SiteAccess } from '../../core/bridge/siteAccess'
 import type { SiteAction } from '../../core/bridge/useSiteAction'
+import { pageAddress } from '../../core/data/identity'
 import { linkTo } from '../../app/routes'
 
 export type IndexStatus = `${'index' | 'noindex'}/${'follow' | 'nofollow'}` | 'Neznámý stav'
@@ -89,9 +90,11 @@ export function PageControl(props: PageControlProps) {
 
   const off = useDelayed(connection.label !== 'Connected', 1200)
   const remembered = subjectTab !== undefined && !selectedTab ? known.current.get(subjectTab) : undefined
+  // Only the selection sent to the Bridge needs the exact manual URL.
+  const manual = !selectedTab && !remembered && url ? pageAddress(url) : undefined
   const page = selectedTab ? { id: selectedTab.id, title: selectedTab.title || shown(selectedTab.url), url: selectedTab.url }
     : remembered ? { id: subjectTab, title: remembered.title || shown(remembered.url), url: remembered.url }
-    : url ? { id: undefined, title: shown(url).split('/')[0], url } : undefined
+    : manual ? { id: undefined, title: manual.host, url: manual.href } : undefined
   const origin = page && webOrigin(page.url)
 
   const state: State = !page ? 'none'
@@ -339,7 +342,7 @@ function Picker({ tabs, windowId, subjectTab, access, onClose, onOpen, onPick, r
           className={`picker-row${selected ? ' active' : ''}`} onMouseEnter={() => setActive(at)} onClick={() => choose(row)}>
           <span className="picker-fav"><ExternalLink size={16} aria-hidden="true" /></span>
           <span className="picker-main"><span className="picker-title">Otevřít adresu</span>
-            <span className="picker-sub">{shown(row.href)}</span></span>
+            <span className="picker-sub">{shown(pageAddress(row.href)?.href ?? '')}</span></span>
           <span className="picker-access"><CornerDownLeft size={14} aria-hidden="true" />Enter</span>
         </button>
         const { tab } = row

@@ -195,7 +195,7 @@ function Analysis({
       )
     return (
       <Card tile={tile} action={launch}>
-        {!xs && <p className={url && !previous.length ? 'db-line' : 'db-lead'} title={url}>{url ? short(url) : 'Kontrola stránky před publikací'}</p>}
+        {!xs && <p className={url && !previous.length ? 'db-line' : 'db-lead'} title={address}>{url ? short(url) : 'Kontrola stránky před publikací'}</p>}
         {!xs &&
           previous.slice(0, 1).map((r) => (
             <button

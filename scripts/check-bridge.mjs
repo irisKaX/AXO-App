@@ -6627,8 +6627,13 @@ async function checkSettings(url) {
     await click('.url-trigger')
     await evaluate(app, `(() => {
       const field = document.querySelector('#manual-url')
-      field.value='https://www.o2.cz/osobni/oneplay/hbo-a-max?private=hidden#test'
-      field.form.requestSubmit()
+      const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set
+      set.call(field, 'https://www.o2.cz/osobni/oneplay/hbo-a-max?private=hidden#test')
+      field.dispatchEvent(new Event('input', { bubbles: true }))
+    })()`)
+    await wait("document.querySelector('.picker-row .picker-sub')?.textContent === 'www.o2.cz/osobni/oneplay/hbo-a-max'", 'masked manual URL suggestion')
+    await evaluate(app, `(() => {
+      document.querySelector('#manual-url').form.requestSubmit()
     })()`)
     await wait("!!document.querySelector('.db-inspector-target')", 'Inspector empty selection')
     assert(await evaluate(app, `(() => {
@@ -6639,6 +6644,9 @@ async function checkSettings(url) {
         !/private|hidden|#test|Povolit/.test(box.innerText.replace('Povolit a spustit analýzu', '')) && box.querySelectorAll('.db-areas li').length === 6 &&
         box.querySelector('.db-inspector-target').innerText === 'www.o2.cz/osobni/oneplay/hbo-a-max'
     })()`), '1366x768 Inspector overview, no variant, duplicate prompt or overflow')
+    assert.equal(await evaluate(app, "document.querySelector('.url-trigger').title"), 'https://www.o2.cz/osobni/oneplay/hbo-a-max')
+    assert(await evaluate(app, `[...document.querySelectorAll('.app-header, .dashboard [data-id=preflight]')]
+      .every(el => !/private=hidden|#test/.test(el.outerHTML))`), 'no query or fragment in text, tooltip or accessible name')
     assert(!await accessPageOpen(bridgeId))
   }
   await imageTool(app, 'Úpravy')
