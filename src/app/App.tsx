@@ -30,6 +30,12 @@ export function App() {
   const { selectPage, clear, analyze, configurationKey, selectedTab, tabId, subjectTab, hasQuery, tabs, port, url, indexStatus, page: current } = useCurrentPage(inspecting, route.inspectorTab, selectOnly)
   const site = useSiteAction(current.access, url, selectedTab, configurationKey, port)
   const page = { ...current, pendingPage: current.pendingPage && { url, analyze: inspect } }
+  // A visit is an in-session choice, unlike a shareable deep link from Preflight.
+  // Never leave a stale revision (or an analysed URL) in the address bar.
+  const [visit, setVisit] = useState<{address: string; at: string}>()
+  const historyAt = !route.detail && !route.revision && !route.source && hasQuery === false && visit &&
+    pageAddress(url)?.href === visit.address ? visit.at : undefined
+  const revision = historyAt ?? route.revision
   const [checking, setChecking] = useState<string>()
   const preflightRead = checking === configurationKey && page.selected
   async function check() {
@@ -42,6 +48,7 @@ export function App() {
     if (!site.allowed && !await site.ask()) return false
     setChecking(undefined)
     setRestore(undefined)
+    setVisit(undefined)
     analyze()
     return true
   }
@@ -56,7 +63,8 @@ export function App() {
   // The navigation intent is consumed once. Do not apply a historic configuration on another visit.
   useEffect(() => {
     if (route.section === '/preflight') setRestore(undefined)
-  }, [route.section])
+    if (route.section !== '/inspector' || route.legacy) setVisit(undefined)
+  }, [route.section, route.legacy])
   const colorBridge = useColorBridge(port)
   const [imageHost, setImageHost] = useState<HTMLDivElement | null>(null)
   const [colorAction, setColorAction] = useState<HTMLDivElement | null>(null)
@@ -91,15 +99,12 @@ export function App() {
     selectPage(source, repeat)
     const params = new URLSearchParams()
     if (target) params.set('tab', String(target.id))
-    if (!repeat) {
-      params.set('source', 'rendered-dom')
-      params.set('at', String(at))
-      params.set('detail', 'Overview')
-    }
+    setVisit(repeat ? undefined : {address, at: String(at)})
     window.location.hash = '/inspector' + (params.size ? '?' + params : '')
   }
 
   function onSelectPage(source: PageSelection) {
+    setVisit(undefined)
     setRestore(undefined)
     setChecking(undefined)
     selectPage(source)
@@ -116,7 +121,8 @@ export function App() {
       {(route.section === '/preflight' || preflightRead) &&
         <Preflight key={configurationKey} reportResult={reportResult} background={route.section !== '/preflight'}
           restored={restored} {...{url,hasQuery,tabId,page,port,responsive}} analyze={check} tab={selectedTab} />}
-      {route.section === '/inspector' && <PageInspector onHistory={fromHistory} restored={restored} site={site} key={route.revision} detail={route.detail} item={route.item} source={route.source} revision={route.revision} tabId={tabId} tab={selectedTab} onImageHost={setImageHost} url={url} hasQuery={hasQuery} page={page} analyze={inspect} responsive={responsive}
+      {route.section === '/inspector' && <PageInspector onHistory={fromHistory} restored={restored} site={site} key={revision} detail={historyAt ? 'Overview' : route.detail} item={route.item}
+        historyVisit={!!historyAt} source={historyAt ? 'rendered-dom' : route.source} revision={revision} tabId={tabId} tab={selectedTab} onImageHost={setImageHost} url={url} hasQuery={hasQuery} page={page} analyze={inspect} responsive={responsive}
         gallery={route.legacy === 'Images'} screenshots={nativeApp && supports(page.connection, 'screenshots') ? port : undefined} />}
       {route.section === '/xray' && <XRayScreen site={site} tab={selectedTab} />}
       {route.section === '/workspace' && <Workspace />}

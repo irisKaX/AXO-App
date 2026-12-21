@@ -37,6 +37,7 @@ import { linkRows } from './linkAnalysis'
 import { labels, sectionOf, type Section } from './sections'
 
 type Props = {
+  historyVisit: boolean
   onHistory: Visit
   site: SiteAction
   restored?: DashboardResult
@@ -84,7 +85,8 @@ export function PageInspector(props: Props) {
   </Screen>
   const start = (notice?: ReactNode, loading = false) => screen(props.gallery
     ? <Single>{context}{notice}<p>{url ? 'Spusťte analýzu pro vybranou stránku.' : 'Vyberte webovou kartu nebo zadejte adresu v horní URL liště.'}</p></Single>
-    : <InspectorStart history={!busy && !loading && <AnalysisHistory page={page} url={props.hasQuery ? '' : address} visit={chooseVisit}
+    : <InspectorStart history={!busy && !loading && <AnalysisHistory key={props.hasQuery ? 'variant' : 'plain'} page={page} url={address}
+        variant={!!props.hasQuery} visit={chooseVisit}
         resume={browsing && allowed ? () => browse(false) : undefined} />} {...{ context, notice, loading, launch, url, allowed: !!allowed }} site={props.site} page={page} />, true)
   if (!allowed || (browsing && !busy)) return start()
   return <InspectorEvidence key={JSON.stringify([props.tabId,url,props.hasQuery,props.detail,props.item,props.source,props.revision,refresh])} {...props}
@@ -96,7 +98,7 @@ function Single({ children }: { children: ReactNode }) {
   return <div className="layout-single"><div className="panel space-y-4" data-inspector-single="">{children}</div></div>
 }
 
-function InspectorEvidence({ screen, start, restored, url, hasQuery, page, onImageHost, gallery, detail, item, source: initialSource, revision, analyze, tabId, responsive, context, screenshots }: Props & { context: ReactNode
+function InspectorEvidence({ historyVisit, screen, start, restored, url, hasQuery, page, onImageHost, gallery, detail, item, source: initialSource, revision, analyze, tabId, responsive, context, screenshots }: Props & { context: ReactNode
   screen: (body: ReactNode) => ReactNode
   start: (notice?: ReactNode, loading?: boolean) => ReactNode
 }) {
@@ -162,7 +164,7 @@ function InspectorEvidence({ screen, start, restored, url, hasQuery, page, onIma
   if (pinned && (String(at) !== revision || (source === 'snapshot' ? !currentLive : saved?.method !== source || !!currentLive))) {
     if (source !== 'snapshot' && !stored && !error) return start(undefined, true)
     return screen(<Single>{context}<div className="space-y-3">
-      <p role="status">Původní snímek Preflightu už není dostupný.</p>
+      <p role="status">{historyVisit ? 'Tuto analýzu už nahradila novější data nebo jí vypršela platnost.' : 'Původní snímek Preflightu už není dostupný.'}</p>
       <button className="ui-button" onClick={() => pin(false)}>Přejít na dostupnou evidenci</button>
     </div></Single>)
   }

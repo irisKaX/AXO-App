@@ -6520,6 +6520,8 @@ async function checkSidePanel() {
   await until(async () => (await inspectorText()).includes('Aktuální analýza'), 'explicit query capture')
   await manual(fixture + '/open?variant=second')
   assert(!(await inspectorText()).includes('Fixture /open'))
+  assert(await evaluate(inspector, "document.querySelector('.astra-segment button:last-child')?.ariaPressed === 'true' && !document.querySelector('.astra-visit')"),
+    'do not substitute the plain page for this variant in history')
   assert.equal(await attempt(), inspectorAt, 'variant capture leaves page evidence intact')
   await call('Page.bringToFront', {}, subject)
   await until(() => has('Rendered heading /open'), 'panel returns to the subject')

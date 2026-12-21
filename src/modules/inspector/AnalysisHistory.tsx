@@ -25,10 +25,12 @@ function findings(d: Collection) {
 
 /** A live projection of the Collector, never a second store. Only plain URLs can be
  * safely replayed. A new read supersedes its older version using Collector rules. */
-export function AnalysisHistory({page, url, visit, resume}: {
-  page: PageCaptureProps; url: string; visit: Visit; resume?: () => void
+export function AnalysisHistory({page, url, variant, visit, resume}: {
+  page: PageCaptureProps; url: string; variant: boolean; visit: Visit; resume?: () => void
 }) {
-  const [local, filter] = useState(false)
+  // A query or fragment cannot be matched to the plain page. Only display
+  // unrelated history if the user explicitly requests all pages.
+  const [local, filter] = useState(variant)
   const [rows, setRows] = useState<Entry[]>()
   const [error, fail] = useState(false)
   const access = page.access
@@ -50,7 +52,7 @@ export function AnalysisHistory({page, url, visit, resume}: {
     }).subscribe({ next: items => { setRows(items); fail(false) }, error: () => fail(true) })
     return () => sub.unsubscribe()
   }, [enabled, access])
-  const entries = enabled && !error ? rows?.filter(r => (!local || !url || r.url === url) &&
+  const entries = enabled && !error ? rows?.filter(r => (!local || !url || (!variant && r.url === url)) &&
     covers(access,r.url) && (!r.finalUrl || covers(access,r.finalUrl))) : []
   return <section className="astra-history" aria-label="Historie analýz">
     <header>
@@ -72,6 +74,7 @@ export function AnalysisHistory({page, url, visit, resume}: {
         <button className="icon-button" data-tip="Analyzovat znovu" aria-label={'Analyzovat znovu · '+row.url} onClick={() => visit(row.url,row.at,true)}><RotateCw size={17}/></button>
       </li>)}</ul> : <p role="status"><FileSearch size={19}/>{!enabled ? 'Historie bude k dispozici po připojení k AXO.' :
         error ? 'Historii nelze načíst. Novou analýzu můžete spustit i bez ní.' : !rows ? 'Načítám historii…' :
+        local && url && variant ? 'Historie nerozlišuje parametry ani fragmenty adresy. Pro tuto variantu spusťte novou analýzu.' :
         local && url ? 'Pro tuto stránku zatím nemáte uloženou analýzu.' : 'Zde najdete poslední analýzu každé dostupné stránky bez parametrů URL.'}</p>}
   </section>
 }
