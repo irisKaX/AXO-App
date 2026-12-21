@@ -43,8 +43,9 @@ export function Screen({ title, description, actions, hidden, label, headingRef,
   return <section className="screen" data-screen={title} onKeyDown={arrowTab} hidden={hidden} aria-label={label ?? title} {...rest}>
     <header className="screen-header">
       <div className="astra-title min-w-0">
-        {tool && <img alt="" width="42" height="42" src={tool.image} aria-hidden/>}
-        <h1 ref={headingRef} tabIndex={-1} className="outline-none">{title}</h1>
+        <h1 ref={headingRef} tabIndex={-1} className="outline-none">{title}
+          {tool && <img alt="" width="32" height="32" src={tool.image} aria-hidden/>}
+        </h1>
         {description && <p>{description}</p>}
       </div>
       {actions && <div className="screen-actions">{actions}</div>}

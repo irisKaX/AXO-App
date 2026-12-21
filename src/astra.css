@@ -5,8 +5,8 @@
   --shadow-card:var(--astra-shadow);
   --astra-focus:#0050ff;
 }
-.screen-header .astra-title:has(img) {display:grid;align-items:center;grid-template-columns:42px minmax(0,1fr);column-gap:13px}
-.astra-title img {grid-row:1/3;align-self:center;filter:drop-shadow(0 3px 4px #1202661c)}
+.screen-header .astra-title h1:has(img) {display:flex;align-items:center;gap:12px}
+.astra-title img {width:32px;height:32px;filter:drop-shadow(0 3px 4px #1202661c)}
 .screen-header .astra-title h1 {line-height:1.08;letter-spacing:-.043em}
 .screen-header .astra-title p {margin-top:3px;color:#444c61;font-size:14px}
 .screen-body .panel,.settings-grid>.panel,.db-tile:not([data-move-source=true]),.db-fixed:not(.db-office) {
@@ -14,7 +14,7 @@
 }
 .screen-body :is(input,textarea,select).ui-field {font-size:max(13px,1em);border-color:#cdd4e0}
 .screen .ui-field:focus-visible{outline:2px solid var(--primary);outline-offset:1px}
-.app-header button:focus-visible,.screen :where(a,button,summary,[tabindex]):focus-visible,
+.app-header button:focus-visible,.screen :where(a,button,summary,[tabindex="0"]):focus-visible,
 dialog :where(a,button,summary,input):focus-visible {outline:2px solid var(--astra-focus);outline-offset:2px}
 .screen :is(button,a).ui-button {font-weight:550;letter-spacing:-.006em}
 .screen .ui-button-primary:not(:disabled) {box-shadow:0 3px 8px #0036c51a}
@@ -121,7 +121,6 @@ dialog::backdrop {background:#030e2c47}
 @media(max-width:980px){
   .astra-xray {grid-template-columns:1fr;align-items:start}
   .astra-xray [role=group]{grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr))}
-  .screen-header .astra-title:has(img) {grid-template-columns:minmax(0,1fr)}
   .astra-title img {display:none}
 }
 /* Image workspaces */
@@ -191,3 +190,10 @@ dialog::backdrop {background:#030e2c47}
 @media(prefers-reduced-motion:reduce) {
  :is(.screen,dialog,.app-header,.dock,.astra-panel) *, :is(.screen,dialog,.app-header,.dock) *::before, :is(.screen,dialog,.app-header,.dock) *::after {animation:none!important;transition:none!important;scroll-behavior:auto!important}
 }
+
+.astra-rest {display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:14px;min-height:min(100%,520px)}
+.astra-rest>svg {box-sizing:content-box;padding:16px;background:#eff5ff;color:var(--primary);border-radius:20px}
+.astra-rest h2 {font-size:clamp(20px,2vw,28px);font-weight:650;letter-spacing:-.03em}
+.astra-rest p {color:#454b62;max-width:48ch;line-height:1.55;margin-bottom:6px}
+.pi-studio .inspector-filters>div:has(details[open])>.ms-auto {align-self:start}
+.pi-studio .pi-image-results details[open] [data-image-summary] {background:#f6f9ff;border-radius:10px}

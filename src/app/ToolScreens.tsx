@@ -1,3 +1,5 @@
+import { Pipette } from 'lucide-react'
+import { Screen } from '../components/shell/Screen'
 import type { DashboardTools } from './dashboardTools'
 import { Pdf } from '../tools/pdf/Pdf'
 import type { BridgePort } from '../core/bridge/bridge'
@@ -33,9 +35,14 @@ export function ToolScreens({ tools, sourceTab, imageHost, route, page, url, por
       <Search hidden={route.tool !== '/tools/search'} port={port} connection={page.connection} access={page.access}
         dashboardSearch={dashboardSearch} onIndexChange={onIndexChange} />
       {route.tool === '/tools/color-picker' && (
-        <section aria-label="Color Picker" className="self-start">
-          <div className="flex" ref={colorAction} />
-        </section>
+        <Screen title="Color Picker">
+          <div className="panel astra-rest">
+            <Pipette size={36}/>
+            <h2>Barvy z obrazovky</h2>
+            <p>Uložené odstíny najdete také u pipety v horní liště. Šipkou dolů otevřete historii barev.</p>
+            <div className="flex" ref={colorAction} />
+          </div>
+        </Screen>
       )}
     </>
   )
