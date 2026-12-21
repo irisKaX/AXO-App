@@ -1,10 +1,11 @@
 import { useMemo, useState, type ReactNode } from 'react'
-import { ArrowLeft, ArrowRight, ChevronRight, Network } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Boxes, Braces, ChevronRight, CircleHelp, FileCode2, ListOrdered, Network, Search, ShoppingBag } from 'lucide-react'
 import type { PageMetadata } from '../../core/bridge/bridge'
 import type { Schema } from '../preflight/schema'
 import type { Timing } from '../preflight/Offers'
 import { analyzeGraph, cleanText, plain, worst, type Check, type OtherEntity, type ProductView, type Status } from '../../tools/seo/structuredDataAnalysis'
 import { CodeView } from './CodeView'
+import './commerce.css'
 import { useSectionSummary } from './summary'
 
 type Data = Pick<PageMetadata, 'structured' | 'offerCards' | 'url' | 'diagnostics'>
@@ -25,6 +26,35 @@ const problem = (status: Status) => status === 'mismatch' || status === 'warning
 const labelledChecks = (p: ProductView): Check[] => [...p.checks,
   ...p.offers.flatMap(({ name, checks }) => checks.map(check => ({ ...check, label: `${check.label} – ${name}` }))),
   ...p.properties.flatMap(({ name, checks }) => checks.map(check => ({ ...check, label: `${check.label} – ${name}` })))]
+
+const palette: Record<Status, string> = {
+  match: 'var(--primary)', mismatch: 'var(--destructive)', warning: 'var(--warning-mark)',
+  review: 'var(--axo-violet)', unknown: 'var(--subtle-foreground)',
+}
+const statuses = Object.keys(palette) as Status[]
+type Scope = Status | 'problems'
+function matches(product: ProductView, scope?: Scope) {
+  return !scope || productChecks(product).some(c => scope === 'problems' ? problem(c.status) : c.status === scope)
+}
+
+function CheckRing({ counts }: { counts: Record<Status, number> }) {
+  const total = Object.values(counts).reduce((a,b) => a + b, 0)
+  let start = 0
+  return <div className="pi-check-ring">
+    <svg viewBox="0 0 100 100" aria-hidden>
+      <circle cx="50" cy="50" r="44" stroke="var(--muted)" />
+      {statuses.map(key => {
+        if (!counts[key]) return null
+        const part = counts[key] * 100 / total
+        const offset = -start
+        start += part
+        return <circle key={key} cx="50" cy="50" r="44" stroke={palette[key]} pathLength={100}
+          strokeDasharray={part + ' 100'} strokeDashoffset={offset} />
+      })}
+    </svg>
+    <div><strong>{total}</strong>{total === 1 ? 'kontrola' : total > 1 && total < 5 ? 'kontroly' : 'kontrol'}</div>
+  </div>
+}
 
 function contentOf(other: OtherEntity) {
   const e = other.entity
@@ -56,44 +86,106 @@ export function InspectorStructured({ data, graph, timing, stored, onOffers }: {
     return result
   }, [report])
   const [open, setOpen] = useState<number>()
-  const [onlyProblems, setOnlyProblems] = useState(false)
+  const [openingProduct, setOpeningProduct] = useState<number>()
+  const [scope, setScope] = useState<Scope>()
+  const [query, setQuery] = useState('')
+  const needle = query.trim().toLocaleLowerCase('cs')
+  const visible = entries.map((entry, index) => {
+    const titleMatch = !needle || [entry.type, entry.name].some(name => name.toLocaleLowerCase('cs').includes(needle))
+    const products = entry.products?.flatMap((product, productIndex) =>
+      matches(product, scope) && (titleMatch || product.name.toLocaleLowerCase('cs').includes(needle)) ? [{ product, productIndex }] : [])
+    return { entry, index, products, show: (!scope && titleMatch) || !!products?.length }
+  }).filter(row => row.show)
+  const unmatched = report.unmatchedCards.filter(c => (!scope || scope === 'warning' || scope === 'problems') &&
+    (!needle || c.title.toLocaleLowerCase('cs').includes(needle)))
   const expired = report.products.flatMap(productChecks).filter(c => c.expired).length
   const problems = report.counts.mismatch + report.counts.warning + report.counts.review
   useSectionSummary(data.structured.length ? `${czech(data.structured.length, 'blok', 'bloky', 'bloků')} JSON-LD · ${czech(entries.length, 'entita', 'entity', 'entit')}` : '')
-  if (!data.structured.length) return <p>Stránka neobsahuje žádná strukturovaná data JSON-LD.</p>
-  if (open !== undefined && entries[open]) return <EntityDetail entry={entries[open]} onBack={() => setOpen(undefined)} onOffers={onOffers} />
+  if (!data.structured.length) return <div className="pi-commerce-empty"><FileCode2 size={26} aria-hidden />
+    <p>{data.diagnostics?.invalidJson ? 'Neplatné bloky JSON-LD · ' + data.diagnostics.invalidJson : 'Stránka neobsahuje žádná strukturovaná data JSON-LD.'}</p>
+  </div>
+  if (open !== undefined && entries[open]) return <EntityDetail entry={entries[open]} initialProduct={openingProduct}
+    onBack={() => {setOpen(undefined); setOpeningProduct(undefined)}} onOffers={onOffers} />
   return <div className="space-y-3 text-sm" data-structured="">
     {stored && data.offerCards?.length === 0 && <p className="text-xs text-muted-foreground">Produktové karty v uloženém sběru · 0</p>}
     {!report.cardsAvailable && <p className="text-xs text-muted-foreground">{stored
       ? 'Uložená evidence neobsahuje obsah produktových karet. Porovnání s kartami je dostupné při aktuální analýze.'
       : 'Viditelný obsah karet není k dispozici. Porovnání s webem vyžaduje AXO Data Bridge 0.4.8 nebo novější.'}</p>}
     {data.diagnostics?.invalidJson ? <p className="text-xs">Neplatné bloky JSON-LD · {data.diagnostics.invalidJson}</p> : null}
-    {report.products.length > 0 && <div aria-label="Souhrn kontroly" className="flex flex-wrap items-center gap-x-5 gap-y-2">
-      <dl className="flex flex-wrap gap-x-5 gap-y-1">
-        <div><dt className="inline text-muted-foreground">Kontroly produktů · </dt><dd className="inline font-semibold">{report.products.length} {report.products.length === 1 ? 'produkt' : report.products.length < 5 ? 'produkty' : 'produktů'}</dd></div>
-        {(['match', 'mismatch', 'warning', 'review', 'unknown'] as const).map(status => <div key={status} className="flex items-center gap-1.5">
-          <dt className="text-muted-foreground">{checkText[status]}</dt><dd className="font-semibold" data-count={status}>{report.counts[status]}</dd></div>)}
-        {expired > 0 && <div><dt className="inline text-muted-foreground">Z varování po platnosti · </dt><dd className="inline font-semibold">{expired}</dd></div>}
-      </dl>
-      <button type="button" className={'ui-button ui-button-sm ms-auto' + (onlyProblems ? ' ui-button-primary' : '')} aria-pressed={onlyProblems}
-        onClick={() => setOnlyProblems(!onlyProblems)}>Jen problémy ({problems})</button>
+    {(report.products.length > 0 || report.unmatchedCards.length > 0) && <div aria-label="Souhrn kontroly" className="pi-check-summary">
+      <CheckRing counts={report.counts} />
+      <div>
+        <h3>Porovnání s webem</h3>
+        <p>{czech(report.products.length, 'produkt', 'produkty', 'produktů')}</p>
+        {expired > 0 && <p>Z varování po platnosti · {expired}</p>}
+      </div>
+      <div className="pi-check-filters" role="group" aria-label="Filtrovat entity podle výsledku">
+        {statuses.map(status => <button key={status} type="button" aria-pressed={scope === status} disabled={!report.counts[status] && scope !== status}
+          onClick={() => setScope(scope === status ? undefined : status)}>
+          <span><i style={{ backgroundColor: palette[status] }} />{checkText[status]}</span>
+          <b data-count={status}>{report.counts[status]}</b>
+        </button>)}
+      </div>
     </div>}
-    <table className="link-table" aria-label="Entity strukturovaných dat">
-      <thead><tr><th className="w-44">Typ</th><th>Název</th><th className="w-56">Obsah</th><th className="w-24 text-right">Detail</th></tr></thead>
-      <tbody>{entries.map((entry, index) => (!onlyProblems || entry.products?.some(p => productChecks(p).some(c => problem(c.status)))) && <tr key={index} data-entity={entry.type}>
-        <td className="py-3"><span className="type-badge font-mono">{entry.type}</span></td>
-        <td className="pe-3 font-semibold"><span className="block truncate">{entry.name || 'Bez názvu'}</span></td>
-        <td className="text-muted-foreground">{entry.content}</td>
-        <td className="pe-2 text-right"><button type="button" className="ui-button ui-button-sm" onClick={() => setOpen(index)}
-          aria-label={'Detail ' + entry.type + ' ' + (entry.name || '')}>Detail<ArrowRight className="size-4" aria-hidden /></button></td>
-      </tr>)}</tbody>
-    </table>
-    {report.unmatchedCards.length > 0 && <p className="text-xs">Karty na webu bez strukturovaných dat · {report.unmatchedCards.map(c => c.title || 'Bez názvu').join(' · ')}</p>}
-    {(report.products.length > 0 || !!data.offerCards?.length) && <button type="button" className="text-xs underline" onClick={onOffers}>Ceny nabídek a jejich porovnání s kartami jsou v sekci Ceny a nabídky</button>}
+    <div className="pi-entity-tools">
+      <h3>Entity <span>{visible.length}{visible.length !== entries.length ? ' / ' + entries.length : ''}</span></h3>
+      {(entries.length > 4 || report.products.length > 4) && <label className="pi-offer-search"><Search size={16} aria-hidden />
+        <input type="search" placeholder="Hledat název nebo typ" aria-label="Hledat název nebo typ" value={query} onChange={event => setQuery(event.target.value)} />
+      </label>}
+      {(report.products.length > 0 || problems > 0) && <button type="button"
+        className={'ui-button ui-button-sm' + (scope === 'problems' ? ' ui-button-primary' : '')} aria-pressed={scope === 'problems'}
+        onClick={() => setScope(scope === 'problems' ? undefined : 'problems')}>Jen problémy ({problems})</button>}
+    </div>
+    {!visible.length && !unmatched.length && <div className="pi-commerce-empty">
+      <p role="status">{scope || needle ? 'Výběru neodpovídá žádná entita.' : 'V JSON-LD nejsou rozpoznané entity.'}</p>
+      {(scope || needle) && <button className="ui-button ui-button-sm" type="button" onClick={() => {setScope(undefined); setQuery('')}}>Zrušit filtr</button>}
+    </div>}
+    {!!visible.length && <div className="pi-table-wrap"><table className="link-table" aria-label="Entity strukturovaných dat">
+      <thead><tr><th>Typ</th><th>Název</th><th>Obsah</th><th className="text-right">Detail</th></tr></thead>
+      <tbody>{visible.map(({ entry, index, products }) => {
+        const Icon = entry.type === 'ProductGroup' ? Boxes : entry.products ? ShoppingBag :
+          entry.type === 'FAQPage' ? CircleHelp : entry.type === 'BreadcrumbList' || entry.type === 'HowTo' ? ListOrdered : Braces
+        return <tr key={index} data-entity={entry.type}>
+          <td><span className="pi-schema-type"><Icon size={17} aria-hidden />{entry.type}</span></td>
+          <td className="font-semibold">{entry.name || 'Bez názvu'}</td>
+          <td className="text-muted-foreground">{entry.content}</td>
+          <td className="text-right"><button type="button" className="ui-button ui-button-sm" onClick={event => {
+            event.currentTarget.closest('[data-inspector-scroll]')?.scrollTo(0, 0)
+            setOpeningProduct(products?.[0]?.productIndex)
+            setOpen(index)
+          }}
+            aria-label={'Detail ' + entry.type + ' ' + (entry.name || '')}>Detail<ArrowRight className="size-4" aria-hidden /></button></td>
+        </tr>
+      })}</tbody>
+    </table></div>}
+    {visible.length === 1 && (visible[0].entry.products?.length ?? 0) > 1 &&
+      <div className="pi-group-summary">
+        <h3>Kontroly podle produktů</h3>
+        {visible[0].products?.map(({ product, productIndex }) => {
+          const checks = productChecks(product)
+          const counts = statuses.map(key => ({ key, count: checks.filter(c => c.status === key).length }))
+          const summary = counts.filter(c => c.count).map(({key,count}) => checkText[key] + ' · ' + count).join(', ')
+          return <button key={productIndex} type="button" onClick={event => {
+            event.currentTarget.closest('[data-inspector-scroll]')?.scrollTo(0, 0)
+            setOpeningProduct(productIndex)
+            setOpen(visible[0].index)
+          }}>
+            <span>{product.name || 'Produkt bez názvu'}</span>
+            <span className="pi-check-track" title={summary}>
+              <span className="sr-only">{summary}</span>
+              {counts.map(({key,count}) => count > 0 && <i key={key} style={{backgroundColor: palette[key], flexGrow: count}} />)}
+            </span>
+            <span>{checks.length ? czech(checks.length, 'kontrola', 'kontroly', 'kontrol') : 'Neověřeno'}</span>
+            <ChevronRight size={16} aria-hidden />
+          </button>
+        })}
+      </div>}
+    {unmatched.length > 0 && <p className="text-xs">Karty na webu bez strukturovaných dat · {unmatched.map(c => c.title || 'Bez názvu').join(' · ')}</p>}
+    {(report.products.length > 0 || !!data.offerCards?.length) && <button type="button" className="pi-prices-link" onClick={onOffers}>Porovnat ceny a nabídky <ArrowRight size={15} aria-hidden /></button>}
   </div>
 }
 
-function EntityDetail({ entry, onBack, onOffers }: { entry: Entry; onBack: () => void; onOffers: () => void }) {
+function EntityDetail({ entry, initialProduct, onBack, onOffers }: { entry: Entry; initialProduct?: number; onBack: () => void; onOffers: () => void }) {
   const [tab, setTab] = useState<'readable' | 'json'>('readable')
   return <div className="space-y-4 text-sm" data-entity-detail={entry.type}>
     <header className="flex flex-wrap items-center gap-3">
@@ -106,7 +198,7 @@ function EntityDetail({ entry, onBack, onOffers }: { entry: Entry; onBack: () =>
       <button type="button" role="tab" aria-selected={tab === 'json'} onClick={() => setTab('json')}>JSON-LD</button>
     </div>
     {tab === 'json' ? <CodeView title={'JSON-LD · ' + entry.type} code={pretty(entry.source)} copyLabel="JSON-LD" highlight />
-      : entry.products ? <Products entry={entry} /> : entry.other ? <Readable other={entry.other} /> : null}
+      : entry.products ? <Products entry={entry} initialProduct={initialProduct} /> : entry.other ? <Readable other={entry.other} /> : null}
   </div>
 }
 
@@ -125,9 +217,9 @@ function channels(product: { properties: { name?: string; value: string }[] }) {
   return ''
 }
 
-function Products({ entry }: { entry: Entry }) {
+function Products({ entry, initialProduct }: { entry: Entry; initialProduct?: number }) {
   const products = entry.products!
-  const [selected, setSelected] = useState(0)
+  const [selected, setSelected] = useState(initialProduct ?? 0)
   const product = products[selected]
   const single = products.length === 1 && !entry.description
   return <div className={single ? '' : 'structured-split'}>
@@ -142,6 +234,7 @@ function Products({ entry }: { entry: Entry }) {
         </button></li>)}</ol>
     </nav>}
     {product && <div className="min-w-0 space-y-4">
+      <ProductChecks checks={labelledChecks(product)} />
       <section className="space-y-1"><h4 className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Vlastnosti produktu</h4>
         <Facts rows={[['Název (name)', <b>{product.name || 'Neuvedeno'}</b>, checkNote(product.checks)], ['Typ', <span className="font-mono">{product.type}</span>],
           ['Popis (description)', product.description], ...product.properties.map(p => [p.name || 'Bez názvu', p.value, checkNote(p.checks)] as [string, ReactNode, string?])]} />
@@ -156,7 +249,6 @@ function Products({ entry }: { entry: Entry }) {
           <span className="w-32 text-xs text-muted-foreground">{offer.checks.some(c => c.expired) ? 'Po platnosti' : statusText[worst(offer.checks)]}</span>
         </li>)}</ul>
       </section>
-      <ProductChecks checks={labelledChecks(product)} />
       {entry.description && products.length > 1 && <p className="text-xs text-muted-foreground">Skupina · {entry.description}</p>}
     </div>}
   </div>
@@ -166,6 +258,7 @@ function Products({ entry }: { entry: Entry }) {
 function ProductChecks({ checks }: { checks: Check[] }) {
   if (!checks.length) return null
   const shown = checks.filter(c => problem(c.status))
+  const unknown = checks.filter(c => c.status === 'unknown').length
   return <section className="space-y-2"><h4 className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Porovnání s kartou na webu</h4>
     {shown.length ? <ul className="space-y-1 text-xs">{shown.map((check, i) => <li key={i} data-check={check.status} className="[overflow-wrap:anywhere]">
       <span className="status-chip me-2">{checkText[check.status]}</span>
@@ -173,7 +266,7 @@ function ProductChecks({ checks }: { checks: Check[] }) {
       {check.web !== undefined && <>web <b className="font-medium">{check.web}</b> · </>}
       {check.data !== undefined && <>data <b className="font-medium">{check.data}</b></>}
       {check.note && <span className="text-muted-foreground"> – {check.note}</span>}</li>)}</ul>
-      : <p className="text-xs text-muted-foreground">Bez nesouladu s kartou na webu.</p>}
+      : <p className="text-xs text-muted-foreground">{unknown ? 'Neověřené údaje · ' + unknown : 'Bez nesouladu s kartou na webu.'}</p>}
     <details className="text-xs"><summary className="cursor-pointer font-medium">Všechny kontroly ({checks.length})</summary>
       <table className="link-table mt-2"><thead><tr><th>Atribut</th><th>Web</th><th>Strukturovaná data</th><th>Výsledek</th></tr></thead>
         <tbody>{checks.map((check, i) => <tr key={i} data-check={check.status}><td className="py-1.5 pe-3">{check.label}</td>

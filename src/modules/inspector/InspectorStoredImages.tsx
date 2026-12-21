@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react'
-import { EyeOff, History, RefreshCw, X } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { CircleAlert, EyeOff, History, Image, Layers, RefreshCw, TextCursorInput, X } from 'lucide-react'
 import type { AssetRecord, OccurrenceRecord } from '../../core/data/database'
 
 type Occurrence = Pick<OccurrenceRecord, 'assetId' | 'position' | 'kind' | 'alt' | 'visible' | 'width' | 'height' | 'renderedWidth' | 'renderedHeight' | 'loading' | 'component' | 'componentUnverified' | 'variant'>
@@ -21,6 +21,7 @@ const filters = {
   all: 'Assety v obsahu', noAlt: 'Bez ALT', emptyAlt: 'Prázdný ALT', background: 'Pozadí CSS', hidden: 'Skryté',
 } as const
 type Filter = keyof typeof filters
+const icons = { all: Image, noAlt: CircleAlert, emptyAlt: TextCursorInput, background: Layers, hidden: EyeOff }
 const tests: Record<Exclude<Filter, 'all'>, (o: Occurrence) => boolean> = {
   // A CSS background has no ALT attribute at all; it is never counted as missing one (#94 Iris 18. 12.).
   noAlt: o => o.kind !== 'background' && o.alt == null,
@@ -59,10 +60,11 @@ export function InspectorStoredImages({ assets, occurrences, at, analyze, readin
   const [open, setOpen] = useState<string>()
   const images = useMemo(() => {
     const byId = new Map<string, Image>()
+    const addresses = new Map(assets.map(a => [a.id, a.url]))
     for (const o of [...occurrences].sort((a, b) => a.position - b.position)) {
       const image = byId.get(o.assetId)
       if (image) { image.occurrences.push(o); continue }
-      const url = assets.find(a => a.id === o.assetId)?.url
+      const url = addresses.get(o.assetId)
       byId.set(o.assetId, { id: o.assetId, url, src: previewOf(url, o.variant), name: nameOf(url), occurrences: [o] })
     }
     return [...byId.values()]
@@ -70,23 +72,30 @@ export function InspectorStoredImages({ assets, occurrences, at, analyze, readin
   const count = (f: Filter) => f === 'all' ? images.length : images.filter(i => i.occurrences.some(tests[f])).length
   const listed = filter === 'all' ? images : images.filter(i => i.occurrences.some(tests[filter]))
   const current = listed.find(i => i.id === open)
+  const detail = useRef<HTMLElement>(null)
+  useEffect(() => {
+    if (current && detail.current && getComputedStyle(detail.current).position !== 'sticky')
+      detail.current.scrollIntoView({ block: 'start' })
+  }, [current])
   const shown = (i: Image) => (filter === 'all' ? undefined : i.occurrences.find(tests[filter])) ?? i.occurrences.find(o => o.visible !== false) ?? i.occurrences[0]
-  return <section className="space-y-3" aria-label="Obrázky uloženého sběru" data-stored-images="">
+  return <section className="space-y-3" aria-label="Obrázky uloženého sběru" data-stored-images=""
+    onKeyDown={event => { if (event.key === 'Escape' && current) setOpen(undefined) }}>
     <div className="stored-note" role="note">
       <History className="mt-0.5 size-4 flex-none" aria-hidden />
       <div className="min-w-0 space-y-1 text-sm">
         <p><b className="font-semibold">Uložený sběr · {new Date(at).toLocaleString('cs')}</b></p>
         <p className="text-muted-foreground">V obsahu · assety · {images.length} · unikátní URL při sběru · {urlCount ?? 'nezjištěno'} · uložené výskyty · {occurrences.length}
           {total !== undefined && ` · výskyty na celé stránce · ${total}`}.</p>
-        <p className="text-muted-foreground">Filtry počítají assety s odpovídajícím výskytem.
-          Náhled se načítá z adresy obrázku dnes a nemusí odpovídat stavu při sběru. Formát, velikost souboru, stažení a úpravy jsou dostupné po nové analýze.</p>
+        <p className="text-muted-foreground">Filtry počítají assety s odpovídajícím výskytem. Dnešní náhledy se mohou od sběru lišit. Formát, velikost souboru, stažení a úpravy zpřístupní nová analýza.</p>
       </div>
       {analyze && <button type="button" className="ui-button ui-button-sm flex-none" disabled={reading} onClick={analyze}><RefreshCw className="size-4" aria-hidden />{reading ? 'Probíhá analýza…' : 'Analyzovat znovu'}</button>}
     </div>
     <div className="inspector-filters">
       <div role="group" aria-label="Počty obrázků · filtr" className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-5">
-        {(Object.keys(filters) as Filter[]).map(f => <button key={f} type="button" className="stat-filter" aria-pressed={filter === f} disabled={f !== 'all' && !count(f)}
-          onClick={() => { setFilter(filter === f && f !== 'all' ? 'all' : f); setOpen(undefined) }}><span>{filters[f]}</span><b>{count(f)}</b></button>)}
+        {(Object.keys(filters) as Filter[]).map(f => {
+          const Icon = icons[f]
+          return <button key={f} type="button" className="stat-filter" aria-pressed={filter === f} disabled={f !== 'all' && !count(f)}
+          onClick={() => { setFilter(filter === f && f !== 'all' ? 'all' : f); setOpen(undefined) }}><span><Icon aria-hidden />{filters[f]}</span><b>{count(f)}</b></button> })}
       </div>
     </div>
     {!listed.length ? <p>{images.length ? 'Filtru neodpovídá žádný obrázek.' : 'Sběr neobsahuje žádné obrázky v obsahu stránky.'}</p>
@@ -105,12 +114,12 @@ export function InspectorStoredImages({ assets, occurrences, at, analyze, readin
               </button>
             </article> })}
         </div>
-        {current && <aside className="image-detail" aria-label={'Detail obrázku ' + current.name} data-image-detail="">
+        {current && <aside ref={detail} className="image-detail" aria-label={'Detail obrázku ' + current.name} data-image-detail="">
           <header className="flex items-center gap-2">
             <h3 className="min-w-0 flex-1 truncate font-semibold" title={current.name}>{current.name}</h3>
             <button type="button" className="icon-button" aria-label="Zavřít detail" onClick={() => setOpen(undefined)}><X className="size-4" aria-hidden /></button>
           </header>
-          <span className="image-detail-preview"><Preview image={current} /></span>
+          <span className="image-detail-preview"><Preview key={current.id} image={current} /></span>
           <p className="break-all font-mono text-xs text-muted-foreground">{current.url ?? 'Adresa nebyla uložena'}</p>
           <section aria-label="Výskyty obrázku" className="space-y-1 text-sm">
             <h4 className="font-semibold">Výskyty v uloženém sběru · {current.occurrences.length}</h4>

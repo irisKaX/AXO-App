@@ -1,6 +1,9 @@
 import type { SiteAction } from '../../core/bridge/useSiteAction'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { liveQuery } from 'dexie'
+import { ListChecks, RefreshCw, LoaderCircle } from 'lucide-react'
+import { InspectorStart, InspectorNav } from './InspectorChrome'
+import './studio.css'
 import { AccessNotice } from '../../components/AccessNotice'
 import { PageContext } from '../../components/PageContext'
 import { Screen } from '../../components/shell/Screen'
@@ -30,7 +33,7 @@ import { InspectorMetadata } from './InspectorMetadata'
 import { InspectorSocial } from './InspectorSocial'
 import { InspectorStoredImages } from './InspectorStoredImages'
 import { linkRows } from './linkAnalysis'
-import { labels, sectionOf, sections, type Section } from './sections'
+import { labels, sectionOf, type Section } from './sections'
 
 type Props = {
   site: SiteAction
@@ -49,11 +52,7 @@ export function PageInspector(props: Props) {
   const failure = page.capture && 'error' in page.capture ? page.capture : undefined
   const requiredOrigins = missingOrigins(page.access, url && failure?.access && new URL(failure.access).origin !== new URL(url).origin ? [failure.access] : [])
   const allowed = url && page.connection.label === 'Connected' && covers(page.access, url)
-  const live = page.capture && 'data' in page.capture ? page.capture.data : undefined
-  // #94 I1: one context bar; the Data Bridge status stays quiet while connected.
-  // #103: template D. The title band carries the module and its actions; the page context opens the content panel.
-  // #94 Basic UI (Stitch): the title band names the page and the Data Bridge state; the content panel opens with the
-  // section. Access, connection and capture problems still appear in the panel, where they need attention.
+  // The global page control owns the URL. Include a local context only for recoverable problems.
   const address = pageAddress(url)?.href ?? url
   const attention = (url && requiredOrigins.length > 0) || failure || page.connection.label !== 'Connected'
   const context = attention ? <PageContext address={address}
@@ -62,17 +61,24 @@ export function PageInspector(props: Props) {
       {url && <AccessNotice key={JSON.stringify([props.tabId,url,failure?.access])} onGranted={props.analyze} access={page.access} origins={requiredOrigins}>Přesměrování vede na další web</AccessNotice>}
       {failure && <p role="alert">{failure.error}</p>}
     </>} /> : null
-  return <Screen title={props.gallery ? 'Obrázky z webu' : 'Page Inspector'} label="Page Inspector" data-detail={props.detail}
+  const busy = page.reading || props.site.status === 'asking'
+  const launch = () => { setRefresh(true); props.analyze() }
+  const screen = (body: ReactNode, start = false) => <Screen title={props.gallery ? 'Obrázky z webu' : 'Page Inspector'} label="Page Inspector" data-detail={props.detail}
+    data-inspector={props.gallery ? undefined : 'studio'}
     actions={<>
-      <button className="ui-button ui-button-primary" disabled={!url || page.connection.label !== 'Connected' || page.reading || props.site.status === 'asking'}
-        onClick={() => { setRefresh(true); props.analyze() }}>{page.reading ? 'Probíhá analýza…' : 'Analyzovat'}</button>
-      <a className="ui-button" href={'#/preflight' + (props.tabId === undefined ? '' : '?tab=' + props.tabId)}>Preflight</a>
+      {(!start || props.gallery) && <button className="ui-button ui-button-primary" data-inspect="" disabled={!url || page.connection.label !== 'Connected' || busy}
+        onClick={launch}>{busy ? <LoaderCircle className="spin" size={16}/> : <RefreshCw size={15}/>}{page.reading ? 'Probíhá analýza…' : 'Analyzovat'}</button>}
+      <a className="ui-button" href={'#/preflight' + (props.tabId === undefined ? '' : '?tab=' + props.tabId)}><ListChecks size={17}/>Preflight</a>
       {props.tab && <XRayLauncher site={props.site} tab={props.tab} />}
     </>}>
-    {allowed ? <InspectorEvidence key={JSON.stringify([props.tabId,url,props.hasQuery,props.detail,props.item,props.source,props.revision,refresh])} {...props}
-      context={context} revision={refresh ? null : props.revision} source={refresh ? null : props.source} />
-      : <Single>{context ?? <p className="text-sm text-muted-foreground">{url ? 'Spusťte analýzu pro vybranou stránku.' : 'Vyberte webovou kartu nebo zadejte adresu v horní URL liště.'}</p>}</Single>}
+    {body}
   </Screen>
+  const start = (notice?: ReactNode, loading = false) => screen(props.gallery
+    ? <Single>{context}{notice}<p>{url ? 'Spusťte analýzu pro vybranou stránku.' : 'Vyberte webovou kartu nebo zadejte adresu v horní URL liště.'}</p></Single>
+    : <InspectorStart {...{ context, notice, loading, launch, url, allowed: !!allowed }} site={props.site} page={page} />, true)
+  if (!allowed) return start()
+  return <InspectorEvidence key={JSON.stringify([props.tabId,url,props.hasQuery,props.detail,props.item,props.source,props.revision,refresh])} {...props}
+    screen={screen} start={start} context={context} revision={refresh ? null : props.revision} source={refresh ? null : props.source} />
 }
 
 /** #103 template A for the states before a section list exists: one panel with the page context on top. */
@@ -80,10 +86,18 @@ function Single({ children }: { children: ReactNode }) {
   return <div className="layout-single"><div className="panel space-y-4" data-inspector-single="">{children}</div></div>
 }
 
-function InspectorEvidence({ restored, url, hasQuery, page, onImageHost, gallery, detail, item, source: initialSource, revision, analyze, tabId, responsive, context, screenshots }: Props & { context: ReactNode }) {
+function InspectorEvidence({ screen, start, restored, url, hasQuery, page, onImageHost, gallery, detail, item, source: initialSource, revision, analyze, tabId, responsive, context, screenshots }: Props & { context: ReactNode
+  screen: (body: ReactNode) => ReactNode
+  start: (notice?: ReactNode, loading?: boolean) => ReactNode
+}) {
   const [section, choose] = useState<Section>(sectionOf(detail))
   const [linked, unlink] = useState(item ?? undefined)
-  const select = (next: Section) => { unlink(undefined); choose(next) }
+  const [focus, setFocus] = useState<string>()
+  const select = (next: Section, target?: string) => {
+    unlink(undefined)
+    setFocus(target)
+    choose(next)
+  }
   const [source, setSource] = useState(initialSource ?? 'latest')
   const [pinned, pin] = useState(Boolean(revision))
   const [stored, setStored] = useState<PageEvidence>()
@@ -113,7 +127,7 @@ function InspectorEvidence({ restored, url, hasQuery, page, onImageHost, gallery
     const sub = liveQuery(async () => readPage(address)).subscribe({ next: setStored, error: () => setError(true) })
     return () => sub.unsubscribe()
   }, [address])
-  if (token && !page.capture && (handoff === 'waiting' || (handoff === 'reading' && page.selected))) return <Single>{context}<p role="status">Ověřuji výskyt z X-Ray…</p></Single>
+  if (token && !page.capture && (handoff === 'waiting' || (handoff === 'reading' && page.selected))) return start(<p role="status">Ověřuji výskyt z X-Ray…</p>, true)
   const fromXray = token && live?.xray?.token === token && handoff === 'reading' ? live.xray.item : undefined
   const notice = token && !fromXray && <p role="status">Přesný výskyt z X-Ray se nepodařilo ověřit. Sekce {labels[section]} je bez výběru prvku.</p>
   // A tab list from an older bridge has no query flag. Only the explicit read identifies its channel.
@@ -133,37 +147,32 @@ function InspectorEvidence({ restored, url, hasQuery, page, onImageHost, gallery
   const at = currentLive ? result!.capturedAt : saved?.collectedAt
   // A Preflight deep link refers to one capture, even if a newer record arrived between screens.
   if (pinned && (String(at) !== revision || (source === 'snapshot' ? !currentLive : saved?.method !== source || !!currentLive))) {
-    if (source !== 'snapshot' && !stored && !error) return <Single>{context}<p role="status">Načítání uložené evidence…</p></Single>
-    return <Single>{context}<div className="space-y-3">
+    if (source !== 'snapshot' && !stored && !error) return start(undefined, true)
+    return screen(<Single>{context}<div className="space-y-3">
       <p role="status">Původní snímek Preflightu už není dostupný.</p>
       <button className="ui-button" onClick={() => pin(false)}>Přejít na dostupnou evidenci</button>
-    </div></Single>
+    </div></Single>)
   }
   // #54: categories only once evidence exists; until then one clear state and the analysis action.
-  if (!collected || at === undefined) return <Single>{context}{notice}<div className="max-w-xl space-y-3" data-inspector-state={error ? 'error' : !stored ? 'loading' : page.reading ? 'reading' : 'empty'}>
-    {error ? <p role="alert">Uloženou evidenci nelze načíst. Novou analýzou ji můžete získat znovu.</p>
-      : !stored ? <p role="status">Načítání uložené evidence…</p>
-      : page.reading ? <p role="status">Probíhá analýza stránky…</p>
-      : <><h2 className="text-lg font-semibold">Stránka zatím nebyla analyzována</h2>
-        <p role="status">Pro tuto stránku není uložená evidence. Analýza přečte aktuální stav stránky a zpřístupní Přehled a další sekce.</p></>}
-    {(error || stored) && !page.reading && <button className="ui-button" onClick={analyze}>Analyzovat stránku</button>}
-  </div></Single>
+  if (!collected || at === undefined || (page.reading && !gallery)) return start(<>{notice}
+    {error && <p role="alert">Uloženou evidenci nelze načíst. Novou analýzou ji můžete získat znovu.</p>}
+  </>, !stored && !error)
   const evidence = <>{notice}
     {choices.length + Number(Boolean(live)) > 1 && <label className="mr-3">Evidence <select className="ui-field" value={currentLive ? 'latest' : record?.method}
-      onChange={event => { pin(false); unlink(undefined); setSource(event.target.value) }}>
+      onChange={event => { pin(false); unlink(undefined); setFocus(undefined); setSource(event.target.value) }}>
       {live && <option value="latest">Aktuální analýza · DOM</option>}
       {choices.map(r => <option key={r.method} value={r.method}>Uložená · {r.method === 'served-html' ? 'HTML' : 'DOM'}</option>)}
     </select></label>}
-    <span data-captured={at}>{currentLive ? 'Aktuální analýza' : record?.current ? 'Poslední uložený sběr' : 'Starší evidence'} · {saved?.method === 'served-html' && !currentLive ? 'HTML ze serveru' : 'DOM'} · {new Date(at).toLocaleString('cs')} · {(currentLive ? currentLive.truncated !== false : saved?.reliability === 'partial') ? 'částečná data' : 'úplná data'}</span>
+    <span data-captured={at} data-current={currentLive ? currentLive.truncated === false ? 'live' : 'partial' : 'saved'}>{currentLive ? 'Aktuální analýza' : record?.current ? 'Poslední uložený sběr' : 'Starší evidence'} · {saved?.method === 'served-html' && !currentLive ? 'HTML ze serveru' : 'DOM'} · {new Date(at).toLocaleString('cs')} · {(currentLive ? currentLive.truncated !== false : saved?.reliability === 'partial') ? 'částečná data' : 'úplná data'}</span>
     {!currentLive && restored?.source === saved?.method && restored?.at === at && restored.evaluatedAt !== undefined &&
       (section === 'Offers' || section === 'Structured Data') && <span> · ceny k {new Date(restored.evaluatedAt).toLocaleString('cs')}<PeriodNotice at={restored.changeAt} /></span>}
     {record && !record.current && <span> · poslední pokus · {record.attempt.outcome === 'failed' ? 'sběr selhal' : 'částečná data'}</span>}
   </>
   // #94 P3: the item of a Preflight finding belongs to the section it was linked from and to the pinned capture only.
-  return <Profile restored={restored?.at === at && restored.source === (currentLive ? 'snapshot' : saved?.method) ? restored : undefined} {...{ collected, currentLive, saved, stored, record, at, source, section, select, evidence, error, tabId, page, onImageHost, context, gallery }} analyze={() => { pin(false); unlink(undefined); setSource('latest'); analyze() }}
-    item={pinned ? linked : currentLive ? fromXray : undefined}
+  return screen(<Profile restored={restored?.at === at && restored.source === (currentLive ? 'snapshot' : saved?.method) ? restored : undefined} {...{ collected, currentLive, saved, stored, record, at, source, section, select, evidence, error, tabId, page, onImageHost, context, gallery }} analyze={() => { pin(false); unlink(undefined); setFocus(undefined); setSource('latest'); analyze() }}
+    item={focus ?? (pinned ? linked : currentLive ? fromXray : undefined)}
     xrayImages={!!token && section === 'Images'}
-    responsive={currentLive && nativeApp ? responsive : idle} screenshots={currentLive ? screenshots : undefined} />
+    responsive={currentLive && nativeApp ? responsive : idle} screenshots={currentLive ? screenshots : undefined} />)
 }
 
 type StoredRecord = PageEvidence['collections'][number]
@@ -172,7 +181,7 @@ function Profile({ restored, collected, currentLive, saved, stored, record, at, 
   xrayImages: boolean; analyze?: () => void
   screenshots?: BridgePort
   gallery?: boolean; item?: string; context: ReactNode; collected: Collection | PageMetadata; currentLive?: PageMetadata; saved?: Collection
-  stored?: PageEvidence; record?: StoredRecord; at: number; source: string; section: Section; select: (s: Section) => void; evidence: ReactNode
+  stored?: PageEvidence; record?: StoredRecord; at: number; source: string; section: Section; select: (s: Section, target?: string) => void; evidence: ReactNode
   error: boolean; tabId?: number; page: PageCaptureProps; onImageHost: (host: HTMLDivElement | null) => void; responsive: RenderState
 }) {
   // Headings, links, images, assets and components of the page content only; evidence stays complete (#32).
@@ -232,7 +241,7 @@ function Profile({ restored, collected, currentLive, saved, stored, record, at, 
   }, [section])
   // #94 P3: move to the linked occurrence once its section has rendered it (images arrive through a portal).
   useEffect(() => {
-    if (!item) return
+    if (!item || item === 'content:noAlt') return
     const selector = item.startsWith('field:') ? '[data-field="' + CSS.escape(item.slice(6)) + '"]'
       : item.startsWith('heading:') ? '[data-heading-index="' + CSS.escape(item.slice(8)) + '"]' : '[data-item="' + CSS.escape(item) + '"]'
     let frame = 0, tries = 0
@@ -250,39 +259,36 @@ function Profile({ restored, collected, currentLive, saved, stored, record, at, 
     return () => { cancelAnimationFrame(frame); highlighted?.removeAttribute('data-linked') }
   }, [item])
   // #103 template D: the 240 px section navigation and one content panel that scrolls on its own.
-  return <div className={gallery ? 'layout-single' : 'layout-nav'} data-image-tool={gallery ? '' : undefined}>
-      {/* #94 I2: on narrow screens a horizontal strip, in the 240 px column a list. */}
-      {!gallery && <nav aria-label="Sekce Page Inspectoru" className="panel inspector-nav flex min-w-0 gap-1">
-        {sections.map(name => <button key={name} data-section={name} className="nav-item flex shrink-0 items-center justify-between gap-2 whitespace-nowrap text-left"
-          title={name === 'Images' ? images.unit + ' v obsahu' : name === 'Links' ? 'Výskyty na celé stránce' : undefined}
-          aria-current={section === name ? 'page' : undefined} onClick={() => select(name)}>
-          {labels[name]}{counts[name] !== undefined && <span className="text-xs text-muted-foreground">{counts[name]}</span>}</button>)}
-      </nav>}
-      {/* #103: page context, evidence and the section title stay; only the section's own content scrolls. */}
+  return <div className={gallery ? 'layout-single' : 'layout-nav pi-studio'} data-image-tool={gallery ? '' : undefined}>
+      {!gallery && <InspectorNav {...{ counts, section, select }} imageUnit={images.unit} />}
+      {/* The context and title stay above the independent section scroller. */}
       <div className="panel inspector-content" data-inspector-content="">
       {context}
       <article className="inspector-section min-w-0 break-words" data-inspector-section={section}>
-        {/* #94 Basic UI: the section title and, on its right, which evidence it shows (source, time, completeness). */}
         <header className="inspector-section-head">
-          <div className="flex min-w-0 flex-wrap items-baseline gap-x-3"><h2 className="text-lg font-semibold">{labels[section]}</h2>
+          <div className="pi-section-label flex min-w-0 flex-wrap items-baseline gap-x-3"><h2 className="text-lg font-semibold">{labels[section]}</h2>
             {(summary || (section === 'Images' && web)) && <span className="text-xs text-muted-foreground" data-section-summary="">
               {summary || `Obsah · ${images.unit} · ${images.unique} · výskyty · ${images.occurrences} · celá stránka · ${currentLive?.images.length}`}</span>}</div>
           <div className="text-xs text-muted-foreground" data-evidence-line="">{evidence}{error && <p role="alert">Uloženou evidenci nelze načíst.</p>}</div>
         </header>
         {/* Each section keeps its own scroll: a new section opens at its start, a Preflight link then moves to its item. */}
         <SummaryContext.Provider value={setSummary}>
-        <div key={section} ref={scrollArea} className="inspector-scroll space-y-3" data-inspector-scroll="">
-        {section === 'Overview' && <InspectorOverview collected={collected} robots={robots} pageId={pageId?.id} headingsComplete={headingsComplete}
+        <div key={section} ref={scrollArea} className="inspector-scroll space-y-3" data-inspector-scroll="" tabIndex={0} aria-label={labels[section]}>
+        {section === 'Overview' && <InspectorOverview access={page.access} collected={collected} robots={robots} pageId={pageId?.id} headingsComplete={headingsComplete}
           links={links} images={{ ...images, thumbnails: web?.filter(i => i.sourceUrl && i.occurrences.some(o => o.kind !== 'background'))
             .slice(0, 3).map(i => ({ url: i.sourceUrl!, alt: '' })) ?? [] }}
-          cards={cards} structuredOffers={timing.amounts.length} types={topTypes(collected.structured)} frames={responsive.frames} busy={responsive.busy}
+          cards={cards} timing={timing} complete={complete} live={!!currentLive} types={topTypes(collected.structured)} frames={responsive.frames} busy={responsive.busy}
           assets={occurrences && assets ? { images: assets.length, components: componentIds.size } : undefined} select={select} />}
         {section === 'Metadata' && <InspectorMetadata data={collected} method={currentLive ? 'rendered-dom' : saved?.method} complete={complete} evidence={currentLive?.metaEvidence} />}
         {section === 'Headings' && <InspectorHeadings headings={collected.headings} complete={headingsComplete} item={item}
           locate={locate(currentLive?.headingLocator)} />}
         {section === 'Links' && <InspectorLinks key={JSON.stringify([source,at])} data={collected} rows={links} live={locate(currentLive?.linkLocator)} item={item} />}
         {section === 'Images' && <>
-          {currentLive ? <div data-web-images="" data-scope={item?.startsWith('image:') || item?.startsWith('filter:') ? 'all' : undefined} data-xray={item?.startsWith('image:') ? item.slice(6) : xrayImages ? '' : undefined} data-filter={item?.startsWith('image:') ? 'all' : item?.startsWith('filter:') ? item.slice(7) : undefined} {...(item?.startsWith('filter:') ? { 'data-item': item } : {})} ref={onImageHost} />
+          {currentLive ? <div data-web-images=""
+              data-scope={item?.startsWith('image:') || item?.startsWith('filter:') ? 'all' : undefined}
+              data-xray={item?.startsWith('image:') ? item.slice(6) : xrayImages ? '' : undefined}
+              data-filter={item === 'content:noAlt' ? 'noAlt' : item?.startsWith('image:') ? 'all' : item?.startsWith('filter:') ? item.slice(7) : undefined}
+              {...(item?.startsWith('filter:') ? { 'data-item': item } : {})} ref={onImageHost} />
             // #94 Iris 18. 12.: a stored capture keeps its gallery; it says what was stored and what a new analysis adds.
             : occurrences && assets ? <InspectorStoredImages total={saved?.images} urlCount={saved?.contentImageUrls} assets={assets} occurrences={occurrences} at={at} analyze={analyze} reading={page.reading} />
             : <div className="stored-note" role="note" data-stored-images=""><div className="space-y-1 text-sm">

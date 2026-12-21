@@ -1,8 +1,9 @@
 import { useState, type ReactNode } from 'react'
-import { Check, Code2, Copy as CopyGlyph } from 'lucide-react'
+import { Bot, Check, ChevronDown, Code2, Copy as CopyGlyph, Globe, Link2, Search, TextAlignStart, Type } from 'lucide-react'
 import type { Collection } from '../../core/collector/collector'
 import { robotsState } from '../../core/collector/profile'
 import { pageAddress } from '../../core/data/identity'
+import './editorial.css'
 import { characters, guides, lengthBand, mayBeCut, type LengthGuide } from './metadataRules'
 
 type Data = Pick<Collection, 'url' | 'title' | 'metaTitle' | 'description' | 'canonical' | 'robots' | 'robotsHeader' | 'diagnostics'>
@@ -89,9 +90,10 @@ export function CopyIcon({ label, value }: { label: string; value: string }) {
 function Row({ label, note, value, guide, mono, children }: { label: string; note?: ReactNode; value: string; guide?: LengthGuide; mono?: boolean; children?: ReactNode }) {
   const length = characters(value)
   const scale = guide ? Math.max(guide.scale, length) : 1
+  const Mark = mono ? Link2 : label === 'Description' ? TextAlignStart : Type
   return <div className="ledger-row" data-field={label}>
-    <dt><span className="font-semibold">{label}</span>
-      <span className="block text-xs text-muted-foreground tabular-nums">{guide ? <><span className="whitespace-nowrap">{length}{mayBeCut(value) ? '+' : ''} zn.</span> · <span className="whitespace-nowrap">orientačně {guide.min}–{guide.max}</span></> : note}</span></dt>
+    <dt><Mark size={16} aria-hidden /><span className="font-semibold">{label}</span>
+      <span className="block text-xs text-muted-foreground tabular-nums">{guide ? <><strong className="whitespace-nowrap">{length}{mayBeCut(value) ? '+' : ''} zn.</strong> · <span className="whitespace-nowrap">orientačně {guide.min}–{guide.max}</span></> : note}</span></dt>
     <dd className="min-w-0">
       <span className="flex items-start gap-3">
         <span className={'min-w-0 flex-1 [overflow-wrap:anywhere] ' + (mono ? 'font-mono text-xs leading-6' : label === 'Title' ? 'text-lg font-semibold' : 'text-[15px]')}>{value || 'Neuvedeno'}</span>
@@ -118,15 +120,16 @@ export function InspectorMetadata({ data, method, complete, evidence }: { data: 
   const distinct = data.metaTitle !== data.title && metaTag !== 'chybí'
   const directive = (value: string, explicit: boolean) => value === 'unknown' ? 'nezjištěno' : value + (explicit ? ' · explicitní' : ' · výchozí')
   const title = <Row label="Title" value={data.title} guide={guides.title} />
-  return <div className="ledger" data-source={method === 'served-html' ? 'served-html' : 'rendered-dom'}>
-    <dl className="min-w-0">
+  return <div className="ledger pi-editorial" data-source={method === 'served-html' ? 'served-html' : 'rendered-dom'}>
+    <div className="pi-sheet"><dl className="min-w-0">
       {distinct ? title : <div data-field="Meta Title">{title}</div>}
       {distinct && <Row label="Meta Title" value={data.metaTitle} guide={guides.title} />}
       <Row label="Description" value={data.description} guide={guides.description} />
       <Row label="Canonical" note={relation} value={data.canonical} mono>
-        <span className="block pt-1 text-xs text-muted-foreground">Preferovaná adresa stránky pro vyhledávače při více adresách se stejným obsahem. Je to doporučení, nikoli záruka indexace.</span></Row>
+        <span className="block pt-1 text-xs text-muted-foreground">Preferovaná adresa stránky pro vyhledávače. Sama o sobě nezaručuje indexaci.</span></Row>
+      </dl>
       <details className="ledger-evidence" data-meta-evidence="">
-        <summary><Code2 className="size-4" aria-hidden />HTML důkaz</summary>
+        <summary><Code2 className="size-4" aria-hidden />HTML důkaz<ChevronDown size={16} aria-hidden /></summary>
         <div className="space-y-2 pt-2 text-sm">
           <p className="text-xs text-muted-foreground">Meta Title · {metaTag} · {method === 'served-html' ? 'HTML ze serveru' : 'vykreslený DOM'}</p>
           {evidence?.length ? <div className="relative"><pre className="max-h-56 overflow-auto whitespace-pre-wrap rounded bg-muted p-3 pe-10 text-xs [overflow-wrap:anywhere]">{evidence.join('\n')}</pre>
@@ -134,21 +137,28 @@ export function InspectorMetadata({ data, method, complete, evidence }: { data: 
             : <p className="text-xs">HTML značek je dostupné jen pro aktuální analýzu otevřené karty. Hodnoty jsou maskované.</p>}
         </div>
       </details>
-    </dl>
+    </div>
     <aside className="ledger-side">
       <figure className="space-y-2" data-serp="">
-        <figcaption className="text-xs text-muted-foreground">Orientační SERP náhled</figcaption>
+        <figcaption className="pi-sheet-label"><Search size={16} aria-hidden />Orientační SERP náhled</figcaption>
         <div className="serp-card">
-          <p className="truncate font-mono text-xs text-muted-foreground">{page ? [page.hostname.replace(/^www\./, ''), ...page.pathname.split('/').filter(Boolean)].join(' › ') : data.url}</p>
+          <div className="pi-serp-origin">
+            <Globe size={26} aria-hidden />
+            <p className="min-w-0"><b>{page?.hostname.replace(/^www\./, '')}</b>
+              <span className="block truncate text-xs text-muted-foreground" title={page?.href}>
+                {page ? [page.origin, ...page.pathname.split('/').filter(Boolean)].join(' › ') : data.url}
+              </span>
+            </p>
+          </div>
           <p className="serp-title">{data.title || 'Titulek nedoložen'}</p>
           <p className="text-sm text-muted-foreground">{data.description || 'Popis nedoložen'}</p>
         </div>
       </figure>
-      <div data-field="Robots">
-        <p className="mb-1 text-xs text-muted-foreground">Robots</p>
+      <div className="pi-robots" data-field="Robots">
+        <p className="pi-sheet-label"><Bot size={17} aria-hidden />Robots</p>
         <dl className="robots-table">
-          <dt>Indexace</dt><dd>{directive(robots.index, robots.explicitIndex)}</dd>
-          <dt>Sledování odkazů</dt><dd>{directive(robots.follow, robots.explicitFollow)}</dd>
+          <dt>Indexace</dt><dd><code>{directive(robots.index, robots.explicitIndex)}</code></dd>
+          <dt>Sledování odkazů</dt><dd><code>{directive(robots.follow, robots.explicitFollow)}</code></dd>
           <dt>Meta robots</dt><dd className="[overflow-wrap:anywhere]">{data.robots.length ? data.robots.map(r => r.name + ': ' + (r.content || 'prázdná direktiva')).join(' / ') : 'nenalezeno'}</dd>
           <dt>X-Robots-Tag</dt><dd>{robots.header === 'unavailable' ? 'nezjištěno' : data.robotsHeader || 'neuveden'}</dd>
         </dl>

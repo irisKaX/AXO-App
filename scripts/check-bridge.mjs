@@ -1545,7 +1545,7 @@ async function checkSiteAccess() {
   // The hosted legacy route may still be completing its initial read when the header is ready.
   // Click Analyze exactly once, in the same turn in which it becomes actionable.
   const ask = () => until(() => evaluate(app, `(() => {
-    const analyze = document.querySelector('section[aria-label="Page Inspector"] .screen-header button.ui-button-primary')
+    const analyze = document.querySelector('section[aria-label="Page Inspector"] [data-inspect]')
     if (!analyze || analyze.disabled) return false
     analyze.click()
     return true
@@ -1668,7 +1668,7 @@ async function checkSiteAccess() {
   await until(() => evaluate(native, 'document.querySelector(".url-dialog")?.textContent.includes("Fixture /open")'), 'native URL picker')
   await evaluate(native, `Array.from(document.querySelectorAll('.url-dialog button')).find(button => button.textContent.includes('Fixture /open')).click()`)
   const nativeNotice = `document.querySelector('header [data-site-access=${JSON.stringify(nativeSite)}]')`
-  const nativeAnalyze = `document.querySelector('section[aria-label="Page Inspector"] header button')`
+  const nativeAnalyze = `document.querySelector('section[aria-label="Page Inspector"] [data-inspect]')`
   await until(() => evaluate(native, `Boolean(${nativeNotice})`), 'native AXO asks for access')
   await evaluate(native, `${nativeAnalyze}.click()`)
   await (await accessPage(bridgeId)).choose('session')
@@ -2689,8 +2689,9 @@ async function run() {
   assert.equal(await evaluate(app, `Array.from(document.querySelectorAll('.app-header nav a'), link => link.textContent.trim()).join('|')`), 'Dashboard|Inspector|Preflight|X-Ray|Workspace')
   assert.equal(await evaluate(app, `document.querySelector('.header-actions a[href="#/settings"]').textContent`), 'Nastavení')
   assert.equal(await evaluate(app, `document.querySelector('[data-captured]')`), null)
-  const analyze = `document.querySelector('section[aria-label="Page Inspector"] header button:enabled')`
+  const analyze = `document.querySelector('section[aria-label="Page Inspector"] [data-inspect]:enabled')`
   await until(() => evaluate(app, `Boolean(${analyze})`), 'selected tab awaits explicit analysis')
+  assert.equal(await evaluate(app, `document.querySelectorAll('section[aria-label="Page Inspector"] [data-inspect]').length`), 1)
   await evaluate(app, `${analyze}.click()`)
   await until(() => hasText('Metadata /open'), 'selected tab metadata')
   // #94 Iris: the Inspector title band carries no technical line; the address stays in the global URL bar.
@@ -5912,7 +5913,7 @@ async function checkXray(app, panelView) {
   const {sessionId:inspector} = await call('Target.attachToTarget',{targetId:inspectorTarget.targetId,flatten:true})
   // Categories appear only once evidence exists (#54), so a click waits for its button.
   const inspectButton = name => until(() => evaluate(inspector,`(b => (b?.click(), Boolean(b)))([...document.querySelectorAll('[aria-label="Page Inspector"] button')].find(b=>b.textContent===${JSON.stringify(name)} || b.dataset.section===${JSON.stringify(name)}))`), 'Inspector button ' + name)
-  await until(() => evaluate(inspector,`document.querySelector('[aria-label="Page Inspector"] header button')?.disabled===false`),'Inspector ready')
+  await until(() => evaluate(inspector,`document.querySelector('[aria-label="Page Inspector"] [data-inspect]')?.disabled===false`),'Inspector ready')
   await inspectButton('Analyzovat')
   await until(async () => (await readDatabase(app,'axo',['collections'])).collections.some(r=>
     r.channel==='variant' && r.url==='https://www.o2.cz/xray-fixture' && r.data?.components?.[0]?.type==='page' && r.data?.components?.[2]?.parentIndex===1),'shared Collector persists the page ID and nested DOM components for query capture')
@@ -6566,7 +6567,7 @@ async function checkSidePanel() {
   assert.equal(await has('Obnovit z karty'), false)
   await until(() => evaluate(inspector, `!!document.querySelector('header [data-site-access] button') &&
     !document.querySelector('[aria-label="Page Inspector"] article')`), 'Inspector hides evidence after permission removal')
-  assert(await evaluate(inspector, `!document.querySelector('[aria-label="Page Inspector"] header button').disabled`))
+  assert(await evaluate(inspector, `!document.querySelector('[aria-label="Page Inspector"] [data-inspect]').disabled`))
   await checkXray(app, panelView)
   console.log('Verified packaged Chrome Side Panel, shortcut, permission grant/removal, refresh, tab switch and navigation.')
 }
