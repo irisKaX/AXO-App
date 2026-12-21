@@ -241,15 +241,30 @@ function Profile({ restored, collected, currentLive, saved, stored, record, at, 
     const area = scrollArea.current
     if (!area) return
     const filtersOf = () => area.querySelector<HTMLElement>('.inspector-filters')
+    let lastCard: HTMLElement | null = null
     const update = () => {
       const filters = filtersOf()
       const room = area.clientHeight, height = filters?.offsetHeight ?? 0
-      const fits = !!filters && getComputedStyle(area).overflowY !== 'visible' && room - height >= Math.max(160, room / 2)
+      // The final row can gain a caption or a file size after its preview loads.
+      // Keep space for the actual card, the grid gutter and the panel padding.
+      const cardRoom = lastCard ? lastCard.offsetHeight + 8 + 20 + 16 : 0
+      const fits = !!filters && getComputedStyle(area).overflowY !== 'visible' &&
+        room - height >= Math.max(160, room / 2, cardRoom)
       area.toggleAttribute('data-sticky-filters', fits)
       area.style.setProperty('--filters-h', (fits ? height : 0) + 'px')
     }
     const resize = new ResizeObserver(update)
-    const follow = () => { const filters = filtersOf(); if (filters) resize.observe(filters); update() }
+    const follow = () => {
+      const filters = filtersOf()
+      if (filters) resize.observe(filters)
+      const card = area.querySelector<HTMLElement>('.image-grid > .image-card:last-child')
+      if (card !== lastCard) {
+        if (lastCard) resize.unobserve(lastCard)
+        lastCard = card
+        if (card) resize.observe(card)
+      }
+      update()
+    }
     // Images arrive later through a portal; the filters may appear after the first render.
     const changes = new MutationObserver(follow)
     resize.observe(area)

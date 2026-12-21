@@ -14,3 +14,6 @@
 .astra-panel :is(li,dl>div) {padding:8px 0;border-bottom:1px solid #edf0f7}
 .astra-panel li {font-family:var(--font-mono);font-size:13px}
 .astra-panel button {cursor:pointer;border-radius:20px}
+
+.astra-panel-source {font-weight:550}
+.astra-panel-source time {display:block;color:var(--muted-foreground);font-weight:400;font-variant-numeric:tabular-nums}

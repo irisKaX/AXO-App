@@ -177,10 +177,17 @@ async function inspect(port: chrome.runtime.Port, url: string, initial?: Mode) {
         if (rect && !hidden) {
           box.style.cssText = `left:${rect.left}px;top:${rect.top}px;width:${rect.width}px;height:${rect.height}px`
           box.classList.toggle('active', entry === selected)
-          if (margin !== undefined) {
+          if (!universal) {
             const label = box.firstElementChild as HTMLElement
-            label.hidden = margin < 72
-            label.style.cssText = `position:absolute;right:${rect.right - margin + 6}px;top:-2px`
+            label.hidden = margin !== undefined && margin < 72
+            // A badge must not obscure the first letters of a heading or CTA.
+            // Keep the dedicated FAQ gutter. Prefer the side margin elsewhere.
+            const left = Math.max(0, Math.min(rect.left, innerWidth - 224)) - rect.left
+            const side = layer === 'Headings' ? 42 : layer === 'Links' ? 82 : 230
+            label.style.cssText = margin !== undefined
+              ? `right:${rect.right - margin + 6}px;top:-2px`
+              : rect.left >= side ? 'right:calc(100% + 7px);top:-2px'
+              : `left:${left}px;` + (rect.top >= 28 ? 'bottom:calc(100% + 6px)' : 'top:calc(100% + 6px)')
           }
         }
       }

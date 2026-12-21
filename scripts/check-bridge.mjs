@@ -5770,6 +5770,11 @@ async function checkXray(app, panelView) {
   await layer('Headings')
   await clickAt('h2')
   await until(async () => (await panelText()).includes('Fixture heading'), 'heading detail')
+  await until(() => inOverlay(`(() => {
+    const title = document.querySelector('h2').getBoundingClientRect()
+    const badge = root.querySelector('.box.active span')?.getBoundingClientRect()
+    return !!badge && badge.width > 0 && (badge.right <= title.left || badge.bottom <= title.top || badge.top >= title.bottom)
+  })()`), 'the H2 label leaves the selected heading readable')
   await inspectorFrame('06-xray-panel')
   const openPanelEvidence = () => panel(`querySelector('[aria-label="X-Ray"] details').open = true`)
   assert(!(await panelText()).includes('<h2>Fixture heading'), 'panel does not preload HTML')

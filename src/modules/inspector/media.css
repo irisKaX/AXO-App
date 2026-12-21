@@ -227,3 +227,10 @@
     td:nth-child(3),td:nth-child(7) { grid-column: 3/-1; }
   }
 }
+
+/* The final snap point includes both bottom gutters. An upward snap to
+   the start of this row can otherwise leave its caption below the edge. */
+.pi-studio .image-grid:not(.image-grid-narrow) > .image-card:last-child {
+  scroll-snap-align: end;
+  scroll-margin-block-end: 28px;
+}
