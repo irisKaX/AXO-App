@@ -8,6 +8,7 @@ import { CopyIcon } from './InspectorMetadata'
 import { Segmented } from './InspectorHeadings'
 import { useSectionSummary } from './summary'
 import { filterRows, findings, localFindings, initial, places, properties, type LinkData, type LinkRow } from './linkAnalysis'
+import { Note } from '../../design/Note'
 
 const kinds = { all: 'Všechny odkazy', internal: 'Interní', external: 'Externí', cta: 'CTA' }
 const typeOf = (row: LinkRow) => !row.url ? 'Bez cíle' : row.detail?.cta ? 'CTA' : row.anchor ? 'Kotva' : row.kind === 'internal' ? 'Interní' : 'Externí'
@@ -238,7 +239,7 @@ export function LinkTable({ rows, data, controls, show, evidence, status, linked
             <td className="w-40 py-2 text-right text-xs text-muted-foreground">{item.type.replace('Tlačítko · ', '')}</td>
           </tr>)}</tbody>
         </table>}
-        <p className="text-xs text-muted-foreground">AXO neaktivuje odkazy ani tlačítka a neodesílá formuláře. CTA označuje roli nebo třídu tlačítka podle značek stránky, ne obchodní význam. Adresy jsou zobrazeny maskované.</p>
+        <Note>AXO neaktivuje odkazy ani tlačítka a neodesílá formuláře. CTA označuje roli nebo třídu tlačítka podle značek stránky, ne obchodní význam. Adresy jsou zobrazeny maskované.</Note>
       </>}
     </section>
   </section>

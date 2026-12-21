@@ -2,7 +2,8 @@ import type { SiteAction } from '../../core/bridge/useSiteAction'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { liveQuery } from 'dexie'
 import { ListChecks, RefreshCw, LoaderCircle } from 'lucide-react'
-import { InspectorStart, InspectorNav } from './InspectorChrome'
+import { InspectorStart, InspectorNav, icons } from './InspectorChrome'
+import { SummaryChips } from '../../design/SummaryChips'
 import './studio.css'
 import { AccessNotice } from '../../components/AccessNotice'
 import { PageContext } from '../../components/PageContext'
@@ -163,7 +164,7 @@ function InspectorEvidence({ screen, start, restored, url, hasQuery, page, onIma
       {live && <option value="latest">Aktuální analýza · DOM</option>}
       {choices.map(r => <option key={r.method} value={r.method}>Uložená · {r.method === 'served-html' ? 'HTML' : 'DOM'}</option>)}
     </select></label>}
-    <span data-captured={at} data-current={currentLive ? currentLive.truncated === false ? 'live' : 'partial' : 'saved'}>{currentLive ? 'Aktuální analýza' : record?.current ? 'Poslední uložený sběr' : 'Starší evidence'} · {saved?.method === 'served-html' && !currentLive ? 'HTML ze serveru' : 'DOM'} · {new Date(at).toLocaleString('cs')} · {(currentLive ? currentLive.truncated !== false : saved?.reliability === 'partial') ? 'částečná data' : 'úplná data'}</span>
+    <span data-captured={at} data-current={currentLive ? currentLive.truncated === false ? 'live' : 'partial' : 'saved'}><b className="font-semibold">{currentLive ? 'Aktuální analýza' : record?.current ? 'Poslední uložený sběr' : 'Starší evidence'}</b><span className="ax-evidence-rest"> · {saved?.method === 'served-html' && !currentLive ? 'HTML ze serveru' : 'DOM'}<span className="ax-evidence-time"> · {new Date(at).toLocaleString('cs')}</span> · {(currentLive ? currentLive.truncated !== false : saved?.reliability === 'partial') ? 'částečná data' : 'úplná data'}</span></span>
     {!currentLive && restored?.source === saved?.method && restored?.at === at && restored.evaluatedAt !== undefined &&
       (section === 'Offers' || section === 'Structured Data') && <span> · ceny k {new Date(restored.evaluatedAt).toLocaleString('cs')}<PeriodNotice at={restored.changeAt} /></span>}
     {record && !record.current && <span> · poslední pokus · {record.attempt.outcome === 'failed' ? 'sběr selhal' : 'částečná data'}</span>}
@@ -266,9 +267,11 @@ function Profile({ restored, collected, currentLive, saved, stored, record, at, 
       {context}
       <article className="inspector-section min-w-0 break-words" data-inspector-section={section}>
         <header className="inspector-section-head">
-          <div className="pi-section-label flex min-w-0 flex-wrap items-baseline gap-x-3"><h2 className="text-lg font-semibold">{labels[section]}</h2>
-            {(summary || (section === 'Images' && web)) && <span className="text-xs text-muted-foreground" data-section-summary="">
-              {summary || `Obsah · ${images.unit} · ${images.unique} · výskyty · ${images.occurrences} · celá stránka · ${currentLive?.images.length}`}</span>}</div>
+          <div className="pi-section-label flex min-w-0 flex-wrap items-center gap-x-3">
+            <span className="ax-section-icon" aria-hidden="true">{(() => { const Icon = icons[section]; return <Icon size={20} strokeWidth={2} /> })()}</span>
+            <h2 className="text-lg font-semibold">{labels[section]}</h2>
+            {(summary || (section === 'Images' && web)) && <span className="ax-chips" data-section-summary="">
+              <SummaryChips summary={summary || `Obsah · ${images.unit} · ${images.unique} · výskyty · ${images.occurrences} · celá stránka · ${currentLive?.images.length}`} /></span>}</div>
           <div className="text-xs text-muted-foreground" data-evidence-line="">{evidence}{error && <p role="alert">Uloženou evidenci nelze načíst.</p>}</div>
         </header>
         {/* Each section keeps its own scroll: a new section opens at its start, a Preflight link then moves to its item. */}

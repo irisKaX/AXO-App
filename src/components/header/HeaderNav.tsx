@@ -1,6 +1,7 @@
 import { Fragment, type KeyboardEvent } from 'react'
 import { FolderKanban, LayoutDashboard, ListChecks, ScanEye, ScanSearch, type LucideIcon } from 'lucide-react'
 import { linkTo, sections } from '../../app/routes'
+import { Glide } from '../../design/Motion'
 
 /** #132: the module icons, their names and one-line purpose, in the order Iris approved. */
 const modules: Record<(typeof sections)[number]['path'], { icon: LucideIcon; title: string; note: string }> = {
@@ -30,6 +31,7 @@ export function HeaderNav({ current }: { current: string }) {
       return <Fragment key={path}>
         <a className="nav-icon" href={linkTo(path)} aria-current={active ? 'page' : undefined}
           data-tip={title} data-tip-note={note + (active ? ' · otevřeno' : '')}>
+          {active && <Glide id="main-nav-glide" className="ax-glide" />}
           <Icon size={20} strokeWidth={1.9} aria-hidden="true" /><span className="sr-only">{label}</span>
         </a>
         {groupEnd.has(path) && <span className="nav-sep" aria-hidden="true" />}

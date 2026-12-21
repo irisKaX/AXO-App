@@ -1,8 +1,12 @@
-import { useEffect, useRef, type ReactNode } from 'react'
+import { Fragment, useEffect, useRef, type ReactNode } from 'react'
 import { PanelsTopLeft, Boxes, Braces, CodeXml, FileSearch, Globe2, Heading, Image, Layers3, LayoutGrid, Link2, LoaderCircle, MonitorSmartphone, ScanSearch, Search, Share2, Tags } from 'lucide-react'
 import type { SiteAction } from '../../core/bridge/useSiteAction'
 import type { PageCaptureProps } from '../../components/PageCapture'
 import { labels, sections, type Section } from './sections'
+import { Glide } from '../../design/Motion'
+
+/** AXO Aurora: the ten sections in three named groups, so the list reads as a map of the page. */
+const groupStart: Partial<Record<Section, string>> = { Metadata: 'Obsah stránky', 'Structured Data': 'Technické' }
 
 export const icons = {
   Overview: LayoutGrid, Metadata: FileSearch, Headings: Heading, Links: Link2, Images: Image, Offers: Tags,
@@ -25,11 +29,16 @@ export function InspectorNav({ counts, section, select, imageUnit }: {
   return <nav aria-label="Sekce Page Inspectoru" className="panel inspector-nav flex min-w-0">
     {sections.map(name => {
       const Icon = icons[name]
+      const group = groupStart[name]
       const unit = name === 'Images' ? imageUnit + ' v obsahu' : name === 'Metadata' || name === 'Overview' ? undefined : units[name]
-      return <button key={name} data-section={name} className="nav-item" ref={name === section ? active : undefined}
+      return <Fragment key={name}>
+      {group && <span className="ax-nav-group" aria-hidden="true">{group}</span>}
+      <button data-section={name} className="nav-item" ref={name === section ? active : undefined}
         title={unit} aria-current={section === name ? 'page' : undefined} onClick={() => select(name)}>
+        {section === name && <Glide id="pi-nav-glide" className="ax-glide" />}
         <Icon size={18} strokeWidth={1.85} aria-hidden/>{labels[name]}{counts[name] !== undefined && <span>{counts[name]}</span>}
       </button>
+      </Fragment>
     })}
   </nav>
 }
