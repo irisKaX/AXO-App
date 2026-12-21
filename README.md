@@ -70,7 +70,7 @@ Preview slouží k práci s rozhraním a lokálními nástroji. Bridge 0.6.0 pod
 
 X-Ray otevřete z widgetu na Dashboardu, ze Side Panelu nebo na aktivní webové kartě zkratkou **Alt+Shift+X**. V toolbaru vyberte vrstvu a klikněte na výskyt. Klávesnicí lze mezi výskyty přecházet tlačítky se šipkami. Side Panel ukáže hodnotu a její zdroj a umožní otevřít stejnou kartu v Page Inspectoru. Escape nebo Vypnout inspekci ukončí. Po změně stránky lze spustit novou inspekci.
 
-Data Bridge potřebuje přístup ke kartám a k HTTP(S) stránkám. Seznam vynechává interní a anonymní karty. DOM se čte jen z hlavního rámce stránky vybrané v AXO. U URL stránek a odkazů odstraňujeme uživatelské údaje, query a fragment. Při navigaci na ručně zadanou adresu zachováváme query a fragment, aby se otevřela správná stránka. Výsledky existují v paměti rozšíření během zpracování a v paměti otevřeného AXO Web. Žádné výsledky se neukládají ani neposílají na server.
+Data Bridge potřebuje přístup ke kartám a k HTTP(S) stránkám. Seznam vynechává interní a anonymní karty. DOM se čte jen z hlavního rámce stránky vybrané v AXO. U URL stránek a odkazů odstraňujeme uživatelské údaje, query a fragment. Při navigaci na ručně zadanou adresu zachováváme query a fragment, aby se otevřela správná stránka. Rozšíření během zpracování používá pracovní data v paměti. Collector ukládá filtrované výsledky lokálně do IndexedDB v profilu prohlížeče. AXO výsledky neposílá na server.
 
 ## Obrázky z webu
 
@@ -114,7 +114,7 @@ Příkaz `npm run package` sestaví aktuální zdroje a přibalí aplikaci do `a
 
 Při otevření profilu v této verzi se může snížit počet prohledatelných stránek. Neověřené starší texty, snímky analýz a ALT se nepoužívají. V **Hledání** použijte **Sbírat neprohledané**. Živý snímek obnovíte novou analýzou stránky v aktuálním rozšíření. Obnova používá dosavadní přístupy a spouští ji uživatel.
 
-- HTML a živý DOM používají společná pravidla v `src/core/collector/privacy.ts`. Nadpisy a odkazy se smíšeným obsahem čtou pouze veřejnou část. U chráněného tlačítka se zachová druh a akce bez názvu.
+- HTML a živý DOM používají společná pravidla v `src/core/collector/privacy.ts`. Nadpisy a odkazy se smíšeným obsahem čtou pouze veřejnou část. U chráněného tlačítka se zachová druh a akce bez názvu. Filtr odstraňuje přihlašovací údaje a nepovolené parametry také z adres vložených do textu, popisku nebo HTML důkazu.
 - `structured.ts` zpracuje nejvýše prvních 20 bloků JSON-LD do 200 000 znaků na blok. Kolekce i index vznikají ze stejného filtrovaného grafu. Z adres zůstane nejvýše číselné stránkování. Maskované odkazy `@id` používají lokální identifikátory pro zachování vazby nabídek. Chybné bloky se počítají bez obsahu.
 - Původ dokládá `protection: 1` u nového snímku, stránky a výskytu. Čtení přes `database()` uplatňuje pravidla i po návratu ze starší verze. Databáze se neresetuje a původní záznamy v profilu mohou do nového sběru fyzicky zůstat. Starší verze AXO tuto ochranu nemají. Uchovávejte profil i dřívější zálohy soukromě.
 - Náhled a zápis přenosu používají stejný filtr jako import. Nový formát `axo-transfer-3` vyžaduje aktuální AXO. Import v1 a v2 vždy vyřadí nedoložené texty, i kdyby obsahovaly značku nové verze. Zůstávají bezpečné URL, identifikátory, časy, předvolby a stav sitemap. Používejte pouze vlastní důvěryhodné archivy. Kontrolní součet ověřuje neporušenost souboru, původce souboru neověřuje.

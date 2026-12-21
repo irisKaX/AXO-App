@@ -6875,6 +6875,7 @@ async function checkCollectorPrivacy(path) {
     assert.equal(data.structured.length, 1)
     const product = JSON.parse(data.structured[0])
     assert.equal(product.name, 'PublicProduct #1')
+    assert.equal(product.description, 'PublicInfo (https://www.o2.cz/path)')
     assert.match(product.brand['@id'], /^_:axo\d+$/)
     assert.equal(product.brand['@id'], product.manufacturer['@id'])
     assert.notEqual(product.brand['@id'], product.offers[0]['@id'])

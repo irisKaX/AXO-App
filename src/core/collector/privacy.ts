@@ -53,10 +53,11 @@ export function publicUrls(value: string, structured = false) {
     const start = raw.search(/(?:https?:)?\/\//i)
     const marker = raw.search(/[?#]/)
     if (start >= 0 && (marker < 0 || start < marker)) {
-      const address = raw.slice(start)
+      const closing = raw[start - 1] === '(' ? raw.match(/\)[.,;:!?]*$/)?.[0] ?? '' : ''
+      const address = raw.slice(start, raw.length - closing.length)
       const relative = address.startsWith('//')
       const url = storableCanonical(relative ? 'https:' + address : address)
-      return raw.slice(0, start) + (url && url.length <= 2048 ? (relative ? url.slice(6) : url) : '')
+      return raw.slice(0, start) + (url && url.length <= 2048 ? (relative ? url.slice(6) : url) : '') + closing
     }
     if (marker < 0 || marker === raw.length - 1) return raw
     if (raw.startsWith('#') && !/[=?&]/.test(raw) && (!structured || raw !== value || /^#\d+$/.test(raw))) return raw
