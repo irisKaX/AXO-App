@@ -1,13 +1,16 @@
-import { useImperativeHandle } from 'react'
+import '@fontsource-variable/outfit'
+import './qr.css'
+import { presets } from './qrDesign'
+import { QrStudio, initialLook, type Look, type Section } from './QrStudio'
 import type { DashboardTools } from '../../app/dashboardTools'
-import { useMemo, useRef, useState, type KeyboardEvent } from 'react'
-import { Check, ChevronDown, ChevronLeft, ChevronRight, CircleCheck, Copy, Download, PencilLine,
+import { useImperativeHandle, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import { ScanLine, Undo2, ChevronDown, ChevronLeft, ChevronRight, CircleCheck, Copy, Download, PencilLine,
   Link2, Mail, MessageSquare, Phone, QrCode, RotateCcw, SlidersHorizontal, Text, Unlink2 } from 'lucide-react'
 import type { WorkspaceImage } from '../../core/data/imageWorkspace'
 import { Screen } from '../../components/shell/Screen'
 import { downloadImage, safeFilename } from '../../core/services/webp'
 import {
-  encodeQr, exportQr, isHex, maximumLogo, minimumMargin, o2Blue,
+  encodeQr, exportQr, isHex, minimumMargin, readExport,
   qrContrast, qrPayload, qrPreview, qrStyles, qrTypes, renderQr, type QrStyle, type QrType,
 } from './qrGenerator'
 
@@ -18,8 +21,7 @@ const panel = 'panel flex flex-col'
 const group = 'space-y-2 border-t border-border pt-2 lg:[@media(max-height:820px)]:space-y-1.5 lg:[@media(max-height:820px)]:pt-1.5'
 const formats = { png: 'PNG', svg: 'SVG', webp: 'WebP' }
 type Format = keyof typeof formats
-const defaults = { foreground: '#171717', background: '#FFFFFF', transparent: false, margin: 4, trim: false,
-  whiteLogo: false, logoSize: 18, width: 1024, height: 1024, filename: 'axo-qr', linked: true, format: 'png' as Format }
+const defaults = { margin: 4, trim: false, width: 1024, height: 1024, filename: 'axo-qr', linked: true, format: 'png' as Format }
 
 const content = {
   URL: { icon: Link2, label: 'URL adresa', placeholder: 'https://www.o2.cz/osobni/oneplay', prompt: 'Zadejte cílovou URL adresu' },
@@ -27,34 +29,6 @@ const content = {
   Telefon: { icon: Phone, label: 'Telefonní číslo', placeholder: '+420 123 456 789', prompt: 'Zadejte číslo pro volání' },
   SMS: { icon: MessageSquare, label: 'Telefonní číslo', placeholder: '+420 123 456 789', prompt: 'Zadejte číslo příjemce SMS' },
   'E-mail': { icon: Mail, label: 'E-mailová adresa příjemce', placeholder: 'redakce@axo-media.cz', prompt: 'Vyplňte e-mail příjemce' },
-}
-
-function sample(style: QrStyle, whiteLogo = false) {
-  const branded = style === 'O₂ Signature'
-  return qrPreview(renderQr(encodeQr('AXO QR', branded), {
-    ...defaults, style, whiteLogo, foreground: branded ? o2Blue : defaults.foreground, width: 144, height: 144,
-  }))
-}
-const samples = qrStyles.map(style => sample(style))
-const inverse = sample('O₂ Signature', true)
-
-function ColorField({ label, value, onChange, disabled }: {
-  label: string
-  value: string
-  onChange: (value: string) => void
-  disabled?: boolean
-}) {
-  const id = label === 'Barva kódu' ? 'qr-ink' : 'qr-paper'
-  return <div className="flex items-center gap-2">
-    <label className="text-xs" htmlFor={id}>{label}</label>
-    <div className="flex items-center gap-1 rounded-lg border border-input px-2 focus-within:ring-1">
-      <input type="color" aria-label={`Výběr barvy – ${label}`} className="size-6 cursor-pointer"
-        value={isHex(value) ? value : '#000000'} disabled={disabled} onChange={(event) => onChange(event.target.value)} />
-      <input id={id} className="h-8 w-[8ch] font-mono text-xs disabled:opacity-50" value={value}
-        maxLength={7} spellCheck={false} disabled={disabled} aria-invalid={!disabled && !isHex(value)}
-        onChange={(event) => onChange(event.target.value)} />
-    </div>
-  </div>
 }
 
 export function Qr({ quick, hidden, url, onEdit }: {
@@ -68,15 +42,20 @@ export function Qr({ quick, hidden, url, onEdit }: {
   const [subject, setSubject] = useState('')
   const [sms, setSms] = useState('')
   const [message, setMessage] = useState('')
-  const [style, setStyle] = useState<QrStyle>(qrStyles[0])
+  const [look, setLook] = useState(initialLook)
+  const [history, setHistory] = useState<Look[]>([])
+  const [section, switchTo] = useState<Section>('Styly')
+  const [page, setPage] = useState<number>()
+  const [scan, setScan] = useState<{ svg: string, format: Format, result: 'waiting' | 'ok' | 'failed' | 'error' }>()
+  const { style, art, background, transparent, whiteLogo, logoSize } = look
+  const foreground = art.paint.colors[0]
   const [settings, setSettings] = useState(defaults)
   const [status, setStatus] = useState('')
-  const carousel = useRef<HTMLDivElement>(null)
   const [advanced, setAdvanced] = useState(false)
   const typeTabs = useRef<Array<HTMLButtonElement | null>>([])
   const value = values[type]
-  const logo = style === 'O₂ Signature'
-  const { foreground, background, width, height, margin, trim, logoSize, transparent, filename, format, whiteLogo, linked } = settings
+  const logo = art.logo
+  const { width, height, margin, trim, filename, format, linked } = settings
   const position = qrStyles.indexOf(style)
   const { label, placeholder, prompt } = content[type]
 
@@ -109,12 +88,23 @@ export function Qr({ quick, hidden, url, onEdit }: {
     typeTabs.current[next]?.focus()
   }
 
-  function chooseStyle(next: QrStyle) {
-    setStyle(next)
-    if (next === 'O₂ Signature' && !logo) update('foreground', o2Blue)
-    if (next !== 'O₂ Signature' && logo && foreground === o2Blue) update('foreground', defaults.foreground)
+  function change(next: Look) {
+    setHistory(items => [...items.slice(-24), look])
+    setPage(undefined)
+    setLook(next)
     setStatus('')
-    carousel.current?.children[qrStyles.indexOf(next)].scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  }
+
+  function chooseStyle(next: QrStyle) {
+    change({ ...look, style: next, art: presets[next] })
+  }
+
+  function undo() {
+    if (!history.length) return
+    setPage(undefined)
+    setLook(history[history.length - 1])
+    setHistory(history.slice(0, -1))
+    setStatus('')
   }
 
   useImperativeHandle(quick, () => ({ open(next, input) {
@@ -125,7 +115,12 @@ export function Qr({ quick, hidden, url, onEdit }: {
   } }))
 
   function reset() {
-    chooseStyle(qrStyles[0])
+    setPage(undefined)
+    setLook(initialLook)
+    setHistory([])
+    setStatus('')
+    setScan(undefined)
+    switchTo('Styly')
     setSettings(defaults)
     setAdvanced(false)
   }
@@ -133,33 +128,62 @@ export function Qr({ quick, hidden, url, onEdit }: {
   const encoded = useMemo(() => {
     try {
       const payload = qrPayload(type, value, subject, type === 'SMS' ? sms : message)
-      return payload ? { matrix: encodeQr(payload, logo) } : {}
+      if (!payload) return {}
+      try { return { payload, matrix: encodeQr(payload, logo) } }
+      catch { return { payload, error: 'Obsah je příliš dlouhý. Zkraťte ho nebo zkuste styl bez loga.' } }
     } catch (error) {
       return { error: error instanceof Error && error.message.startsWith('Zadejte')
         ? error.message : 'Obsah je příliš dlouhý pro jeden QR kód.' }
     }
   }, [type, value, subject, sms, message, logo])
 
-  const colorsValid = isHex(foreground) && (transparent || isHex(background))
+  const colors = art.paint.layout === 'Jedna barva' ? [foreground] : [...art.paint.colors]
+  if (art.frameColor !== undefined) colors.push(art.frameColor)
+  if (art.centerColor !== undefined) colors.push(art.centerColor)
+  const colorsValid = colors.every(isHex) && (transparent || isHex(background))
   const dimensionsValid = [width, height].every((side) => Number.isInteger(side) && side >= 128 && side <= 4096)
   const marginValid = Number.isInteger(margin) && margin >= 0 && margin <= 24
   const svg = useMemo(() => encoded.matrix && colorsValid && dimensionsValid && (trim || marginValid)
-    ? renderQr(encoded.matrix, { style, foreground, background, transparent, margin: trim ? minimumMargin : margin,
+    ? renderQr(encoded.matrix, { art, style, foreground, background, transparent, margin: trim ? minimumMargin : margin,
       whiteLogo, logoSize, width, height })
-    : undefined, [encoded.matrix, colorsValid, dimensionsValid, marginValid, style, foreground, background,
+    : undefined, [encoded.matrix, colorsValid, dimensionsValid, marginValid, art, style, foreground, background,
       transparent, margin, trim, whiteLogo, logoSize, width, height])
 
-  const contrast = colorsValid ? qrContrast(foreground, transparent ? '#FFFFFF' : background) : 0
+  const contrast = colorsValid ? Math.min(...colors.map(color => qrContrast(color, transparent ? '#FFFFFF' : background))) : 0
   const ratio = contrast ? Math.max(contrast, 1 / contrast) : 0
   const problem = encoded.error || (!colorsValid ? 'Použijte barvy ve formátu #RRGGBB.'
     : !dimensionsValid ? 'Zadejte celé rozměry od 128 do 4096 px.'
     : !trim && !marginValid ? 'Zadejte celý okraj od 0 do 24 modulů.' : '')
+  const result = scan && scan.svg === svg && scan.format === format ? scan.result : undefined
+  async function checkScan() {
+    if (!svg || !encoded.payload) return
+    setStatus('')
+    setScan({ svg, format, result: 'waiting' })
+    try {
+      const match = await readExport(svg, format, encoded.payload)
+      setScan({ svg, format, result: match ? 'ok' : 'failed' })
+    } catch { setScan({ svg, format, result: 'error' }) }
+  }
+  const tooSmall = encoded.matrix && Math.min(width, height) /
+    (encoded.matrix.size + 2 * (trim ? minimumMargin : Math.max(margin, minimumMargin))) < 4
+  function repair() {
+    if (tooSmall) {
+      update('width', Math.max(width, 1024))
+      update('height', Math.max(height, 1024))
+    }
+    if (contrast < 4.5 || result === 'failed') {
+      change(initialLook)
+      switchTo('Styly')
+    }
+  }
   const warnings = [
+    result === 'failed' && 'Čtečka neověřila zadaný obsah. Zkuste klasický černý styl.',
+    result === 'error' && 'Ověření se nepodařilo spustit.',
     !trim && marginValid && margin < minimumMargin && 'Ochranný okraj byl zvětšen na 4 moduly.',
     colorsValid && contrast < 4.5 &&
       'Nízký kontrast může zhoršit čitelnost. Použijte tmavší kód nebo světlejší pozadí.',
     transparent && 'Pro čtení umístěte průhledný QR kód na světlý podklad.',
-    svg && encoded.matrix && Math.min(width, height) / (encoded.matrix.size + 2 * (trim ? minimumMargin : Math.max(margin, minimumMargin))) < 4 &&
+    svg && tooSmall &&
       'Pro tento kód zvolte větší výstupní rozměry.',
   ].filter(Boolean)
 
@@ -211,21 +235,25 @@ export function Qr({ quick, hidden, url, onEdit }: {
   }
 
   return (
-    <Screen hidden={hidden} title="QR Generátor" label="QR generátor" description="Vektorové a rastrové QR kódy s živým náhledem a kontrolou kontrastu">
+    <Screen hidden={hidden} title="QR Generátor" label="QR generátor" data-qr-studio=""
+      description="Vytvořte vlastní QR kód a ověřte jeho čitelnost."
+      actions={<>
+        <button className="ui-button" disabled={!history.length} onClick={undo} aria-label="Vrátit změnu vzhledu"><Undo2 size={16}/>Zpět</button>
+        <button className="ui-button" aria-label="Obnovit výchozí nastavení" onClick={reset}><RotateCcw size={15}/>Obnovit</button>
+      </>}>
       <div className="layout-split">
-        <div className={`${panel} justify-between gap-2 lg:[@media(max-height:820px)]:gap-1.5`}>
-          <div className="space-y-2">
-            <div className="flex items-center justify-between gap-2">
+        <div className={`${panel} qr-config`}>
+          <div>
+            <div className="sr-only">
               <h3 id="qr-type-label" className={heading}>Typ QR kódu</h3>
               <span className="text-xs text-muted-foreground">Vyberte formát obsahu</span>
             </div>
-            <div role="tablist" aria-labelledby="qr-type-label" className="grid grid-cols-5 gap-1">
+            <div role="tablist" aria-labelledby="qr-type-label" className="qr-types">
               {qrTypes.map((option, index) => {
                 const Icon = content[option].icon
                 return <button key={option} type="button" ref={element => { typeTabs.current[index] = element }}
                   id={`qr-type-tab-${index}`} role="tab" aria-selected={type === option}
                   aria-controls={`qr-type-panel-${index}`} tabIndex={type === option ? 0 : -1}
-                  className="grid min-w-0 cursor-pointer place-items-center gap-1 rounded-lg border border-border py-2 text-xs font-medium whitespace-nowrap lg:[@media(max-height:820px)]:py-1 text-muted-foreground hover:bg-muted aria-selected:border-primary aria-selected:bg-muted aria-selected:text-foreground aria-selected:ring-1 aria-selected:ring-inset"
                   onClick={() => chooseType(option)} onKeyDown={event => navigateTypes(event, index)}>
                   <Icon size={18} aria-hidden />{option}
                 </button>
@@ -274,55 +302,8 @@ export function Qr({ quick, hidden, url, onEdit }: {
               </>}
             </div>
           ))}
-          <div className={group}>
-            <div className="flex items-center gap-3">
-              <h3 className={heading} id="qr-styles">Styl QR kódu</h3>
-              <span className="mr-auto text-xs text-muted-foreground tabular-nums" aria-live="polite">{position + 1} / {qrStyles.length}</span>
-              <div className="flex gap-1">
-                <button className="ui-button ui-button-sm" aria-label="Předchozí styl" disabled={!position}
-                  onClick={() => chooseStyle(qrStyles[position - 1])}><ChevronLeft size={16} /></button>
-                <button className="ui-button ui-button-sm" aria-label="Další styl" disabled={position === qrStyles.length - 1}
-                  onClick={() => chooseStyle(qrStyles[position + 1])}><ChevronRight size={16} /></button>
-              </div>
-            </div>
-            <div ref={carousel} role="group" aria-labelledby="qr-styles"
-              className="flex snap-x gap-2 overflow-x-auto py-0.5 [scrollbar-width:none]">
-              {qrStyles.map((preset, index) => (
-                <button key={preset} type="button" aria-pressed={preset === style} onClick={() => chooseStyle(preset)}
-                  className="relative flex min-w-0 shrink-0 basis-[calc((100%-16px)/3)] cursor-pointer snap-start flex-col items-center justify-center gap-1 rounded-lg border border-input p-1 text-xs leading-tight hover:bg-muted focus-visible:-outline-offset-4 aria-pressed:border-primary aria-pressed:bg-muted aria-pressed:ring-1 aria-pressed:ring-inset sm:basis-[calc((100%-32px)/5)] lg:basis-[calc((100%-24px)/4)] xl:basis-[calc((100%-32px)/5)]">
-                  <img className="size-16 rounded-sm lg:[@media(max-height:820px)]:size-14" src={whiteLogo && preset === 'O₂ Signature' ? inverse : samples[index]} alt="" />
-                  <span className="grid min-h-8 place-items-center [overflow-wrap:anywhere] xl:min-h-4">{preset}</span>
-                  {style === preset && <Check size={15} aria-hidden className="absolute top-1 right-1 rounded-full bg-primary p-0.5 text-primary-foreground" />}
-                </button>
-              ))}
-            </div>
-            {logo && <div role="group" aria-label="Barva loga O₂" className="flex flex-wrap items-center gap-2 text-xs">
-              <span>Logo O₂</span>
-              <button className="ui-button ui-button-sm" aria-pressed={!whiteLogo} onClick={() => update('whiteLogo', false)}>Modré na bílé</button>
-              <button className="ui-button ui-button-sm" aria-pressed={whiteLogo} onClick={() => update('whiteLogo', true)}>Bílé na modré</button>
-              {advanced && <label className="flex items-center gap-2">
-                Velikost loga
-                <input className="w-20" type="range" min={5} max={maximumLogo} value={logoSize}
-                  onChange={event => update('logoSize', event.target.valueAsNumber)} />
-              </label>}
-            </div>}
-          </div>
-          <div className={group}>
-            <div className="flex flex-wrap items-center justify-between gap-1">
-              <h3 className={heading}>Vzhled a barvy</h3>
-              {colorsValid && <span className="text-xs text-muted-foreground">
-                Kontrast{transparent && ' na bílé'} {ratio.toFixed(1).replace('.', ',')}:1 · {contrast < 1 ? 'Obrácený' : contrast < 4.5 ? 'Nízký' : contrast < 7 ? 'Dobrý' : 'Výborný'}
-              </span>}
-            </div>
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-              <ColorField label="Barva kódu" value={foreground} onChange={value => update('foreground', value)} />
-              <ColorField label="Barva pozadí" value={background} disabled={transparent} onChange={value => update('background', value)} />
-              <label className="flex items-center gap-2 text-xs">
-                <input type="checkbox" checked={transparent} onChange={event => update('transparent', event.target.checked)} />
-                Průhledné pozadí
-              </label>
-            </div>
-          </div>
+          <QrStudio page={page} setPage={setPage} payload={encoded.payload || ''} look={look} change={change}
+            choose={chooseStyle} section={section} switchTo={switchTo} />
           <div className={group}>
             <div className="flex items-center justify-between gap-2">
               <button type="button" aria-expanded={advanced} aria-controls="qr-advanced" onClick={() => setAdvanced(!advanced)}
@@ -330,8 +311,7 @@ export function Qr({ quick, hidden, url, onEdit }: {
                 <SlidersHorizontal size={15} />Pokročilé nastavení <span className="hidden sm:inline">(okraje a ořez)</span>
                 <ChevronDown size={14} className={advanced ? 'rotate-180' : ''} />
               </button>
-              <button className="ui-button ui-button-sm" aria-label="Obnovit výchozí nastavení" onClick={reset}>
-                <RotateCcw size={14} />Obnovit</button>
+              <span className="text-xs text-muted-foreground">{encoded.payload ? art.body + ' · ' + art.paint.layout : 'Ukázkové náhledy'}</span>
             </div>
             <div id="qr-advanced" hidden={!advanced}>
               <div className="flex flex-wrap items-center gap-3 text-xs">
@@ -348,15 +328,20 @@ export function Qr({ quick, hidden, url, onEdit }: {
             </div>
           </div>
         </div>
-        <div className={`${panel} gap-3`}>
-          <div className="flex flex-wrap items-center justify-between gap-1">
-            <h3 className={heading}>Náhled QR kódu</h3>
-            <span role="status" className="text-xs text-muted-foreground">
-              {status || (svg ? style + ' · ' + formats[format] : problem ? 'Zkontrolujte zadání' : 'Čeká na zadání')}
-            </span>
+        <div className={`${panel} qr-result`}>
+          <div className="qr-preview-title">
+            <h3>{art === presets[style] ? style : 'Vlastní styl'}</h3>
+            <div className="qr-pages">
+              <button aria-label="Předchozí styl" disabled={!position} onClick={() => chooseStyle(qrStyles[position - 1])}><ChevronLeft size={17} /></button>
+              <button aria-label="Další styl" disabled={position === qrStyles.length - 1} onClick={() => chooseStyle(qrStyles[position + 1])}><ChevronRight size={17} /></button>
+            </div>
+            <button type="button" className="ui-button qr-check" disabled={!svg || result === 'waiting'} onClick={checkScan}>
+              {result === 'ok' ? <CircleCheck size={16}/> : <ScanLine size={16}/>}
+              {result === 'ok' ? 'Obsah ověřen' : result === 'waiting' ? 'Ověřuji…' : 'Ověřit čitelnost'}
+            </button>
           </div>
-          <div className={`relative grid min-h-60 flex-1 lg:max-h-[min(26rem,calc(100dvh-464px))] place-items-center rounded-lg border border-border p-3 ${svg && transparent ? 'qr-transparent' : 'bg-muted'}`}>
-            {svg ? <img className="absolute inset-3 h-[calc(100%-24px)] w-[calc(100%-24px)] object-contain" src={qrPreview(svg)} alt="Vygenerovaný QR kód" />
+          <div className={`qr-canvas ${svg && transparent ? 'qr-transparent' : ''}`}>
+            {svg ? <img src={qrPreview(svg)} alt="Vygenerovaný QR kód" />
               : <div className="max-w-72 space-y-2 text-center">
                 <QrCode className="mx-auto text-subtle-foreground" strokeWidth={1.4} size={40} aria-hidden />
                 {problem ? <p className="text-sm text-destructive" role="alert">{problem}</p> : <>
@@ -365,9 +350,16 @@ export function Qr({ quick, hidden, url, onEdit }: {
                 </>}
               </div>}
           </div>
-          {warnings.length > 0 && <ul aria-live="polite" className="space-y-1 text-xs text-muted-foreground">
-            {warnings.map(warning => <li key={String(warning)}>{warning}</li>)}
-          </ul>}
+          <div className="qr-meta">
+            <span role="status">{status || (result === 'ok' ? formats[format] + (transparent ? ' načteno na bílé' : ' načteno čtečkou') :
+              svg ? width + ' × ' + height + ' px' : 'Čeká na zadání')}</span>
+            {colorsValid && <span>Kontrast{transparent && ' na bílé'} {ratio.toFixed(1).replace('.', ',')}:1 · {contrast < 1 ? 'Obrácený' : contrast < 4.5 ? 'Nízký' : contrast < 7 ? 'Dobrý' : 'Výborný'}</span>}
+          </div>
+          {warnings.length > 0 && <div className="qr-warnings" aria-live="polite">
+            <ul>{warnings.map(warning => <li key={String(warning)}>{warning}</li>)}</ul>
+            {colorsValid && (contrast < 4.5 || tooSmall || result === 'failed') &&
+              <button className="ui-button ui-button-sm" onClick={repair}>{contrast < 4.5 || result === 'failed' ? 'Použít černý styl' : 'Zvětšit'}</button>}
+          </div>}
           <div className="mx-auto flex w-full max-w-lg flex-wrap justify-between gap-2 border-t border-border pt-3">
             <fieldset className="min-w-0">
               <legend className="mb-1 text-xs">Rozměry (px)</legend>

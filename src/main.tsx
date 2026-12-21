@@ -6,6 +6,7 @@ import { database } from './core/data/database'
 import { unsafeIndexMessage } from './core/data/identity'
 import { finishPreferences } from './core/data/transfer'
 
+import '@fontsource-variable/outfit'
 import './styles.css'
 
 const root = createRoot(document.getElementById('root')!)

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowLeft, ArrowRight, Camera, Check, CircleHelp, Download, Square, CircleMinus, CircleSlash, LayoutGrid, Table2, X } from 'lucide-react'
 import { CardDiagnostics, Declaration, Declared, Properties, features, products, said, variants, type Data, type Group, type Row, type Timing } from '../preflight/Offers'
+import { periodText } from '../preflight/periods'
 import { safe, scalar } from '../preflight/schema'
 import { CodeView } from './CodeView'
 import type { BridgePort } from '../../core/bridge/bridge'
@@ -14,8 +15,8 @@ type Product = Group & { buckets: Bucket[] }
 type Result = 'match' | 'differs' | 'missingPage' | 'missingJson' | 'unassigned' | 'none'
 /** #94 I8: the per-variant result as text and icon; Page Inspector states facts without verdict colours. */
 const results: Record<Result, { label: string; icon: typeof Check }> = {
-  match: { label: 'Shoda', icon: Check },
-  differs: { label: 'Rozdíl', icon: X },
+  match: { label: 'Shoda částek', icon: Check },
+  differs: { label: 'Rozdíl částek', icon: X },
   missingPage: { label: 'Chybí na stránce', icon: CircleMinus },
   missingJson: { label: 'Chybí v JSON-LD', icon: CircleMinus },
   unassigned: { label: 'Nelze přiřadit', icon: CircleHelp },
@@ -28,8 +29,25 @@ function resultOf(bucket?: Bucket): Result {
   // A text without an amount ("Výhodněji") cannot be paired with any offer.
   if (!rows.length) return prices.some(p => p.money) ? 'missingJson' : prices.length ? 'unassigned' : 'none'
   if (!prices.length) return 'missingPage'
-  if (rows.some(r => !r.compared)) return 'unassigned'
-  return rows.some(r => r.compared?.same === false) ? 'differs' : 'match'
+  if (rows.some(r => r.compared?.same === false)) return 'differs'
+  return rows.some(r => !r.compared) ? 'unassigned' : 'match'
+}
+function validity(rows: Row[], timing: Timing, card?: Product['card']) {
+  const values = new Set<string>()
+  for (const row of rows) {
+    const offer = timing.results.get(row), price = timing.pricePeriods.get(row)
+    if (offer) values.add('Nabídka · ' + periodText(offer))
+    if (price) values.add('Cena · ' + periodText(price))
+    const review = timing.reviews.get(row)
+    if (review) values.add('K ověření · ' + review)
+    const missing = timing.missingTerms.get(row)
+    if (missing) values.add(missing)
+    const conflict = timing.conflicts.get(row)
+    if (conflict) values.add(conflict)
+  }
+  const visible = card && timing.results.get(card)
+  if (visible) values.add('Karta · ' + periodText(visible))
+  return [...values].join(' / ') || 'Platnost neuvedena'
 }
 function Status({ result }: { result: Result }) {
   const { label, icon: Icon } = results[result]
@@ -63,11 +81,6 @@ export function InspectorOffers({ data, timing, item, screenshots }: { data: Dat
   if (!all.length) return <CardDiagnostics data={data} />
   if (open !== undefined && all[open]) return <OfferDetail product={all[open]} timing={timing} item={open === linked ? item : undefined}
     onBack={() => setOpen(undefined)} screenshots={screenshots} />
-  const validity = (product: Product, bucket?: Bucket) => {
-    const row = bucket?.rows[0]
-    const period = (row && (timing.results.get(row) ?? timing.pricePeriods.get(row))) ?? (product.card && timing.results.get(product.card))
-    return period ? period.evidence : 'Platnost neuvedena'
-  }
   const summary = (product: Product) => product.card?.features.slice(0, 2).map(f => [f.value, f.label].filter(Boolean).join(' ')).join(' · ')
   return <div className="space-y-3 text-sm" data-tariffs="">
     <div className="inspector-filters flex flex-wrap items-center gap-x-4 gap-y-2">
@@ -91,7 +104,7 @@ export function InspectorOffers({ data, timing, item, screenshots }: { data: Dat
         return <article key={index} className="offer-card" data-tariff="" {...(index === linked ? { 'data-item': item, tabIndex: -1 } : {})}>
           <header className="flex items-start gap-2">
             <div className="min-w-0 flex-1"><h3 className="text-base font-semibold">{product.card?.title || product.title}</h3>
-              <p className="font-mono text-xs text-muted-foreground">{validity(product, bucket)}</p></div>
+              <p className="font-mono text-xs text-muted-foreground">{validity(bucket?.rows ?? [], timing, product.card)}</p></div>
             <Status result={result} />
           </header>
           {!bucket ? <p className="text-xs">Vybraná varianta není na kartě ani v JSON-LD doložena.</p> : <div className="grid grid-cols-2 gap-2">
@@ -103,7 +116,7 @@ export function InspectorOffers({ data, timing, item, screenshots }: { data: Dat
             <tbody>{compared.slice(0, 4).map(({ value, label, feature, candidates, amount, differs }, i) => <tr key={i} data-feature="">
               <td>{label}</td><td className="text-right">{value || '—'}</td>
               <td className="text-right text-muted-foreground">{!feature ? '—' : candidates.size === 1 ? amount : candidates.size ? 'Více hodnot' : 'Neuvedeno'}</td>
-              <td className="text-right">{!value ? 'Nelze ověřit' : !feature ? 'Neporovnává se' : differs ? 'Rozdíl' : candidates.size === 1 ? 'Shoda' : 'Chybí'}</td>
+              <td className="text-right">{!value ? 'Nelze ověřit' : !feature ? 'Neporovnává se' : differs ? 'Rozdíl' : candidates.size === 1 ? 'Shoda' : 'V JSON-LD neuvedeno'}</td>
             </tr>)}</tbody>
           </table>}
           <footer className="mt-auto flex justify-end"><button type="button" className="ui-button ui-button-sm" onClick={() => setOpen(index)}>Detail produktu<ArrowRight className="size-4" aria-hidden /></button></footer>
@@ -119,7 +132,7 @@ export function InspectorOffers({ data, timing, item, screenshots }: { data: Dat
             <span className="block truncate text-xs text-muted-foreground">{summary(product)}</span></td>
           <td className="text-right font-semibold">{price?.text || '—'}</td>
           <td className="text-right font-semibold">{row ? amountOf(row) : '—'}</td>
-          <td className="ps-4 font-mono text-xs text-muted-foreground">{validity(product, bucket)}</td>
+          <td className="ps-4 font-mono text-xs text-muted-foreground">{validity(bucket?.rows ?? [], timing, product.card)}</td>
           <td><Status result={resultOf(bucket)} /></td>
           <td className="pe-2 text-right"><button type="button" className="ui-button ui-button-sm" onClick={() => setOpen(index)}>Detail<ArrowRight className="size-4" aria-hidden /></button></td>
         </tr>
@@ -140,8 +153,7 @@ function OfferDetail({ product, timing, item, onBack, screenshots }: { product: 
     : results.every(r => r === 'match') ? 'match' : results.find(r => r !== 'match') ?? 'none'
   const pagePrices = buckets.filter(b => current(b).length)
   const id = safe(scalar(offers[0]?.owner?.sku ?? offers[0]?.owner?.productID ?? offers[0]?.owner?.['@id']))
-  const period = (row?: Row) => row && (timing.results.get(row) ?? timing.pricePeriods.get(row))
-  const first = offers.map(period).find(Boolean) ?? (card && timing.results.get(card))
+  const ended = offers.filter(r => timing.results.get(r)?.validity.state === 'ended').length
   const notes = card?.priceNotes ?? []
   const cardText = card ? [card.title, card.subtitle, ...card.lines,
     ...card.prices.map(p => 'Cena · ' + [p.label, p.current || 'bez částky', p.old && 'původně ' + p.old].filter(Boolean).join(' · ') + (p.visible === false ? ' · skrytá' : '')),
@@ -161,7 +173,7 @@ function OfferDetail({ product, timing, item, onBack, screenshots }: { product: 
       <div className="grid gap-3 sm:grid-cols-3">
         <div className="price-box"><span>Varianty cen na stránce</span><b className="text-base">{pagePrices.length} {pagePrices.length === 1 ? 'cena' : pagePrices.length > 1 && pagePrices.length < 5 ? 'ceny' : 'cen'}</b></div>
         <div className="price-box"><span>Nabídky v JSON-LD</span><b className="text-base">{offers.length} {offers.length === 1 ? 'nabídka' : offers.length > 1 && offers.length < 5 ? 'nabídky' : 'nabídek'}</b></div>
-        <div className="price-box"><span>Platnost nabídky</span><b className="text-base">{first?.evidence ?? 'Neuvedena'}</b></div>
+        <div className="price-box"><span>Platnost nabídky</span><b className="text-base">{offers.length > 1 ? (ended ? 'Po platnosti · ' + ended + ' z ' + offers.length : 'Podle varianty') : validity(offers, timing, card)}</b></div>
       </div>
       <table className="link-table" aria-label="Varianty nabídky">
         <thead><tr><th>Varianta nabídky</th><th className="w-28 text-right">Cena na stránce</th><th className="w-28 text-right">Cena v JSON-LD</th><th className="w-40 ps-4">Platnost</th><th className="w-44">Výsledek porovnání</th></tr></thead>
@@ -172,7 +184,7 @@ function OfferDetail({ product, timing, item, onBack, screenshots }: { product: 
               <span className="block text-xs text-muted-foreground">{[struck && (struck === price ? 'Přeškrtnutá cena na stránce' : 'Přeškrtnutá cena ' + struck.text), price?.label, row?.variant.inferred?.plan && 'Balíček určen podle ceny'].filter(Boolean).join(' · ')}</span></td>
             <td className="text-right font-semibold">{price?.text || <span className="font-normal text-muted-foreground">Neuvedeno</span>}</td>
             <td className="text-right font-semibold">{row ? amountOf(row) : <span className="font-normal text-muted-foreground">Neuvedeno</span>}</td>
-            <td className="ps-4 font-mono text-xs text-muted-foreground">{period(row)?.evidence ?? 'Neuvedeno'}</td>
+            <td className="ps-4 font-mono text-xs text-muted-foreground">{validity(bucket.rows, timing, bucket.rows.some(r => !r.compared?.struck && (timing.reviews.has(r) || timing.conflicts.has(r))) ? card : undefined)}</td>
             <td><Status result={results[i]} /></td>
           </tr>
         })}</tbody>

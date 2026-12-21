@@ -1,7 +1,7 @@
 import { pageAddress } from '../../core/data/identity'
 import { robotsState } from '../../core/collector/profile'
 import { periods } from './periods'
-import { priceRows } from './prices'
+import { priceCoverage, priceRows } from './prices'
 import { schema } from './schema'
 import { isO2, o2Title } from '../inspector/metadataRules'
 import type { Area } from '../../core/collector/diagnostics'
@@ -27,7 +27,9 @@ export type Basis = 'notRun' | 'manual' | 'noAccess' | 'sourceLacks'
 export type Finding = { category: string; title: string; status: Status; evidence: string; reason: string; advice: string;
   section?: InspectorSection | 'offers' | 'responsive'; subject?: string; basis?: Basis
   /** #94 P3: the filter or occurrence Page Inspector opens for this finding (`#/inspector?…&item=`). */
-  item?: string }
+  item?: string
+  /** Affected items, independent of the localized evidence. null means no reliable count. */
+  occurrences?: number | null }
 
 /** #86: presented result. Manual checks and checks not started are counted apart from `Neověřeno`. */
 export const outcomes = ['Chyba', 'Varování', 'Neověřeno', 'V pořádku', 'Nepoužije se', 'Ruční ověření', 'Nespuštěno'] as const
@@ -51,24 +53,25 @@ export function indexedText(record?: Collection, page?: StoredPage) {
 }
 
 export function checkPage(data: Evidence, complete: boolean, profile: Profile, purpose: Purpose, o2?: O2Rules, body?: string, report = schema(data.structured),
-  prices = periods(data.offerCards,priceRows(data.offerCards,report,complete && !data.diagnostics?.invalidJson),data.url,profile,Date.now()).verified): Finding[] {
+  timing = periods(data.offerCards,priceRows(data.offerCards,report,priceCoverage(complete, data.diagnostics)),data.url,profile,Date.now())): Finding[] {
   const findings: Finding[] = []
   let category = 'SEO'
   let section: Finding['section'] = 'Metadata'
   const ok = 'V pořádku', unknown = 'Neověřeno', warn = 'Varování', error = 'Chyba'
   // Earlier snapshots have only collection-wide completeness.
   const covered = (area: Area) => data.diagnostics?.incomplete ? !data.diagnostics.incomplete.includes(area) : complete
-  function add(title: string, status: Status, evidence: string, reason: string, advice: string, more?: Pick<Finding, 'subject' | 'basis'>) {
+  function add(title: string, status: Status, evidence: string, reason: string, advice: string, more?: Pick<Finding, 'subject' | 'basis' | 'occurrences'>) {
     findings.push({ category, section, title, status, evidence, reason, advice, ...more })
   }
   function field(area: Area, title: string, value: string, missing: Status, reason: string, advice: string, subject?: string) {
     add(title, !covered(area) ? unknown : value ? ok : missing, value || 'Hodnota ve snímku chybí.', reason, advice, subject ? { subject } : undefined)
   }
   // With incomplete evidence an observed defect still counts, but zero observed defects cannot clear a rule.
-  function count(area: Area, title: string, n: number | undefined, severity: Status, reason: string, advice: string, more?: Pick<Finding, 'subject' | 'basis'>) {
+  function count(area: Area, title: string, n: number | undefined, severity: Status, reason: string, advice: string, more?: Pick<Finding, 'subject' | 'basis' | 'occurrences'>) {
     add(title, n === undefined ? unknown : n > 0 ? severity : covered(area) ? ok : unknown,
       n === undefined ? 'Zdroj tento údaj neposkytuje.' : 'Počet ve snímku · ' + n, reason, advice,
-      n === undefined ? { ...more, basis: 'sourceLacks' } : n > 0 && severity === unknown ? more : more?.subject ? { subject: more.subject } : undefined)
+      { subject: more?.subject, occurrences: n ?? null,
+        ...(n === undefined ? { basis: 'sourceLacks' } : n > 0 && severity === unknown ? more : {}) })
   }
   field('title', 'Title', data.title, error, 'Titulek identifikuje stránku.', 'Zkontrolujte název stránky v CMS.', 'title')
   field('description', 'Description', data.description, warn, 'Popis může sloužit jako úryvek ve vyhledávání.', 'Uveďte výstižný popis obsahu.', 'description')
@@ -113,7 +116,7 @@ export function checkPage(data: Evidence, complete: boolean, profile: Profile, p
     warn, 'Vzestup o více úrovní může narušit orientaci.', 'Projděte pořadí nadpisů v Inspectoru.')
   const hidden = main.filter(h => h.hidden && !h.srOnly)
   if (hidden.length) add('Skryté nadpisy', unknown, hidden.length + ' · ' + hidden.slice(0,3).map(h => h.text).join(' · '),
-    'Skrytý nadpis může být součástí zavřeného panelu.', 'Ověřte jeho viditelnost ve správném stavu stránky.', { basis: 'manual' })
+    'Skrytý nadpis může být součástí zavřeného panelu.', 'Ověřte jeho viditelnost ve správném stavu stránky.', { basis: 'manual', occurrences: hidden.length })
   const blank = main.filter(h => !h.text.trim() && (h.level !== 1 || h1 > 1))
   const confirmed = blank.filter(h => !h.textUnavailable).length
   const unknownBlanks = blank.length > 0 && (!data.diagnostics?.incomplete || confirmed === 0)
@@ -141,16 +144,25 @@ export function checkPage(data: Evidence, complete: boolean, profile: Profile, p
     'Zkontrolujte vlastnosti vyznačených entit, včetně odkazů na další uzly.')
 
   category = 'Ceny a platnost nabídek'; section = 'offers'
-  for (const { compared, product, price, currency, block, variant } of prices) {
+  const prices = timing.amounts
+  for (const row of prices) {
+    const { compared, product, price, currency, block, variant, card } = row
     if (!compared) continue
-    add('Cena · ' + product, compared.same ? ok : error,
-      [variant.plan,variant.role,compared.terms].filter(Boolean).join(' · ') + (compared.struck ? ' · přeškrtnutá ' : ' · karta ') + compared.web + ' · JSON-LD (blok ' + (block + 1) + ') ' + price + ' ' + currency,
-      compared.basis === 'částka' ? 'Balíček je odvozen ze shodné částky na kartě.' : 'Porovnání částek pro stejnou variantu.',
-      'Ověřte cenu a platnost nabídky podle ceníku.', { subject: 'offers:price' })
+    const review = timing.reviews.get(row)
+    const dom = !compared.struck && card && timing.results.get(card), offer = timing.results.get(row), priceTerm = timing.pricePeriods.get(row)
+    const terms = [
+      dom && 'Karta · ' + dom.evidence, offer && 'Nabídka · ' + offer.evidence, priceTerm && 'Cena · ' + priceTerm.evidence,
+    ].filter(Boolean)
+    add('Cena · ' + product, timing.priceStatus(row),
+      [variant.plan,variant.role,compared.terms].filter(Boolean).join(' · ') + (compared.struck ? ' · přeškrtnutá ' : ' · karta ') + compared.web + ' · JSON-LD (blok ' + (block + 1) + ') ' + price + ' ' + currency +
+        (terms.length ? ' · ' + terms.join(' / ') : ''),
+      review ? 'Částky se liší. ' + review : compared.basis === 'částka' ? 'Balíček je odvozen ze shodné částky na kartě.' : 'Porovnání částek pro stejnou variantu.',
+      review ? 'Porovnejte ceny této varianty pro stejné období.' : 'Ověřte cenu a platnost nabídky podle ceníku.', { subject: 'offers:price' })
     findings[findings.length - 1].item = 'offer:' + variant.plan + '/' + variant.role + '/' + product
   }
-  if (!prices.length && !data.offerCards?.length) add('Ceny', complete && data.offerCards ? 'Nepoužije se' : unknown,
-    'Nabídky nejsou doložené.', 'Bez údajů nelze ověřit ceny.', 'Ověřte, zda stránka uvádí nabídku.')
+  const empty = complete && data.offerCards && priceCoverage(complete, data.diagnostics) && !report.invalid
+  if (!prices.length && !data.offerCards?.length) add('Ceny', empty ? 'Nepoužije se' : unknown,
+    empty ? 'Bez nabídek.' : 'Nabídky nejsou doložené.', 'Bez údajů nelze ověřit ceny.', 'Ověřte, zda stránka uvádí nabídku.', { occurrences: empty ? 0 : null })
   else if (prices.some(r => !r.compared) || data.offerCards?.some(c => c.visible && (!c.prices.length ||
       c.prices.some((p,i) => p.visible !== false && !prices.some(r => r.card === c && r.compared?.index === i && !r.compared.struck))))) {
     // #86: one shared finding; each card in the Ceny section names its own reason beside the price.
@@ -159,7 +171,7 @@ export function checkPage(data: Evidence, complete: boolean, profile: Profile, p
     add('Nespárované ceny', unknown, open.length ? open.length + ' ' + (open.length === 1 ? 'nabídka' : open.length < 5 ? 'nabídky' : 'nabídek') + ' · ' +
         names.slice(0,4).join(', ') + (names.length > 4 ? ' a další' : '') : 'Část cen na kartách nemá odpovídající nabídku v JSON-LD.',
       'Bez jisté vazby na produkt, variantu a podmínky AXO částky nepovažuje za ověřené. Konkrétní důvod je u každé ceny v kartě tarifu.',
-      'Doplňte chybějící údaj na kartě nebo v JSON-LD.')
+      'Doplňte chybějící údaj na kartě nebo v JSON-LD.', { occurrences: open.length || null })
   }
 
   const d = data.diagnostics
@@ -171,13 +183,13 @@ export function checkPage(data: Evidence, complete: boolean, profile: Profile, p
   const links = [...(data.linkDetails ?? []), ...(data.otherLinks ?? [])]
   const placeholders = links.filter(l => l.url && l.emptyTarget)
   if (placeholders.length) add('Zástupné kotvy', unknown, 'Počet · ' + placeholders.length,
-    'Kotva # bez doložené akce v ARIA nedokládá navigaci ani skriptovanou akci.', 'Ověřte účel prvku na stránce.', { basis: 'manual' })
+    'Kotva # bez doložené akce v ARIA nedokládá navigaci ani skriptovanou akci.', 'Ověřte účel prvku na stránce.', { basis: 'manual', occurrences: placeholders.length })
   const targets = links.filter(l => l.missingFragment)
   if (targets.length) add('Nenalezená kotva', warn, targets.length + ' · ' + targets.slice(0,3).map(l => l.display || l.anchor).join(' · '),
-    'Cíl kotvy není v zachyceném dokumentu.', 'Ověřte ID a případné dynamické načtení obsahu.')
+    'Cíl kotvy není v zachyceném dokumentu.', 'Ověřte ID a případné dynamické načtení obsahu.', { occurrences: targets.length })
   const names = links.filter(l => l.missingName)
   if (names.length) add('Odkazy bez doloženého názvu', warn, 'Počet · ' + names.length,
-    'Účel odkazu nemusí být přístupný čtečkám.', 'Ověřte text nebo přístupný název.')
+    'Účel odkazu nemusí být přístupný čtečkám.', 'Ověřte text nebo přístupný název.', { occurrences: names.length })
   const controls = data.controls
   if (controls === undefined) add('Ovládací prvky', unknown, 'Snímek neobsahuje údaje o tlačítkách.',
     'Bez nich nelze určit jejich funkci.', 'Spusťte kontrolu DOM.')
@@ -186,9 +198,9 @@ export function checkPage(data: Evidence, complete: boolean, profile: Profile, p
   else {
     const unnamed = controls.filter(c => c.nameSource !== 'withheld' && !c.name && !c.disabled && c.visible)
     if (unnamed.length) add('Tlačítka bez doloženého názvu', warn, 'Počet · ' + unnamed.length,
-      'Účel tlačítka nemusí být zřejmý.', 'Ověřte přístupný název ovládacího prvku.')
+      'Účel tlačítka nemusí být zřejmý.', 'Ověřte přístupný název ovládacího prvku.', { occurrences: unnamed.length })
     add('Funkce tlačítek', unknown, 'Tlačítka · ' + controls.length,
-      'Role ani typ nedokládají úspěch akce.', 'Zkontrolujte zamýšlené chování v bezpečném testovacím prostředí.', { basis: 'manual' })
+      'Role ani typ nedokládají úspěch akce.', 'Zkontrolujte zamýšlené chování v bezpečném testovacím prostředí.', { basis: 'manual', occurrences: controls.length })
   }
 
   category = 'Obrázky'; section = 'Images'
@@ -201,7 +213,7 @@ export function checkPage(data: Evidence, complete: boolean, profile: Profile, p
   if (Array.isArray(data.images)) {
     const failed = data.images.filter(i => i.failed)
     if (failed.length) add('Nenačtené obrázky', warn, 'Počet · ' + failed.length, 'Načítání skončilo bez obrazu.',
-      'Ověřte zdroj přímo na stránce.', { subject: 'images:Nenačtené' })
+      'Ověřte zdroj přímo na stránce.', { subject: 'images:Nenačtené', occurrences: failed.length })
   }
 
   category = 'Social'; section = 'Social'

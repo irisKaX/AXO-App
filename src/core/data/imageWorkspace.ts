@@ -32,6 +32,22 @@ export type WebWorkspaceImage = WorkspaceImage & {
   occurrences: ImageOccurrence[]
 }
 
+function imageAddress(source: string) {
+  if (!source) return
+  const address = new URL(source)
+  address.hash = ''
+  return address
+}
+
+/** Persist the count only. Renditions sharing an asset cannot be reconstructed from its stored address. */
+export function contentImageUrlCount(data: PageMetadata) {
+  const urls = new Set<string>()
+  for (const image of data.images) {
+    if (image.url && isPageContent(image)) urls.add(imageAddress(image.url)!.href)
+  }
+  return urls.size
+}
+
 /**
  * `everywhere`: also list global occurrences. Only a Preflight finding asks for it (#94 P3), so that its affected
  * element is reachable on the pinned capture; ordinary browsing keeps the page content (#32).
@@ -41,8 +57,7 @@ export function webWorkspaceImages(data: PageMetadata, everywhere = false): WebW
   const uses = new Map<string, number>()
   data.images.forEach(({ url, visible, kind, global, ...metadata }, index) => {
     const sourceUrl = url || undefined
-    const address = sourceUrl ? new URL(sourceUrl) : undefined
-    if (address) address.hash = ''
+    const address = imageAddress(url)
     const id = address?.href ?? JSON.stringify([data.url, index])
     const number = (uses.get(id) ?? 0) + 1
     uses.set(id, number)

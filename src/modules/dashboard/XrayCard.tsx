@@ -40,9 +40,9 @@ export function XrayCard({ site, tile, selectedTab: tab, page }: ContentProps) {
         return operation.current === id && granted
       })
       if (operation.current === id && result !== 'started')
-        setMessage(result === 'denied' ? 'Přístup zamítnut' : 'Karta nedostupná')
+        setMessage(result === 'denied' ? 'Přístup zamítnut' : 'Spuštění selhalo. Zkuste po načtení.')
     } catch {
-      if (operation.current === id) setMessage('Karta nedostupná')
+      if (operation.current === id) setMessage('Spuštění selhalo. Zkuste po načtení.')
     } finally {
       if (operation.current === id) setBusy(false)
     }
@@ -79,7 +79,7 @@ export function XrayCard({ site, tile, selectedTab: tab, page }: ContentProps) {
       </button>
     ) : nativeApp && tab ? (
       <button className="db-primary" disabled={busy || !page.access.managed} onClick={() => void launch()}>
-        Spustit X-Ray
+        {page.access.managed && !covers(page.access, tab.url) ? 'Povolit a spustit X-Ray' : 'Spustit X-Ray'}
       </button>
     ) : (
       <button className="db-primary" onClick={() => navigate('/xray')}>

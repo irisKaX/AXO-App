@@ -5,6 +5,7 @@ import { names, type Detail, type Mode } from './layers'
 
 type Subject = { id: number; windowId: number; url: string }
 export function XRayPanel({ subject }: { subject: Subject }) {
+  const [starting, setStarting] = useState(false)
   const [active, setActive] = useState(false)
   const [layer, setLayer] = useState<Mode>()
   const [detail, setDetail] = useState<Detail & { target?: LiveTarget }>()
@@ -14,6 +15,7 @@ export function XRayPanel({ subject }: { subject: Subject }) {
     const current = session.current
     session.current = undefined
     current?.control.disconnect()
+    setStarting(false)
     setActive(false)
     setLayer(undefined)
     setDetail(undefined)
@@ -23,7 +25,7 @@ export function XRayPanel({ subject }: { subject: Subject }) {
     const control = chrome.runtime.connect({name:'axo-xray-panel'})
     session.current = {control}
     if (!follow) {
-      setActive(true)
+      setStarting(true)
       setMessage('Načítání X-Ray…')
     }
     let connected = false
@@ -33,7 +35,9 @@ export function XRayPanel({ subject }: { subject: Subject }) {
     })
     control.onMessage.addListener(m => {
       if (session.current?.control !== control) return
+      if (!m.layer) return
       connected = true
+      setStarting(false)
       setActive(true)
       setLayer(m.layer)
       setDetail(m.detail)
@@ -52,7 +56,7 @@ export function XRayPanel({ subject }: { subject: Subject }) {
   const page = new URL(subject.url)
   page.hash = page.search = ''
   return <section aria-label="X-Ray" className="space-y-2">
-    <button className="rounded border px-3 py-2" onClick={active ? () => {
+    <button className="rounded border px-3 py-2" disabled={starting} onClick={active ? () => {
       void chrome.runtime.sendMessage({type:'AXO_XRAY_STOP', id:subject.id})
       stop()
       setMessage('')

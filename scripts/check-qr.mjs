@@ -8,6 +8,13 @@ export async function checkQr({ appUrl, profile, newPage, evaluate, call, until,
   const button = (label) => `[...document.querySelectorAll('button')]
     .find(button => button.getClientRects().length && button.textContent.trim() === ${JSON.stringify(label)})`
   const click = (label) => evaluate(app, `${button(label)}.click()`)
+  async function chooseStyle(label) {
+    await click('Styly')
+    if (!await evaluate(app, `Boolean(${button(label)})`)) {
+      await evaluate(app, `document.querySelector('.qr-bar .qr-pages button:not(:disabled)').click()`)
+    }
+    await click(label)
+  }
   const field = (label) => `[...document.querySelectorAll('[aria-label="QR generátor"] label')]
     .find(label => label.textContent.trim().startsWith(${JSON.stringify(label)}))?.control`
   const set = (expression, value) => evaluate(app, `(() => {
@@ -92,7 +99,7 @@ export async function checkQr({ appUrl, profile, newPage, evaluate, call, until,
     await layout()
   }
   await evaluate(app, `document.querySelector('[aria-label="Další styl"]').click()`)
-  assert.equal(await evaluate(app, `${button('Jemně zaoblený')}.getAttribute('aria-pressed')`), 'true')
+  assert.equal(await evaluate(app, `${button('O₂ Signature')}.getAttribute('aria-pressed')`), 'true')
   await click('Obnovit')
   const fixtures = [
     { type: 'URL', field: 'URL', value: 'example.com/qr?ok=1', expected: 'https://example.com/qr?ok=1' },
@@ -116,11 +123,12 @@ export async function checkQr({ appUrl, profile, newPage, evaluate, call, until,
     if (fixture.message) await setField('Zpráva', fixture.message)
     const sources = new Set()
     for (const style of styles) {
-      await click(style)
+      await chooseStyle(style)
       assert.equal(await evaluate(app, `${button(style)}.getAttribute('aria-pressed')`), 'true')
       const svg = decodeURIComponent((await source()).split(',')[1])
       if (style === 'O₂ Signature') {
         assert(svg.includes('clip0_73_1730') && svg.includes('viewBox="0 0 200 197"'))
+        await click('Logo')
         await click('Bílé na modré')
         assert(decodeURIComponent(await source()).includes('clip0_73_1752'))
         await decode(fixture.expected)
@@ -131,6 +139,7 @@ export async function checkQr({ appUrl, profile, newPage, evaluate, call, until,
     }
     assert.equal(sources.size, styles.length)
   }
+  await click('Barvy')
   await setField('Barva kódu', '#171717')
   await decode(fixtures.at(-1).expected, undefined, undefined, true)
 
@@ -144,13 +153,29 @@ export async function checkQr({ appUrl, profile, newPage, evaluate, call, until,
   await click('URL')
   await evaluate(app, 'document.querySelector(".url-trigger").click()')
   await set('document.querySelector("#manual-url")', 'https://example.org/from-header')
-  await click('Use URL')
+  await evaluate(app, 'document.querySelector(".url-dialog form").requestSubmit()')
   assert.equal(await evaluate(app, 'location.hash'), '#/tools/qr')
   await click('Použít URL z lišty')
   const expected = 'https://example.org/from-header'
   await decode(expected)
 
-  await click('Klasický černý')
+  await chooseStyle('O₂ Aurora')
+  await click('Vzory')
+  await click('Sloupky')
+  await click('Rohy')
+  await evaluate(app, `document.querySelector('[aria-label="Rámeček"] button').click()`)
+  await click('Barvy')
+  await evaluate(app, `document.querySelector('[aria-label="Rozbalit galerii"]').click()`)
+  assert.equal(await evaluate(app, `document.querySelectorAll('dialog[open] .qr-choice img').length`), 16)
+  await click('Spektrum')
+  const colored = decodeURIComponent(await source())
+  assert(colored.includes('clip0_73_1730') && colored.includes('#1137C4') && colored.includes('#CA1D37'))
+  await decode(expected)
+  await click('Ověřit čitelnost')
+  await until(() => evaluate(app, `Boolean(${button('Obsah ověřen')})`), 'real scan of the selected QR export')
+  await chooseStyle('Klasický černý')
+  assert(!await evaluate(app, `Boolean(${button('Obsah ověřen')})`))
+  await click('Barvy')
   await setField('Barva kódu', '#eeeeee')
   assert((await evaluate(app, 'document.querySelector("main").textContent')).includes('Nízký kontrast'))
   await setField('Barva kódu', '#13273a')
@@ -174,7 +199,10 @@ export async function checkQr({ appUrl, profile, newPage, evaluate, call, until,
   await mkdir(downloads)
   await call('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: downloads })
   for (const [index, style] of [...styles, 'Bílé na modré'].entries()) {
-    await click(style)
+    if (style === 'Bílé na modré') {
+      await click('Logo')
+      await click(style)
+    } else await chooseStyle(style)
     const name = 'qr-ověření-' + index
     await setField('Název souboru', name)
     const svg = decodeURIComponent((await source()).split(',')[1])
@@ -233,5 +261,5 @@ export async function checkQr({ appUrl, profile, newPage, evaluate, call, until,
   })`)
   assert.deepEqual(tabs.map(({ label }) => label), fixtures.map(({ type }) => type))
   assert(tabs.every(({ top, width, icon }) => top === tabs[0].top && Math.abs(width - tabs[0].width) < 1 && icon))
-  console.log('Decoded 45 QR previews and 27 downloads. Verified type tabs, retained fields, clipboard PNG and editor transfer.')
+  console.log('Decoded original 45 QR previews, custom palette and 27 downloads. Verified type tabs, retained fields, clipboard PNG and editor transfer.')
 }

@@ -450,6 +450,7 @@ export function Images({ host, images, visibilityAvailable, request, onImport, o
       {!request && images.length > 0 && <p className="text-sm">Pro úplná metadata a práci se soubory použijte Data Bridge 0.4.2 nebo novější.</p>}
       <p className="flex flex-wrap items-center gap-x-3 text-xs text-muted-foreground">
         <span data-image-summary="">Unikátní obrázky v {host.dataset.scope === 'all' ? 'celé stránce' : 'obsahu stránky'} · {images.length} · výskyty · {occurrences}
+          {' · různé URL · '}{images.filter(i => i.sourceUrl).length}
           {' · unikátní bez ALT · '}{both('noAlt')}{' · s prázdným ALT · '}{both('emptyAlt')}{' · pozadí CSS · '}{both('background')}</span>
         <span role="status">Zobrazeno {listed.length} z {images.length}</span>
       </p>
