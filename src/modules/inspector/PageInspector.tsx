@@ -248,8 +248,11 @@ function Profile({ restored, collected, currentLive, saved, stored, record, at, 
       // The final row can gain a caption or a file size after its preview loads.
       // Keep space for the actual card, the grid gutter and the panel padding.
       const cardRoom = lastCard ? lastCard.offsetHeight + 8 + 20 + 16 : 0
-      const fits = !!filters && getComputedStyle(area).overflowY !== 'visible' &&
-        room - height >= Math.max(160, room / 2, cardRoom)
+      // In the short-window layout main scrolls as one. A second tab stop
+      // on its full-height child would put the focus ring outside the window.
+      const independent = getComputedStyle(area).overflowY !== 'visible'
+      area.tabIndex = independent ? 0 : -1
+      const fits = !!filters && independent && room - height >= Math.max(160, room / 2, cardRoom)
       area.toggleAttribute('data-sticky-filters', fits)
       area.style.setProperty('--filters-h', (fits ? height : 0) + 'px')
     }

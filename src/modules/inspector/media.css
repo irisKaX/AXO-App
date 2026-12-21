@@ -234,3 +234,9 @@
   scroll-snap-align: end;
   scroll-margin-block-end: 28px;
 }
+
+/* With a short viewport and a system scrollbar, three larger thumbnails
+   may fit across. Leave the focus outline clear without losing the caption. */
+.pi-studio .inspector-scroll:not([data-sticky-filters]):has(.image-grid:not(.image-grid-narrow)) {
+  scroll-padding-block-start: 6px;
+}

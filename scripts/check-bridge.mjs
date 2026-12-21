@@ -3164,6 +3164,18 @@ async function checkInspectorScroll(app, click, navigate) {
         continue
       }
       for (let moved = 0; moved < 1900; moved += 380) await wheel(scroller, 380)
+      // The final wheel event can still be snapping a gallery row into place.
+      // Measure settled geometry, independent of how many cards fit across.
+      if (name === 'Images') await evaluate(app, `(async () => {
+        const area = document.querySelector('${scroller}')
+        let y = area.scrollTop, still = 0
+        for (let frame = 0; frame < 60 && still < 4; frame++) {
+          await new Promise(resolve => requestAnimationFrame(resolve))
+          still = area.scrollTop === y ? still + 1 : 0
+          y = area.scrollTop
+        }
+        if (still !== 4) throw Error('Image gallery did not settle')
+      })()`)
       const after = await state(rows)
       assert(after.list > 0 && after.page === 0, `${title} scrolled inside its list (${label})`)
       assert(after.readable > 0 && after.covered === 0, `${title}: whole rows stay readable after scrolling (${label}, sticky ${after.sticky}) ${JSON.stringify(after)}`)
@@ -3226,7 +3238,8 @@ async function checkInspectorScroll(app, click, navigate) {
   }
   // Keyboard: every link row reached with Tab ends in view and outside the dock.
   await open('Links', 'Odkazy a CTA')
-  await evaluate(app, `document.querySelector('main').scrollTo(0, 0); [...document.querySelectorAll('section[aria-label="Page Inspector"] .inspector-filters button')].at(-1).focus()`)
+  await until(() => evaluate(app, `document.querySelector('${scroller}')?.tabIndex === -1`), 'the non-scrolling section is not a full-page tab stop')
+  await evaluate(app, `document.querySelector('main').scrollTo(0, 0); [...document.querySelectorAll('${scroller} .inspector-filters button:enabled')].at(-1).focus()`)
   let tabbed = 0
   for (let step = 0; step < 16; step++) {
     await call('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 }, app)
@@ -3234,6 +3247,7 @@ async function checkInspectorScroll(app, click, navigate) {
     const focus = await evaluate(app, `(() => { const r = document.activeElement.getBoundingClientRect(), d = document.querySelector('.app-footer').getBoundingClientRect()
       return { label: (document.activeElement.ariaLabel || document.activeElement.textContent).trim().slice(0, 40), scrollTop: document.querySelector('main').scrollTop, inMain: !!document.activeElement.closest('main'), top: r.top, bottom: r.bottom, dockTop: d.top, dockBottom: d.bottom, height: innerHeight } })()`)
     if (!focus.inMain) break
+    assert(await evaluate(app, "!!document.activeElement.closest('tbody tr')"), 'Tab advances through the actual link rows')
     tabbed++
     assert(!(focus.bottom > focus.dockTop && focus.top < focus.dockBottom), `keyboard focus never sits under the dock: ${JSON.stringify(focus)}`)
     assert(focus.top >= 64 && focus.bottom <= focus.dockTop, 'keyboard focus is in view between header and dock')
