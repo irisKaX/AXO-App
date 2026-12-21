@@ -7,8 +7,9 @@ import {
   type OccurrenceRecord, type StoredPage,
 } from '../data/database'
 import type { ComponentIdentity } from '../domains/adapter'
-import { storablePage, storableCanonical, storedSocial } from '../data/identity'
+import { protection, safeFailure, storablePage, storableCanonical, storedSocial } from '../data/identity'
 import { componentsOf } from '../domains/inspect'
+import { publicUrls, readStructured } from './structured'
 import { parsePage, servedDocument, servedFields } from './html'
 import { contentImageUrlCount } from '../data/imageWorkspace'
 import { isPageContent } from './relevance'
@@ -48,6 +49,7 @@ export type Field = 'metadata' | 'headings' | 'links' | 'openGraph' | 'structure
 type Pair = { name: string; content: string; exact?: boolean; invalid?: true }
 
 export type Collection = {
+  protection?: number
   /** Page address without query and fragment. */
   url: string
   method: CollectionMethod
@@ -130,12 +132,13 @@ async function store(db: AxoDatabase, key: Key, attempt: Attempt, data?: Collect
 
 /** Records a rendered page read by Data Bridge: normalized evidence and its image assets, in one transaction. */
 export async function collectRendered(data: PageMetadata, capturedAt: number) {
+  if (data.protection !== protection) return undefined
   const page = pageAddress(data.url)
   if (!page) return undefined
   const channel: Channel = data.hasQuery === false ? 'page' : 'variant'
   const reliability = data.truncated === false ? 'complete' : 'partial'
   const collection: Collection = {
-    url: page.href, method: 'rendered-dom', channel, collectedAt: capturedAt, reliability,
+    protection, url: page.href, method: 'rendered-dom', channel, collectedAt: capturedAt, reliability,
     scope: ['metadata', 'headings', 'links', 'openGraph', 'structured', 'images', ...(data.components ? ['components' as const] : []),
       ...(data.controls ? ['controls' as const] : []), ...(data.offerCards ? ['offers' as const] : [])],
     ...(data.components ? { components: data.components } : {}),
@@ -167,7 +170,7 @@ export async function recordFailure(address: string, method: CollectionMethod, e
   await db.transaction('rw', db.collections, async () => {
     for (const channel of marked) {
       const previous = await db.collections.get([page.href, method, channel])
-      if (previous) await db.collections.put(storedSocial(nextRecord(previous, previous, { at, outcome: 'failed', error: error.slice(0, 500) })))
+      if (previous) await db.collections.put(storedSocial(nextRecord(previous, previous, { at, outcome: 'failed', error: safeFailure(error) })))
     }
   })
 }
@@ -186,26 +189,27 @@ export async function collectServed(url: string, origin: StoredPage['origin'], o
   if ('page' in outcome && /html/.test(outcome.page.contentType)) {
     const { finalUrl, status } = outcome.page
     const document = servedDocument(outcome.page.body)
-    const { truncated, ...fields } = servedFields(document, finalUrl)
+    const graph = readStructured(document)
+    const { truncated, ...fields } = servedFields(document, finalUrl, graph)
     // Relative addresses (canonical) resolve against the page address, never against a redirect's query.
-    const parsed = parsePage(document, pageAddress(finalUrl)?.href ?? finalUrl)
+    const parsed = parsePage(document, pageAddress(finalUrl)?.href ?? finalUrl, graph)
     const components = componentsOf(document, new URL(finalUrl).hostname)
     // The canonical was resolved against the page address, so its query is the page's own declaration (e.g.
     // `?page=2`): with the final address already clean, storablePage keeps it and drops only secret parameters.
     fresh = storablePage({ url, origin, status: 'ok', source: 'html', finalUrl: pageAddress(finalUrl)?.href ?? finalUrl, httpStatus: status, fetchedAt: at, ...parsed })
     collection = {
-      url: '', method: 'served-html', channel: 'page', collectedAt: at, reliability: truncated ? 'partial' : 'complete',
+      protection, url: '', method: 'served-html', channel: 'page', collectedAt: at, reliability: truncated ? 'partial' : 'complete',
       scope: ['metadata', 'headings', 'links', 'openGraph', 'structured', 'alts', ...(components.length ? ['components' as const] : [])],
       // The final address may carry a query after a redirect (e.g. a token): evidence keeps the page address only.
       ...fields, alts: parsed.alts ?? [],
-      ...(typeof outcome.page.robotsHeader === 'string' ? { robotsHeader: outcome.page.robotsHeader } : {}), ...(components.length ? { components } : {}), finalUrl: pageAddress(finalUrl)?.href ?? '', httpStatus: status,
+      ...(typeof outcome.page.robotsHeader === 'string' ? { robotsHeader: publicUrls(outcome.page.robotsHeader) } : {}), ...(components.length ? { components } : {}), finalUrl: pageAddress(finalUrl)?.href ?? '', httpStatus: status,
     }
   } else if ('page' in outcome) {
-    error = `Nejde o HTML stránku (${outcome.page.contentType}).`
-    fresh = { url, origin, status: 'error', httpStatus: outcome.page.status, fetchedAt: at, error }
+    error = 'Nejde o HTML stránku.'
+    fresh = { protection, url, origin, status: 'error', httpStatus: outcome.page.status, fetchedAt: at, error }
   } else {
-    error = outcome.error
-    fresh = { url, origin, status: outcome.status, httpStatus: outcome.httpStatus, fetchedAt: at, error }
+    error = safeFailure(outcome.error)
+    fresh = { protection, url, origin, status: outcome.status, httpStatus: outcome.httpStatus, fetchedAt: at, error }
   }
 
   const page = pageAddress(url)

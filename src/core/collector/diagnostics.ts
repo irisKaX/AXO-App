@@ -1,11 +1,12 @@
+import { publicText, privateText, protectedElement, publicAttribute } from './privacy'
 import { storableCanonical } from '../data/identity'
 
 export type Area = 'title' | 'description' | 'canonical' | 'robots' | 'headings' | 'structured' | 'links' | 'images' | 'social' | 'lang' | 'viewport' | 'controls'
 
 // Counts retain evidence that normalization intentionally removes, without retaining raw targets or invalid JSON.
 export function documentDiagnostics(document: Document) {
-  const lang = (document.documentElement.getAttribute('lang') ?? '').trim()
-  const viewport = (document.head?.querySelector('meta[name="viewport" i]')?.getAttribute('content') ?? '').trim()
+  const lang = (publicAttribute(document.documentElement, 'lang') ?? '').trim()
+  const viewport = (publicAttribute(document.head?.querySelector('meta[name="viewport" i]'), 'content') ?? '').trim()
   const incomplete: Area[] = []
   if (lang.length > 80) incomplete.push('lang')
   if (viewport.length > 512) incomplete.push('viewport')
@@ -29,7 +30,7 @@ export function trackAreas(d: ReturnType<typeof documentDiagnostics>, cuts: () =
 
 export function canonicalOf(document: Document, base: string, d: ReturnType<typeof documentDiagnostics>) {
   const declaration = document.head?.querySelector('link[rel~="canonical" i]')
-  if (!declaration) return ''
+  if (!declaration || protectedElement(declaration)) return ''
   const href = declaration.getAttribute('href')?.trim()
   const address = new URL(base)
   address.search = ''
@@ -50,18 +51,18 @@ export function robotsContent(value: string | null, text: (value: string | null,
   return prefix.replace(/[^,\s]+$/, '')
 }
 
-// A control can have a remote form owner or no form at all.
-export function privateText(element: Element) {
-  const selector = 'form, [contenteditable], textarea, select, option, output'
-  return Boolean(element.closest(selector) || element.querySelector(selector))
-}
-
-export function headingName(element: Element, text: string) {
+export function headingName(element: Element, rendered = false) {
+  const text = publicText(element, rendered)
   if (text.trim()) return text
   return Array.from(element.querySelectorAll('img[alt]'))
-    .filter(img => !img.closest('form, [contenteditable], [hidden], [aria-hidden="true"]'))
+    .filter(img => !privateText(img) && !img.closest('[hidden], [aria-hidden="true"]'))
     .filter(img => !element.ownerDocument.defaultView || img.checkVisibility({ checkVisibilityCSS: true }))
     .map(img => img.getAttribute('alt')).join(' ').trim()
+}
+
+export function headingText(element: Element, rendered = false) {
+  const text = headingName(element, rendered)
+  return !text && privateText(element) ? { text, textUnavailable: true } : { text }
 }
 
 export function countLink(diagnostics: ReturnType<typeof documentDiagnostics>, href: string, base: string) {

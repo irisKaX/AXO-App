@@ -1,3 +1,4 @@
+import { storablePage } from './identity'
 import { database, type StoredPage } from './database'
 import { searchStateKey } from './legacyMigration'
 
@@ -11,7 +12,7 @@ export async function loadPages(): Promise<StoredPage[]> {
 }
 
 export async function savePages(pages: StoredPage[]) {
-  await (await database()).pages.bulkPut(pages)
+  await (await database()).pages.bulkPut(pages.map(storablePage))
 }
 
 /**

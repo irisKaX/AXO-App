@@ -1,3 +1,4 @@
+import { protectedElement, publicText } from '../../core/collector/privacy'
 import { webOrigin, originPattern } from '../../../extension/protocol.js'
 import { covers, type SiteAccess } from '../../core/bridge/siteAccess'
 import { o2 } from '../../core/domains/o2'
@@ -49,15 +50,16 @@ function parseLabel(raw?: string | null) {
  */
 function describe(element: Element, ownRow: boolean, plainRow: boolean): Omit<PdfTarget, 'url'> {
   const row = ownRow ? element.closest('tr') : null
-  const own = [element.getAttribute('aria-label'), element.matches('a, area') ? element.textContent : null,
+  const own = [element.getAttribute('aria-label'), element.matches('a, area') ? publicText(element) : null,
     element.getAttribute('title'), element.matches('area') ? element.getAttribute('alt') : null,
-    ...Array.from(element.querySelectorAll('img[alt]'), image => image.getAttribute('alt'))].map(parseLabel)
+    ...Array.from(element.querySelectorAll('img[alt]'), image => protectedElement(image) ? null : image.getAttribute('alt'))].map(parseLabel)
   // O2 file tables (#42): title and size have their own cells; the link only says "Stáhnout".
   const o2Title = row?.querySelector(':scope > td.d3-file-tables__title')
-  const o2Size = clean(row?.querySelector(':scope > td.d3-file-tables__size')?.textContent)
-  const cells = row && plainRow ? Array.from(row.cells).filter(cell => !cell.contains(element)).map(cell => clean(cell.textContent)) : []
+  const sizeCell = row?.querySelector(':scope > td.d3-file-tables__size')
+  const o2Size = clean(sizeCell && publicText(sizeCell))
+  const cells = row && plainRow ? Array.from(row.cells).filter(cell => !cell.contains(element)).map(cell => clean(publicText(cell))) : []
   const sizes = cells.filter(text => wholeSize.test(text))
-  const title = (o2Title && parseLabel(o2Title.textContent).title) || own.find(label => label.title)?.title ||
+  const title = (o2Title && parseLabel(publicText(o2Title)).title) || own.find(label => label.title)?.title ||
     cells.map(text => parseLabel(text).title).find(Boolean)
   const size = (wholeSize.test(o2Size) ? o2Size : undefined) ?? own.find(label => label.size)?.size ??
     (sizes.length === 1 ? sizes[0] : undefined)
@@ -68,6 +70,7 @@ function describe(element: Element, ownRow: boolean, plainRow: boolean): Omit<Pd
 export function pdfTargets(doc: Document, pageUrl = doc.URL): PdfTarget[] {
   const found: { element: Element; url: string }[] = []
   for (const element of doc.querySelectorAll('a[href], area[href], embed[src], iframe[src]:not([srcdoc]), object[data], link[type][href]')) {
+    if (protectedElement(element)) continue
     const attribute = element.matches('object') ? 'data' : element.matches('embed, iframe') ? 'src' : 'href'
     const raw = element.getAttribute(attribute)
     if (!raw?.trim() || raw.trimStart().startsWith('#')) continue

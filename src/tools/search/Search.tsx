@@ -309,6 +309,9 @@ export function Search({ hidden, port, connection, access, dashboardSearch, onIn
             )}
           </div>
         )}
+        {pages.some(page => page.needsRefresh) && <p role="status" className="text-sm">
+          Starší texty jsou kvůli ochraně dat vyřazené z hledání. Pokrytí obnovíte volbou „Sbírat neprohledané“.
+        </p>}
         {notice && <p role="status" className="text-sm">{notice}</p>}
         <details className="text-sm">
           <summary className="cursor-pointer">Vlastní seznam URL</summary>

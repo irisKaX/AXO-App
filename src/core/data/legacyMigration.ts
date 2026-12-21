@@ -62,7 +62,11 @@ export function readLegacy(finalExport = false): Promise<LegacyData | undefined>
           typeof page === 'object' && page !== null && typeof (page as StoredPage).url === 'string')
         if (stateKeys?.result.some(key => key !== 'state')) reject(new Error('Neznámý záznam stavu starého indexu.'))
         else if (finalExport && records.length !== pages.result.length) reject(new Error('Starý index obsahuje neplatný záznam.'))
-        else resolve({ pages: records, state: state?.result })
+        else {
+          // A legacy store cannot vouch for a protection version.
+          for (const record of records) delete record.protection
+          resolve({ pages: records, state: state?.result })
+        }
       }
       transaction.onerror = transaction.onabort = () => {
         close()

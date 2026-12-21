@@ -30,6 +30,7 @@ export function Transfer() {
     <h1 className="text-xl font-semibold">Přenos dat AXO</h1>
     <p>{nativeApp ? 'Vyberte vlastní ověřený export. Použijte čistý cílový profil a zavřete ostatní karty AXO.' :
       'Pracujte v záložní kopii ukončeného profilu. Původní profil ponechte uzavřený. V kopii zavřete ostatní karty AXO a ponechte je zavřené až do dokončení exportu.'}</p>
+    <p>Ze starších sběrů zůstanou dostupné bezpečné adresy. Pro hledání textu a kontrolu stránky spusťte nový sběr.</p>
     <fieldset disabled={busy} className="space-y-3">
       {nativeApp ? <label>Importovat místní soubor <input type="file" accept=".json" onChange={event => {
         const file = event.target.files?.[0]

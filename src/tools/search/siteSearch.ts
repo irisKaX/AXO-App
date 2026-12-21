@@ -2,7 +2,7 @@ import type { BridgePort } from '../../core/bridge/bridge'
 import { FetchError, requestSitePage } from '../../core/bridge/sitePages'
 import type { StoredPage } from '../../core/data/pages'
 import { collapse } from '../../core/collector/html'
-import { safeIndexAddress } from '../../core/data/identity'
+import { safeIndexAddress, protection } from '../../core/data/identity'
 import { o2 } from '../../core/domains/o2'
 
 /** Local full-text search over pages fetched by Data Bridge and stored in the shared AXO database. */
@@ -132,7 +132,7 @@ export function search(pages: StoredPage[], options: SearchOptions, maxHits = 20
   const urlPart = options.urlPart.trim().toLowerCase()
   const scopes = new Set(options.scopes)
   const inScope = pages.filter(({ url }) => !urlPart || url.toLowerCase().includes(urlPart))
-  const loaded = inScope.filter(({ status }) => status === 'ok')
+  const loaded = inScope.filter(page => page.protection === protection && page.status === 'ok' && safeIndexAddress(page.url))
   const results: SearchResult[] = []
   let occurrences = 0
   if (!needle) return { results, searched: loaded.length, matchedPages: 0, occurrences: 0, skipped: inScope.length - loaded.length }
@@ -175,6 +175,7 @@ function csvCell(value: string | number) {
 export function resultsCsv(report: SearchReport, options: SearchOptions) {
   const rows = [['URL', 'Title', 'Počet výskytů', 'Umístění', 'Úryvek', 'Načteno', 'Zdroj obsahu']]
   for (const { page, count, hits } of report.results) {
+    if (page.protection !== protection || !safeIndexAddress(page.url)) continue
     const fetched = page.fetchedAt ? new Date(page.fetchedAt).toISOString() : ''
     if (!hits.length) rows.push([page.url, page.title ?? '', String(count), '', '', fetched, 'HTML'])
     for (const hit of hits) rows.push([page.url, page.title ?? '', String(count), hit.location, `${hit.before}${hit.match}${hit.after}`, fetched, 'HTML'])

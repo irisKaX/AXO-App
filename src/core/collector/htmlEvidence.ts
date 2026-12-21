@@ -1,3 +1,4 @@
+import { protectedElement } from './privacy'
 import { presentTarget } from './linkContext'
 
 /**
@@ -27,19 +28,19 @@ const quote = (text: string) => escape(text).replace(/"/g, '&quot;')
 /** Returns the excerpt and whether anything was left out. */
 export function htmlEvidence(element: Element, base = element.ownerDocument.baseURI) {
   let cut = false
-  const secret = (node: Element) => Boolean(node.closest('form, textarea, select, option, output, [contenteditable]:not([contenteditable="false" i])'))
   function open(node: Element) {
     const name = node.localName
     const attributes = Array.from(node.attributes)
     if (attributes.length > maxAttributes) cut = true
-    const shown = attributes.slice(0, maxAttributes).map(a => a.value === '' ? ' ' + a.name : ` ${a.name}="${quote(mask(a.name, a.value, base))}"`)
+    const hidden = protectedElement(node)
+    const shown = attributes.slice(0, maxAttributes).map(a => a.value === '' ? ' ' + a.name : ` ${a.name}="${quote(hidden && a.name !== 'href' ? '…' : mask(a.name, a.value, base))}"`)
     return `<${name}${shown.join('')}${attributes.length > maxAttributes ? ' …' : ''}>`
   }
   function write(node: Node, depth: number): string {
     if (node.nodeType === Node.TEXT_NODE) {
+      if (node.parentElement && protectedElement(node.parentElement)) return '…'
       const text = (node.textContent ?? '').replace(/\s+/g, ' ')
       if (!text.trim()) return text ? ' ' : ''
-      if (node.parentElement && secret(node.parentElement)) return '…'
       if (text.length > 200) cut = true
       return escape(text.length > 200 ? text.slice(0, 200) + '…' : text)
     }
