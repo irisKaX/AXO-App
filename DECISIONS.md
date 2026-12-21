@@ -290,3 +290,7 @@ Iris schválila [interaktivní návrh záhlaví v #132](https://github.com/irisK
 ### 21. 12. 2026 · Page Inspector – úvodní obrazovka
 
 [Iris rozhodla v #128](https://github.com/irisKaX/AXO-App/issues/128#issuecomment-7905902127): Page Inspector vždy spustí kompletní analýzu vybrané stránky. Před spuštěním se nevybírají jednotlivé kontroly; případný přehled oblastí slouží pouze k orientaci. Rozhodnutí samo nezahajuje implementaci.
+
+### 21. 12. 2026 · Page Inspector – historie a nový vstup
+
+Podle [praktické zpětné vazby Iris v #141](https://github.com/irisKaX/AXO-App/pull/141#issuecomment-7908210934) je schválený směr úvodu zachovat vizuál #141 a doplnit historii podle [varianty C](https://github.com/irisKaX/AXO-App/issues/128#issuecomment-7906542008): Vše / Tato stránka, čas, URL, otevření uloženého výsledku a nová kompletní analýza. Rozsah uchovávání historie zůstává otevřený. [Při běžném otevření nové relace](https://github.com/irisKaX/AXO-App/pull/141#issuecomment-7908530846) zobrazit úvod, nikoli automaticky uloženou analýzu; zachovat výsledek při přepínání sekcí v aktivní relaci a cílené přechody z Preflightu a X-Ray. Nový sběr spouští uživatel. Směr UX, nikoli převzetí kandidáta ani autorizace merge nebo vydání.
