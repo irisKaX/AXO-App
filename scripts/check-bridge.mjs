@@ -3137,7 +3137,7 @@ async function checkInspectorScroll(app, click, navigate) {
     assert.deepEqual(links.title, start.title, 'the Links title is in view')
     for (let step = 0; step < 80 && !(await state('tbody tr')).last; step++) await wheel(scroller, 480)
     const linksEnd = await state('tbody tr')
-    assert(linksEnd.list > 0 && linksEnd.readable > 0 && linksEnd.covered === 0 && linksEnd.page === 0, 'Links scroll on their own')
+    assert(linksEnd.list > 0 && linksEnd.readable > 0 && linksEnd.covered === 0 && linksEnd.page === 0, 'Links scroll on their own: ' + JSON.stringify(linksEnd))
     await evaluate(app, `document.querySelector('section[aria-label="Page Inspector"] nav button[data-section="Images"]').click()`)
     await until(() => evaluate(app, `document.querySelectorAll('${scroller} [data-web-images] article').length >= 90`), 'long images listed')
     const images = await state('[data-web-images] article')
@@ -5770,16 +5770,7 @@ async function checkXray(app, panelView) {
   await layer('Headings')
   await clickAt('h2')
   await until(async () => (await panelText()).includes('Fixture heading'), 'heading detail')
-  await inspectorFrame(target,'06-xray')
-  if (process.env.AXO_INSPECTOR_FRAMES) {
-    const panel = (await call('Target.getTargets')).targetInfos.find(t =>
-      t.url.split(/[?#]/)[0] === 'chrome-extension://' + bridgeId + '/app/panel.html')
-    if (panel) {
-      const session = await call('Target.attachToTarget', {targetId: panel.targetId, flatten:true})
-      try { await inspectorFrame(session.sessionId,'07-panel') }
-      finally { await call('Target.detachFromTarget', session) }
-    }
-  }
+  await inspectorFrame('06-xray-panel')
   const openPanelEvidence = () => panel(`querySelector('[aria-label="X-Ray"] details').open = true`)
   assert(!(await panelText()).includes('<h2>Fixture heading'), 'panel does not preload HTML')
   await openPanelEvidence()
@@ -5930,10 +5921,11 @@ async function checkXray(app, panelView) {
   // Categories appear only once evidence exists (#54), so a click waits for its button.
   const inspectButton = name => until(() => evaluate(inspector,`(b => (b?.click(), Boolean(b)))([...document.querySelectorAll('[aria-label="Page Inspector"] button')].find(b=>b.textContent===${JSON.stringify(name)} || b.dataset.section===${JSON.stringify(name)}))`), 'Inspector button ' + name)
   await until(() => evaluate(inspector,`document.querySelector('[aria-label="Page Inspector"] [data-inspect]')?.disabled===false`),'Inspector ready')
-  await inspectorFrame(inspector,'01-start')
+  await inspectorFrame('01-start')
   await inspectButton('Analyzovat')
+  await inspectorFrame('01a-read', 30)
   await until(() => evaluate(inspector,"!!document.querySelector('[data-inspector-section=Overview]')"),'analysis opens Overview')
-  await inspectorFrame(inspector,'02-overview')
+  await inspectorFrame('02-overview')
   await until(async () => (await readDatabase(app,'axo',['collections'])).collections.some(r=>
     r.channel==='variant' && r.url==='https://www.o2.cz/xray-fixture' && r.data?.components?.[0]?.type==='page' && r.data?.components?.[2]?.parentIndex===1),'shared Collector persists the page ID and nested DOM components for query capture')
   await inspectButton('Assets')
@@ -6245,17 +6237,18 @@ async function checkXray(app, panelView) {
   console.log('Verified five native X-Ray layers, exact occurrences, DOM identity, selection, cleanup and access.')
 }
 
-/** #56: heading hierarchy, structural notices and localization of the exact live element of the current analysis. */
-// Optional visual evidence from the isolated, synthetic CI page only.
-async function inspectorFrame(session, name) {
+// The Xvfb instance belongs solely to this synthetic panel test. Capture its
+// visible surface (including Chrome's docked panel) without switching tabs or
+// attaching a new debugger to the user's page.
+async function inspectorFrame(name, ms = 260) {
   const folder = process.env.AXO_INSPECTOR_FRAMES
   if (!folder) return
   await mkdir(folder, {recursive:true})
-  await delay(240)
-  const {data} = await call('Page.captureScreenshot', {fromSurface:true}, session)
-  await writeFile(join(folder, name + '.png'), Buffer.from(data, 'base64'))
+  await delay(ms)
+  await cp(join(folder, '..', 'display', 'Xvfb_screen0'), join(folder, name + '.xwd'))
 }
 
+/** #56: heading hierarchy, structural notices and localization of the exact live element of the current analysis. */
 async function checkHeadingLocation(app, inspector, target, id, inspectButton) {
   const article = () => evaluate(inspector, `document.querySelector('[aria-label="Page Inspector"] article').innerText`)
   const show = () => evaluate(inspector, `document.querySelector('[aria-label="Hierarchie nadpisů"] button[aria-label^="Ukázat na stránce"]').click()`)
@@ -6271,20 +6264,22 @@ async function checkHeadingLocation(app, inspector, target, id, inspectButton) {
   }
   await inspectButton('Overview')
   await inspectButton('Metadata')
-  await inspectorFrame(inspector,'03-metadata')
+  await inspectorFrame('03-metadata')
   await inspectButton('Headings')
   await until(async () => { const t = await article(); return t.includes('Fixture heading') && t.includes('H1\n0') }, 'Inspector heading hierarchy and missing H1')
   await evaluate(target, `document.querySelector('h2').id = 'original'; window.scrollTo(0, 4000)`)
   await away()
   if (process.env.AXO_INSPECTOR_FRAMES) await evaluate(inspector,
     `document.querySelector('[aria-label="Hierarchie nadpisů"] button[aria-label^="Ukázat na stránce"]').focus()`)
-  await inspectorFrame(inspector,'04-headings')
+  await inspectorFrame('04-headings')
   await show()
+  await inspectorFrame('04a-reveal', 70)
   await until(async () => (await status()) === 'Nadpis je zvýrazněn na kartě.', 'heading located')
   assert(await active(), 'localization switches to the exact tab')
   assert(await outlined(), 'temporary outline shown')
   assert(await inView('#original'), 'heading scrolled into view')
-  await inspectorFrame(target,'05-located')
+  await inspectorFrame('05-located')
+  await inspectorFrame('05a-still', 460)
   assert.equal(await evaluate(inspector, "document.querySelector('[data-captured]')?.dataset.captured"), initialRead, 'one capture through other sections and reveal')
   await until(async () => !await outlined(), 'outline removed after a few seconds')
   // A heading with the same level and text now comes first, far above: the analysed element itself is outlined.

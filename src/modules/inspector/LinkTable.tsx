@@ -174,6 +174,7 @@ export function LinkTable({ rows, data, controls, show, evidence, status, linked
         {!!flagged && <button className="pi-link-finding" aria-pressed={issue === 'any'} type="button"
           data-tip="Odkazy s alespoň jedním nálezem v aktuálním rozsahu" onClick={() => change({issue: issue === 'any' ? 'all' : 'any'})}>
           <CircleAlert size={14} aria-hidden />S nálezem · {flagged}</button>}
+        {controls && !items.length && <span>Tlačítka bez cíle · 0</span>}
         {!!items.length && <button type="button" onClick={() => {
           buttonList.current?.focus({ preventScroll: true })
           buttonList.current?.scrollIntoView({ block: 'start' })
@@ -222,7 +223,7 @@ export function LinkTable({ rows, data, controls, show, evidence, status, linked
           Zobrazit další odkazy · zbývá {groups.length - limit}
         </button>}
       </div>}
-    <section aria-label="Ostatní tlačítka" className="pi-other-controls space-y-2" ref={buttonList} tabIndex={-1}>
+    {(!controls || !!items.length) && <section aria-label="Ostatní tlačítka" className="pi-other-controls space-y-2" ref={buttonList} tabIndex={-1}>
       <h3 className="flex flex-wrap items-center gap-3 font-semibold">Tlačítka bez cílové URL · {controls ? items.length : '—'}
         {controls && <label className="text-xs font-normal"><input type="checkbox" checked={unnamed} onChange={e => setUnnamed(e.target.checked)} /> Jen bez doloženého názvu</label>}</h3>
       {!controls ? <p>Tlačítka nejsou v této evidenci dostupná. Spusťte analýzu otevřené stránky.</p> : <>
@@ -238,8 +239,8 @@ export function LinkTable({ rows, data, controls, show, evidence, status, linked
             <td className="w-40 py-2 text-right text-xs text-muted-foreground">{item.type.replace('Tlačítko · ', '')}</td>
           </tr>)}</tbody>
         </table>}
-        <p className="text-xs text-muted-foreground">AXO neaktivuje odkazy ani tlačítka a neodesílá formuláře. CTA označuje roli nebo třídu tlačítka podle značek stránky, ne obchodní význam. Adresy jsou zobrazeny maskované.</p>
       </>}
-    </section>
+    </section>}
+    {controls && <p className="text-xs text-muted-foreground">AXO neotevírá odkazy, nemačká tlačítka ani neodesílá formuláře. CTA vychází z označení na stránce. Citlivé části adres jsou skryté.</p>}
   </section>
 }
