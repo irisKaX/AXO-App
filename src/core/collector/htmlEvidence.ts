@@ -1,4 +1,4 @@
-import { protectedElement } from './privacy'
+import { protectedElement, publicUrls } from './privacy'
 import { presentTarget } from './linkContext'
 
 /**
@@ -39,7 +39,7 @@ export function htmlEvidence(element: Element, base = element.ownerDocument.base
   function write(node: Node, depth: number): string {
     if (node.nodeType === Node.TEXT_NODE) {
       if (node.parentElement && protectedElement(node.parentElement)) return '…'
-      const text = (node.textContent ?? '').replace(/\s+/g, ' ')
+      const text = publicUrls(node.textContent ?? '').replace(/\s+/g, ' ')
       if (!text.trim()) return text ? ' ' : ''
       if (text.length > 200) cut = true
       return escape(text.length > 200 ? text.slice(0, 200) + '…' : text)

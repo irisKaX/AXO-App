@@ -3,8 +3,8 @@ import { linkContext } from './linkContext'
 import { altDiagnostics, canonicalOf, countLink, documentDiagnostics, hasImageSource, headingText, robotsContent, trackAreas } from './diagnostics'
 import type { Section, StoredPage } from '../data/database'
 import { protection, storableCanonical } from '../data/identity'
-import { protectedElement, protectedSelector, publicText, publicTitle, publicAttribute } from './privacy'
-import { readStructured, publicUrls } from './structured'
+import { protectedElement, protectedSelector, publicText, publicTitle, publicAttribute, publicUrls } from './privacy'
+import { readStructured } from './structured'
 
 /**
  * Extraction from served HTML (Data Bridge `AXO_SITE_FETCH`). The HTML is parsed, never run: scripts and
@@ -34,7 +34,7 @@ function hiddenInHtml(element: Element) {
 export function parsePage(html: string | Document, url: string, graph?: ReturnType<typeof readStructured>): Pick<StoredPage, 'protection' | 'title' | 'sections' | 'layout' | 'meta' | 'headings' | 'alts' | 'structured'> {
   const document = typeof html === 'string' ? servedDocument(html) : html
   const meta: { name: string; value: string }[] = []
-  const title = collapse(publicTitle(document))
+  const title = collapse(publicUrls(publicTitle(document)))
   if (title) meta.push({ name: 'title', value: title })
   for (const element of Array.from(document.querySelectorAll('meta[content]'))) {
     if (protectedElement(element)) continue
@@ -84,7 +84,7 @@ export function parsePage(html: string | Document, url: string, graph?: ReturnTy
   let layoutDepth = 0
 
   const flush = () => {
-    const text = collapse(parts.join(''))
+    const text = collapse(publicUrls(parts.join('')))
     parts.length = 0
     if (!text) return
     const current = sections[sections.length - 1]
@@ -103,14 +103,14 @@ export function parsePage(html: string | Document, url: string, graph?: ReturnTy
     if (skipped.has(tag) || hiddenInHtml(element)) return
     if (element.matches(protectedSelector)) { (layoutDepth ? layout : parts).push(' '); return }
     if (tag === 'IMG' || (tag === 'INPUT' && element.getAttribute('type') === 'image')) {
-      const alt = collapse(element.getAttribute('alt') ?? '')
+      const alt = collapse(publicUrls(element.getAttribute('alt') ?? ''))
       if (alt) alts.push(alt)
       return
     }
     const isLayout = tag === 'HEADER' || tag === 'FOOTER' || tag === 'NAV' || element.getAttribute('role') === 'navigation'
     const heading = /^H[1-6]$/.test(tag)
     if (heading) {
-      const text = collapse(publicText(element))
+      const text = collapse(publicUrls(publicText(element)))
       if (text) headings.push({ level: Number(tag[1]), text })
       if (!layoutDepth && text) {
         // The heading is its own field; the section body follows it.
@@ -132,7 +132,7 @@ export function parsePage(html: string | Document, url: string, graph?: ReturnTy
   return {
     protection, title, meta, structured, headings, alts: Array.from(new Set(alts)),
     sections: sections.filter(({ heading, text }) => heading || text),
-    layout: collapse(layout.join('')),
+    layout: collapse(publicUrls(layout.join(''))),
   }
 }
 
@@ -145,7 +145,7 @@ const robotsName = /^(robots|[\w-]*bot[\w-]*|slurp|baiduspider|yandex)$/i
 export function servedFields(document: Document, baseUrl: string, graph = readStructured(document)) {
   let cuts = 0
   const text = (value: string | null | undefined, limit = 2048) => {
-    const cleaned = collapse(value ?? '')
+    const cleaned = collapse(publicUrls(value ?? ''))
     if (cleaned.length > limit) cuts++
     return cleaned.slice(0, limit)
   }
@@ -175,7 +175,7 @@ export function servedFields(document: Document, baseUrl: string, graph = readSt
     if (elements.length > limit) cuts++
     return elements.slice(0, limit).map(read)
   }
-  const meta = (name: string) => text(publicUrls(publicAttribute(document.head?.querySelector(`meta[name="${name}" i]`), 'content') ?? ''))
+  const meta = (name: string) => text(publicAttribute(document.head?.querySelector(`meta[name="${name}" i]`), 'content'))
 
   const diagnostics = documentDiagnostics(document)
   const measure = trackAreas(diagnostics, () => cuts)
@@ -217,7 +217,7 @@ export function servedFields(document: Document, baseUrl: string, graph = readSt
     openGraph: measure('social', () => all('head meta[property^="og:" i], head meta[name^="og:" i]', (element) => {
       const name = text(element.getAttribute('property') || element.getAttribute('name'))
       const value = (element.getAttribute('content') ?? '').trim()
-      return { name, content: /^https?:\/\//i.test(value) ? httpUrl(value) : text(publicUrls(value)) }
+      return { name, content: /^https?:\/\//i.test(value) ? httpUrl(value) : text(value) }
     })),
     structured,
     truncated: cuts > 0 || diagnostics.incomplete.length > 0,

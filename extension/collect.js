@@ -6,8 +6,8 @@ import { altDiagnostics, canonicalOf, countLink, documentDiagnostics, hasImageSo
 import { componentsOf } from '../src/core/domains/inspect'
 import { isGlobalElement, relevanceOf } from '../src/core/collector/relevance'
 import { adapterFor } from '../src/core/domains'
-import { protectedElement, publicText, publicTitle, publicAttribute } from '../src/core/collector/privacy'
-import { readStructured, publicUrls } from '../src/core/collector/structured'
+import { protectedElement, publicText, publicTitle, publicAttribute, publicUrls } from '../src/core/collector/privacy'
+import { readStructured } from '../src/core/collector/structured'
 import { protection, socialImage } from '../src/core/data/identity'
 import { privateEvidence, concealment, controlOf, controlSelector, isCtaLink } from '../src/core/collector/controls'
 
@@ -34,7 +34,7 @@ export async function collectMetadata(expectedUrl, bindings, remember) {
 
   /** @param {string | null | undefined} value */
   function text(value, limit = 2048) {
-    const cleaned = (value ?? '').trim()
+    const cleaned = publicUrls((value ?? '').trim())
     if (cleaned.length > limit) cuts++
     return cleaned.slice(0, limit)
   }
@@ -72,7 +72,7 @@ export async function collectMetadata(expectedUrl, bindings, remember) {
 
   /** @param {string} name */
   function meta(name) {
-    return text(publicUrls(publicAttribute(document.head?.querySelector(`meta[name="${name}" i]`), 'content') ?? ''))
+    return text(publicAttribute(document.head?.querySelector(`meta[name="${name}" i]`), 'content'))
   }
 
   // Ordinary reads wait for a settled page. X-Ray binds the current document immediately:
@@ -536,7 +536,7 @@ export async function collectMetadata(expectedUrl, bindings, remember) {
         if (value.length > 8192) { cuts++; return { name, content: '' } }
         return socialImage(name, value, true)
       }
-      return { name, content: /^https?:\/\//i.test(value) ? httpUrl(value) : text(publicUrls(value)) }
+      return { name, content: /^https?:\/\//i.test(value) ? httpUrl(value) : text(value) }
     })),
     ...(!bindings && { metaEvidence: Array.from(document.querySelectorAll(
       'head title, head meta[name="description" i], head meta[name="title" i], head meta[name="robots" i], head meta[name="googlebot" i], head link[rel~="canonical" i]'
@@ -550,7 +550,7 @@ export async function collectMetadata(expectedUrl, bindings, remember) {
     structuredMarkup: collect('[itemscope], [itemprop], [typeof], [property]:not(meta)', (element) => ({
       type: text(element.getAttribute('itemtype') || element.getAttribute('typeof')),
       property: text(element.getAttribute('itemprop') || element.getAttribute('property')),
-      value: text(publicUrls(element.getAttribute('content') ?? '')) ||
+      value: text(element.getAttribute('content')) ||
         httpUrl(element.getAttribute('href') || element.getAttribute('src')) ||
         text(element.getAttribute('datetime')),
     })),

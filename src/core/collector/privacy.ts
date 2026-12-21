@@ -1,3 +1,5 @@
+import { storableCanonical } from '../data/identity'
+
 // The same boundary applies to inert HTML, the live DOM and on-demand evidence.
 // A false island inside an editor does not make its contents public.
 export const protectedSelector = 'form, [form], [contenteditable], textarea, select, option, optgroup, datalist, output, [role="textbox" i], [role="searchbox" i]'
@@ -40,4 +42,25 @@ export function publicAttribute(element: Element | null | undefined, name: strin
 export function publicTitle(doc: Document) {
   const title = doc.querySelector('title')
   return title && privateText(title) ? '' : doc.title
+}
+
+// Scrub addresses before clipping text. A URL may be quoted or embedded in
+// prose. Keep ordinary editorial numbering and only allow numeric pagination.
+export function publicUrls(value: string, structured = false) {
+  if (/^\s*(?:javascript:|blob:|file:|data:[^\s,]*,)/i.test(value) || (structured && /^\s*data:/i.test(value))) return ''
+  if (!/[?#]|\/\//.test(value)) return value
+  return value.replace(/[^\s<>"'“”]+/g, raw => {
+    const start = raw.search(/(?:https?:)?\/\//i)
+    const marker = raw.search(/[?#]/)
+    if (start >= 0 && (marker < 0 || start < marker)) {
+      const address = raw.slice(start)
+      const relative = address.startsWith('//')
+      const url = storableCanonical(relative ? 'https:' + address : address)
+      return raw.slice(0, start) + (url && url.length <= 2048 ? (relative ? url.slice(6) : url) : '')
+    }
+    if (marker < 0 || marker === raw.length - 1) return raw
+    if (raw.startsWith('#') && !/[=?&]/.test(raw) && (!structured || raw !== value || /^#\d+$/.test(raw))) return raw
+    const suffix = storableCanonical('https://invalid.test/' + raw.slice(marker))
+    return raw.slice(0, marker) + (suffix ? new URL(suffix).search : '')
+  })
 }

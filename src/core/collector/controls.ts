@@ -1,5 +1,5 @@
 import type { PageControl } from '../../../extension/protocol'
-import { privateText, protectedElement } from './privacy'
+import { privateText, protectedElement, publicUrls } from './privacy'
 import { buttonCmsId } from '../domains/inspect'
 import { adapterFor, componentIdentity } from '../domains'
 
@@ -21,7 +21,7 @@ export { privateText as privateEvidence } from './privacy'
 
 function controlName(element: Element): Pick<PageControl, 'name' | 'nameSource'> {
   if (privateText(element) || (element as HTMLButtonElement).form || element.hasAttribute('form')) return { name: '', nameSource: 'withheld' }
-  const clean = (value: string | null | undefined) => (value ?? '').replace(/\s+/g, ' ').trim().slice(0, 256)
+  const clean = (value: string | null | undefined) => publicUrls(value ?? '').replace(/\s+/g, ' ').trim().slice(0, 256)
   const doc = element.ownerDocument
   const label = clean(element.getAttribute('aria-label')) || clean(element.getAttribute('aria-labelledby')?.trim().split(/\s+/)
     .map(id => {

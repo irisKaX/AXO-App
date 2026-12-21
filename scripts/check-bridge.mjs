@@ -6874,6 +6874,11 @@ async function checkCollectorPrivacy(path) {
     assert.equal(data.diagnostics.invalidJson, 1)
     assert.equal(data.structured.length, 1)
     const product = JSON.parse(data.structured[0])
+    assert.equal(product.name, 'PublicProduct #1')
+    assert.match(product.brand['@id'], /^_:axo\d+$/)
+    assert.equal(product.brand['@id'], product.manufacturer['@id'])
+    assert.notEqual(product.brand['@id'], product.offers[0]['@id'])
+    assert.equal(product.manufacturer.name, 'PublicBrand')
     assert.equal(product.offers[0].price, 349)
     assert.equal(product.offers[0].url, 'https://www.o2.cz/public?page=3')
     assert.equal(data.headings[0].textUnavailable, true)
@@ -6893,7 +6898,10 @@ async function checkCollectorPrivacy(path) {
   assert(legacy.after.collections[0].data.diagnostics.incomplete.includes('structured'))
   if (native) assert.equal((await call('Extensions.loadUnpacked', { path })).id, bridgeId)
   const restarted = await open()
-  assert.deepEqual(await settle(restarted, 'privacy.afterRestart()'), result.report)
+  const reopened = await settle(restarted, 'privacy.afterRestart()')
+  assert.deepEqual(reopened.report, result.report)
+  assert.deepEqual(probes(reopened), [], 'history and export remain protected on restart')
+  assert.equal(reopened.history.occurrences[0].alt, null)
   console.log('Verified Collector protection in IndexedDB, DOM, served HTML, search, CSV, transfer and reopening.')
 }
 

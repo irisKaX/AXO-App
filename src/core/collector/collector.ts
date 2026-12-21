@@ -9,7 +9,8 @@ import {
 import type { ComponentIdentity } from '../domains/adapter'
 import { protection, safeFailure, storablePage, storableCanonical, storedSocial } from '../data/identity'
 import { componentsOf } from '../domains/inspect'
-import { publicUrls, readStructured } from './structured'
+import { publicUrls } from './privacy'
+import { readStructured } from './structured'
 import { parsePage, servedDocument, servedFields } from './html'
 import { contentImageUrlCount } from '../data/imageWorkspace'
 import { isPageContent } from './relevance'
@@ -196,7 +197,7 @@ export async function collectServed(url: string, origin: StoredPage['origin'], o
     const components = componentsOf(document, new URL(finalUrl).hostname)
     // The canonical was resolved against the page address, so its query is the page's own declaration (e.g.
     // `?page=2`): with the final address already clean, storablePage keeps it and drops only secret parameters.
-    fresh = storablePage({ url, origin, status: 'ok', source: 'html', finalUrl: pageAddress(finalUrl)?.href ?? finalUrl, httpStatus: status, fetchedAt: at, ...parsed })
+    fresh = { url, origin, status: 'ok', source: 'html', finalUrl: pageAddress(finalUrl)?.href ?? finalUrl, httpStatus: status, fetchedAt: at, ...parsed }
     collection = {
       protection, url: '', method: 'served-html', channel: 'page', collectedAt: at, reliability: truncated ? 'partial' : 'complete',
       scope: ['metadata', 'headings', 'links', 'openGraph', 'structured', 'alts', ...(components.length ? ['components' as const] : [])],
@@ -212,6 +213,7 @@ export async function collectServed(url: string, origin: StoredPage['origin'], o
     fresh = { protection, url, origin, status: outcome.status, httpStatus: outcome.httpStatus, fetchedAt: at, error }
   }
 
+  fresh = storablePage(fresh)
   const page = pageAddress(url)
   const channel: Channel = hasUrlVariant(new URL(url)) ? 'variant' : 'page'
   const db = await database()
