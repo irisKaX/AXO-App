@@ -244,6 +244,7 @@ export function Images({ host, images, visibilityAvailable, request, onImport, o
   const [open, setOpen] = useState<string>()
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
+  const galleryOffset = useRef<number | null>(null)
   const currentOperation = useRef<AbortController | null>(null)
   useEffect(() => () => currentOperation.current?.abort(), [])
   const remember = (id: string) => (facts: Info) => setInfo(previous => ({ ...previous, [id]: facts }))
@@ -405,8 +406,26 @@ export function Images({ host, images, visibilityAvailable, request, onImport, o
   // Keep the user's filter, selection and filenames across tool switches. Only the live
   // Inspector host mounts previews and their metadata requests.
   if (!host) return null
-  const summary = <details className="astra-image-details">
-    <summary>Výskyty <b>{occurrences}</b></summary>
+  const summary = <details className="astra-image-details" onToggle={event => {
+    const details = event.currentTarget
+    const list = details.closest<HTMLElement>('[data-inspector-scroll]')
+    if (!list) return
+    if (details.open) {
+      // The growing filter bar can no longer stick. Keep the table, not a thumbnail, in view.
+      details.scrollIntoView({ block: details.offsetHeight > list.clientHeight ? 'start' : 'nearest' })
+    } else {
+      const offset = galleryOffset.current
+      galleryOffset.current = null
+      // Let the resize observer re-pin the compact toolbar before returning to the row.
+      if (offset) requestAnimationFrame(() => requestAnimationFrame(() => {
+        if (details.isConnected && !details.open && list.hasAttribute('data-sticky-filters')) list.scrollTop = offset
+      }))
+    }
+  }}>
+    <summary onClick={event => {
+      const list = event.currentTarget.closest<HTMLElement>('[data-sticky-filters]')
+      if (!event.currentTarget.closest('details[open]')) galleryOffset.current = list?.scrollTop ?? null
+    }}>Výskyty <b>{occurrences}</b></summary>
     <table data-image-summary="" data-unique={images.length} data-occurrences={occurrences}>
       <caption>{host.dataset.scope === 'all' ? 'Celá stránka' : 'Obsah stránky'}</caption>
       <thead><tr><th>Zdroj</th><th>Obrázky</th><th>Výskyty</th></tr></thead>

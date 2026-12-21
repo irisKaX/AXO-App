@@ -3151,6 +3151,22 @@ async function checkInspectorScroll(app, click, navigate) {
     }
     assert(imagesEnd.max - imagesEnd.list <= 1, 'image list reaches its end: ' + JSON.stringify(imagesEnd))
     assert(imagesEnd.last && imagesEnd.readable > 0 && imagesEnd.covered === 0 && imagesEnd.page === 0, `the last image is reachable at ${width} × ${height} ${JSON.stringify(imagesEnd)}`)
+    // A tall occurrences table can unpin the toolbar. It must remain in view
+    // and closing it from a pinned toolbar must return to the same image row.
+    if (imagesEnd.sticky) {
+      const toggle = () => evaluate(app, `document.querySelector('${scroller} .astra-image-details summary').click()`)
+      await toggle()
+      await until(() => evaluate(app, `(() => {
+        const list = document.querySelector('${scroller}'), area = list.getBoundingClientRect()
+        const details = list.querySelector('.astra-image-details[open]')?.getBoundingClientRect()
+        return details && details.top >= area.top - 1 && details.bottom <= area.bottom + 1
+      })()`), 'the occurrence breakdown is visible from the last image row')
+      await toggle()
+      await until(async () => {
+        const now = await state('[data-web-images] article')
+        return now.sticky && now.last && now.readable && now.max - now.list <= 1
+      }, 'closing occurrences restores the last image row')
+    }
   }
   // #103 re-review: just above the 584 px limit wrapped filters would fill the list. They then scroll away with the
   // content; whole rows stay readable and every control reached with Tab is the element under its own centre.
@@ -6263,8 +6279,18 @@ async function inspectorFrame(name, ms = 260) {
   const folder = process.env.AXO_INSPECTOR_FRAMES
   if (!folder) return
   await mkdir(folder, {recursive:true})
-  await delay(ms)
-  await cp(join(folder, '..', 'display', 'Xvfb_screen0'), join(folder, name + '.xwd'))
+  const source = join(folder, '..', 'display', 'Xvfb_screen0')
+  // Record the actual frames of each transition at 20 fps in the dedicated
+  // review run. No screen access in the extension or on a contributor's desktop.
+  const end = performance.now() + ms
+  if (name !== '06-xray-panel') {
+    for (let frame = 1; frame * 50 < ms; frame++) {
+      await delay(Math.max(0, end - ms + frame * 50 - performance.now()))
+      await cp(source, join(folder, name + '-' + frame + '.xwd'))
+    }
+  }
+  await delay(Math.max(0, end - performance.now()))
+  await cp(source, join(folder, name + '.xwd'))
 }
 
 /** #56: heading hierarchy, structural notices and localization of the exact live element of the current analysis. */

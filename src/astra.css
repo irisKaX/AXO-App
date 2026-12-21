@@ -49,6 +49,7 @@ dialog::backdrop {background:#030e2c47}
 .pi-studio .pi-image-results {min-width:0;max-width:100%;flex-wrap:wrap}
 .pi-studio .pi-image-results [data-image-summary] {display:table;font-size:14px}
 .pi-studio .inspector-filters:has(.astra-image-details[open]) {position:static}
+.pi-studio .inspector-scroll:has(.astra-image-details[open]) {scroll-snap-type:none;scroll-padding-block:6px;overflow-anchor:none}
 .pi-studio .pi-image-results:has(details[open]) {width:100%}
 .pi-studio .astra-image-details[open] {width:100%}
 .pi-studio .astra-image-details summary {font-weight:600}
