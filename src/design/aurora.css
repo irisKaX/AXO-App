@@ -291,7 +291,8 @@ body {
 .pi-studio [data-current=partial] { background: rgb(153 67 0 / 8%); color: var(--warning); }
 .pi-studio [data-current=saved] { background: var(--muted); color: var(--muted-foreground); }
 
-.pi-studio .inspector-filters { background: rgb(255 255 255 / 88%); backdrop-filter: blur(10px); border-block-end-color: #eceef5; }
+/* Solid, not a blurred backdrop: the filters stick over scrolling rows and must stay cheap to repaint. */
+.pi-studio .inspector-filters { background: var(--card); border-block-end-color: #eceef5; }
 
 /* Overview bento: airy cards that lift, a colour per area in the icon. */
 .pi-studio .bento { gap: 16px; }
@@ -386,9 +387,10 @@ body {
 
 /* ---------- Motion ---------- */
 
-/* Content comes into focus in place (opacity and blur only): an animating card never moves, resizes or extends a
-   scroll area, so layout, measurements and clicks stay exact while it plays. */
-@keyframes ax-rise { from { opacity: 0; filter: blur(6px) saturate(.6); } }
+/* Content fades in place (opacity only): an animating card never moves, resizes or extends a scroll area, and the
+   fade stays cheap on slow machines, so layout, scroll snapping, measurements and clicks stay exact while it plays.
+   Long collections (image gallery) fade as one block, not card by card. */
+@keyframes ax-rise { from { opacity: 0; } }
 @keyframes ax-fade { from { opacity: 0; } }
 @keyframes ax-pop { from { opacity: 0; } }
 @keyframes ax-pulse { 0% { box-shadow: 0 0 0 0 rgb(0 116 65 / 45%); } 70%, 100% { box-shadow: 0 0 0 6px rgb(0 116 65 / 0%); } }
@@ -405,12 +407,12 @@ body {
   .pi-studio .inspector-scroll > :nth-child(4) { animation-delay: 150ms; }
   .pi-studio .inspector-scroll > :nth-child(n+5) { animation-delay: 200ms; }
 
-  .bento > li, .offer-grid > *, .image-grid > *, .area-grid > *, .issue-list > * { animation: ax-rise .55s var(--ease-out) backwards; }
-  :is(.bento, .offer-grid, .image-grid, .area-grid, .issue-list) > :nth-child(2) { animation-delay: 50ms; }
-  :is(.bento, .offer-grid, .image-grid, .area-grid, .issue-list) > :nth-child(3) { animation-delay: 100ms; }
-  :is(.bento, .offer-grid, .image-grid, .area-grid, .issue-list) > :nth-child(4) { animation-delay: 150ms; }
-  :is(.bento, .offer-grid, .image-grid, .area-grid, .issue-list) > :nth-child(5) { animation-delay: 200ms; }
-  :is(.bento, .offer-grid, .image-grid, .area-grid, .issue-list) > :nth-child(n+6) { animation-delay: 250ms; }
+  .bento > li, .offer-grid > *, .area-grid > *, .issue-list > :nth-child(-n+6) { animation: ax-rise .55s var(--ease-out) backwards; }
+  :is(.bento, .offer-grid, .area-grid, .issue-list) > :nth-child(2) { animation-delay: 50ms; }
+  :is(.bento, .offer-grid, .area-grid, .issue-list) > :nth-child(3) { animation-delay: 100ms; }
+  :is(.bento, .offer-grid, .area-grid, .issue-list) > :nth-child(4) { animation-delay: 150ms; }
+  :is(.bento, .offer-grid, .area-grid, .issue-list) > :nth-child(5) { animation-delay: 200ms; }
+  :is(.bento, .offer-grid, .area-grid, .issue-list) > :nth-child(n+6) { animation-delay: 250ms; }
 
   .ax-chip { animation: ax-pop .35s var(--ease-spring) backwards; }
   .pi-studio [data-current=live]::before { animation: ax-pulse 2.4s ease-out infinite; }
@@ -558,3 +560,8 @@ button.area-card:hover { translate: 0 -2px; box-shadow: var(--shadow-raised); }
 }
 .tab-bar button[aria-selected="true"]::after { opacity: 1; transform: none; }
 .tab-bar button:hover { color: var(--primary); }
+
+/* Gallery cards keep the base line metrics: the rows' pitch is part of the measured scroll behaviour
+   (whole rows readable after wheel scrolling at 1093 × 614 in check-bridge). */
+.image-card .text-xs { font-size: 12px; line-height: 16px; }
+.image-card .text-sm { line-height: 20px; }
