@@ -87,13 +87,38 @@ export function storableCanonical(value: string, finalUrl?: string) {
   return url.href
 }
 
+// Structured references can describe a specific media rendition or a search
+// template. A filled-in search term is never a template.
+export function structuredAddress(value: string) {
+  const clean = storableCanonical(value)
+  if (!clean || !value.includes('?')) return clean
+  const address = new URL(clean)
+  for (const [key, param] of new URL(value).searchParams) {
+    // 'q' can be a search term too. Only preserve numeric image settings
+    // and known formats, never arbitrary strings from the rendition keys.
+    if ((rendition(key, param) && (/^\d{1,5}$/.test(param) ||
+        (/^(fm|format)$/i.test(key) && /^(avif|gif|jpe?g|png|svg|webp)$/i.test(param)))) ||
+        (key === 'field' && param === 'data') ||
+        (key === '_linka' && /^a\d{1,12}$/.test(param)) ||
+        (/^(query|q|search)$/.test(key) && param === '{search_term_string}')) {
+      address.searchParams.append(key, param)
+    }
+  }
+  // URLSearchParams percent-encodes braces that have meaning to SearchAction.
+  return address.href.replace(/%7Bsearch_term_string%7D/g, '{search_term_string}')
+}
+
 // The index key identifies an exact fetch. Removing an unknown parameter could silently merge two pages.
 export const unsafeIndexMessage = 'Index obsahuje adresu s nepovolenými parametry. Zachovejte zálohu profilu a ověřte převod adres před aktualizací.'
 
 export function safeIndexAddress(value: string) {
   try {
     const url = new URL(value)
-    return !url.username && !url.password && !url.hash && storableCanonical(url.href) === url.href
+    if (url.username || url.password || url.href.includes('#')) return false
+    const canonical = storableCanonical(url.href)
+    // The old index accepted a bare '?'. It has no parameters, but is a
+    // different IndexedDB key from the same path without the delimiter.
+    return !!canonical && (canonical === url.href || (!url.search && canonical + '?' === url.href))
   } catch { return false }
 }
 

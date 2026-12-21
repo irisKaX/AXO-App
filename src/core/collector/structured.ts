@@ -29,7 +29,11 @@ export function readStructured(doc: Document) {
         const safe = publicUrls(description(item, doc), true)
         // Two different references must not collapse to the same product after
         // masking. Keep only a document-local blank node for a masked @id.
-        if (key === '@id' && (safe !== item || item.startsWith('#') || item.startsWith('_:axo'))) {
+        if (key === '@id') {
+          const ref = /^([^?#\s<>"']*)#([a-z][\w.:-]{0,79})$/i.exec(item)
+          if (ref && !secretParameter.test(ref[2].replace(/[^a-z0-9]/gi, '')) &&
+              publicUrls(ref[1], true) === ref[1]) return item
+          if (!item.includes('#') && !item.startsWith('_:axo') && safe === item) return safe
           if (!ids.has(item)) ids.set(item, '_:axo' + ids.size)
           return ids.get(item)
         }

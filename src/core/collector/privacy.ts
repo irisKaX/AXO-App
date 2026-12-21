@@ -1,4 +1,4 @@
-import { storableCanonical } from '../data/identity'
+import { storableCanonical, structuredAddress } from '../data/identity'
 
 // The same boundary applies to inert HTML, the live DOM and on-demand evidence.
 // A false island inside an editor does not make its contents public.
@@ -45,10 +45,11 @@ export function publicTitle(doc: Document) {
 }
 
 // Scrub addresses before clipping text. A URL may be quoted or embedded in
-// prose. Keep ordinary editorial numbering and only allow numeric pagination.
+// prose. Punctuation alone does not turn a word into a relative reference.
 export function publicUrls(value: string, structured = false) {
   if (/^\s*(?:javascript:|blob:|file:|data:[^\s,]*,)/i.test(value) || (structured && /^\s*data:/i.test(value))) return ''
   if (!/[?#]|\/\//.test(value)) return value
+  const clean = structured ? structuredAddress : storableCanonical
   return value.replace(/[^\s<>"'“”]+/g, raw => {
     const start = raw.search(/(?:https?:)?\/\//i)
     const marker = raw.search(/[?#]/)
@@ -56,12 +57,16 @@ export function publicUrls(value: string, structured = false) {
       const closing = raw[start - 1] === '(' ? raw.match(/\)[.,;:!?]*$/)?.[0] ?? '' : ''
       const address = raw.slice(start, raw.length - closing.length)
       const relative = address.startsWith('//')
-      const url = storableCanonical(relative ? 'https:' + address : address)
+      const url = clean(relative ? 'https:' + address : address)
       return raw.slice(0, start) + (url && url.length <= 2048 ? (relative ? url.slice(6) : url) : '') + closing
     }
     if (marker < 0 || marker === raw.length - 1) return raw
-    if (raw.startsWith('#') && !/[=?&]/.test(raw) && (!structured || raw !== value || /^#\d+$/.test(raw))) return raw
-    const suffix = storableCanonical('https://invalid.test/' + raw.slice(marker))
-    return raw.slice(0, marker) + (suffix ? new URL(suffix).search : '')
+    const path = raw.slice(0, marker)
+    const tail = raw.slice(marker)
+    const address = path.includes('/') || /\.[a-z\d]{2,}$/i.test(path) ||
+      tail.includes('=') || /^\?[\w%]/.test(raw)
+    if (!address) return raw
+    const suffix = clean('https://invalid.test/' + tail)
+    return path + (suffix ? new URL(suffix).search : '')
   })
 }

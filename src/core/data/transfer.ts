@@ -1,6 +1,6 @@
 import { AxoDatabase, type StoredPage, type MetaRecord, type AssetRecord, type CaptureRecord, type CollectionRecord, type OccurrenceRecord } from './database'
 import { legacySearchMarker, readLegacy, searchStateKey } from './legacyMigration'
-import { storablePage, storableCollection, storableOccurrence, checkSitemapAddresses, pageAddress, storableAddress, unsafeIndexMessage } from './identity'
+import { storablePage, storableCollection, storableOccurrence, safeIndexAddress, checkSitemapAddresses, pageAddress, storableAddress, unsafeIndexMessage } from './identity'
 
 const keys = ['axo.startup', 'axo.dashboard.layout.v1', 'axo.dashboard.layout.v2', 'axo.dashboard.layout.v3', 'axo.color-picker.history'] as const
 const pending = 'transfer.pending-preferences'
@@ -8,7 +8,7 @@ type Preferences = Partial<Record<typeof keys[number], string>>
 type Tables = { pages: StoredPage[]; assets: AssetRecord[]; captures: CaptureRecord[]; occurrences: OccurrenceRecord[]; meta: MetaRecord[]; collections: CollectionRecord[] }
 type Snapshot = { tables: Tables; preferences: Preferences }
 type Difference = { key: string; legacy?: unknown; core?: unknown; sitemap?: boolean }
-export type Plan = { snapshot: Snapshot; differences: Difference[] }
+export type Plan = { snapshot: Snapshot; differences: Difference[]; omitted: number }
 // Only v3 producers know the row-level protection marker. v1 lacks collections.
 const format = 'axo-transfer-3'
 const names = ['assets', 'captures', 'collections', 'meta', 'occurrences', 'pages'] as const
@@ -21,11 +21,15 @@ function preferences(): Preferences {
   }))
 }
 
-async function rows(db: AxoDatabase): Promise<Tables> {
+async function rows(db: AxoDatabase, exportPlan?: { omitted: number }): Promise<Tables> {
   const [pages, assets, captures, occurrences, meta, collections] = await Promise.all([
     db.pages.toArray(), db.assets.toArray(), db.captures.toArray(), db.occurrences.toArray(), db.meta.toArray(), db.collections.toArray(),
   ])
-  return protectedTables({ pages, assets, captures, occurrences, meta, collections })
+  // A local export can omit unsafe keys with a count. Keep strict validation
+  // on import, including checks of the destination before a retry.
+  const allowed = exportPlan ? pages.filter(page => safeIndexAddress(page.url)) : pages
+  if (exportPlan) exportPlan.omitted += pages.length - allowed.length
+  return protectedTables({ pages: allowed, assets, captures, occurrences, meta, collections })
 }
 
 // Apply the same projection to preview, export, import and read-back.
@@ -62,7 +66,8 @@ export async function planTransfer(): Promise<Plan> {
   const db = new AxoDatabase()
   try {
     await db.open()
-    const tables = await db.transaction('r', db.tables, () => rows(db))
+    const skipped = { omitted: 0 }
+    const tables = await db.transaction('r', db.tables, () => rows(db, skipped))
     const snapshot = { tables, preferences: preferences() }
     const differences: Difference[] = []
     const legacy = await readLegacy(true)
@@ -79,7 +84,7 @@ export async function planTransfer(): Promise<Plan> {
     } else if (tables.meta.some(row => row.key === legacySearchMarker)) {
       throw new Error('Dříve zkopírovaný starý index chybí. Před exportem ověřte zdrojový profil.')
     }
-    return { snapshot, differences }
+    return { snapshot, differences, omitted: skipped.omitted + (legacy?.omitted ?? 0) }
   } finally { db.close() }
 }
 

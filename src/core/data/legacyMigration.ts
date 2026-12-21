@@ -1,5 +1,5 @@
 import type { AxoDatabase, StoredPage } from './database'
-import { storablePage, checkSitemapAddresses } from './identity'
+import { safeIndexAddress, storablePage, checkSitemapAddresses } from './identity'
 
 /**
  * One-time copy of the AXO 0.1 search index (IndexedDB `axo-site-search`) into the shared database.
@@ -10,7 +10,7 @@ import { storablePage, checkSitemapAddresses } from './identity'
  * - A page already present in the new database is newer than the old copy and is kept.
  * - Everything is written in one transaction together with the completion marker. If anything
  *   fails, nothing is written and the migration runs again on the next start.
- * - After writing, every old URL is read back; a missing one aborts the transaction.
+ * - After writing, every eligible old URL is read back; a missing one aborts the transaction.
  * - Without an old database nothing is marked, so data that AXO 0.1 stores later is still copied.
  *
  * Scope: this is the import for the time both versions run side by side. Changes AXO 0.1 makes
@@ -25,7 +25,7 @@ export const searchStateKey = 'search.state'
 
 export type LegacyMigration = { at: number; found: number; added: number; kept: number; source: string | null }
 
-type LegacyData = { pages: StoredPage[]; state?: unknown }
+type LegacyData = { pages: StoredPage[]; state?: unknown; omitted: number }
 
 export function readLegacy(finalExport = false): Promise<LegacyData | undefined> {
   return new Promise((resolve, reject) => {
@@ -65,7 +65,8 @@ export function readLegacy(finalExport = false): Promise<LegacyData | undefined>
         else {
           // A legacy store cannot vouch for a protection version.
           for (const record of records) delete record.protection
-          resolve({ pages: records, state: state?.result })
+          const allowed = records.filter(record => safeIndexAddress(record.url))
+          resolve({ pages: allowed, state: state?.result, omitted: records.length - allowed.length })
         }
       }
       transaction.onerror = transaction.onabort = () => {

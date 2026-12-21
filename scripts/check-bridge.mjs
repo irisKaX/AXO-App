@@ -6874,6 +6874,12 @@ async function checkCollectorPrivacy(path) {
     assert.equal(data.diagnostics.invalidJson, 1)
     assert.equal(data.structured.length, 1)
     const product = JSON.parse(data.structured[0])
+    const prose = 'Proč O₂? (nebo ne?) Opravdu?! Volejte (zdarma?) 800 02 02 02 Ceny?Ne Kód a#b'
+    const proof = await evaluate(app, `privacy.pairing(${JSON.stringify(data.structured)})`)
+    assert.deepEqual([product.image, product.potentialAction.target, product.seller['@id'], proof, data.headings[2].text,
+      data.linkDetails[1].anchor, result.page.alts.includes(prose), result.page.sections.some(s => s.text.includes(prose))],
+    ['https://www.o2.cz/osobni/-a377167?field=data&_linka=a1388137', 'https://www.o2.cz/vyhledavani?query={search_term_string}',
+      'https://www.o2.cz/#organization', '@id', prose, prose, true, true])
     assert.equal(product.name, 'PublicProduct #1')
     assert.equal(product.description, 'PublicInfo (https://www.o2.cz/path)')
     assert.match(product.brand['@id'], /^_:axo\d+$/)
@@ -6892,11 +6898,23 @@ async function checkCollectorPrivacy(path) {
   assert.deepEqual(probes(legacy), [], 'unverified cache, preview, export, error and partial rebuild')
   assert.equal(legacy.page.status, 'pending')
   assert.equal(legacy.before.collections[0].data, undefined)
+  const older = JSON.parse(JSON.parse(legacy.file).data).tables.collections.find(c => c.url.endsWith('/privacy-legacy'))
+  assert.equal(older.data.canonical, 'https://www.o2.cz/privacy-legacy?page=4')
   assert.equal(legacy.report.searched, 0)
   assert.equal(legacy.rebuilt.sections[0].text, 'Rebuilt')
   assert.equal(legacy.rebuilt.structured.length, 19)
   assert.equal(legacy.after.collections[0].data.reliability, 'partial')
   assert(legacy.after.collections[0].data.diagnostics.incomplete.includes('structured'))
+  const mixed = await settle(app, 'privacy.mixedKeys()')
+  assert.deepEqual(probes(mixed), [])
+  assert.deepEqual(mixed.report, result.report)
+  assert.equal(mixed.omitted, 3)
+  assert.equal(mixed.plan.omitted, 3)
+  for (const list of [mixed.pages, JSON.parse(JSON.parse(mixed.file).data).tables.pages]) {
+    const restored = list.filter(p => p.url.startsWith('https://www.o2.cz/osobni/q'))
+    assert.deepEqual(restored.map(p => p.url), ['https://www.o2.cz/osobni/q', 'https://www.o2.cz/osobni/q?'])
+    assert(restored.every(p => p.status === 'pending' && p.needsRefresh))
+  }
   if (native) assert.equal((await call('Extensions.loadUnpacked', { path })).id, bridgeId)
   const restarted = await open()
   const reopened = await settle(restarted, 'privacy.afterRestart()')

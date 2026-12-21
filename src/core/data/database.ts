@@ -1,5 +1,5 @@
 import Dexie, { type EntityTable, type Table } from 'dexie'
-import { assetId, identifyAsset, normalizedPage, normalizedCollection, storablePage, storableOccurrence, readableCollection, checkSitemapAddresses } from './identity'
+import { assetId, identifyAsset, safeIndexAddress, normalizedPage, normalizedCollection, storablePage, storableOccurrence, readableCollection, checkSitemapAddresses } from './identity'
 import { migrateLegacySearch } from './legacyMigration'
 
 /**
@@ -148,7 +148,9 @@ export class AxoDatabase extends Dexie {
     this.version(3).stores({ ...schema, collections: '[url+method+channel], url' })
     this.version(4).stores({}).upgrade(async tx => {
       checkSitemapAddresses((await tx.table('meta').get('search.state'))?.value)
-      await tx.table<StoredPage>('pages').toCollection().modify(function (this: { value: StoredPage }, page) { this.value = normalizedPage(page) })
+      await tx.table<StoredPage>('pages').toCollection().modify(function (this: { value: StoredPage }, page) {
+        if (safeIndexAddress(page.url)) this.value = normalizedPage(page)
+      })
       await tx.table<CollectionRecord>('collections').toCollection().modify(function (this: { value: CollectionRecord }, record) { this.value = normalizedCollection(record) })
     })
   }
@@ -208,7 +210,9 @@ export function database(): Promise<AxoDatabase> {
     await db.open()
     // Quarantine legacy text on every read, including direct table queries
     // (Inspector history, Preflight). Leave the source intact for rollback.
-    db.pages.hook('reading', row => row && storablePage(row))
+    // An unsafe key cannot be rewritten without changing the fetch or
+    // colliding with another row. Leave it in place, invisible to readers.
+    db.pages.hook('reading', row => row && safeIndexAddress(row.url) ? storablePage(row) : undefined)
     db.collections.hook('reading', row => row && readableCollection(row))
     db.occurrences.hook('reading', row => row && storableOccurrence(row))
     await migrateLegacySearch(db)

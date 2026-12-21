@@ -41,6 +41,7 @@ export function Transfer() {
           setPlan(await planTransfer()); setChoices([]); setIndex(0)
         })}>Porovnat indexy</button>
         {plan && <><p>Rozdíly v indexu a stavu sitemap: {plan.differences.length}</p>
+          {plan.omitted > 0 && <p role="status">Záznamy vynechané kvůli nepovolené adrese · {plan.omitted}. Zdrojový profil zůstává zachovaný.</p>}
           {diff && <section>
             <p>Výchozí volbu pro všechny rozdíly můžete před exportem jednotlivě změnit.</p>
             <button onClick={() => setChoices(plan.differences.map(() => 'legacy'))}>Vše podle 0.1</button>{' '}
