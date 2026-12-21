@@ -5770,6 +5770,16 @@ async function checkXray(app, panelView) {
   await layer('Headings')
   await clickAt('h2')
   await until(async () => (await panelText()).includes('Fixture heading'), 'heading detail')
+  await inspectorFrame(target,'06-xray')
+  if (process.env.AXO_INSPECTOR_FRAMES) {
+    const panel = (await call('Target.getTargets')).targetInfos.find(t =>
+      t.url.split(/[?#]/)[0] === 'chrome-extension://' + bridgeId + '/app/panel.html')
+    if (panel) {
+      const session = await call('Target.attachToTarget', {targetId: panel.targetId, flatten:true})
+      try { await inspectorFrame(session.sessionId,'07-panel') }
+      finally { await call('Target.detachFromTarget', session) }
+    }
+  }
   const openPanelEvidence = () => panel(`querySelector('[aria-label="X-Ray"] details').open = true`)
   assert(!(await panelText()).includes('<h2>Fixture heading'), 'panel does not preload HTML')
   await openPanelEvidence()
@@ -5869,7 +5879,7 @@ async function checkXray(app, panelView) {
   assert.equal(await settle(app,'navigator.clipboard.readText()'),'a4321','copied real asset ID')
   await trustedClick(app, `[...document.querySelectorAll('.dashboard button')].find(b=>b.textContent==='Otevřít X-Ray')`)
   const launch = selector => `[...document.querySelectorAll('${selector} button')].find(b=>b.textContent==='Spustit X-Ray')`
-  const moduleLaunch = launch('main > .screen[aria-label="X-Ray"]:not([hidden])')
+  const moduleLaunch = `[...document.querySelectorAll('main > .screen[aria-label="X-Ray"]:not([hidden]) button')].find(b=>b.textContent==='Vybrat kartu')`
   await until(() => evaluate(app, `Boolean(${moduleLaunch})`), 'Dashboard opens X-Ray without selecting a page')
   await trustedClick(app, moduleLaunch)
   await until(() => evaluate(app, `!!document.querySelector('[aria-labelledby=url-picker-title][open]')`), 'X-Ray without a target opens the header picker')
@@ -6266,6 +6276,8 @@ async function checkHeadingLocation(app, inspector, target, id, inspectButton) {
   await until(async () => { const t = await article(); return t.includes('Fixture heading') && t.includes('H1\n0') }, 'Inspector heading hierarchy and missing H1')
   await evaluate(target, `document.querySelector('h2').id = 'original'; window.scrollTo(0, 4000)`)
   await away()
+  if (process.env.AXO_INSPECTOR_FRAMES) await evaluate(inspector,
+    `document.querySelector('[aria-label="Hierarchie nadpisů"] button[aria-label^="Ukázat na stránce"]').focus()`)
   await inspectorFrame(inspector,'04-headings')
   await show()
   await until(async () => (await status()) === 'Nadpis je zvýrazněn na kartě.', 'heading located')
@@ -6460,6 +6472,11 @@ async function checkSidePanel() {
     .find(b => b.textContent === ${JSON.stringify(label)} || b.dataset.section === ${JSON.stringify(label)}))`), 'Inspector button ' + label)
   await until(() => evaluate(inspector, `!!document.querySelector('.astra-visit') && !document.querySelector('[data-captured]')`), 'normal entry starts at history, never opens a saved result')
   assert.equal(await attempt(), panelAt, 'no automatic read on entry')
+  await evaluate(inspector, "window.beforeRestart=true")
+  await call('Page.reload', {}, inspector)
+  await until(() => evaluate(inspector, "!window.beforeRestart && !!document.querySelector('.astra-visit') && !document.querySelector('[data-captured]')"),
+    'reopening Inspector keeps history but starts without a result')
+  assert.equal(await attempt(), panelAt, 'no automatic read on restart')
   await evaluate(inspector, `document.querySelector('.astra-segment button:last-child').click()`)
   await until(() => evaluate(inspector,`document.querySelector('.astra-segment button:last-child')?.ariaPressed === 'true' && !!document.querySelector('.astra-visit')`), 'filter history to this page')
   await evaluate(inspector,`document.querySelector('.astra-visit').click()`)

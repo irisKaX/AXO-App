@@ -25,8 +25,7 @@ export function XRayScreen({ site, tab }: { site: SiteAction; tab?: BrowserTab }
         {tab && <p className="font-mono">{tab.url}</p>}
         <div className="astra-x-start">
           {!nativeApp ? <p>X-Ray je dostupný v nativním rozšíření AXO.</p> :
-          tab ? <XRayLauncher site={site} key={tab.id} tab={tab} layer={mode} /> :
-            <button type="button" className="ui-button" onClick={() => document.querySelector<HTMLButtonElement>('.url-trigger')?.click()}>Vybrat kartu</button>}
+            <XRayLauncher site={site} key={tab?.id} tab={tab} layer={mode} />}
         </div>
         <ol><li>Najeďte na prvek na stránce.</li><li>Kliknutím připněte jeho údaje.</li>
           <li>Režim kdykoliv změníte na liště. Klávesou <kbd>Esc</kbd> X-Ray ukončíte.</li></ol>

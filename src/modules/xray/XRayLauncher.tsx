@@ -35,6 +35,6 @@ export function XRayLauncher({ site, tab, layer }: { site: SiteAction; tab?: Bro
     } catch { setMessage('Karta není dostupná. Vyberte živou kartu v horní URL liště.') }
     finally { setBusy(false) }
   }
-  return <><button className="ui-button" disabled={busy || site.status === 'asking'} onClick={() => void launch()}>{busy ? 'Spouštím…' : 'Spustit X-Ray'}</button>
+  return <><button className="ui-button" disabled={busy || site.status === 'asking'} onClick={() => void launch()}>{!tab ? 'Vybrat kartu' : busy ? 'Spouštím…' : 'Spustit X-Ray'}</button>
     {message && <p role="status">{message} {tab && <a className="underline" href={'#/inspector?tab=' + tab.id}>Inspector</a>}</p>}</>
 }
