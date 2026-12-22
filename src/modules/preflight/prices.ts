@@ -1,3 +1,4 @@
+import { covered } from '../../core/collector/coverage'
 import type { OfferCard, PageMetadata } from '../../core/bridge/bridge'
 import { visibleValidity } from '../../core/collector/profile'
 import { list, scalar, safe, type Schema } from './schema'
@@ -6,8 +7,17 @@ import { declaredVariant, domPrices, normalized, productKey, type Entity } from 
 // A cut in a different area must not erase a proven price conflict. Old partial
 // captures have no proof of coverage, so they cannot establish uniqueness.
 export function priceCoverage(complete: boolean, d?: PageMetadata['diagnostics']) {
-  return !d?.invalidJson && !d?.offers?.omitted && !d?.incomplete?.includes('structured') &&
-    (complete ? d?.offerCardsComplete !== false : d?.offerCardsComplete === true && !!d.incomplete)
+  const offers = d?.coverage?.offers
+  // Local cuts (e.g. features) do not hide another card or make the product identity ambiguous.
+  const identities = offers?.state === 'complete' || (offers?.state === 'partial' && offers.reason === 'detail')
+  return identities && covered(d,'structured') && !d?.invalidJson && !d?.offers?.omitted &&
+    !d?.incomplete?.includes('structured') && (offers?.state === 'partial' ||
+      (d?.offerCardsComplete !== false && (complete || d?.offerCardsComplete === true)))
+}
+
+export function cardPricesComplete(card: OfferCard) {
+  return !card.coverage || (card.coverage.prices.state === 'complete' && card.coverage.priceNotes.state !== 'partial' &&
+    card.coverage.lines.state !== 'partial')
 }
 
 export const productTypes = new Set(['Product', 'ProductModel', 'IndividualProduct', 'Service', 'SomeProducts'])
@@ -231,7 +241,7 @@ export function priceRows(cards: OfferCard[] = [], report: Schema, complete: boo
     if (!cell.length) return 'Na kartě chybí čitelná cena pro variantu ' + v.plan + ' · ' + v.role + ' se shodnými podmínkami.'
     if (cell.length > 1) return 'Na kartě je více cen pro variantu ' + v.plan + ' · ' + v.role + '.'
     if (peers !== 1) return 'Cenu na kartě lze přiřadit více nabídkám z JSON-LD.'
-    if (!complete || report.invalid) return 'Sběr stránky nebo JSON-LD není úplný.'
+    if (!complete || report.invalid || !cardPricesComplete(link.card)) return 'Sběr stránky nebo JSON-LD není úplný.'
     const entry = cell[0]
     if (entry.struck) return 'Přeškrtnutá cena na kartě má jinou částku než nabídka v JSON-LD; přeškrtnutí samo nedokládá rozpor.'
     return 'Cenu na kartě nelze jednoznačně porovnat.'
@@ -251,7 +261,7 @@ export function priceRows(cards: OfferCard[] = [], report: Schema, complete: boo
     // compared to its sole regular declaration even if the amount changed.
     const regular = entry && !entry.role && !entry.struck && v.role === 'Běžná' &&
       !card?.prices[entry.index].old && resolved.filter(r => r.owner === row.owner && r.variant.plan === v.plan).length === 1
-    const compared = complete && !report.invalid && card && entry?.money && unique &&
+    const compared = complete && !report.invalid && card && cardPricesComplete(card) && entry?.money && unique &&
       (entry.money.value === row.value || ((entry.role === v.role || regular) && !v.inferred))
       ? { same:entry.money.value === row.value, web:entry.text, terms:entry.label, index:entry.index, struck:entry.struck,
           basis:(v.inferred ? 'částka' : 'podmínky') as 'částka' | 'podmínky' } : undefined

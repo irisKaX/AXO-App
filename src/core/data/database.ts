@@ -77,6 +77,7 @@ export type OccurrenceRecord = {
   variant?: string
   domain: string
   kind: 'image' | 'background'
+  failed?: true
   alt: string | null
   visible?: boolean
   /** Outside the page's own content (src/core/collector/relevance.ts); kept as evidence, not presented. */
@@ -117,7 +118,7 @@ export type CollectionRecord = {
   method: CollectionMethod
   channel: Channel
   data?: import('../collector/collector').Collection
-  attempt: { at: number; outcome: 'complete' | 'partial' | 'failed'; error?: string }
+  attempt: { at: number; outcome: 'complete' | 'partial' | 'failed'; error?: string; coverage?: import('../collector/coverage').Areas }
 }
 
 export const databaseName = 'axo'

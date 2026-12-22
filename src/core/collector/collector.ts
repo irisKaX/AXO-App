@@ -1,3 +1,4 @@
+import { collectionState, covered, measured, unsupported } from './coverage'
 import { hasUrlVariant } from '../../../extension/protocol.js'
 import type { PageMetadata } from '../bridge/bridge'
 import type { FetchedPage } from '../bridge/sitePages'
@@ -8,6 +9,7 @@ import {
 } from '../data/database'
 import type { ComponentIdentity } from '../domains/adapter'
 import { protection, safeFailure, storablePage, storableCanonical, storedSocial } from '../data/identity'
+import { adapterFor } from '../domains'
 import { componentsOf } from '../domains/inspect'
 import { publicUrls } from './privacy'
 import { readStructured } from './structured'
@@ -125,6 +127,8 @@ export function isCurrent({ data, attempt }: CollectionRecord) {
 
 async function store(db: AxoDatabase, key: Key, attempt: Attempt, data?: Collection) {
   const previous = await db.collections.get([key.url, key.method, key.channel])
+  // A better, older snapshot may win. Keep the scope of the last attempt separate from its evidence.
+  if (attempt.outcome === 'partial' && data?.diagnostics?.coverage) attempt.coverage = data.diagnostics.coverage
   const record = nextRecord(previous, key, attempt, data)
   const sanitized = storedSocial(record)
   await db.collections.put(sanitized)
@@ -137,7 +141,7 @@ export async function collectRendered(data: PageMetadata, capturedAt: number) {
   const page = pageAddress(data.url)
   if (!page) return undefined
   const channel: Channel = data.hasQuery === false ? 'page' : 'variant'
-  const reliability = data.truncated === false ? 'complete' : 'partial'
+  const reliability = collectionState(data) === 'complete' ? 'complete' : 'partial'
   const collection: Collection = {
     protection, url: page.href, method: 'rendered-dom', channel, collectedAt: capturedAt, reliability,
     scope: ['metadata', 'headings', 'links', 'openGraph', 'structured', 'images', ...(data.components ? ['components' as const] : []),
@@ -194,7 +198,9 @@ export async function collectServed(url: string, origin: StoredPage['origin'], o
     const { truncated, ...fields } = servedFields(document, finalUrl, graph)
     // Relative addresses (canonical) resolve against the page address, never against a redirect's query.
     const parsed = parsePage(document, pageAddress(finalUrl)?.href ?? finalUrl, graph)
-    const components = componentsOf(document, new URL(finalUrl).hostname)
+    const host = new URL(finalUrl).hostname
+    const components = componentsOf(document, host)
+    fields.diagnostics.coverage.components = adapterFor(host)?.componentRules ? measured(components.length) : unsupported
     // The canonical was resolved against the page address, so its query is the page's own declaration (e.g.
     // `?page=2`): with the final address already clean, storablePage keeps it and drops only secret parameters.
     fresh = { url, origin, status: 'ok', source: 'html', finalUrl: pageAddress(finalUrl)?.href ?? finalUrl, httpStatus: status, fetchedAt: at, ...parsed }
@@ -259,7 +265,7 @@ export async function readPage(address: string): Promise<PageEvidence | undefine
         const safe = storedSocial(record)
         const d = safe.data
         // Older rendered captures omitted empty arrays, but recorded the successful read in scope.
-        if (d?.method === 'rendered-dom' && d.reliability === 'complete' &&
+        if (d?.method === 'rendered-dom' && covered(d.diagnostics,'offers') &&
             d.offerCards === undefined && d.scope?.includes('offers')) {
           return { ...safe, data: { ...d, offerCards: [] }, current: isCurrent(record) }
         }

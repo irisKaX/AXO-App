@@ -1,4 +1,4 @@
-import { priceRows, productTypes, cardPrices, type PriceRow } from '../../modules/preflight/prices'
+import { priceRows, productTypes, cardPrices, cardPricesComplete, type PriceRow } from '../../modules/preflight/prices'
 import { productKey } from '../../modules/preflight/variants'
 import { schema } from '../../modules/preflight/schema'
 import type { OfferCard } from '../../core/bridge/bridge'
@@ -198,7 +198,7 @@ function checkValidity(label: string, fromValue: unknown, toValue: unknown, peri
 }
 
 function analyzeOffers(rows: PriceRow[], card: OfferCard | undefined, pageUrl: string, timing: Timing) {
-  const unavailable = !!card && (card.partial || !card.visible || card.prices.some(p => p.visible === false))
+  const unavailable = !!card && (!cardPricesComplete(card) || !card.visible || card.prices.some(p => p.visible === false))
   if (unavailable) card = undefined
   const prices = card ? cardPrices(card,rows).filter(p => p.visible && p.money) : []
   const notes = card ? [...card.priceNotes, ...card.prices.map(({ label }) => label)].map(normalize) : []

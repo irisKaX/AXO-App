@@ -1,3 +1,5 @@
+import { robotsState } from '../collector/profile'
+import { covered } from '../collector/coverage'
 import { hasUrlVariant } from '../../../extension/protocol.js'
 import { useEffect, useState } from 'react'
 import type { Channel } from '../data/database'
@@ -67,14 +69,9 @@ export function useCurrentPage(inspecting: boolean, initialTab?: number, selectO
     // Recorded once per delivered result; the address belongs to that result.
   }, [capture])
 
-  const directives = new Set(data?.robots.flatMap(({ name, content }) =>
-    /^(robots|googlebot)$/i.test(name.trim()) ? content.toLowerCase().split(/[\s,]+/) : []))
-  const noindex = directives.has('noindex') || directives.has('none')
-  const nofollow = directives.has('nofollow') || directives.has('none')
-  const robotsKnown = data && (!data.truncated || (noindex && nofollow))
-  const indexStatus = robotsKnown
-    ? `${noindex ? 'noindex' : 'index'}/${nofollow ? 'nofollow' : 'follow'}` as const
-    : 'Neznámý stav' as const
+  const directives = data && robotsState(data.robots, undefined, covered(data.diagnostics,'robots'))
+  const indexStatus = directives && directives.index !== 'unknown' && directives.follow !== 'unknown'
+    ? `${directives.index}/${directives.follow}` as const : 'Neznámý stav' as const
 
   const pendingPage = !inspecting && !selection && url ? { url, analyze } : undefined
   return { selectPage, clear, analyze, configurationKey, selectedTab, tabId: selectedTab?.id,

@@ -1,3 +1,4 @@
+import { finish, notRun, unsupported, type Area } from './coverage'
 import { linkDiagnostics, splitLinks } from './linkDiagnostics'
 import { linkContext } from './linkContext'
 import { altDiagnostics, canonicalOf, countLink, documentDiagnostics, hasImageSource, headingText, robotsContent, trackAreas } from './diagnostics'
@@ -169,23 +170,21 @@ export function servedFields(document: Document, baseUrl: string, graph = readSt
       return ''
     }
   }
-  const all = <T>(selector: string, read: (element: Element) => T, limit = maxItems) => {
+  const all = <T>(area: Area, selector: string, read: (element: Element) => T, limit = maxItems) => {
     const elements = Array.from(document.querySelectorAll(selector)).filter(el =>
       /^H[1-6]$/.test(el.tagName) || !protectedElement(el))
-    if (elements.length > limit) cuts++
-    return elements.slice(0, limit).map(read)
+    return measure(area, () => elements.slice(0, limit).map(read), elements.length, limit)
   }
   const meta = (name: string) => text(publicAttribute(document.head?.querySelector(`meta[name="${name}" i]`), 'content'))
 
   const diagnostics = documentDiagnostics(document)
   const measure = trackAreas(diagnostics, () => cuts)
   diagnostics.invalidJson = graph.invalidJson
-  const structured = measure('structured', () => {
-    if (graph.truncated) cuts++
-    return graph.values.map(value => JSON.stringify(value))
-  })
+  const structured = graph.values.map(value => JSON.stringify(value))
+  Object.assign(diagnostics.coverage, { structured:graph.coverage, components:notRun, elements:unsupported,
+    backgrounds:unsupported, offers:unsupported, controls:unsupported, markup:unsupported, metaEvidence:unsupported })
 
-  const { linkDetails, otherLinks } = measure('links', () => splitLinks(all('a[href], area[href]', (element) => {
+  const { linkDetails, otherLinks } = splitLinks(all('links', 'a[href], area[href]', (element) => {
     const href = element.getAttribute('href') ?? ''
     countLink(diagnostics, href, linkBase)
     const url = httpUrl(href, linkBase)
@@ -195,31 +194,31 @@ export function servedFields(document: Document, baseUrl: string, graph = readSt
       anchor: text(publicText(element), 256),
       rel: text(element.getAttribute('rel'), 128), target: text(element.getAttribute('target'), 64),
     }
-  }, Infinity)))
+  }, Infinity))
 
-  const images = measure('images', () => all('img', image => ({ alt: image.getAttribute('alt'), hasSource: hasImageSource(image) })))
+  const images = all('images', 'img', image => ({ alt: image.getAttribute('alt'), hasSource: hasImageSource(image) }))
   const title = measure('title', () => text(publicTitle(document)))
   const canonical = canonicalOf(document, baseUrl, diagnostics)
   return {
     diagnostics: { ...diagnostics, images: { ...altDiagnostics(images), missingSource: images.filter(i => !i.hasSource).length } },
     title,
-    metaTitle: meta('title') || title,
+    metaTitle: measure('metaTitle', () => meta('title') || title),
     description: measure('description', () => meta('description')),
     canonical,
-    robots: measure('robots', () => all('head meta[name][content]', (element) => ({
+    robots: all('robots', 'head meta[name][content]', (element) => ({
       name: text(element.getAttribute('name')), content: robotsContent(element.getAttribute('content'), text),
-    })).filter(({ name }) => robotsName.test(name))),
-    headings: measure('headings', () => all('h1,h2,h3,h4,h5,h6', element => {
+    })).filter(({ name }) => robotsName.test(name)),
+    headings: all('headings', 'h1,h2,h3,h4,h5,h6', element => {
       const heading = headingText(element)
       return { level: Number(element.tagName[1]), ...heading, text: text(heading.text) }
-    })),
+    }),
     links: linkDetails.map(link => link.url), linkDetails, otherLinks,
-    openGraph: measure('social', () => all('head meta[property^="og:" i], head meta[name^="og:" i]', (element) => {
+    openGraph: all('social', 'head meta[property^="og:" i], head meta[name^="og:" i]', (element) => {
       const name = text(element.getAttribute('property') || element.getAttribute('name'))
       const value = (element.getAttribute('content') ?? '').trim()
       return { name, content: /^https?:\/\//i.test(value) ? httpUrl(value) : text(value) }
-    })),
+    }),
     structured,
-    truncated: cuts > 0 || diagnostics.incomplete.length > 0,
+    truncated: finish(diagnostics),
   }
 }

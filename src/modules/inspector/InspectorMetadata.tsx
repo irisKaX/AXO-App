@@ -1,3 +1,4 @@
+import { covered } from '../../core/collector/coverage'
 import { useState, type ReactNode } from 'react'
 import { Bot, Check, ChevronDown, Code2, Copy as CopyGlyph, Globe, Link2, Search, TextAlignStart, Type } from 'lucide-react'
 import type { Collection } from '../../core/collector/collector'
@@ -76,7 +77,7 @@ function Row({ label, note, value, guide, mono, children }: { label: string; not
       {note && <span className="block text-xs text-muted-foreground tabular-nums">{note}</span>}</dt>
     <dd className="min-w-0">
       <span className="flex items-start gap-3">
-        <span className={'min-w-0 flex-1 [overflow-wrap:anywhere] ' + (mono ? 'font-mono text-xs leading-6' : label === 'Title' ? 'text-lg font-semibold' : 'text-[15px]')}>{value || 'Neuvedeno'}</span>
+        <span className={'min-w-0 flex-1 [overflow-wrap:anywhere] ' + (mono ? 'font-mono text-xs leading-6' : label === 'Title' ? 'text-lg font-semibold' : 'text-[15px]')}>{value || 'Nedoloženo'}</span>
         <CopyIcon label={label} value={value} />
       </span>
       {guide && <LengthMeter label={label} value={value} guide={guide} />}
@@ -86,22 +87,22 @@ function Row({ label, note, value, guide, mono, children }: { label: string; not
 }
 
 /** #94 I4: all metadata values of the page as facts, with measurements, previews and evidence. No results. Variant 2 (Iris 17. 12. 2026). */
-export function InspectorMetadata({ data, method, complete, evidence }: { data: Data; method?: 'served-html' | 'rendered-dom'; complete: boolean; evidence?: string[] }) {
+export function InspectorMetadata({ data, method, evidence }: { data: Data; method?: 'served-html' | 'rendered-dom'; evidence?: string[] }) {
   const canonical = pageAddress(data.canonical)
   const page = pageAddress(data.url)
-  const relation = !data.canonical ? 'Značka chybí' : !canonical ? 'Neplatná adresa' : canonical.href === page?.href ? 'Shodná s URL' : 'Jiná adresa než URL'
-  const known = data.diagnostics?.incomplete ? !data.diagnostics.incomplete.includes('robots') : complete
+  const relation = !data.canonical ? data.diagnostics?.canonicalInvalid ? 'Neplatná adresa' : covered(data.diagnostics,'canonical') ? 'Značka chybí' : 'Neověřeno' : !canonical ? 'Neplatná adresa' : canonical.href === page?.href ? 'Shodná s URL' : 'Jiná adresa než URL'
+  const known = covered(data.diagnostics,'robots')
   const robots = robotsState(data.robots, data.robotsHeader, known)
   // The collector falls back to Title when <meta name="title"> is missing: only the masked HTML proves the tag.
-  const metaTag = evidence ? evidence.some(tag => /^<meta\b[^>]*\bname="title"/i.test(tag)) ? 'přítomna' : 'chybí' : 'nezjištěno'
+  const metaTag = evidence ? evidence.some(tag => /^<meta\b[^>]*\bname="title"/i.test(tag)) ? 'přítomna' : covered(data.diagnostics,'metaEvidence') ? 'chybí' : 'nezjištěno' : 'nezjištěno'
   const distinct = data.metaTitle !== data.title && metaTag !== 'chybí'
   const directive = (value: string, explicit: boolean) => value === 'unknown' ? 'nezjištěno' : value + (explicit ? ' · explicitní' : ' · výchozí')
-  const title = <Row label="Title" value={data.title} guide={guides.title} />
+  const title = <Row label="Title" value={data.title} guide={covered(data.diagnostics,'title') ? guides.title : undefined} />
   return <div className="ledger pi-editorial" data-source={method === 'served-html' ? 'served-html' : 'rendered-dom'}>
     <div className="pi-sheet"><dl className="min-w-0">
       {distinct ? title : <div data-field="Meta Title">{title}</div>}
-      {distinct && <Row label="Meta Title" value={data.metaTitle} guide={guides.title} />}
-      <Row label="Description" value={data.description} guide={guides.description} />
+      {distinct && <Row label="Meta Title" value={data.metaTitle} guide={covered(data.diagnostics,'metaTitle') ? guides.title : undefined} />}
+      <Row label="Description" value={data.description} guide={covered(data.diagnostics,'description') ? guides.description : undefined} />
       <Row label="Canonical" note={relation} value={data.canonical} mono>
         <span className="block pt-1 text-xs text-muted-foreground">Preferovaná adresa stránky pro vyhledávače. Sama o sobě nezaručuje indexaci.</span></Row>
       </dl>

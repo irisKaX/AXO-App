@@ -1,6 +1,8 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
 import { ArrowRight, ChevronDown, CircleCheck, CircleHelp, ExternalLink, OctagonX, RotateCw, TriangleAlert, X } from 'lucide-react'
-import { outcome, outcomes, type Finding, type InspectorSection, type Outcome } from './rules'
+import { verdict, rank, sectionOutcome, plural, outcome, outcomes, type Finding, type InspectorSection, type Outcome } from './rules'
+
+export { verdict } from './rules'
 
 export const sections = {
   Metadata: 'Metadata a indexace',
@@ -27,9 +29,6 @@ export type Section = keyof typeof sections
 const problem = (f: Finding) => f.status === 'Chyba' || f.status === 'Varování'
 const colors: Record<string, string> = { Chyba: 'bg-destructive', Varování: 'bg-warning', 'V pořádku': 'bg-success', Neověřeno: 'bg-info', Probíhá: 'bg-info' }
 const id = (section: Section) => 'profile-' + section.replace(' ', '-')
-/** Priority of the section badge: a verdict wins over manual checks and checks not started (#86). */
-const rank: Outcome[] = ['Chyba', 'Varování', 'Neověřeno', 'V pořádku', 'Nepoužije se', 'Ruční ověření', 'Nespuštěno']
-
 /**
  * #86: subjects that a section shows next to their value with `Verdict`. Every other finding of the section is
  * listed once under its content, so no finding is shown twice and none is lost.
@@ -132,21 +131,6 @@ const inspectorSection: Record<Section, string> = {
 const priorities = ['Chyba', 'Varování', 'Neověřeno', 'Ruční ověření', 'Nespuštěno'] as const
 const passed = (f: Finding) => outcome(f) === 'V pořádku' || outcome(f) === 'Nepoužije se'
 const pending = (o: Outcome) => o === 'Neověřeno' || o === 'Ruční ověření' || o === 'Nespuštěno'
-const plural = (n: number, one: string, few: string, many: string) => n + ' ' + (n === 1 ? one : n > 1 && n < 5 ? few : many)
-
-/** #94 P1: one answer first. Ready only when nothing is left unverified or not run. */
-export function verdict(findings: Finding[]) {
-  const count = (o: Outcome) => findings.filter(f => outcome(f) === o).length
-  const errors = count('Chyba'), warnings = count('Varování')
-  const open = count('Neověřeno') + count('Ruční ověření') + count('Nespuštěno')
-  const state = errors ? 'Chyba' : warnings ? 'Varování' : open ? 'Neověřeno' : 'V pořádku'
-  const title = errors ? 'Před publikací opravte chyby' : warnings ? 'Před publikací projděte varování'
-    : open ? 'Bez chyb · zbývá ověřit' : 'Připraveno k publikaci'
-  const parts = [errors && plural(errors, 'chyba', 'chyby', 'chyb'), warnings && warnings + ' varování', open && open + ' k ověření']
-    .filter(Boolean).join(' · ')
-  return { state, title, errors, warnings, pending:open, ok:count('V pořádku'), detail: parts || 'Všechny provedené kontroly prošly a žádná nezůstala neověřená.' }
-}
-
 // A stored verdict stays at its evaluation time. Signal the first boundary
 // crossed since then, including after a suspended browser tab resumes.
 export function PeriodNotice({ at }: { at?: number }) {
@@ -290,15 +274,12 @@ export function ProfileGrid({ findings, children, tabId, source, at, context, me
   })
   const cards = (Object.keys(sections) as Section[]).filter(section => !selectedAreas || selectedAreas.has(section)).map(section => {
     const rows = findings.filter(f => (f.section ?? 'Metadata') === section)
-    const renders = rows.filter(f => f.subject?.startsWith('render:'))
-    // Responsive: until a width is measured, the section's own check has not run, whatever the viewport says.
-    const status = renders.length && renders.every(f => outcome(f) === 'Nespuštěno') ? 'Nespuštěno'
-      : rank.find(s => rows.some(f => outcome(f) === s)) ?? 'Neověřeno'
+    const status = sectionOutcome(rows)
     return { section, rows, problems: rows.filter(problem), status }
   })
   const severity = grouping === 'severity'
   const summary = verdict(findings)
-  const count = (g: Group) => findings.filter(f => groupOf(f) === g).length
+  const count = (g: Group) => g === 'passed' ? summary.ok : summary[g]
   const outcomeCount = (o: Outcome) => findings.filter(f => outcome(f) === o).length
   const notApplicable = findings.filter(f => outcome(f) === 'Nepoužije se')
   const toSection = (section: Section) => { setOpen(undefined); setGrouping('area'); setTarget(section) }
@@ -310,12 +291,12 @@ export function ProfileGrid({ findings, children, tabId, source, at, context, me
   const first = fix[0] ?? checkProblems[0]
   const headline = scopeNote ? 'Dílčí kontrola · ' + summary.state : errorProblems ? 'Zatím nepublikujte'
     : warningProblems ? 'Před publikací projděte ' + plural(warningProblems, 'problém', 'problémy', 'problémů')
-    : checkProblems.length ? 'Bez chyb · ověřte ještě ' + plural(checkProblems.length, 'bod', 'body', 'bodů') : 'Připraveno k publikaci'
+    : checkProblems.length ? 'Ověřte ještě ' + plural(checkProblems.length, 'bod', 'body', 'bodů') : summary.title
   const lede = scopeNote ? 'Výsledek platí jen pro vybrané oblasti. Před publikací spusťte kompletní kontrolu.'
     : errorProblems ? 'Opravte ' + plural(errorProblems, 'chybu', 'chyby', 'chyb') + (warningProblems ? ' a projděte ' + plural(warningProblems, 'další problém', 'další problémy', 'dalších problémů') : '') + '.'
     : warningProblems ? 'Varování publikaci nebrání, ale stránka bez úprav může obsahovat nepravdivé nebo zastaralé informace.'
-    : checkProblems.length ? 'Automatické kontroly nenašly chybu. Několik bodů může potvrdit jen člověk.'
-    : 'Všechny provedené kontroly prošly a žádná nezůstala neověřená.'
+    : checkProblems.length ? 'U části kontrol schází důkaz nebo je potřeba ruční ověření.'
+    : summary.detail
   const Icon = verdictIcons[summary.state as keyof typeof verdictIcons] ?? CircleHelp
   const toggleGroup = (key: string) => setExpanded(previous => { const next = new Set(previous); if (next.has(key)) next.delete(key); else next.add(key); return next })
   const go = (where: string) => { setOpen(undefined); if (where === 'preflight-passed') setPassedOpen(true); setGrouping('severity'); setPlace(where) }
@@ -417,6 +398,7 @@ export function ProfileGrid({ findings, children, tabId, source, at, context, me
         <header className="result-head"><h2 id="preflight-fix-title">Opravte před publikací</h2>
           <span>{fix.length ? plural(fix.length, 'problém', 'problémy', 'problémů') + ' · seřazeno podle závažnosti' : ''}</span></header>
         {fix.length ? <ol className="issue-list" aria-label="Problémy k opravě">{fix.map((p, i) => problemCard(p, i))}</ol>
+          : summary.state === 'Neověřeno' ? <p className="result-empty"><CircleHelp className="size-5" aria-hidden />{summary.title}</p>
           : <p className="result-empty"><CircleCheck className="size-5 text-success" aria-hidden />Nic k opravě. Kontroly nenašly žádnou chybu ani varování.</p>}
       </section>
       {check.length > 0 && <section id="preflight-verify" tabIndex={-1} aria-labelledby="preflight-verify-title" className="space-y-3">

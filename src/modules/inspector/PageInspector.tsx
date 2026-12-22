@@ -1,3 +1,4 @@
+import { collectionState, stateLabel, covered, scopeRows } from '../../core/collector/coverage'
 import type { SiteAction } from '../../core/bridge/useSiteAction'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { liveQuery } from 'dexie'
@@ -14,7 +15,7 @@ import { covers, missingOrigins } from '../../core/bridge/siteAccess'
 import { captureOccurrences, readPage, type Collection, type PageEvidence } from '../../core/collector/collector'
 import { cmsAssets, isPageContent, pageContent } from '../../core/collector/relevance'
 import { robotsState } from '../../core/collector/profile'
-import { webWorkspaceImages } from '../../core/data/imageWorkspace'
+import { imageSummary, webWorkspaceImages } from '../../core/data/imageWorkspace'
 import { pageAddress } from '../../core/data/identity'
 import { InspectorStructured } from './InspectorStructured'
 import { XRayLauncher } from '../xray/XRayLauncher'
@@ -172,16 +173,17 @@ function InspectorEvidence({ historyVisit, screen, start, restored, url, hasQuer
   if (!collected || at === undefined || (page.reading && !gallery)) return start(<>{notice}
     {error && <p role="alert">Uloženou evidenci nelze načíst. Novou analýzou ji můžete získat znovu.</p>}
   </>, !stored && !error)
+  const state = collectionState(collected)
   const evidence = <>{notice}
     {choices.length + Number(Boolean(live)) > 1 && <label className="mr-3">Evidence <select className="ui-field" value={currentLive ? 'latest' : record?.method}
       onChange={event => { pin(false); unlink(undefined); setFocus(undefined); setSource(event.target.value) }}>
       {live && <option value="latest">Aktuální analýza · DOM</option>}
       {choices.map(r => <option key={r.method} value={r.method}>Uložená · {r.method === 'served-html' ? 'HTML' : 'DOM'}</option>)}
     </select></label>}
-    <span className="astra-origin" data-captured={at} data-current={currentLive ? currentLive.truncated === false ? 'live' : 'partial' : 'saved'}>{currentLive ? 'Aktuální analýza' : record?.current ? 'Poslední uložený sběr' : 'Starší evidence'}
+    <span className="astra-origin" data-captured={at} data-current={currentLive ? state === 'complete' ? 'live' : 'partial' : 'saved'}>{currentLive ? 'Aktuální analýza' : record?.current ? 'Poslední uložený sběr' : 'Starší evidence'}
       <time dateTime={new Date(at).toISOString()}>{new Date(at).toLocaleString('cs')}</time>
       <span>{saved?.method === 'served-html' && !currentLive ? 'HTML ze serveru' : 'DOM'}</span>
-      <span>{(currentLive ? currentLive.truncated !== false : saved?.reliability === 'partial') ? 'částečná data' : 'úplná data'}</span></span>
+      <span>{stateLabel[state].toLocaleLowerCase('cs')}</span></span>
     {!currentLive && restored?.source === saved?.method && restored?.at === at && restored.evaluatedAt !== undefined &&
       (section === 'Offers' || section === 'Structured Data') && <span> · ceny k {new Date(restored.evaluatedAt).toLocaleString('cs')}<PeriodNotice at={restored.changeAt} /></span>}
     {record && !record.current && <span> · poslední pokus · {record.attempt.outcome === 'failed' ? 'sběr selhal' : 'částečná data'}</span>}
@@ -204,8 +206,9 @@ function Profile({ restored, collected, currentLive, saved, stored, record, at, 
 }) {
   // Headings, links, images, assets and components of the page content only; evidence stays complete (#32).
   const data = pageContent(collected)
-  const partial = currentLive ? currentLive.truncated !== false : saved?.reliability === 'partial'
-  const complete = !partial
+  const complete = collectionState(collected) === 'complete'
+  const scope = scopeRows(collected.diagnostics)
+  const limits = scope.filter(r => r.state === 'partial')
   const report = useMemo(() => schema(collected.structured ?? []), [collected.structured])
   const timing = useOfferReport(collected, report, complete, restored?.profile ?? 'Live Web', currentLive ? undefined : restored?.evaluatedAt)
   const attributed = stored && record && saved && saved.scope.includes('images') ? captureOccurrences(stored, record, saved) : undefined
@@ -216,12 +219,7 @@ function Profile({ restored, collected, currentLive, saved, stored, record, at, 
   // #94 B2/I13: each number names what it counts and the same number appears in the overview and in its section.
   const links = useMemo(() => linkRows(collected), [collected])
   const web = useMemo(() => currentLive ? webWorkspaceImages(currentLive) : undefined, [currentLive])
-  const images = web ? { unit: web.some(i => !i.sourceUrl) ? "Skupiny" : "Různé URL", unique: web.length, occurrences: web.reduce((n, i) => n + i.occurrences.length, 0),
-    noAlt: web.filter(i => i.occurrences.some(o => o.kind !== 'background' && o.alt === null)).length,
-    noAltOccurrences: web.flatMap(i => i.occurrences).filter(o => o.kind !== 'background' && o.alt === null).length }
-    : { unit: 'Assety', unique: occurrences ? assets?.length : undefined, occurrences: occurrences?.length ?? saved?.contentImages,
-      noAlt: occurrences && new Set(occurrences.filter(o => o.kind !== 'background' && o.alt == null).map(o => o.assetId)).size,
-      noAltOccurrences: occurrences?.filter(o => o.kind !== 'background' && o.alt == null).length }
+  const images = imageSummary(collected.diagnostics, web, occurrences, saved?.contentImages)
   const cards = collected.offerCards
   const counts: Partial<Record<Section, number | undefined>> = {
     Headings: collected.headings.length, Links: links.length, Images: images.unique, Offers: cards || timing.amounts.length ? timing.amounts.length : undefined,
@@ -229,9 +227,9 @@ function Profile({ restored, collected, currentLive, saved, stored, record, at, 
     Display: responsive.frames.length || undefined, Assets: occurrences && assets ? assets.length + componentIds.size : undefined,
   }
   const locate = (locator?: string) => nativeApp && tabId !== undefined && locator ? { tabId, url: data.url, locator } : undefined
-  const headingsComplete = collected.diagnostics?.incomplete ? !collected.diagnostics.incomplete.includes('headings') : complete
+  const headingsComplete = covered(collected.diagnostics,'headings')
   const robots = robotsState(collected.robots, 'robotsHeader' in collected ? collected.robotsHeader : undefined,
-    collected.diagnostics?.incomplete ? !collected.diagnostics.incomplete.includes('robots') : complete)
+    covered(collected.diagnostics,'robots'))
   const pageId = data.components?.find(c => c.type === 'page' && c.kind === 'real')
   // #103 review: the filters stick to the top of the list only while the rows keep enough room below them.
   // In a small or zoomed window they scroll away with the content, so rows and focused controls stay readable.
@@ -317,12 +315,19 @@ function Profile({ restored, collected, currentLive, saved, stored, record, at, 
         {/* Each section keeps its own scroll: a new section opens at its start, a Preflight link then moves to its item. */}
         <SummaryContext.Provider value={setSummary}>
         <div key={section} ref={scrollArea} className="inspector-scroll space-y-3" data-inspector-scroll="" tabIndex={0} aria-label={labels[section]}>
+        {section === 'Overview' && <details className="text-xs" data-coverage="">
+          <summary className="cursor-pointer">Rozsah sběru{limits.length > 0 && ' · ' + limits.map(r => r.text).join(' / ')}</summary>
+          {scope.map(row => <p key={row.area}>{row.text}</p>)}
+          {record && !record.current && record.attempt.coverage && <><b>Novější neúplný pokus</b>
+            {scopeRows(record.attempt).filter(r => r.state === 'partial').map(row => <p key={row.area}>{row.text}</p>)}</>}
+        </details>}
+        {section !== 'Overview' && limits.length > 0 && <p className="text-xs" data-coverage="">{limits.map(r => r.text).join(' / ')}</p>}
         {section === 'Overview' && <InspectorOverview access={page.access} collected={collected} robots={robots} pageId={pageId?.id} headingsComplete={headingsComplete}
           links={links} images={{ ...images, thumbnails: web?.filter(i => i.sourceUrl && i.occurrences.some(o => o.kind !== 'background'))
             .slice(0, 3).map(i => ({ url: i.sourceUrl!, alt: '' })) ?? [] }}
-          cards={cards} timing={timing} complete={complete} live={!!currentLive} types={topTypes(collected.structured)} frames={responsive.frames} busy={responsive.busy}
+          cards={cards} timing={timing} live={!!currentLive} types={topTypes(collected.structured)} frames={responsive.frames} busy={responsive.busy}
           assets={occurrences && assets ? { images: assets.length, components: componentIds.size } : undefined} select={select} />}
-        {section === 'Metadata' && <InspectorMetadata data={collected} method={currentLive ? 'rendered-dom' : saved?.method} complete={complete} evidence={currentLive?.metaEvidence} />}
+        {section === 'Metadata' && <InspectorMetadata data={collected} method={currentLive ? 'rendered-dom' : saved?.method} evidence={currentLive?.metaEvidence} />}
         {section === 'Headings' && <InspectorHeadings headings={collected.headings} complete={headingsComplete} item={item}
           locate={locate(currentLive?.headingLocator)} />}
         {section === 'Links' && <InspectorLinks key={JSON.stringify([source,at])} data={collected} rows={links} live={locate(currentLive?.linkLocator)} item={item} />}
@@ -343,7 +348,7 @@ function Profile({ restored, collected, currentLive, saved, stored, record, at, 
         </>}
         {section === 'Offers' && (cards?.length || timing.amounts.length
           ? <InspectorOffers data={collected} timing={timing} item={item ?? undefined} screenshots={screenshots} />
-          : <p>{cards ? 'Na stránce nejsou rozpoznané karty nabídek ani ceny ve strukturovaných datech.' : 'Tento zdroj neobsahuje sběr karet nabídek. Ceny získáte analýzou otevřené stránky.'}</p>)}
+          : <p>{cards ? 'V prověřené části nejsou doložené karty nabídek ani ceny ve strukturovaných datech.' : 'Tento zdroj neobsahuje sběr karet nabídek. Ceny získáte analýzou otevřené stránky.'}</p>)}
         {section === 'Structured Data' && <InspectorStructured key={at} data={collected} stored={!currentLive} graph={report} timing={timing} onOffers={() => select('Offers')} />}
         {section === 'Social' && <InspectorSocial data={data} page={page} />}
         {section === 'Display' && <InspectorDisplay diagnostics={collected.diagnostics} state={responsive} />}
