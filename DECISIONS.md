@@ -308,3 +308,14 @@ Iris schválila [#147](https://github.com/irisKaX/AXO-App/issues/147) pro Claude
 ### 22. 12. 2026 · Pořadí vývoje po P0
 
 Iris schválila [pořadí v roadmapě](ROADMAP.md) po dokončení P0. Následuje cílená kontrola oddělení jádra od UI, klíčové položky P1 pro současné moduly, dokončení UX/UI, stabilní vydání, P2 a první Web Brain, Workspace a nakonec Impact. Konkrétní rozdělení 41 položek P1 do etap je pracovní návrh PM. Zahájení nových balíků, převzetí designu, integrace a vydání zůstávají samostatnými rozhodnutími. Viz [hlavní checklist](https://github.com/irisKaX/AXO-App/issues/1).
+
+### 22. 12. 2026 · P0.3 – aktuálnost dat, obnova a varianty URL
+
+Iris schválila [rozhodnutí D1–D4 v #147](https://github.com/irisKaX/AXO-App/issues/147#issuecomment-7946146645).
+
+1. **D1 – Novější částečný sběr má přednost.** Zobrazit nejnovější úspěšný sběr i při částečném výsledku. Podle P0.2 označit dotčené oblasti a rozsah omezení. Poslední úplný snímek zachovat v historii s původním časem. Automaticky neslučovat hodnoty z různých sběrů. Po neúspěšné obnově zachovat poslední použitelná data a označit je jako starší.
+2. **D2 – Obnova podle stavu URL.** Nabídnout samostatné volby „Sbírat neprohledané“ (dosud bez pokusu), „Obnovit starší data“ (po neúspěšné obnově), „Opakovat neúspěšné“ (bez použitelných dat) a „Obnovit vše“ (všechny způsobilé URL). U každé volby uvést počet způsobilých URL. Respektovat oprávnění a blokace i při hromadné obnově.
+3. **D3 – Stáří bez automatické expirace.** Vždy uvádět stáří použitých dat odděleně od času a výsledku posledního pokusu. V P0.3 neurčovat zastaralost pevnou časovou hranicí. Úspěch posledního sběru sám nepotvrzuje dnešní stav webu.
+4. **D4 – Bezpečná identita variant URL.** Povolené stránkování (např. `?page=2` a `?page=3`) evidovat odděleně. Selhání jedné varianty nesmí změnit stav druhé. Marketingové parametry ignorovat jen při ověřené absenci vlivu na obsah. Další ověřené obsahové parametry mohou v budoucnu získat vlastní identitu. Neznámé varianty mohou sdílet označení `unknown`, které samo o sobě neprokazuje shodu. Bez doložené identity nesmí jedna varianta přepsat historii druhé ani se vydávat za totožnou. Zachovat ochranu P0.1 a neukládat citlivé parametry.
+
+Schválení D1–D4 určuje očekávané chování. Implementace P0.3 nadále vyžaduje samostatné schválení Iris.
