@@ -319,3 +319,7 @@ Iris schválila [rozhodnutí D1–D4 v #147](https://github.com/irisKaX/AXO-App/
 4. **D4 – Bezpečná identita variant URL.** Povolené stránkování (např. `?page=2` a `?page=3`) evidovat odděleně. Selhání jedné varianty nesmí změnit stav druhé. Marketingové parametry ignorovat jen při ověřené absenci vlivu na obsah. Další ověřené obsahové parametry mohou v budoucnu získat vlastní identitu. Neznámé varianty mohou sdílet označení `unknown`, které samo o sobě neprokazuje shodu. Bez doložené identity nesmí jedna varianta přepsat historii druhé ani se vydávat za totožnou. Zachovat ochranu P0.1 a neukládat citlivé parametry.
 
 Schválení D1–D4 určuje očekávané chování. Implementace P0.3 nadále vyžaduje samostatné schválení Iris.
+
+### 22. 12. 2026 · Příprava P0.4
+
+Iris schválila [technickou přípravu P0.4 pro Codex](https://github.com/irisKaX/AXO-App/issues/149) souběžně s review P0.2. Rozsah zahrnuje jednotné vyhodnocení canonical a H1, izolované reprodukce a plán změn a regresních testů. Případné blokující opravy P0.2 mají přednost. Implementace P0.4 vyžaduje samostatný souhlas Iris.
