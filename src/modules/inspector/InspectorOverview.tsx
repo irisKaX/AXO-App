@@ -1,3 +1,4 @@
+import { covered, pageChecks } from '../../core/collector/coverage'
 import { useState, type ReactNode } from 'react'
 import { ArrowUpRight, CircleAlert, Code2, FileText, Heading, Image as ImageIcon, Link2, Monitor, Package, Share2, Smartphone, Tablet, Tag } from 'lucide-react'
 import type { PageMetadata } from '../../core/bridge/bridge'
@@ -47,7 +48,6 @@ export type OverviewProps = {
   images: Images
   cards?: PageMetadata['offerCards']
   timing: Timing
-  complete: boolean
   live: boolean
   types: string[]
   frames: ResponsiveRender[]
@@ -78,16 +78,16 @@ function Preview({ url }: { url: string }) {
 }
 
 /** Keep the same scope as the destination and never treat an incomplete capture as proof of absence. */
-function Attention({ links, images, timing, complete, headingsComplete, live, collected, select }: OverviewProps) {
+function Attention({ links, images, timing, live, collected, select }: OverviewProps) {
   const flagged = links.filter(r => r.issues.length).length
-  const h1 = collected.headings.filter(h => h.level === 1 && isPageContent(h)).length
+  const { titleStatus, missingH1, descriptionStatus, h1 } = pageChecks(collected)
   const price = timing.amounts.find(r => timing.priceStatus(r) === 'Chyba')
   const actions: [string, Section, string?][] = []
   if (price) actions.push(['Rozdíl cen', 'Offers', 'offer:' + price.variant.plan + '/' + price.variant.role + '/' + (price.product || 'Nabídka bez doloženého produktu')])
-  if (complete && !collected.title.trim()) actions.push(['Chybí titulek','Metadata','field:Title'])
-  if (headingsComplete && !h1) actions.push(['Obsah bez H1','Headings'])
+  if (titleStatus === 'Chyba') actions.push(['Chybí titulek','Metadata','field:Title'])
+  if (missingH1) actions.push(['Obsah bez H1','Headings'])
   if (h1 > 1) actions.push([h1 + '× H1 v obsahu','Headings'])
-  if (complete && !collected.description.trim()) actions.push(['Chybí popis','Metadata','field:Description'])
+  if (descriptionStatus === 'Varování') actions.push(['Chybí popis','Metadata','field:Description'])
   if (flagged) actions.push(['Odkazy s nálezem · ' + flagged,'Links','issue:any'])
   if (images.noAlt) actions.push(['Bez ALT v obsahu · ' + images.noAlt,'Images',live ? 'content:noAlt' : undefined])
   if (!actions.length) return null
@@ -120,15 +120,15 @@ export function InspectorOverview(props: OverviewProps) {
     <Card section="Metadata" title="Náhled ve vyhledávání" icon={<FileText className="size-4" aria-hidden />} wide="bento-7">
       <span className="bento-serp">
         <span className="block truncate font-mono text-xs text-muted-foreground">{pageAddress(collected.url)?.href ?? collected.url}</span>
-        <span className="bento-serp-title">{collected.title || 'Title neuveden'}</span>
-        <span className="block text-sm text-muted-foreground">{collected.description || 'Description neuvedena'}</span>
+        <span className="bento-serp-title">{collected.title || 'Title nedoložen'}</span>
+        <span className="block text-sm text-muted-foreground">{collected.description || 'Description nedoložena'}</span>
       </span>
       <span className="grid gap-4 sm:grid-cols-2">
-        <LengthMeter compact label="Title" value={collected.title} guide={guides.title} />
-        <LengthMeter compact label="Description" value={collected.description} guide={guides.description} />
+        {covered(collected.diagnostics,'title') && <LengthMeter compact label="Title" value={collected.title} guide={guides.title} />}
+        {covered(collected.diagnostics,'description') && <LengthMeter compact label="Description" value={collected.description} guide={guides.description} />}
       </span>
       <span className="bento-foot">
-        <span>Canonical: <b>{!collected.canonical ? 'neuveden' : !canonical ? 'neplatná adresa' : canonical.href === pageAddress(collected.url)?.href ? 'tato adresa' : 'jiná adresa'}</b></span>
+        <span>Canonical: <b>{!collected.canonical ? 'nedoložen' : !canonical ? 'neplatná adresa' : canonical.href === pageAddress(collected.url)?.href ? 'tato adresa' : 'jiná adresa'}</b></span>
         <span>Robots: <b>{robotsSummary(robots)}</b></span>
         <span>CMS ID: <b className="font-mono">{props.pageId ?? 've sběru nedostupné'}</b></span>
       </span>
@@ -169,7 +169,7 @@ export function InspectorOverview(props: OverviewProps) {
     <Card section="Offers" icon={<Tag className="size-4" aria-hidden />} wide="bento-4"
       aside={<span className="text-xs text-muted-foreground">{cards ? `${visibleCards.length} ${visibleCards.length === 1 ? 'karta' : visibleCards.length < 5 && visibleCards.length ? 'karty' : 'karet'} · ` : ''}{props.timing.amounts.length} v JSON-LD</span>}>
       {!cards ? <span className="text-sm text-muted-foreground">Tento zdroj karty nabídek nesbírá.</span>
-        : !visibleCards.length ? <span className="text-sm text-muted-foreground">Bez rozpoznaných karet nabídek.</span>
+        : !visibleCards.length ? <span className="text-sm text-muted-foreground">Ve snímku nejsou doložené karty nabídek.</span>
         : <span className="bento-rows">{visibleCards.slice(0, 4).map((card, i) => {
           const price = card.prices.find(p => p.visible && p.current) ?? card.prices[0]
           return <span key={i} className="bento-row"><span className="truncate">{card.title || 'Karta bez názvu'}</span>
@@ -181,11 +181,11 @@ export function InspectorOverview(props: OverviewProps) {
       icon={<Share2 className="size-4" aria-hidden />} wide="bento-5">
       <span className="bento-share">
         {ogImage?.content && !ogImage.invalid && ogImage.exact !== false && /^https?:\/\//i.test(ogImage.content) && covers(props.access, ogImage.content) ? <Preview key={ogImage.content} url={ogImage.content}/>
-          : <span className="bento-noimage">{!ogImage ? 'og:image neuveden' : ogImage.invalid ? 'og:image není absolutní webová adresa' : 'Náhled nedostupný'}</span>}
+          : <span className="bento-noimage">{!ogImage ? 'og:image nedoložen' : ogImage.invalid ? 'og:image není absolutní webová adresa' : 'Náhled nedostupný'}</span>}
         <span className="block p-2">
           <span className="block text-xs text-muted-foreground">{host}</span>
-          <span className="block font-medium">{og('og:title')?.content || 'og:title neuveden'}</span>
-          <span className="line-clamp-2 block text-xs text-muted-foreground">{og('og:description')?.content || 'og:description neuveden'}</span>
+          <span className="block font-medium">{og('og:title')?.content || 'og:title nedoložen'}</span>
+          <span className="line-clamp-2 block text-xs text-muted-foreground">{og('og:description')?.content || 'og:description nedoložen'}</span>
         </span>
       </span>
     </Card>
@@ -197,13 +197,13 @@ export function InspectorOverview(props: OverviewProps) {
             <span>{frame ? 'nasnímáno' : props.busy ? 'probíhá' : 'zatím nenasnímáno'}</span></span>
         })}
       </span>
-      <span className="text-xs text-muted-foreground">Meta viewport: {collected.diagnostics?.viewport || 'neuveden'}</span>
+      <span className="text-xs text-muted-foreground">Meta viewport: {collected.diagnostics?.viewport || 'nedoložen'}</span>
     </Card>
     <Card section="Structured Data" title="Strukturovaná data" icon={<Code2 className="size-4" aria-hidden />} wide="bento-3"
       aside={<span className="bento-total">{collected.structured.length}</span>}>
       <span className="text-xs text-muted-foreground">{collected.structured.length} {collected.structured.length === 1 ? 'blok' : collected.structured.length > 1 && collected.structured.length < 5 ? 'bloky' : 'bloků'} JSON-LD</span>
       <span className="flex flex-wrap gap-1">{props.types.length ? props.types.map(t => <span key={t} className="bento-chip">{t}</span>)
-        : <span className="text-sm text-muted-foreground">Žádné typy</span>}</span>
+        : <span className="text-sm text-muted-foreground">Typy nedoloženy</span>}</span>
     </Card>
     <Card section="Assets" icon={<Package className="size-4" aria-hidden />} wide="bento-12"
       aside={props.assets && <span className="bento-total">{props.assets.images + props.assets.components} celkem</span>}>

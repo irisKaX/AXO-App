@@ -1,3 +1,4 @@
+import { analysisNotes, scopeRows } from '../../core/collector/coverage'
 import { useState, useEffect } from 'react'
 import { ArrowUpRight, History, RotateCw, CornerUpLeft, FileSearch } from 'lucide-react'
 import { liveQuery } from 'dexie'
@@ -10,15 +11,7 @@ export type Visit = (address: string, at: number, repeat: boolean) => void
 type Entry = { url: string; finalUrl?: string; title: string; at: number; notes: string[] }
 
 function findings(d: Collection) {
-  const notes: string[] = []
-  if (d.reliability === 'partial') notes.push('Částečná data')
-  else {
-    if (!d.title) notes.push('Chybí titulek')
-    if (!d.description) notes.push('Chybí popis')
-    const h1 = d.headings.filter(h => h.level === 1).length
-    if (!h1) notes.push('Chybí H1')
-    if (h1 > 1) notes.push(h1 + '× H1')
-  }
+  const notes = analysisNotes(d)
   if (!notes.length) notes.push('Nadpisy ' + d.headings.length, 'Odkazy ' + (d.links.length + (d.otherLinks?.length ?? 0)))
   return notes
 }
@@ -45,7 +38,10 @@ export function AnalysisHistory({page, url, variant, visit, resume}: {
         if (!d || r.method !== 'rendered-dom' || r.channel !== 'page' ||
             !covers(access,r.url) || (d.finalUrl && !covers(access,d.finalUrl))) return
         const notes = findings(d)
-        if (!isCurrent(r)) notes.unshift('Starší sběr')
+        if (!isCurrent(r)) {
+          notes.unshift('Starší sběr')
+          if (r.attempt.coverage) notes.push('Poslední pokus · ' + scopeRows(r.attempt).filter(c => c.state === 'partial').map(c => c.label).join(', '))
+        }
         entries.push({ url:r.url, finalUrl:d.finalUrl, title:d.title, at:d.collectedAt, notes })
       })
       return entries.sort((a,b) => b.at-a.at)

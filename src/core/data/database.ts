@@ -117,7 +117,7 @@ export type CollectionRecord = {
   method: CollectionMethod
   channel: Channel
   data?: import('../collector/collector').Collection
-  attempt: { at: number; outcome: 'complete' | 'partial' | 'failed'; error?: string }
+  attempt: { at: number; outcome: 'complete' | 'partial' | 'failed'; error?: string; coverage?: import('../collector/coverage').Areas }
 }
 
 export const databaseName = 'axo'

@@ -1,3 +1,4 @@
+import { offerLimits } from '../../core/collector/coverage'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowLeft, ArrowRight, Camera, CalendarDays, Check, Equal, EqualNot, Search, CircleHelp, Download, Square, CircleMinus, CircleSlash, LayoutGrid, Table2, X } from 'lucide-react'
 import { CardDiagnostics, Declaration, Declared, Properties, features, products, said, variants, type Data, type Group, type Row, type Timing } from '../preflight/Offers'
@@ -138,6 +139,7 @@ export function InspectorOffers({ data, timing, item, screenshots }: { data: Dat
           ?.prices.find(p => p.visible !== false && p.struck && p.index === price.index)
         return <article key={index} className="offer-card" data-tariff="" {...(index === linked ? { 'data-item': item, tabIndex: -1 } : {})}>
           <header><h3>{product.card?.title || product.title}</h3></header>
+          {product.card && offerLimits(product.card.coverage).map(text => <p className="text-xs" key={text}>{text}</p>)}
           {!bucket ? <p className="text-xs">Vybraná varianta není na kartě ani v JSON-LD doložena.</p> : <>
             <div className="pi-price-pair" key={chosen.plan + chosen.role}>
               <div><span>Na stránce</span><strong data-fallback={!price?.money || undefined}>{price?.text || 'Neuvedeno'}</strong></div>

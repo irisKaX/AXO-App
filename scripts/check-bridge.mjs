@@ -3519,10 +3519,17 @@ const domainModule = () => bundle('scripts/domain-checks.ts', 'axoDomains')
  */
 async function checkOccurrenceWrites(app) {
   await evaluate(app, await dataModule())
+  // Current captures include a measured scope. Missing legacy evidence may never remove an occurrence.
+  const sample = await newPage(fixture + '/open')
+  await until(() => evaluate(sample, 'document.readyState === "complete"'), 'occurrence sample')
+  await evaluate(sample, await bundle('extension/collect.js','occurrenceReader'))
+  const diagnostics = await settle(sample, 'occurrenceReader.collectMetadata(location.href, new WeakMap()).then(d => d.diagnostics)')
+  await call('Target.closeTarget', { targetId:(await call('Target.getTargetInfo', {}, sample)).targetInfo.targetId })
   const image = (url) => ({ url, alt: null, kind: 'image', visible: true })
   // P: clean address, V: address with a query, U: older Data Bridge without hasQuery; T: truncated.
   const capture = (type, at, urls, base) => ({ at, data: {
     url: `${base}/PAGE`, images: urls.map((name) => image(name.includes(':') || !name.trim() ? name : `${base}/${name}.png`)),
+    diagnostics:{...diagnostics, coverage:{...diagnostics.coverage, images:{state:'complete', processed:urls.length, total:urls.length}}},
     truncated: type.includes('T'), ...(type.startsWith('U') ? {} : { hasQuery: type.startsWith('V') }),
     title: '', metaTitle: '', description: '', canonical: '', robots: [], headings: [], links: [], openGraph: [], structured: [], structuredMarkup: [],
   } })
@@ -3725,8 +3732,11 @@ async function checkPreflightRules(app) {
   const card = { title:'Tarif A', subtitle:'', id:'tariff-a', visible:true, features:[], lines:[], priceNotes:[],
     prices:[{ current:'249 Kč', old:'499 Kč', label:terms,visible:true }] }
   const offer = { '@type':'Offer', '@id':'#offer', name:terms, price:'249', priceCurrency:'CZK' }
+  // The price fixtures add DOM offers to an HTML snapshot. Supply their own scope explicitly.
+  const offerDiagnostics = (total) => ({...evidence.diagnostics,invalidJson:0,coverage:{...evidence.diagnostics.coverage,
+    offers:{state:'complete',processed:total,total}}})
   const pricing = (change = {}, cards = [card], complete = true, extra = []) => check('CMS Preview','unknown',complete,{
-    offerCards:cards, diagnostics:{...evidence.diagnostics,invalidJson:0},
+    offerCards:cards, diagnostics:offerDiagnostics(cards.length),
     structured:[JSON.stringify({ '@graph':[{ '@type':'Product', name:'Tarif A', offers:{ '@id':'#offer' } },{...offer,...change},...extra] })],
   })
   assert.equal((await pricing())['Cena · Tarif A'], 'V pořádku')
@@ -3884,7 +3894,7 @@ async function checkPreflightRules(app) {
   // #135: count the actual price and date findings together, just as Preflight and Dashboard do.
   await evaluate(app,await bundle('src/modules/preflight/ProfileCard.tsx','summary138'))
   const counts = await evaluate(app,`(() => {
-    const data = {...${JSON.stringify(evidence)}, url:'https://www.o2.cz/',diagnostics:{invalidJson:0},structured:[],
+    const data = {...${JSON.stringify(evidence)}, url:'https://www.o2.cz/',diagnostics:${JSON.stringify(offerDiagnostics(0))},structured:[],
       linkDetails:[{display:'#a',missingFragment:true},{display:'#b',missingFragment:true}],otherLinks:[]}
     return [[[],true],[undefined,true],[[],false]].map(([offerCards,complete])=>{
       const found = preflightRules.checkPage({...data,offerCards},complete,'Live Web','indexed')
@@ -3896,7 +3906,7 @@ async function checkPreflightRules(app) {
   assert.deepEqual(counts,[['Nepoužije se',0,1,2],['Neověřeno',null,1,2],['Neověřeno',null,1,2]])
   await evaluate(app,await bundle('src/tools/seo/structuredDataAnalysis.ts','inspectorTariffs'))
   const offerFindings = (date, change, profile = 'Live Web', coverage) => evaluate(app,`(() => {
-    const data = ${JSON.stringify({ ...evidence, url:'https://www.o2.cz/osobni/', diagnostics:{ ...evidence.diagnostics,invalidJson:0 },
+    const data = ${JSON.stringify({ ...evidence, url:'https://www.o2.cz/osobni/', diagnostics:offerDiagnostics(1),
       offerCards:[{...card,lines:date ? [date] : []}],
       structured:[JSON.stringify({'@type':'Product',name:'Tarif A',offers:{...offer,price:'299',...change}})] })}
     const report = tariffGraph.schema(data.structured)
@@ -4305,6 +4315,7 @@ async function checkCollector(app) {
   const capture = (at, truncated, images) => ({ protection: 1, url: page, hasQuery: false, title: 'Rendered ' + at, metaTitle: '', description: 'D',
     canonical: page + '?opaque=canary24&preview=canary24', robots: [{ name: 'robots', content: 'index' }], headings: [{ level: 1, text: 'H' }], links: [page + '/next'],
     openGraph: [], structured: ['{"@type":"Product"}'], structuredMarkup: [], truncated,
+    diagnostics:rendered.data.diagnostics,
     images: images.map(([name, alt]) => ({ url: 'https://www.o2.cz/' + name, alt, kind: 'image', visible: true })) })
 
   // Repeated unchanged collection: one evidence record, one asset, its two occurrences with their own ALT.
@@ -5058,6 +5069,19 @@ async function checkSiteAccessHeadless(app, extensionId) {
     [['Profil', false, false], ['Skrytý', true, false], ['Jen pro čtečky', false, true]])
   assert.deepEqual(profile.images.filter(({ kind }) => kind === 'image').map(({ alt, failed, responsive }) => [alt, failed ?? false, responsive ?? false]),
     [['Rozbitý', true, false], ['Responzivní', false, true]])
+  // #146: the real extension bridge preserves the card scope and independent IMG / CSS / link counts.
+  await evaluate(profileSubject, `document.body.innerHTML = '<div class="d3-tariff"><h2 class="d3-tariff__title">Limit</h2>' +
+    '<p class="d3-tariff__feature__item">Parametr</p>'.repeat(25) + '</div>' + '<img alt="A">'.repeat(251) +
+    '<a href="/abc">Link</a>'.repeat(280) + '<div style="background-image:url(/image/a)"></div>'.repeat(251)`)
+  post({ type:'AXO_METADATA', id:146, source:{ kind:'tab',tabId:profileTab } })
+  const limited = (await reply('AXO_RESULT',146)).result.data
+  assert.equal(limited.truncated, true)
+  assert.equal(limited.offerCards[0].partial, true)
+  assert.equal(limited.offerCards[0].coverage.features.total, 25)
+  assert.deepEqual(['images','backgrounds','links'].map(area => {
+    const { state, processed, total } = limited.diagnostics.coverage[area]
+    return [state, processed, total]
+  }), [['partial',250,251],['partial',250,251],['complete',280,280]])
   // The Responsive Service answers only for a selected open tab; malformed requests are ignored.
   post({ type: 'AXO_RESPONSIVE', id: 47, widths: [100] })
   post({ type: 'AXO_RESPONSIVE', id: 48, widths: [768] })
@@ -5366,11 +5390,22 @@ async function checkTransfer() {
   await upload(v1File, 'Přenos ověřen')
   assert.deepEqual(await readDatabase(dest, 'axo', ['pages', 'collections']), { pages: [sharedClean], collections: [] }, 'old archive imported without the token')
   // Back to a clean target for the current archive.
-  await settle(dest, `new Promise((resolve, reject) => {
+  const cleanTarget = () => settle(dest, `new Promise((resolve, reject) => {
     localStorage.clear()
     const request = indexedDB.deleteDatabase('axo')
     request.onsuccess = () => resolve(true); request.onerror = request.onblocked = () => reject(new Error('target not reset'))
   })`)
+  await cleanTarget()
+  await call('Page.reload', {}, dest)
+  await until(() => evaluate(dest, 'Boolean(document.querySelector("input[type=file]")) && !document.body.textContent.includes("Přenos ověřen")'), 'clean transfer target')
+  const coverageFile = join(profile,'coverage.json')
+  const coverage = await checkCoverage()
+  await writeFile(coverageFile,coverage)
+  await upload(coverageFile,'Přenos ověřen')
+  const tables = JSON.parse(JSON.parse(coverage).data).tables
+  assert.deepEqual(await readDatabase(dest,'axo',['collections','occurrences']),
+    { collections:tables.collections, occurrences:tables.occurrences },'native transfer of both collection scopes and occurrences')
+  await cleanTarget()
   // A checksum-valid older v2 file can also contain an unfiltered DOM canonical.
   const legacySnapshot = JSON.parse(envelope.data)
   const cleanCollections = structuredClone(legacySnapshot.tables.collections)
@@ -6077,7 +6112,7 @@ async function checkXray(app, panelView) {
   assert.equal(passedCount.split(' · ')[1], await evaluate(inspector, `document.querySelector('${module} [data-group=passed] b').textContent`), 'passed list and filter agree')
   assert(!(await evaluate(inspector, `[...document.querySelectorAll('${module} [data-passed-area] [data-outcome]')].some(r => r.dataset.outcome === 'Nepoužije se')`)), 'Nepoužije se is not a passed check')
   for (const name of ['Canonical','Viewport','Jazyk dokumentu','og:title','H1']) assert((await text()).includes(name+' · V pořádku'),name)
-  assert(!(await text()).includes('částečný sběr'), '300 links no longer truncate the DOM capture')
+  assert(!(await text()).includes('částečná data'), '300 links no longer truncate the DOM capture')
   assert(!(await text()).includes('access_token'))
   await evaluate(target, `document.head.insertAdjacentHTML('beforeend','<meta name="robots" content="noindex">')`)
   await evaluate(target, `document.querySelector('h2').textContent='Updated Preflight heading'; document.title='Fresh Preflight title';
@@ -6924,7 +6959,26 @@ async function checkCollectorPrivacy(path) {
   console.log('Verified Collector protection in IndexedDB, DOM, served HTML, search, CSV, transfer and reopening.')
 }
 
+async function checkCoverage() {
+  const subject = await newPage(fixture + '/open')
+  await until(() => evaluate(subject, 'document.readyState === "complete"'), 'coverage fixture')
+  const code = await bundle('scripts/collector-coverage-check.ts', 'coverageCheck')
+  await evaluate(subject,code)
+  const file = await settle(subject,'coverageCheck.run()')
+  const rows = JSON.parse(JSON.parse(file).data).tables.collections
+  assert.equal(rows.find(r => r.url.endsWith('/mixed') && r.method === 'rendered-dom').data.offerCards[0].coverage.features.total,25)
+  assert.equal(rows.find(r => r.url.endsWith('/mixed') && r.method === 'served-html').data.diagnostics.coverage.backgrounds.state,'unavailable')
+  await call('Page.reload', {}, subject)
+  await until(() => evaluate(subject, 'document.readyState === "complete" && typeof coverageCheck === "undefined"'), 'coverage reload')
+  await evaluate(subject,code)
+  assert.equal(await settle(subject,'coverageCheck.reopened()'), true)
+  await call('Target.closeTarget', { targetId:(await call('Target.getTargetInfo', {}, subject)).targetInfo.targetId })
+  console.log('Verified D2–D4 boundaries, per-card scope, mixed DOM/HTML, Inspector, Dashboard, legacy data, occurrences and transfer.')
+  return file
+}
+
 function focusedChecks() {
+  if (process.env.AXO_COVERAGE_ONLY) return checkCoverage
   if (process.env.AXO_PRIVACY_ONLY) return checkCollectorPrivacy
   if (process.env.AXO_SETTINGS_ONLY) return async () => {
     await checkSiteAccessLifecycle()

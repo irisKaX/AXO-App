@@ -1,3 +1,4 @@
+import { collectionState, stateLabel } from '../../core/collector/coverage'
 import { panelTabId } from '../../../extension/tabPanel.js'
 import { hasUrlVariant } from '../../../extension/protocol.js'
 import { useEffect, useRef, useState } from 'react'
@@ -157,7 +158,7 @@ function Evidence({ subject, port, valid }: { subject: Subject; port: chrome.run
       return <article className="widget space-y-3 break-words" key={record.method}>
         <h2 className="font-bold">Přehled · {record.method === 'rendered-dom' ? 'DOM' : 'HTML'}</h2>
         <p className="astra-panel-source">{record.current ? (record.method === 'rendered-dom' && captured === d.collectedAt ? 'Aktuální analýza karty' : 'Poslední uložený sběr · historie stránky') : 'Starší evidence'}
-          {d.reliability === 'partial' && ' · částečná data'}
+          {collectionState(d) !== 'complete' && ' · ' + stateLabel[collectionState(d)].toLocaleLowerCase('cs')}
           <time dateTime={new Date(d.collectedAt).toISOString()}>{new Date(d.collectedAt).toLocaleString('cs')}</time>
         </p>
         {!record.current && <p>Poslední pokus · {record.attempt.outcome === 'failed' ? 'sběr selhal' : 'částečná data'}</p>}

@@ -1,3 +1,4 @@
+import { offerLimits } from '../../core/collector/coverage'
 import { useEffect, useMemo, useState } from 'react'
 import type { OfferCard, PageMetadata } from '../../core/bridge/bridge'
 import { periodText, periods } from './periods'
@@ -65,6 +66,7 @@ export function Properties({ row, card, neutral, expanded }: { row?:Row; card?:O
   const { params, description, compared } = features(row, card)
   // #86: one comparison of each parameter: the value on the page, in JSON-LD and the result. The source is evidence.
   return <>
+    {card && offerLimits(card.coverage).map(text => <p className="text-xs" key={text}>{text}</p>)}
     {!!card?.features.length && <table className="w-full table-fixed text-left text-xs [overflow-wrap:anywhere]" aria-label="Parametry tarifu">
       <thead><tr className="text-muted-foreground"><th className="font-medium">Parametr</th><th className="font-medium">Na stránce</th>
         <th className="font-medium">JSON-LD</th><th className="font-medium">Stav</th></tr></thead>
@@ -74,7 +76,7 @@ export function Properties({ row, card, neutral, expanded }: { row?:Row; card?:O
           <td><strong>{value || 'Nedostupné'}</strong></td>
           <td>{!feature ? '—' : candidates.size === 1 ? amount : candidates.size ? 'Více hodnot' : 'Neuvedeno'}</td>
           <td className={differs ? neutral ? 'font-medium' : 'font-medium text-destructive' : ''}>{!value ? 'Nelze ověřit' : !feature ? 'Neporovnává se'
-            : differs ? 'Rozdíl mezi zdroji' : candidates.size === 1 ? 'Shoda' : candidates.size ? 'Více hodnot v JSON-LD' : 'V JSON-LD chybí'}</td>
+            : differs ? 'Rozdíl mezi zdroji' : candidates.size === 1 ? 'Shoda' : candidates.size ? 'Více hodnot v JSON-LD' : 'V JSON-LD nedoloženo'}</td>
         </tr>
       })}</tbody>
     </table>}
@@ -235,7 +237,7 @@ export function Offers({ data, timing, neutral, affected, item }: { data: Data; 
     v.rows.some(r => !r.compared || !r.compared.same || pending(timing.results.get(r)) || pending(timing.pricePeriods.get(r)) || timing.conflicts.has(r) || timing.missingTerms.has(r))
     || v.prices.some(p => unpaired(group, p))
   const groups = affected ? all.map(g => ({ ...g, buckets: g.buckets.filter(v => open(g, v)) }))
-    .filter(g => g.buckets.length || !g.offers.length || pending(g.card && timing.results.get(g.card))
+    .filter(g => g.buckets.length || !g.offers.length || (g.card && offerLimits(g.card.coverage).length > 0) || pending(g.card && timing.results.get(g.card))
       || features(g.offers[0], g.card).compared.some(f => f.differs)) : all
   // Inspector: only the values of an axis the evidence documents (e.g. no O2 Spolu on another web) are offered.
   const documented = (axis: 'role' | 'plan', choices: string[]) => neutral

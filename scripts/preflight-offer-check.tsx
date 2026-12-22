@@ -1,3 +1,4 @@
+import { measured } from '../src/core/collector/coverage'
 // Synthetic 0 DOM cards / 14 JSON-LD offers from the #74 acceptance scenario.
 import { createElement, useMemo, useState, type ReactNode } from 'react'
 import { ProfileGrid, sections, type Section } from '../src/modules/preflight/ProfileCard'
@@ -46,6 +47,9 @@ const labels = ['Běžná cena','Akční cena (sleva z běžné ceny)','Cena v r
 const amounts = [599,399,549,349]
 const mixed = {
   url,
+  diagnostics: { invalidJson:0, emptyLinks:0, invalidLinks:0, lang:'cs', viewport:'', coverage:{
+    offers:measured(matrix.length), structured:measured(1),
+  } },
   structured:[JSON.stringify(matrix.map(([name,,sku],i) => ({
     '@type': i < 2 ? 'Product' : 'Service', name, ...(sku && { sku }),
     offers:labels.map((name,n) => ({ '@type':'Offer', name, priceCurrency:'CZK', price:amounts[n]+i,

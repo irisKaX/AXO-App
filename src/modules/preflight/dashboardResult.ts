@@ -1,5 +1,5 @@
-import { verdict, type Section } from './ProfileCard'
-import { type Finding, type Profile, type Purpose, type O2Rules } from './rules'
+import type { Section } from './ProfileCard'
+import { verdict, type Finding, type Profile, type Purpose, type O2Rules } from './rules'
 
 // Session only. The Dashboard must never run checks or infer a verdict from an Inspector capture.
 export function dashboardResult(
@@ -14,6 +14,7 @@ export function dashboardResult(
     purpose: Purpose
     rules?: O2Rules
     partial: boolean
+    coverage: string
     areas?: Section[]
   },
 ) {

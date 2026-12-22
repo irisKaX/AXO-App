@@ -1,3 +1,4 @@
+import { covered } from '../collector/coverage'
 import { hasUrlVariant } from '../../../extension/protocol.js'
 import { useEffect, useState } from 'react'
 import type { Channel } from '../data/database'
@@ -71,7 +72,7 @@ export function useCurrentPage(inspecting: boolean, initialTab?: number, selectO
     /^(robots|googlebot)$/i.test(name.trim()) ? content.toLowerCase().split(/[\s,]+/) : []))
   const noindex = directives.has('noindex') || directives.has('none')
   const nofollow = directives.has('nofollow') || directives.has('none')
-  const robotsKnown = data && (!data.truncated || (noindex && nofollow))
+  const robotsKnown = data && (covered(data.diagnostics,'robots') || (noindex && nofollow))
   const indexStatus = robotsKnown
     ? `${noindex ? 'noindex' : 'index'}/${nofollow ? 'nofollow' : 'follow'}` as const
     : 'Neznámý stav' as const

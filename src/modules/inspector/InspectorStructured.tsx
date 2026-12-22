@@ -102,7 +102,7 @@ export function InspectorStructured({ data, graph, timing, stored, onOffers }: {
   const problems = report.counts.mismatch + report.counts.warning + report.counts.review
   useSectionSummary(data.structured.length ? `${czech(data.structured.length, 'blok', 'bloky', 'bloků')} JSON-LD · ${czech(entries.length, 'entita', 'entity', 'entit')}` : '')
   if (!data.structured.length) return <div className="pi-commerce-empty"><FileCode2 size={26} aria-hidden />
-    <p>{data.diagnostics?.invalidJson ? 'Neplatné bloky JSON-LD · ' + data.diagnostics.invalidJson : 'Stránka neobsahuje žádná strukturovaná data JSON-LD.'}</p>
+    <p>{data.diagnostics?.invalidJson ? 'Neplatné bloky JSON-LD · ' + data.diagnostics.invalidJson : 'Snímek neobsahuje žádná strukturovaná data JSON-LD.'}</p>
   </div>
   if (open !== undefined && entries[open]) return <EntityDetail entry={entries[open]} initialProduct={openingProduct}
     onBack={() => {setOpen(undefined); setOpeningProduct(undefined)}} onOffers={onOffers} />
@@ -180,7 +180,7 @@ export function InspectorStructured({ data, graph, timing, stored, onOffers }: {
           </button>
         })}
       </div>}
-    {unmatched.length > 0 && <p className="text-xs">Karty na webu bez strukturovaných dat · {unmatched.map(c => c.title || 'Bez názvu').join(' · ')}</p>}
+    {unmatched.length > 0 && <p className="text-xs">Karty bez doložené vazby na strukturovaná data · {unmatched.map(c => c.title || 'Bez názvu').join(' · ')}</p>}
     {(report.products.length > 0 || !!data.offerCards?.length) && <button type="button" className="pi-prices-link" onClick={onOffers}>Porovnat ceny a nabídky <ArrowRight size={15} aria-hidden /></button>}
   </div>
 }
@@ -266,7 +266,7 @@ function ProductChecks({ checks }: { checks: Check[] }) {
       {check.web !== undefined && <>web <b className="font-medium">{check.web}</b> · </>}
       {check.data !== undefined && <>data <b className="font-medium">{check.data}</b></>}
       {check.note && <span className="text-muted-foreground"> – {check.note}</span>}</li>)}</ul>
-      : <p className="text-xs text-muted-foreground">{unknown ? 'Neověřené údaje · ' + unknown : 'Bez nesouladu s kartou na webu.'}</p>}
+      : <p className="text-xs text-muted-foreground">{unknown ? 'Neověřené údaje · ' + unknown : 'Porovnané údaje se shodují.'}</p>}
     <details className="text-xs"><summary className="cursor-pointer font-medium">Všechny kontroly ({checks.length})</summary>
       <table className="link-table mt-2"><thead><tr><th>Atribut</th><th>Web</th><th>Strukturovaná data</th><th>Výsledek</th></tr></thead>
         <tbody>{checks.map((check, i) => <tr key={i} data-check={check.status}><td className="py-1.5 pe-3">{check.label}</td>

@@ -1,3 +1,4 @@
+import { collectionState, stateLabel, covered } from '../../core/collector/coverage'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { liveQuery } from 'dexie'
 import { AccessNotice } from '../../components/AccessNotice'
@@ -104,7 +105,8 @@ function Report({ restored, reportResult, background, port, page, url, hasQuery,
   const at = live?.capturedAt ?? saved?.data?.collectedAt
   const outdated = revision !== undefined && at !== revision
   const data = outdated ? undefined : live?.data ?? saved?.data
-  const complete = live ? live.data.truncated === false : saved?.data?.reliability === 'complete'
+  const sampleState = collectionState(data)
+  const complete = sampleState === 'complete'
   // The regular bridge sync sleeps while AXO is hidden. Keep only the open
   // report connected to document/grant invalidations across browser tab switches.
   // Never recover a lost port by reusing a snapshot keyed by a redacted URL.
@@ -140,7 +142,7 @@ function Report({ restored, reportResult, background, port, page, url, hasQuery,
   // The Dashboard restores only this capture and its actual scope, including a partial check.
   const [choosing, setChoosing] = useState(false)
   const resultCard = !choosing && reportResult && allowed && address && data && at && !stale && !page.reading && (scope === 'all' || areas.size > 0)
-    ? dashboardResult(selected, { url: address, at, source, profile, purpose, rules, partial: !complete,
+    ? dashboardResult(selected, { url: address, at, source, profile, purpose, rules, partial: !complete, coverage: stateLabel[sampleState],
         ...(scope === 'all' || areas.has('offers') ? { evaluatedAt:timing.now, changeAt:timing.changeAt } : {}),
         areas: limited ? [...areas] : undefined }) : undefined
   useEffect(() => { if (resultCard) reportResult?.(resultCard) }, [reportResult, JSON.stringify(resultCard)])
@@ -272,9 +274,9 @@ function Report({ restored, reportResult, background, port, page, url, hasQuery,
       {areaPicker}
     </> : <>
       {stale && <p role="status" className="text-xs font-medium">Zastaralá evidence, po snímku proběhl další pokus o sběr.</p>}
-      {!complete && <p role="status" className="text-xs">Částečný sběr · některé kontroly nemusí být úplné.</p>}
+      {!complete && <p role="status" className="text-xs">{stateLabel[sampleState]} · rozsah je uveden u dotčených kontrol.</p>}
       <ProfileGrid key={JSON.stringify([source,at,live?.imageCapture])} findings={selected} source={source} tabId={tabId} at={at!} context={context}
-        meta={<>{(!live || stale || data!.url !== address) && data!.url + ' · '}{sourceLabel} · {new Date(at!).toLocaleString('cs')} · {profile === 'Live Web' ? 'Živý web' : 'CMS náhled'}{rules ? ' · O₂ pravidla' : ''} · {complete ? 'úplný sběr' : 'částečný sběr'}
+        meta={<>{(!live || stale || data!.url !== address) && data!.url + ' · '}{sourceLabel} · {new Date(at!).toLocaleString('cs')} · {profile === 'Live Web' ? 'Živý web' : 'CMS náhled'}{rules ? ' · O₂ pravidla' : ''} · {stateLabel[sampleState].toLocaleLowerCase('cs')}
           {reference !== undefined && (!limited || areas.has('offers')) && <> · ceny k {new Date(reference).toLocaleString('cs')}<PeriodNotice at={timing.changeAt} /></>}</>}
         selectedAreas={limited ? areas : undefined}
         scopeNote={limited ? `Dílčí kontrola · ${areas.size} z ${all.length} oblastí` : undefined}
@@ -283,11 +285,11 @@ function Report({ restored, reportResult, background, port, page, url, hasQuery,
         onRun={run}>
         {{
           offers: <Offers data={data!} timing={timing} affected />,
-          Metadata: <Metadata data={data!} complete={complete} evidence={live?.data.metaEvidence} />,
+          Metadata: <Metadata data={data!} evidence={live?.data.metaEvidence} />,
           Social: social.content,
           'Structured Data': <Structured blocks={data!.structured} report={report} />,
           Headings: <Outline headings={data!.headings} live={locate(live?.data.headingLocator)}
-            complete={data!.diagnostics?.incomplete ? !data!.diagnostics.incomplete.includes('headings') : complete} />,
+            complete={covered(data!.diagnostics,'headings')} />,
           Images: saved?.data?.method === 'served-html' ? <p>Uložené HTML obsahuje jen výběr ALT textů. Jednotlivé obrázky získáte analýzou DOM.</p> :
             <Images images={live?.data.images ?? storedImages(stored,saved)} live={!!live && !stale} access={page.access} />,
           Links: <Actions data={data!} live={locate(live?.data.linkLocator)} />,

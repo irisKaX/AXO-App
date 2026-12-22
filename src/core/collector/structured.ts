@@ -1,3 +1,4 @@
+import { measured } from './coverage'
 import { secretParameter } from '../data/identity'
 import { protectedElement, protectedSelector, publicUrls } from './privacy'
 
@@ -17,11 +18,11 @@ export function readStructured(doc: Document) {
   const values: unknown[] = []
   const ids = new Map<string, string>()
   let invalidJson = 0
-  let truncated = scripts.length > 20
+  let clipped = false, withheld = false
   for (const script of Array.from(scripts).slice(0, 20)) {
-    if (protectedElement(script)) continue
+    if (protectedElement(script)) { withheld = true; continue }
     const source = script.textContent ?? ''
-    if (source.length > 200000) { truncated = true; continue }
+    if (source.length > 200000) { clipped = true; continue }
     try {
       const value: unknown = JSON.parse(source, (key, item) => {
         if (secretParameter.test(key.replace(/[^a-z0-9]/gi, '')) || publicUrls(key, true) !== key) return undefined
@@ -42,5 +43,6 @@ export function readStructured(doc: Document) {
       values.push(value)
     } catch { invalidJson++ } // Never include parser messages or excerpts.
   }
-  return { values, invalidJson, truncated }
+  const coverage = measured(scripts.length, 20, clipped ? 'length' : withheld ? 'protected' : undefined, values.length + invalidJson)
+  return { values, invalidJson, coverage, truncated: coverage.state === 'partial' }
 }

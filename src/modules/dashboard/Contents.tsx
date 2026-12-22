@@ -1,3 +1,4 @@
+import { analysisNotes, covered } from '../../core/collector/coverage'
 import type { SiteAction } from '../../core/bridge/useSiteAction'
 import { useEffect, useState } from 'react'
 import { liveQuery } from 'dexie'
@@ -109,7 +110,7 @@ function Analysis({
   }
   const history = (r: Recent) => (
     <button className="db-line" key={r.method + r.url} onClick={() => open(r)}>
-      <b>{short(r.url)}</b>
+      <b>{short(r.url)}{!pre && r.notes.length > 0 && ' · ' + r.notes.join(' · ')}</b>
       {size === 'L' && (
         <span>
           {r.headings} nadp. · {r.links} odk.
@@ -187,7 +188,7 @@ function Analysis({
               </div>
               {size === 'L' && current.top.length > 0 && <p>{current.top.join(' · ')}</p>}
               <p>
-                {current.partial ? 'Částečný sběr' : current.rules ? 'Vlastní pravidla' : current.profile} · {short(url)}
+                {current.partial ? current.coverage : current.rules ? 'Vlastní pravidla' : current.profile} · {short(url)}
               </p>
             </>
           )}
@@ -225,9 +226,10 @@ function Analysis({
   }
   if (live) {
     const data = live.data
+    const notes = analysisNotes(data)
     const stats = [
       ['Headings', 'nadpisů', data.headings.length],
-      ['Links', 'odkazů celkem', data.links.length + (data.otherLinks?.length ?? 0)],
+      ['Links', covered(data.diagnostics,'links') ? 'odkazů celkem' : 'zjištěných odkazů', data.links.length + (data.otherLinks?.length ?? 0)],
       ['Images', 'URL obrázků v obsahu', contentImageUrlCount(data)],
       ['Structured Data', 'bloků dat', data.structured?.length ?? 0],
     ]
@@ -252,7 +254,7 @@ function Analysis({
         )}
         {big && (
           <p className="astra-dashboard-source" title={data.title}>
-            <strong>{data.truncated ? 'Částečná analýza' : 'Aktuální analýza'}</strong> {data.title}
+            <strong>{notes.join(' · ') || 'Aktuální analýza'}</strong> {data.title}
           </p>
         )}
       </Card>
@@ -311,6 +313,7 @@ function Areas({ title, items }: { title: string; items: [string, LucideIcon][] 
 type Recent = Pick<CollectionRecord, 'url' | 'method'> & {
   at: number
   current: boolean
+  notes: string[]
   headings: number
   links: number
   finalUrl?: string
@@ -342,6 +345,7 @@ function useRecent(page: DashboardProps['page'], address: string | undefined, pr
           finalUrl: d.finalUrl,
           at: d.collectedAt,
           current: isCurrent(r),
+          notes: analysisNotes(d),
           headings: d.headings.length,
           links: d.links.length + (d.otherLinks?.length ?? 0),
         })

@@ -1,3 +1,4 @@
+import { covered } from '../../core/collector/coverage'
 import { useState, type ReactNode } from 'react'
 import type { PageCaptureProps } from '../../components/PageCapture'
 import { covers } from '../../core/bridge/siteAccess'
@@ -24,7 +25,7 @@ const host = (address: string) => { try { return new URL(address).host } catch {
  * value, copy), and on the right an indicative share preview per platform with the image's zoom, download and original.
  * X reads Twitter Card values first; AXO collects Open Graph only, so its preview shows the Open Graph fallback.
  */
-export function InspectorSocial({ data, page }: { data: Pick<Collection, 'openGraph' | 'url'>; page: PageCaptureProps }) {
+export function InspectorSocial({ data, page }: { data: Pick<Collection, 'openGraph' | 'url' | 'diagnostics'>; page: PageCaptureProps }) {
   // Put the fields that make up the preview first. Stable ordering preserves the first tag
   // used by the preview and each additional occurrence in its original relative order.
   const fields = [...data.openGraph].sort((a, b) => priority(a.name) - priority(b.name))
@@ -33,12 +34,13 @@ export function InspectorSocial({ data, page }: { data: Pick<Collection, 'openGr
     const key = name.toLowerCase()
     if (!present.has(key)) present.set(key, i)
   })
+  const complete = covered(data.diagnostics,'social')
   const missing = basic.filter(name => !present.has(name))
   const [size, setSize] = useState<{ width: number; height: number; src: string }>()
   useSectionSummary(data.openGraph.length ? 'Open Graph · ' + data.openGraph.length : '')
   if (!data.openGraph.length) return <div className="pi-empty-tags">
     <Tags size={30} aria-hidden />
-    <h3>Stránka neuvádí žádné značky Open Graph.</h3>
+    <h3>{complete ? 'Stránka neuvádí žádné značky Open Graph.' : 'Značky Open Graph nejsou doložené.'}</h3>
     <p>Náhled sdílení není dostupný.</p>
     <p>AXO sestavuje náhled z těchto značek.</p>
     <div>{basic.map(name => <code key={name}>{name}</code>)}</div>
@@ -49,7 +51,7 @@ export function InspectorSocial({ data, page }: { data: Pick<Collection, 'openGr
         <p className="pi-sheet-label"><Tags size={16} aria-hidden />Základní značky</p>
         <span className="pi-tag-count">{basic.length - missing.length} z {basic.length}</span>
       </div>
-      {missing.length > 0 && <p className="pi-missing-tags">Chybí {missing.join(', ')}</p>}
+      {missing.length > 0 && <p className="pi-missing-tags">{complete ? 'Chybí' : 'Nedoloženo'} {missing.join(', ')}</p>}
       <dl>
         {fields.map((p, i) => { const name = p.name.toLowerCase(), first = present.get(name) === i
           const value = p.content || (p.invalid ? 'Uvedeno · není absolutní webová adresa (http/https)' : '')
@@ -68,7 +70,7 @@ export function InspectorSocial({ data, page }: { data: Pick<Collection, 'openGr
   </div>
 }
 
-function SharePanel({ data, page, onSize }: { data: Pick<Collection, 'openGraph' | 'url'>; page: PageCaptureProps; onSize: (size: { width: number; height: number; src: string }) => void }) {
+function SharePanel({ data, page, onSize }: { data: Pick<Collection, 'openGraph' | 'url' | 'diagnostics'>; page: PageCaptureProps; onSize: (size: { width: number; height: number; src: string }) => void }) {
   const [platform, setPlatform] = useState<Platform>('facebook')
   const [failed, setFailed] = useState<string>()
   const [status, setStatus] = useState('')
@@ -78,10 +80,10 @@ function SharePanel({ data, page, onSize }: { data: Pick<Collection, 'openGraph'
   const web = !!image && /^https?:\/\//i.test(image)
   // Only from origins the user already granted; no new access (#57).
   const shown = web && tag?.exact !== false && covers(page.access, image!) && failed !== image
-  const reason = tag?.invalid ? 'og:image je uveden, ale není absolutní webová adresa (http/https).' : !image ? 'og:image není uveden.'
+  const reason = tag?.invalid ? 'og:image je uveden, ale není absolutní webová adresa (http/https).' : !image ? 'og:image není doložen.'
     : !web ? 'og:image není platná webová adresa.' : tag?.exact === false ? 'Adresa obrázku obsahuje parametry, které AXO z bezpečnosti nenačítá.'
     : failed === image ? 'Obrázek og:image se nepodařilo načíst.' : 'Obrázek z ' + host(image) + ' nelze zobrazit bez přístupu k webu.'
-  const title = field('title') || 'og:title chybí', description = field('description') || 'og:description chybí', site = host(field('url') || data.url)
+  const title = field('title') || 'og:title nedoložen', description = field('description') || 'og:description nedoložena', site = host(field('url') || data.url)
   const picture = shown ? <ImageLightbox src={image!} label="og:image"><img loading="lazy" referrerPolicy="no-referrer" src={image} alt="" className="share-image" onError={() => setFailed(image)}
     onLoad={e => onSize({ src: image!, width: e.currentTarget.naturalWidth, height: e.currentTarget.naturalHeight })} /></ImageLightbox>
     : <p className="share-image pi-missing-image" data-image-missing={!image ? 'missing' : failed === image ? 'failed' : 'blocked'}><ImageOff size={25} aria-hidden />{reason}</p>
@@ -122,7 +124,7 @@ function SharePanel({ data, page, onSize }: { data: Pick<Collection, 'openGraph'
   </aside>
 }
 
-export function SocialPreview({ data, page, preview }: { preview?: ReactNode; data: Pick<Collection, 'openGraph' | 'url'>; page: PageCaptureProps }) {
+export function SocialPreview({ data, page, preview }: { preview?: ReactNode; data: Pick<Collection, 'openGraph' | 'url' | 'diagnostics'>; page: PageCaptureProps }) {
   const field = (name: string) => data.openGraph.find(p => p.name.toLowerCase() === 'og:' + name)?.content
   const tag = data.openGraph.find(p => p.name.toLowerCase() === 'og:image')
   const image = tag?.content
@@ -136,13 +138,13 @@ export function SocialPreview({ data, page, preview }: { preview?: ReactNode; da
     <div className="overflow-hidden rounded border">
       {preview ?? (shown ? <img loading="lazy" referrerPolicy="no-referrer" src={image} alt="" className="block w-full" onError={() => setFailed(image)} />
         : <p className="border-b p-3 text-sm">{tag?.invalid ? 'og:image je uveden, ale není absolutní webová adresa (http/https). Sdílecí robot ji nemusí načíst.'
-          : !image ? 'og:image není uveden.' : !web ? 'og:image není platná webová adresa.'
+          : !image ? 'og:image není doložen.' : !web ? 'og:image není platná webová adresa.'
           : tag?.exact === false ? 'Adresa obrázku obsahuje parametry, které AXO z bezpečnosti nenačítá. Náhled je dostupný jen pro veřejnou adresu bez nich.'
           : failed === image ? 'Obrázek og:image se nepodařilo načíst.' : 'Obrázek z ' + host(image) + ' nelze zobrazit bez přístupu k webu.'}</p>)}
       <div className="space-y-1 p-3">
         <small>{host(field('url') || data.url)}</small>
-        <p className="font-semibold">{field('title') || 'og:title chybí'}</p>
-        <p>{field('description') || 'og:description chybí'}</p>
+        <p className="font-semibold">{field('title') || 'og:title nedoložen'}</p>
+        <p>{field('description') || 'og:description nedoložena'}</p>
       </div>
     </div>
     <figcaption className="text-sm">Orientační náhled; podoba se na jednotlivých sociálních sítích liší.</figcaption>
