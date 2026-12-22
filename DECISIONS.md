@@ -331,3 +331,13 @@ Iris [převzala P0.2 a schválila integraci PR #148](https://github.com/irisKaX/
 ### 22. 12. 2026 · Změna odpovědnosti za integraci P0.2
 
 Iris [převedla integraci #148 výhradně na Claude](https://github.com/irisKaX/AXO-App/pull/148#issuecomment-7946690117). Nahrazuje se původní pověření Codexu. Schválené revize, cílová větev a rozsah zůstávají stejné. Claude po ověřené integraci pokračuje [implementací P0.3](https://github.com/irisKaX/AXO-App/issues/150). Codex [dokončí přípravu P0.4](https://github.com/irisKaX/AXO-App/issues/149#issuecomment-7946690799) a po předání provede nezávislé review P0.3. Bez merge P0.3 či vydání.
+
+### 22. 12. 2026 · P0.4 – závažnost nálezů canonical a H1
+
+Iris schválila [rozhodnutí D1–D3 v #149](https://github.com/irisKaX/AXO-App/issues/149#issuecomment-7946837184).
+
+1. **D1 – Duplicitní canonical se stejným cílem → Varování.** Pokud více deklarací prokazatelně vede na stejnou adresu, zobrazit jejich počet, společný cíl a doporučení ponechat jedinou deklaraci. Samotná duplicita nebrání kladnému doporučení k publikaci.
+2. **D2 – Konfliktní canonical → Chyba.** Dva nebo více prokazatelně různých cílů brání kladnému doporučení k publikaci v Preflightu. Ukázat bezpečně zobrazené cíle a doporučit ověření správné adresy a odstranění konfliktu. Pokud kvůli maskování URL nelze shodu ani rozdíl doložit, uvést „Nelze ověřit“. Z pouhé shody maskovaných hodnot nevyvozovat duplicitu.
+3. **D3 – Jediný skrytý H1 v hlavním obsahu → K ručnímu ověření.** Při doloženém rozsahu zachovat strukturální počet 1 H1 v obsahu (0 viditelných, 1 skrytý). Počet je v pořádku, viditelnost posoudit samostatně. Pokud lze způsob skrytí spolehlivě zjistit, uvést ho. Samotné skrytí nebrání kladnému doporučení k publikaci.
+
+Schválení se vztahuje na pravidla P0.4. Implementace naváže na P0.3 až po samostatném souhlasu Iris.
