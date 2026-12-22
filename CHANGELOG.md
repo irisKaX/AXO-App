@@ -1,5 +1,9 @@
 # AXO Changelog
 
+## Nevydáno · P0.1
+
+- [#144](https://github.com/irisKaX/AXO-App/issues/144) · Jednotná ochrana formulářů, editovatelných oblastí a JSON-LD při sběru, hledání a přenosu. Starší nedoložený obsah vyžaduje nový sběr. Zachované bezpečné adresy lze znovu načíst z Hledání. Nový export používá formát v3, import čte také v1 a v2.
+
 ## 0.3 – 15. 12. 2026 (nativní rozšíření 0.6.6, Basic UI a PDF)
 - #68 – Černobílé rozhraní se systémovým písmem a sdílenými ovládacími prvky. Spodní lišta Quick Tools nabízí WebP, screenshot, úpravy obrázků, QR, kapátko a PDF. Hledání zůstává dostupné na Dashboardu.
 - #42 – PDF nástroj na analyzované stránce rozpoznává přímé a vložené dokumenty a odstraňuje duplicitní cíle. Na O2 pozná i PDF bez přípony podle označení v řádku tabulky. Po výběru lze stáhnout jeden dokument nebo ZIP a zobrazit chyby jednotlivých souborů.

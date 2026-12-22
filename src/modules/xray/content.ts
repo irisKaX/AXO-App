@@ -2,7 +2,8 @@ import { answerSelector, exposed, linkCounts, nestedAnswer, toggleDisclosure } f
 import { pdfTargets } from '../../tools/pdf/documents'
 import { overlay } from './overlay'
 import { collectMetadata } from '../../../extension/collect'
-import { headingName, privateText } from '../../core/collector/diagnostics'
+import { publicText, publicUrls } from '../../core/collector/privacy'
+import { headingName } from '../../core/collector/diagnostics'
 import { colors, identity, layersOf, names, type Entry, type Mode } from './layers'
 import type { LiveTarget, LocateResult } from './locate'
 import { htmlEvidence } from '../../core/collector/htmlEvidence'
@@ -261,7 +262,7 @@ async function inspect(port: chrome.runtime.Port, url: string, initial?: Mode) {
           target = { locator, index: 0, level: Number(element.tagName[1]), text: locked.value }
           captures.set(locator, [{ ref }])
         } else if (href && href.length <= 4096 && address(href)) {
-          const anchor = privateText(element) ? '' : (element.textContent ?? '').trim().slice(0, 256)
+          const anchor = publicUrls(publicText(element)).trim().slice(0, 256)
           target = { kind: 'link', locator, index: 0, url: address(href), anchor }
           captures.set(locator, [{ ref, href, base: document.baseURI }])
         }
@@ -463,10 +464,10 @@ function resolve(url: string, target: LiveTarget): Element | Exclude<LocateResul
   if (!element.isConnected || element.ownerDocument !== document) return 'missing'
   if (target.kind === 'link') {
     if (capture?.href !== element.getAttribute('href') || capture.base !== document.baseURI) return 'changed'
-    const anchor = privateText(element) ? '' : (element.textContent ?? '').trim().slice(0, 256)
+    const anchor = publicUrls(publicText(element)).trim().slice(0, 256)
     return element.matches('a, area') && address(element.getAttribute('href')) === target.url && anchor === target.anchor ? element : 'changed'
   }
-  const text = privateText(element) ? '' : headingName(element, (element as HTMLElement).innerText ?? '').trim().slice(0, 2048)
+  const text = publicUrls(headingName(element, true)).trim().slice(0, 2048)
   return Number(element.tagName[1]) === target.level && text === target.text ? element : 'changed'
 }
 

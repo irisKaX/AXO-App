@@ -1,4 +1,5 @@
 import { componentIdentity, type ComponentIdentity, type ComponentRules, type IdentifierKind } from './adapter'
+import { protectedElement } from '../collector/privacy'
 import { adapterFor } from './index'
 
 // A documented button type anywhere in the class list, whatever the order of the classes.
@@ -55,6 +56,7 @@ export function componentsOf(document: Document, host: string, options?: {
   if (page) result.push(page)
   const positions = new WeakMap<Element, number>()
   for (const element of options?.elements ?? document.querySelectorAll('[class], [id]')) {
+    if (protectedElement(element)) continue
     if (options && result.length >= options.limit) break
     const classes = Array.from(element.classList)
     const type = typeOf(element)
@@ -94,7 +96,7 @@ function trackingOf(element: Element, attribute: string, typed: (node: Element) 
   const controls = element.matches('a, button') ? [] : element.querySelectorAll('a, button')
   let owner: Element | null = controls.length === 1 ? controls[0] : null
   while (owner && owner !== element && !typed(owner)) owner = owner.parentElement
-  const value = element.getAttribute(attribute) ?? (owner === element ? controls[0].getAttribute(attribute) : null)
+  const value = element.getAttribute(attribute) ?? (owner === element && !protectedElement(controls[0]) ? controls[0].getAttribute(attribute) : null)
   return value && /^[\w.:-]{1,64}$/.test(value) ? value : undefined
 }
 
@@ -103,7 +105,7 @@ function trackingOf(element: Element, attribute: string, typed: (node: Element) 
  * section followed by the page). A value with anything else in it is not read.
  */
 function pageIdentity(document: Document, name: string, prefix: string): ComponentIdentity | undefined {
-  const meta = Array.from(document.querySelectorAll('meta')).find((element) => element.getAttribute('name')?.toLowerCase() === name)
+  const meta = Array.from(document.querySelectorAll('meta')).find((element) => !protectedElement(element) && element.getAttribute('name')?.toLowerCase() === name)
   const value = meta?.getAttribute('content')?.trim() ?? ''
   // Tokens with at most one separator between them; nothing before the first or after the last.
   if (!new RegExp(`^${prefix}\\d{1,12}(?:[\\s,;:/._-]?${prefix}\\d{1,12}){0,7}$`).test(value)) return undefined

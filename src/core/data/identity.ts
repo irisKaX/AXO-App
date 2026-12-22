@@ -1,6 +1,6 @@
 import { adapterFor } from '../domains'
 import { currentComponent } from '../domains/adapter'
-import type { CollectionRecord, StoredPage } from './database'
+import type { CollectionRecord, OccurrenceRecord, StoredPage } from './database'
 
 /** Identity of an asset within its domain, and where it comes from. */
 export type IdentityResult = {
@@ -68,7 +68,7 @@ export function pageAddress(value: string) {
 }
 
 /** Parameter names that may hold a secret (the same rule as extension/collect.js for JSON-LD). */
-export const secretParameter = /password|credential|secret|token|cookie|authorization|apikey|sessionid/i
+export const secretParameter = /password|passwd|credential|secret|token|cookie|authorization|apikey|session|bearer|privatekey|signature|^auth$|^pwd$/i
 
 /** Only explicitly declared numeric pagination is safe to persist. Older redirects can supply an inherited query. */
 export function storableCanonical(value: string, finalUrl?: string) {
@@ -87,18 +87,44 @@ export function storableCanonical(value: string, finalUrl?: string) {
   return url.href
 }
 
+// Structured references can describe a specific media rendition or a search
+// template. A filled-in search term is never a template.
+export function structuredAddress(value: string) {
+  const clean = storableCanonical(value)
+  if (!clean || !value.includes('?')) return clean
+  const address = new URL(clean)
+  for (const [key, param] of new URL(value).searchParams) {
+    // 'q' can be a search term too. Only preserve numeric image settings
+    // and known formats, never arbitrary strings from the rendition keys.
+    if ((rendition(key, param) && (/^\d{1,5}$/.test(param) ||
+        (/^(fm|format)$/i.test(key) && /^(avif|gif|jpe?g|png|svg|webp)$/i.test(param)))) ||
+        (key === 'field' && param === 'data') ||
+        (key === '_linka' && /^a\d{1,12}$/.test(param)) ||
+        (/^(query|q|search)$/.test(key) && param === '{search_term_string}')) {
+      address.searchParams.append(key, param)
+    }
+  }
+  // URLSearchParams percent-encodes braces that have meaning to SearchAction.
+  return address.href.replace(/%7Bsearch_term_string%7D/g, '{search_term_string}')
+}
+
 // The index key identifies an exact fetch. Removing an unknown parameter could silently merge two pages.
 export const unsafeIndexMessage = 'Index obsahuje adresu s nepovolenými parametry. Zachovejte zálohu profilu a ověřte převod adres před aktualizací.'
 
 export function safeIndexAddress(value: string) {
-  const url = new URL(value)
-  url.hash = ''
-  return !url.search || storableCanonical(url.href) === url.href
+  try {
+    const url = new URL(value)
+    if (url.username || url.password || url.href.includes('#')) return false
+    const canonical = storableCanonical(url.href)
+    // The old index accepted a bare '?'. It has no parameters, but is a
+    // different IndexedDB key from the same path without the delimiter.
+    return !!canonical && (canonical === url.href || (!url.search && canonical + '?' === url.href))
+  } catch { return false }
 }
 
 export function checkSitemapAddresses(state: unknown) {
   if (state && typeof state === 'object' && 'sitemaps' in state && Array.isArray(state.sitemaps) &&
-    state.sitemaps.some(value => typeof value === 'string' && !safeIndexAddress(value))) throw new Error(unsafeIndexMessage)
+    state.sitemaps.some(value => typeof value !== 'string' || !safeIndexAddress(value))) throw new Error(unsafeIndexMessage)
 }
 
 /**
@@ -106,7 +132,7 @@ export function checkSitemapAddresses(state: unknown) {
  * canonical address keep no token (Data Bridge keeps the query of an allowed redirect). Applied on every write,
  * on the one-time copy of AXO 0.1, in the transfer preview, export and import. The page key stays.
  */
-export function storablePage(page: StoredPage): StoredPage {
+export function normalizedPage(page: StoredPage): StoredPage {
   if (!safeIndexAddress(page.url)) throw new Error(unsafeIndexMessage)
   let next = page
   if (page.meta) next = { ...page, meta: page.meta.flatMap(entry => {
@@ -148,7 +174,7 @@ export function storedSocial(record: CollectionRecord): CollectionRecord {
   return { ...record, data: { ...data, openGraph } }
 }
 
-export function storableCollection(record: CollectionRecord): CollectionRecord {
+export function normalizedCollection(record: CollectionRecord): CollectionRecord {
   record = storedSocial(record)
   if (!record.data) return record
   const { canonical, components, finalUrl } = record.data
@@ -156,5 +182,69 @@ export function storableCollection(record: CollectionRecord): CollectionRecord {
     ...(canonical ? { canonical: storableCanonical(canonical, finalUrl) ?? '' } : {}),
     // An archive from before #30 reads its update addresses as references (currentComponent).
     ...(components ? { components: components.map(currentComponent) } : {}),
+  } }
+}
+
+// Independent of the DB schema: earlier builds can still write the same stores.
+// A failure or a transfer must never certify old data as a new collection.
+export const protection = 1
+
+export function safeFailure(message: string) {
+  if (/^HTTP [1-5]\d\d$/.test(message) || [
+    'Nejde o HTML stránku.', 'Zakázáno v robots.txt.', 'Mimo veřejný web www.o2.cz.',
+    'Přesměrováno mimo veřejný web www.o2.cz.', 'robots.txt není dostupný, sběr je pozastaven.',
+    'Stránka je příliš velká.', 'Vypršel časový limit.', 'Síťová chyba.', 'Sběr byl zastaven.',
+    'AXO nemá přístup k webu www.o2.cz.', 'Stránka se změnila.',
+  ].includes(message)) return message
+  return 'Stránku se nepodařilo načíst.'
+}
+
+export function storablePage(input: StoredPage): StoredPage {
+  const page = normalizedPage(input)
+  if (page.protection === protection) return page.error ? { ...page, error: safeFailure(page.error) } : page
+  // Once flattened, a section name or snippet has no recoverable provenance.
+  const { url, origin, status, httpStatus, fetchedAt, finalUrl } = page
+  const canonical = page.meta?.filter(m => m.name === 'canonical').map(m => ({ name: m.name, value: m.value }))
+  return {
+    url, origin, status: status === 'ok' ? 'pending' : status,
+    ...(status === 'ok' || page.needsRefresh ? { needsRefresh: true } : {}),
+    ...(httpStatus !== undefined && { httpStatus }), ...(fetchedAt !== undefined && { fetchedAt }),
+    ...(finalUrl && { finalUrl }), ...(canonical?.length && { meta: canonical }),
+    ...(page.error && { error: safeFailure(page.error) }),
+  }
+}
+
+export function storableOccurrence(row: OccurrenceRecord): OccurrenceRecord {
+  if (row.protection === protection || row.alt == null) return row
+  return { ...row, alt: null }
+}
+
+// Keep the address and attempt for re-collection, never let old "complete"
+// evidence compete with a protected first read, even if that read is partial.
+export function readableCollection(row: CollectionRecord): CollectionRecord {
+  if (row.data?.protection === protection) {
+    const safe = storedSocial(row)
+    if (safe.attempt?.error) return { ...safe, attempt: { ...safe.attempt, error: safeFailure(safe.attempt.error) } }
+    return safe
+  }
+  const { url, channel, method, attempt } = row
+  return { url, channel, method, attempt: { at: attempt.at, outcome: attempt.outcome } }
+}
+
+export function storableCollection(input: CollectionRecord): CollectionRecord {
+  const record = normalizedCollection(input)
+  const { data } = record
+  if (data?.protection === protection) return readableCollection(record)
+  const safe = readableCollection(record)
+  if (!data) return safe
+  // Preserve safe identifiers and URL evidence in the archive, still
+  // unversioned. Application readers will not present it as a valid report.
+  return { ...safe, data: {
+    url: safe.url, channel: safe.channel, method: safe.method, collectedAt: data.collectedAt ?? safe.attempt.at,
+    reliability: 'partial', scope: data.components ? ['components'] : [],
+    canonical: data.canonical ?? '', title: '', metaTitle: '', description: '',
+    headings: [], structured: [], links: [], robots: [], openGraph: [],
+    ...(data.finalUrl && { finalUrl: pageAddress(data.finalUrl)?.href }),
+    ...(data.components && { components: data.components.map(({ tracking: _tracking, ...component }) => component) }),
   } }
 }

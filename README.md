@@ -70,7 +70,7 @@ Preview slouží k práci s rozhraním a lokálními nástroji. Bridge 0.6.0 pod
 
 X-Ray otevřete z widgetu na Dashboardu, ze Side Panelu nebo na aktivní webové kartě zkratkou **Alt+Shift+X**. V toolbaru vyberte vrstvu a klikněte na výskyt. Klávesnicí lze mezi výskyty přecházet tlačítky se šipkami. Side Panel ukáže hodnotu a její zdroj a umožní otevřít stejnou kartu v Page Inspectoru. Escape nebo Vypnout inspekci ukončí. Po změně stránky lze spustit novou inspekci.
 
-Data Bridge potřebuje přístup ke kartám a k HTTP(S) stránkám. Seznam vynechává interní a anonymní karty. DOM se čte jen z hlavního rámce stránky vybrané v AXO. U URL stránek a odkazů odstraňujeme uživatelské údaje, query a fragment. Při navigaci na ručně zadanou adresu zachováváme query a fragment, aby se otevřela správná stránka. Výsledky existují v paměti rozšíření během zpracování a v paměti otevřeného AXO Web. Žádné výsledky se neukládají ani neposílají na server.
+Data Bridge potřebuje přístup ke kartám a k HTTP(S) stránkám. Seznam vynechává interní a anonymní karty. DOM se čte jen z hlavního rámce stránky vybrané v AXO. U URL stránek a odkazů odstraňujeme uživatelské údaje, query a fragment. Při navigaci na ručně zadanou adresu zachováváme query a fragment, aby se otevřela správná stránka. Rozšíření během zpracování používá pracovní data v paměti. Collector ukládá filtrované výsledky lokálně do IndexedDB v profilu prohlížeče. AXO výsledky neposílá na server.
 
 ## Obrázky z webu
 
@@ -109,6 +109,18 @@ Kontrola čte DOM, takže nezahrnuje HTTP stav (např. 404), hlavičku `X-Robots
 Data Bridge přijímá zprávy z hlavního rámce podporovaných vstupních stránek AXO. `AXO_HELLO` vrací verzi protokolu a rozšíření. Web následně otevírá port `AXO_DATA_V2`, který poskytuje seznam karet a oznámení o jejich navigaci. `AXO_METADATA` požaduje jeden snímek vykreslené stránky podle ID karty nebo URL, `AXO_RESULT` vrací odpovídající výsledek nebo chybu. Každý požadavek má korelační ID. Nový požadavek, `AXO_CANCEL` nebo odpojení portu ruší rozpracovanou analýzu. Vyhodnocení a prezentace probíhají ve webu.
 
 Příkaz `npm run package` sestaví aktuální zdroje a přibalí aplikaci do `app/` v ZIPu. První nativní vydání spustí Iris po schváleném merge přes Actions → Publish AXO Data Bridge → Run workflow na větvi `main`. Pro budoucí vydání workflow sleduje i změny samotné aplikace, statických souborů, konfigurace buildu a závislostí. Po schváleném pushi do `main` zvolí novější verzi z manifestu nebo zvýší poslední patch. Otestuje balíček před vytvořením GitHub Release. Instalace rozbaleného ZIPu se aktualizuje ručně ve stejné složce se zachováním ID.
+
+### Ochrana dat Collectoru v kandidátovi P0.1
+
+Při otevření profilu v této verzi se může snížit počet prohledatelných stránek. Neověřené starší texty, snímky analýz a ALT se nepoužívají. V **Hledání** použijte **Sbírat neprohledané**. Živý snímek obnovíte novou analýzou stránky v aktuálním rozšíření. Obnova používá dosavadní přístupy a spouští ji uživatel.
+
+- HTML a živý DOM používají společná pravidla v `src/core/collector/privacy.ts`. Nadpisy a odkazy se smíšeným obsahem čtou pouze veřejnou část. U chráněného tlačítka se zachová druh a akce bez názvu. Filtr odstraňuje přihlašovací údaje a nepovolené parametry také z adres vložených do textu, popisku nebo HTML důkazu.
+- `structured.ts` zpracuje nejvýše prvních 20 bloků JSON-LD do 200 000 znaků na blok. Kolekce i index vznikají ze stejného filtrovaného grafu. Kromě číselného stránkování mohou v JSON-LD zůstat známé veřejné parametry médií, identifikátor odkazu O2 a doslovná šablona `{search_term_string}`. Běžná ID jako `#tariff-a404479` slouží k párování v Preflightu. Maskované odkazy `@id` používají lokální identifikátory pro zachování vazby nabídek. Chybné bloky se počítají bez obsahu.
+- Původ dokládá `protection: 1` u nového snímku, stránky a výskytu. Čtení přes `database()` uplatňuje pravidla i po návratu ze starší verze. Databáze se neresetuje a původní záznamy v profilu mohou do nového sběru fyzicky zůstat. Starší verze AXO tuto ochranu nemají. Uchovávejte profil i dřívější zálohy soukromě.
+- Adresy s prázdným otazníkem a bez něj zůstávají samostatnými klíči. Záznamy stránek s nepovoleným klíčem se v profilu ponechají stranou. Hledání a náhled přenosu uvádějí počet vynechaných záznamů bez zpřístupnění adresy. Import souboru s nepovoleným klíčem se zastaví před zápisem.
+- Náhled a zápis přenosu používají stejný filtr jako import. Nový formát `axo-transfer-3` vyžaduje aktuální AXO. Import v1 a v2 vždy vyřadí nedoložené texty, i kdyby obsahovaly značku nové verze. Zůstávají bezpečné URL, identifikátory, časy, předvolby a stav sitemap. Používejte pouze vlastní důvěryhodné archivy. Kontrolní součet ověřuje neporušenost souboru, původce souboru neověřuje.
+
+Cílená kontrola po `npm run package` se spouští přes `AXO_PRIVACY_ONLY=1 node scripts/check-bridge.mjs` ve webovém profilu. `AXO_CORE_ONLY=1 node scripts/check-bridge.mjs` ověřuje také nativní přenos, přerušení importu a opětovné načtení rozšíření. Oba testy používají dočasný profil.
 
 ### Volitelný přenos existujících dat (mimo čistou instalaci)
 

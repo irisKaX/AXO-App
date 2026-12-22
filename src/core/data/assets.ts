@@ -1,6 +1,6 @@
 import type { PageMetadata } from '../bridge/bridge'
 import { database, type AssetRecord, type AxoDatabase, type Channel, type OccurrenceRecord } from './database'
-import { assetId, identifyAsset, pageAddress, storableAddress, type AssetIdentity } from './identity'
+import { assetId, identifyAsset, pageAddress, storableAddress, protection, type AssetIdentity } from './identity'
 
 /**
  * Evidence of assets and their occurrences.
@@ -72,7 +72,8 @@ export async function applyPageAssets(db: AxoDatabase, data: PageMetadata, captu
     ordinals.set(id, ordinal + 1)
     const { visible, global, kind: elementKind, alt, width, height, renderedWidth, renderedHeight, loading, component, componentUnverified } = image
     occurrences.push({
-      pageUrl: page.href, channel, assetId: id, ordinal, position, domain, kind: elementKind ?? 'image', alt,
+      protection: data.protection, pageUrl: page.href, channel, assetId: id, ordinal, position, domain, kind: elementKind ?? 'image',
+      alt: data.protection === protection ? alt : null,
       ...(variant === undefined ? {} : { variant }),
       ...(visible === undefined ? {} : { visible }),
       ...(global ? { global } : {}),

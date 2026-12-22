@@ -3356,6 +3356,25 @@ async function checkSiteSearch(app, click) {
   })`)
   await call('Page.reload', {}, app)
   await until(() => evaluate(app, 'Boolean(document.querySelector("header nav"))'), 'reloaded AXO')
+  await until(() => evaluate(app, 'document.body.textContent.includes("Starší texty")'), 'legacy rows withheld until a new read')
+  await checkMigration(app, seed, sitemapState)
+  // Rebuild using real Collector writes. A copied legacy title/section must
+  // never masquerade as a newly protected page, even after an interruption.
+  const bodies = [
+    '<title>Stránka A</title><p>Úvodní text o Rodinném sledování.</p><h2>Rodinné sledování</h2>' +
+      '<p>Rodinné sledování stojí 99 Kč. Také rodinne sledovani bez diakritiky.</p><header>Menu Rodinné sledování</header>' +
+      '<img alt="Rodinné sledování na TV"><script type="application/ld+json">{"@type":"Product","name":"Rodinné sledování","price":99,"nested":[{"token":"ProbeToken"}]}</script><form>ProbeForm</form>',
+    '<title>Stránka B</title><p>Nic tu není, jen balíček O₂ Spolu.</p>',
+  ]
+  await settle(app, `(async () => {
+    ${await collectorModule()}
+    const urls = ${JSON.stringify(seed.map(row => row.url))}
+    for (const [i, body] of ${JSON.stringify(bodies)}.entries()) {
+      await axoCollector.collectServed(urls[i], 'sitemap', {page:{body, finalUrl:urls[i], status:200, contentType:'text/html'}})
+    }
+  })()`)
+  await call('Page.reload', {}, app)
+  await until(() => evaluate(app, 'Boolean(document.querySelector("header nav"))'), 'reindexed AXO')
   await evaluate(app, `document.querySelector('header a[href="#/dashboard"]').click()`)
   await until(() => evaluate(app, 'document.querySelector(".dashboard-global-search [aria-live]")?.textContent.includes("2 z 4 URL")'), 'real Web Brain status on Dashboard')
   await evaluate(app, `(() => {
@@ -3417,6 +3436,7 @@ async function checkSiteSearch(app, click) {
     csv = await readFile(join(downloads, csvName), 'utf8').catch(() => '')
     return csv.includes('Strukturovaná data · Product')
   }, 'CSV export')
+  assert(!csv.includes('Probe'), 'protected text excluded from the downloaded CSV')
   assert(csv.startsWith('\ufeff# Hledaný výraz: rodinné sledování; prohledáno URL: 2; neprohledáno nebo nedostupné: 2'))
   assert(csv.includes('URL,Title,Počet výskytů,Umístění,Úryvek,Načteno,Zdroj obsahu'))
   assert.equal(csv.split('\r\n').filter((line) => line.startsWith('https://www.o2.cz/a,')).length, 6)
@@ -3428,15 +3448,16 @@ async function checkSiteSearch(app, click) {
     field.form.requestSubmit()
   })()`)
   await until(() => evaluate(app, 'document.body.textContent.includes("1 adres bylo vynecháno")'), 'preview address rejected before indexing')
-  await checkMigration(app, seed, sitemapState)
 }
 
 /** The AXO 0.1 index is copied once, completely, without changing the old database or newer data. */
 async function checkMigration(app, seed, sitemapState) {
   const byUrl = (pages) => [...pages].sort((left, right) => left.url.localeCompare(right.url))
   const current = await readDatabase(app, 'axo', ['pages', 'meta'])
-  const copied = seed.map((page) => page.finalUrl ? { ...page, finalUrl: 'https://www.o2.cz/podpora/b',
-    meta: [{ name: 'canonical', value: 'https://www.o2.cz/podpora/b' }] } : page)
+  const copied = seed.map(({ url, status, origin, finalUrl, fetchedAt }, i) => status !== 'ok' ? seed[i] : {
+    url, status: 'pending', origin, fetchedAt, needsRefresh: true,
+    ...(finalUrl && { finalUrl: url, meta: [{ name: 'canonical', value: url }] }),
+  })
   assert.deepEqual(byUrl(current.pages), byUrl(copied), 'every page migrated, without a redirect token')
   const marker = current.meta.find(({ key }) => key === 'migration.axo-site-search')?.value
   assert.deepEqual([marker?.found, marker?.added, marker?.kept, marker?.source], [4, 4, 0, 'axo-site-search'])
@@ -3448,13 +3469,13 @@ async function checkMigration(app, seed, sitemapState) {
   // Reloading does not migrate again.
   await call('Page.reload', {}, app)
   const stored = (status) => evaluate(app, `document.querySelector('main section[aria-label="Hledání"] [data-pages=${status}]')?.textContent ?? null`)
-  await until(async () => await stored('total') === '4' && await stored('ok') === '2', 'index after second start')
+  await until(async () => await stored('total') === '4' && await stored('ok') === '0' && await stored('pending') === '3', 'legacy text stays unavailable after second start')
   const again = await readDatabase(app, 'axo', ['meta'])
   assert.deepEqual(again.meta.find(({ key }) => key === 'migration.axo-site-search')?.value, marker)
 
   // An interrupted migration is repeated, and a page saved in the new database meanwhile is kept.
-  const { error: _, ...previous } = seed[3]
-  const newer = { ...previous, status: 'ok', title: 'Novější stránka D', fetchedAt: seed[3].fetchedAt + 1, sections: [], httpStatus: 200 }
+  const newer = { url: seed[1].url, origin: 'sitemap', status: 'ok', protection: 1, title: 'Novější stránka B',
+    fetchedAt: seed[1].fetchedAt + 1, sections: [], httpStatus: 200 }
   await settle(app, `new Promise((resolve, reject) => {
     const request = indexedDB.open('axo')
     request.onsuccess = () => {
@@ -3468,12 +3489,12 @@ async function checkMigration(app, seed, sitemapState) {
     request.onerror = () => reject(request.error)
   })`)
   await call('Page.reload', {}, app)
-  await until(async () => await stored('total') === '4' && await stored('ok') === '3', 'index after repeated migration')
+  await until(async () => await stored('total') === '4' && await stored('ok') === '1', 'index after repeated migration')
   const repeated = await readDatabase(app, 'axo', ['pages', 'meta'])
   const second = repeated.meta.find(({ key }) => key === 'migration.axo-site-search')?.value
   assert.deepEqual([second?.found, second?.added, second?.kept], [4, 1, 3])
   assert.deepEqual(repeated.pages.find(({ url }) => url === newer.url), newer, 'newer data is not overwritten by the old copy')
-  assert.deepEqual(repeated.pages.find(({ url }) => url === seed[0].url), seed[0], 'a page missing in the new database is restored')
+  assert.deepEqual(repeated.pages.find(({ url }) => url === seed[0].url), copied[0], 'a missing URL is restored without unverified text')
   console.log('Migrated the AXO 0.1 search index once and completely, kept the old database and newer pages, and repeated an interrupted migration.')
 }
 
@@ -3772,7 +3793,7 @@ async function checkPreflightRules(app) {
   assert.deepEqual(await evaluate(app, `axoIdentity.socialImage('og:image', '/share.png')`), { name:'og:image', content:'', exact:false, invalid:true })
   assert.deepEqual(await evaluate(app, `axoIdentity.socialImage('og:image', '')`), { name:'og:image', content:'', exact:false })
   // #94 review E: an imported or stored record keeps only the flag of an invalid og:image, never its content or exactness.
-  assert.deepEqual(await evaluate(app, `axoIdentity.storableCollection({ url:'https://preview.test/page', data:{ openGraph:[
+  assert.deepEqual(await evaluate(app, `axoIdentity.storableCollection({ url:'https://preview.test/page', data:{ protection:1, openGraph:[
     { name:'OG:IMAGE', content:'/share.png?token=secret-94#private', exact:true, invalid:true },
     { name:'og:image:secure_url', content:'https://preview.test/a.png?token=secret-94', exact:true, invalid:true },
     { name:'og:title', content:'Titulek' }] } }).data.openGraph`), [
@@ -4281,7 +4302,7 @@ async function checkCollector(app) {
 
   const run = (expression) => settle(app, `(async () => { const c = window.axoCollector; ${expression} })()`)
   const page = 'https://www.o2.cz/collector-test'
-  const capture = (at, truncated, images) => ({ url: page, hasQuery: false, title: 'Rendered ' + at, metaTitle: '', description: 'D',
+  const capture = (at, truncated, images) => ({ protection: 1, url: page, hasQuery: false, title: 'Rendered ' + at, metaTitle: '', description: 'D',
     canonical: page + '?opaque=canary24&preview=canary24', robots: [{ name: 'robots', content: 'index' }], headings: [{ level: 1, text: 'H' }], links: [page + '/next'],
     openGraph: [], structured: ['{"@type":"Product"}'], structuredMarkup: [], truncated,
     images: images.map(([name, alt]) => ({ url: 'https://www.o2.cz/' + name, alt, kind: 'image', visible: true })) })
@@ -5248,11 +5269,11 @@ async function checkTransfer() {
   const page = (url, title) => ({ url: 'https://example.test/' + url, title, status: 'ok', origin: 'custom' })
   // A redirect token stored by earlier versions in `finalUrl` never leaves or re-enters a database.
   const raw = 'https://example.test/a?token=synthetic15#part'
-  const legacy = { ...page('a', 'legacy'), finalUrl: raw, meta: [{ name: 'canonical', value: raw }] }
+  const legacy = { ...page('a', 'ProbeLegacy'), sections: [{ heading: 'ProbeHeading', text: 'ProbeForm' }], finalUrl: raw, meta: [{ name: 'canonical', value: raw }] }
   // A current row keeps its explicitly declared pagination; only the secret parameter goes.
-  const shared = { ...page('a', 'core'), finalUrl: 'https://example.test/a',
+  const shared = { ...page('a', 'ProbeCore'), structured: ['Product\u0000ProbeToken'], finalUrl: 'https://example.test/a',
     meta: [{ name: 'canonical', value: 'https://example.test/a?page=2&opaque=synthetic15&preview=synthetic15#part' }] }
-  const sharedClean = { ...shared, meta: [{ name: 'canonical', value: 'https://example.test/a?page=2' }] }
+  const sharedClean = { url: shared.url, finalUrl: shared.url, origin: 'custom', status: 'pending', needsRefresh: true, meta: [{ name: 'canonical', value: 'https://example.test/a?page=2' }] }
   const oldOnly = page('b', 'removed in core'), coreOnly = page('c', 'removed in legacy')
   const old = [legacy, oldOnly]
   const state = { sitemaps: ['https://example.test/map.xml'], updatedAt: 12 }
@@ -5281,7 +5302,7 @@ async function checkTransfer() {
   const evidence = {
     assets: [{ id: 'asset', domain: 'example.test', key: 'key', type: 'image' }],
     captures: [{ pageUrl: shared.url, replacedAt: 12 }],
-    occurrences: [{ pageUrl: shared.url, assetId: 'asset', ordinal: 0, channel: 'page' }],
+    occurrences: [{ pageUrl: shared.url, assetId: 'asset', ordinal: 0, channel: 'page', alt: null }],
     pages: [shared, coreOnly], meta: [{ key: 'search.state', value: { updatedAt: 4 } }],
     // AXO Collector evidence exists only here: its title, attempt and components are not rebuilt from other tables.
     // Its components were stored before #30: an update address as the row's own ID (review of #39).
@@ -5302,7 +5323,7 @@ async function checkTransfer() {
   await button(source, 'Porovnat indexy')
   await until(() => evaluate(source, 'document.body.textContent.includes("1 / 4")'), 'differences')
   for (const [i, side] of ['core', 'core', 'legacy', 'legacy'].entries()) {
-    assert(!await evaluate(source, 'document.body.textContent.includes("synthetic15")'), `difference ${i + 1} shown without the token`)
+    assert(!await evaluate(source, '/synthetic15|Probe/.test(document.body.textContent)'), `difference ${i + 1} shown without the token`)
     await evaluate(source, `document.querySelectorAll('input[type=radio]')[${side === 'core' ? 1 : 0}].click()`)
     if (i < 3) await button(source, 'Další')
   }
@@ -5334,10 +5355,11 @@ async function checkTransfer() {
   await upload(unsafeFile, 'nepovolenými parametry')
   assert(!await evaluate(dest, 'document.body.textContent.includes("fixture24")'))
   // An archive from AXO 0.2 (axo-transfer-1, five tables) still imports, with empty Collector evidence.
-  assert.equal(envelope.format, 'axo-transfer-2')
+  assert.equal(envelope.format, 'axo-transfer-3')
+  assert(!/Probe/.test(envelope.data))
   const { tables: { collections: _evidence, ...v1Tables }, ...v1Rest } = JSON.parse(envelope.data)
   // An old archive may still hold the token; it is removed on import, after the checksum check.
-  v1Tables.pages = v1Tables.pages.map((row) => row.url === shared.url ? { ...row, finalUrl: raw } : row)
+  v1Tables.pages = v1Tables.pages.map((row) => row.url === shared.url ? { ...row, protection: 1, status: 'ok', sections: [{heading:'ProbeLegacy', text:'ProbeToken'}], finalUrl: raw } : row)
   const v1Data = JSON.stringify({ tables: v1Tables, ...v1Rest })
   const v1File = join(profile, 'axo-transfer-v1.json')
   await writeFile(v1File, JSON.stringify({ format: 'axo-transfer-1', sha256: createHash('sha256').update(v1Data).digest('hex'), data: v1Data }))
@@ -5353,7 +5375,10 @@ async function checkTransfer() {
   const legacySnapshot = JSON.parse(envelope.data)
   const cleanCollections = structuredClone(legacySnapshot.tables.collections)
   assert.equal(cleanCollections[0].data.canonical, shared.url)
-  legacySnapshot.tables.collections[0].data.canonical = raw.replace('token=', 'preview=')
+  Object.assign(legacySnapshot.tables.collections[0].data, { canonical: raw.replace('token=', 'preview='),
+    protection: 1, title: 'ProbeLegacy', alts: ['ProbeAlt'], structured: ['{"token":"ProbeToken"}'] })
+  Object.assign(legacySnapshot.tables.occurrences[0], { protection: 1, alt: 'ProbeOccurrence' })
+  Object.assign(legacySnapshot.tables.pages[0], { protection: 1, status: 'ok', layout: 'ProbeMenu' })
   // The export reads the stored update address as a reference, keeping the row, its relevance and relations.
   const referenceRows = [{ kind: 'unknown', type: 'd3-text', source: 'none', reference: 'a77', global: true },
     { kind: 'real', id: 'a78', type: 'd3-btn', source: 'element-id', parentIndex: 0 }]
@@ -5362,9 +5387,10 @@ async function checkTransfer() {
   legacySnapshot.tables.collections[0].data.components = evidence.collections[0].data.components
   const data = JSON.stringify(legacySnapshot)
   const legacyFile = join(profile, 'legacy-collection.json')
-  await writeFile(legacyFile, JSON.stringify({ ...envelope, sha256: createHash('sha256').update(data).digest('hex'), data }))
+  await writeFile(legacyFile, JSON.stringify({ ...envelope, format: 'axo-transfer-2', sha256: createHash('sha256').update(data).digest('hex'), data }))
   await evaluate(dest, `Storage.prototype.setItem = () => { throw new Error('test interruption') }`)
   await upload(legacyFile, 'test interruption')
+  assert(!JSON.stringify(await readDatabase(dest, 'axo', Object.keys(evidence))).includes('Probe'), 'interrupted import already protected')
   assert((await readDatabase(dest, 'axo', ['meta'])).meta.some(row => row.key === 'transfer.pending-preferences'))
   await call('Page.navigate', { url: nativeUrl }, dest)
   await until(() => evaluate(dest, 'Boolean(document.querySelector("header nav"))'), 'preferences recovered before native app mounted')
@@ -5412,6 +5438,7 @@ async function checkTransfer() {
     }
   })`)
   assert.deepEqual((await readDatabase(source, 'axo-site-search', ['pages'])).pages, [...old, coreOnly])
+  await checkCollectorPrivacy(unpacked)
   console.log('Verified Pages export, both deletion decisions, edit and sitemap choices, exact native data, preferences, retry, conflict refusal, update and rollback source.')
 }
 
@@ -6817,7 +6844,88 @@ async function checkSettings(url) {
   console.log('Verified Settings home after restart, shortcuts, transfer, cancellation, exact totals and isolated cache/files/layout deletion.')
 }
 
+async function checkCollectorPrivacy(path) {
+  const native = Boolean(path)
+  const code = await bundle('scripts/collector-privacy-check.ts', 'privacy')
+  const open = async () => {
+    const app = native ? await newPage(nativeUrl + '?transfer') : await newPage(appUrl + 'next/?transfer', true)
+    await until(() => evaluate(app, '!!document.querySelector("fieldset")'), 'transfer ready')
+    await evaluate(app, code)
+    return app
+  }
+  const app = await open()
+  const subject = await newPage(fixture + '/open')
+  await until(() => evaluate(subject, 'document.readyState === "complete"'), 'synthetic DOM')
+  const rendered = await settle(subject, `(async () => { ${code}; return privacy.rendered() })()`)
+  const live = await settle(app, `privacy.storeRendered(${JSON.stringify(rendered.data)})`)
+  const result = await settle(app, 'privacy.inspect()')
+  const db = await readDatabase(app, 'axo', ['pages', 'collections', 'occurrences', 'assets', 'captures', 'meta'])
+  const probes = value => [...new Set(JSON.stringify(value).match(/Probe[A-Za-z]+/g) ?? [])]
+  const found = Object.fromEntries(Object.entries({ ...db, rendered, live, ...result }).map(([k,v]) => [k,probes(v)]).filter(([,v]) => v.length))
+  assert.deepEqual(found, {}, 'protected values in the data flow')
+  assert.equal(result.privateReport.occurrences, 0)
+  assert.equal(result.privateRows.length, 0)
+  for (const word of ['PublicSEO','PublicArticle','PublicEnd','PublicMenu','PublicHeading','PublicSection','PublicAlt','PublicProduct','349']) {
+    assert(result.csv.includes(word), 'missing from search CSV: ' + word)
+    assert(result.file.includes(word), 'missing from transfer: ' + word)
+  }
+  for (const data of [rendered.data, result.history.collections[0].data]) {
+    assert.equal(data.description, 'PublicDescription')
+    assert.equal(data.diagnostics.invalidJson, 1)
+    assert.equal(data.structured.length, 1)
+    const product = JSON.parse(data.structured[0])
+    const prose = 'Proč O₂? (nebo ne?) Opravdu?! Volejte (zdarma?) 800 02 02 02 Ceny?Ne Kód a#b'
+    const proof = await evaluate(app, `privacy.pairing(${JSON.stringify(data.structured)})`)
+    assert.deepEqual([product.image, product.potentialAction.target, product.seller['@id'], proof, data.headings[2].text,
+      data.linkDetails[1].anchor, result.page.alts.includes(prose), result.page.sections.some(s => s.text.includes(prose))],
+    ['https://www.o2.cz/osobni/-a377167?field=data&_linka=a1388137', 'https://www.o2.cz/vyhledavani?query={search_term_string}',
+      'https://www.o2.cz/#organization', '@id', prose, prose, true, true])
+    assert.equal(product.name, 'PublicProduct #1')
+    assert.equal(product.description, 'PublicInfo (https://www.o2.cz/path)')
+    assert.match(product.brand['@id'], /^_:axo\d+$/)
+    assert.equal(product.brand['@id'], product.manufacturer['@id'])
+    assert.notEqual(product.brand['@id'], product.offers[0]['@id'])
+    assert.equal(product.manufacturer.name, 'PublicBrand')
+    assert.equal(product.offers[0].price, 349)
+    assert.equal(product.offers[0].url, 'https://www.o2.cz/public?page=3')
+    assert.equal(data.headings[0].textUnavailable, true)
+    assert.equal(data.headings[1].text, 'PublicHeading')
+    assert.equal(data.linkDetails[0].anchor, 'PublicLink')
+  }
+  assert.equal(rendered.data.controls[0].nameSource, 'withheld')
+  assert(live.occurrences.some(row => row.alt === 'PublicAlt'), 'public ALT retained on a live asset')
+  const legacy = await settle(app, 'privacy.legacy()')
+  assert.deepEqual(probes(legacy), [], 'unverified cache, preview, export, error and partial rebuild')
+  assert.equal(legacy.page.status, 'pending')
+  assert.equal(legacy.before.collections[0].data, undefined)
+  const older = JSON.parse(JSON.parse(legacy.file).data).tables.collections.find(c => c.url.endsWith('/privacy-legacy'))
+  assert.equal(older.data.canonical, 'https://www.o2.cz/privacy-legacy?page=4')
+  assert.equal(legacy.report.searched, 0)
+  assert.equal(legacy.rebuilt.sections[0].text, 'Rebuilt')
+  assert.equal(legacy.rebuilt.structured.length, 19)
+  assert.equal(legacy.after.collections[0].data.reliability, 'partial')
+  assert(legacy.after.collections[0].data.diagnostics.incomplete.includes('structured'))
+  const mixed = await settle(app, 'privacy.mixedKeys()')
+  assert.deepEqual(probes(mixed), [])
+  assert.deepEqual(mixed.report, result.report)
+  assert.equal(mixed.omitted, 3)
+  assert.equal(mixed.plan.omitted, 3)
+  for (const list of [mixed.pages, JSON.parse(JSON.parse(mixed.file).data).tables.pages]) {
+    const restored = list.filter(p => p.url.startsWith('https://www.o2.cz/osobni/q'))
+    assert.deepEqual(restored.map(p => p.url), ['https://www.o2.cz/osobni/q', 'https://www.o2.cz/osobni/q?'])
+    assert(restored.every(p => p.status === 'pending' && p.needsRefresh))
+  }
+  if (native) assert.equal((await call('Extensions.loadUnpacked', { path })).id, bridgeId)
+  const restarted = await open()
+  const reopened = await settle(restarted, 'privacy.afterRestart()')
+  assert.deepEqual(reopened.report, result.report)
+  assert.deepEqual(probes(reopened), [], 'history and export remain protected on restart')
+  assert.equal(reopened.history.occurrences[0].alt, null)
+  console.log('Verified Collector protection in IndexedDB, DOM, served HTML, search, CSV, transfer and reopening.')
+}
+
 function focusedChecks() {
+  if (process.env.AXO_PRIVACY_ONLY) return checkCollectorPrivacy
   if (process.env.AXO_SETTINGS_ONLY) return async () => {
     await checkSiteAccessLifecycle()
     await checkSettings(appUrl)

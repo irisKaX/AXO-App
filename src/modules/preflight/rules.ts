@@ -1,4 +1,4 @@
-import { pageAddress } from '../../core/data/identity'
+import { pageAddress, protection } from '../../core/data/identity'
 import { robotsState } from '../../core/collector/profile'
 import { periods } from './periods'
 import { priceCoverage, priceRows } from './prices'
@@ -48,7 +48,7 @@ type Evidence = Pick<Collection, 'url' | 'title' | 'metaTitle' | 'linkDetails' |
 export function indexedText(record?: Collection, page?: StoredPage) {
   if (!record || record.method !== 'served-html' || record.channel !== 'page' || !page ||
       page.url !== record.url || page.finalUrl !== record.finalUrl || page.fetchedAt !== record.collectedAt ||
-      page.status !== 'ok' || page.source !== 'html' || !page.sections || page.layout === undefined) return undefined
+      page.protection !== protection || page.status !== 'ok' || page.source !== 'html' || !page.sections || page.layout === undefined) return undefined
   return [...page.sections.flatMap(s => [s.heading, s.text]), page.layout].join('\n')
 }
 

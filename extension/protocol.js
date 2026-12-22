@@ -70,7 +70,7 @@ export const CAPABILITIES = Object.freeze(['metadata', 'tabs', 'images', 'screen
  * Page data read by collect.js.
  * @typedef {{
  *   url: string,
- *   hasQuery?: boolean,
+ *   protection?: number, hasQuery?: boolean,
  *   title: string, metaTitle: string, description: string, canonical: string,
  *   robots: Pair[], headings: { level: number, text: string, textUnavailable?: boolean, global?: boolean, hidden?: boolean, srOnly?: boolean }[], links: string[],
  *   linkDetails?: LinkDetail[], otherLinks?: LinkDetail[],

@@ -2,11 +2,13 @@ import { linkDiagnostics, splitLinks } from '../src/core/collector/linkDiagnosti
 import { linkContext } from '../src/core/collector/linkContext'
 import { hasUrlVariant } from './protocol.js'
 import { htmlEvidence } from '../src/core/collector/htmlEvidence'
-import { privateText, altDiagnostics, canonicalOf, countLink, documentDiagnostics, hasImageSource, headingName, robotsContent, trackAreas } from '../src/core/collector/diagnostics'
+import { altDiagnostics, canonicalOf, countLink, documentDiagnostics, hasImageSource, headingText, robotsContent, trackAreas } from '../src/core/collector/diagnostics'
 import { componentsOf } from '../src/core/domains/inspect'
 import { isGlobalElement, relevanceOf } from '../src/core/collector/relevance'
 import { adapterFor } from '../src/core/domains'
-import { socialImage } from '../src/core/data/identity'
+import { protectedElement, publicText, publicTitle, publicAttribute, publicUrls } from '../src/core/collector/privacy'
+import { readStructured } from '../src/core/collector/structured'
+import { protection, socialImage } from '../src/core/data/identity'
 import { privateEvidence, concealment, controlOf, controlSelector, isCtaLink } from '../src/core/collector/controls'
 
 /** One DOM read for Bridge and X-Ray. Optional bindings never leave the isolated world.
@@ -32,7 +34,7 @@ export async function collectMetadata(expectedUrl, bindings, remember) {
 
   /** @param {string | null | undefined} value */
   function text(value, limit = 2048) {
-    const cleaned = (value ?? '').trim()
+    const cleaned = publicUrls((value ?? '').trim())
     if (cleaned.length > limit) cuts++
     return cleaned.slice(0, limit)
   }
@@ -61,14 +63,16 @@ export async function collectMetadata(expectedUrl, bindings, remember) {
    * @param {(element: E) => T} read
    */
   function collect(selector, read, limit = maxItems) {
-    const elements = document.querySelectorAll(selector)
+    // Keep protected heading/control positions and their withheld flags.
+    const elements = Array.from(document.querySelectorAll(selector)).filter(el =>
+      selector === controlSelector || selector === 'h1,h2,h3,h4,h5,h6' || !protectedElement(el))
     if (elements.length > limit) cuts++
     return Array.from({ length: Math.min(elements.length, limit) }, (_, index) => read(/** @type {E} */ (elements[index])))
   }
 
   /** @param {string} name */
   function meta(name) {
-    return text(document.head?.querySelector(`meta[name="${name}" i]`)?.getAttribute('content'))
+    return text(publicAttribute(document.head?.querySelector(`meta[name="${name}" i]`), 'content'))
   }
 
   // Ordinary reads wait for a settled page. X-Ray binds the current document immediately:
@@ -184,7 +188,7 @@ export async function collectMetadata(expectedUrl, bindings, remember) {
     return isGlobalElement(element, relevance, () => visible ?? isVisible(element)) ? { global: true } : {}
   }
 
-  const imageElements = Array.from(document.images)
+  const imageElements = Array.from(document.images).filter(image => !protectedElement(image))
   if (imageElements.length > maxItems) cuts++
   const candidates = imageElements.slice(0, maxItems).map((image) => ({
     image, visible: isVisible(image), loading: /** @type {'lazy' | 'eager'} */ (image.loading === 'lazy' ? 'lazy' : 'eager'),
@@ -229,7 +233,7 @@ export async function collectMetadata(expectedUrl, bindings, remember) {
       ])
     }
     if (location.href !== expectedUrl) return null
-    images = candidates.filter(({ image }) => image.isConnected).map(({ image, loading }) => {
+    images = candidates.filter(({ image }) => image.isConnected && !protectedElement(image)).map(({ image, loading }) => {
       const visible = isVisible(image)
       const { width, height } = image.getBoundingClientRect()
       // A hidden plain img can have a declared source without an active candidate.
@@ -265,6 +269,7 @@ export async function collectMetadata(expectedUrl, bindings, remember) {
   if (limit < elements.length) cuts++
   for (let index = 0; index < limit; index++) {
     const element = elements[index]
+    if (protectedElement(element)) continue
     if (componentElements && (element.hasAttribute('class') || element.id)) componentElements.push(element)
     const urls = backgroundUrls(getComputedStyle(element).backgroundImage)
     if (!urls.length) continue
@@ -280,44 +285,15 @@ export async function collectMetadata(expectedUrl, bindings, remember) {
   if (backgrounds.length > maxItems) cuts++
   backgrounds.sort((left, right) => Number(right.visible) - Number(left.visible))
 
-  const secretName = /password|credential|secret|token|cookie|authorization|apikey|sessionid/i
-  /** Public JSON-LD keeps its query strings; only credentials and secret-looking parameters are removed. */
-  /** @param {string} value */
-  function structuredUrl(value) {
-    try {
-      const url = new URL(value, document.baseURI)
-      if (!['http:', 'https:'].includes(url.protocol)) return ''
-      url.username = ''
-      url.password = ''
-      for (const name of Array.from(url.searchParams.keys())) {
-        if (secretName.test(name)) url.searchParams.delete(name)
-      }
-      return url.href.length <= 2048 ? url.href : ''
-    } catch {
-      return ''
-    }
-  }
-
   const diagnostics = documentDiagnostics(document)
   if (imageElements.length > maxItems) diagnostics.incomplete.push('images')
   const measure = trackAreas(diagnostics, () => cuts)
-  const structured = measure('structured', () => collect('script[type="application/ld+json" i]', (element) => {
-    const source = element.textContent ?? ''
-    if (source.length > 200000) {
-      cuts++
-      return ''
-    }
-    try {
-      const data = JSON.parse(source, (key, value) => {
-        if (secretName.test(key)) return undefined
-        return typeof value === 'string' && /^https?:\/\//i.test(value) ? structuredUrl(value) : value
-      })
-      return JSON.stringify(data)
-    } catch {
-      diagnostics.invalidJson++
-      return ''
-    }
-  }, 20).filter(Boolean))
+  const structured = measure('structured', () => {
+    const graph = readStructured(document)
+    if (graph.truncated) cuts++
+    diagnostics.invalidJson = graph.invalidJson
+    return graph.values.map(value => JSON.stringify(value))
+  })
 
   const beforeOffers = cuts
   // Visible product and tariff cards (O2 d3-tariff components) for comparison with JSON-LD.
@@ -480,7 +456,7 @@ export async function collectMetadata(expectedUrl, bindings, remember) {
     return bind(element, {
       url, ...linkContext(element, document.baseURI, url),
       ...linkDiagnostics(element, location.href, url),
-      anchor: privateText(element) ? '' : text(element.textContent, 256),
+      anchor: text(publicText(element), 256),
       rel: text(element.getAttribute('rel'), 128), target: text(element.getAttribute('target'), 64),
       ...(isCtaLink(element) ? { cta: true } : {}),
       ...scope(element),
@@ -530,25 +506,25 @@ export async function collectMetadata(expectedUrl, bindings, remember) {
     },
       layout: { width: document.documentElement.clientWidth, content: document.documentElement.scrollWidth } },
     ...(components ? { components: components.slice(0, maxItems) } : {}),
-    url: httpUrl(location.href),
+    protection, url: httpUrl(location.href),
     // The query is removed from url; this only says whether one existed, so pages that differ only by
     // their query are known to share one url without revealing the query itself.
     hasQuery: hasUrlVariant(location),
-    title: measure('title', () => text(document.title)),
-    metaTitle: meta('title') || text(document.title),
+    title: measure('title', () => text(publicTitle(document))),
+    metaTitle: meta('title') || text(publicTitle(document)),
     description: measure('description', () => meta('description')),
     canonical,
     robots: measure('robots', () => collect('head meta[name][content]', (element) => ({
       name: text(element.getAttribute('name')), content: robotsContent(element.getAttribute('content'), text),
     })).filter(({ name }) => /^(robots|[\w-]*bot[\w-]*|slurp|baiduspider|yandex)$/i.test(name))),
-    headings: measure('headings', () => collect('h1,h2,h3,h4,h5,h6', (element) => bind(element, {
-      level: Number(element.tagName[1]),
-      ...(privateText(element) ? { textUnavailable: true } : {}),
-      text: privateText(element)
-        ? '' : text(headingName(element, /** @type {HTMLElement} */ (element).innerText)),
-      ...(() => { const hidden = concealment(element); return hidden ? { [hidden]: true } : {} })(),
-      ...scope(element),
-    }))),
+    headings: measure('headings', () => collect('h1,h2,h3,h4,h5,h6', (element) => {
+      const heading = headingText(element, true)
+      const hidden = concealment(element)
+      return bind(element, {
+        level: Number(element.tagName[1]), ...heading, text: text(heading.text),
+        ...(hidden ? { [hidden]: true } : {}), ...scope(element),
+      })
+    })),
     links: linkDetails.map(link => link.url), linkDetails, otherLinks,
     images: allImages,
     ...(components ? { imageComponents: /** @type {const} */ (true) } : {}),
@@ -564,7 +540,7 @@ export async function collectMetadata(expectedUrl, bindings, remember) {
     })),
     ...(!bindings && { metaEvidence: Array.from(document.querySelectorAll(
       'head title, head meta[name="description" i], head meta[name="title" i], head meta[name="robots" i], head meta[name="googlebot" i], head link[rel~="canonical" i]'
-    )).slice(0,12).map(node => htmlEvidence(node).html) }),
+    )).filter(node => !protectedElement(node)).slice(0,12).map(node => htmlEvidence(node).html) }),
     structured,
     offerCards,
     controls: measure('controls', () => collect(controlSelector, (element) => {
