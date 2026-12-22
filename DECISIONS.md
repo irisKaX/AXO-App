@@ -299,3 +299,8 @@ Podle [praktické zpětné vazby Iris v #141](https://github.com/irisKaX/AXO-App
 ### 22. 12. 2026 · P0.1 převzata, P0.2 schválena
 
 Iris schválila převzetí P0.1 ([#144](https://github.com/irisKaX/AXO-App/issues/144#issuecomment-7944690681)) a podmíněnou integraci [#145](https://github.com/irisKaX/AXO-App/pull/145#issuecomment-7944691139) na přesném ověřeném head `be9e70e` do `codex/astra-redesign` z `adcb3f7` při zachování PASS CI a review. Po doložené integraci zahájí Codex [P0.2 #146](https://github.com/irisKaX/AXO-App/issues/146) (úplnost sběru a důvěryhodnost výsledků, inventurní #005/#060/#090) na samostatné větvi. Schválení nezahrnuje integraci ASTRA či AURORA do `axo-0.3-polish`, praktické převzetí UI, merge P0.2, další P0 fáze, main merge ani vydání.
+
+
+### 22. 12. 2026 · P0.3 přípravná práce souběžně s P0.2
+
+Iris schválila [#147](https://github.com/irisKaX/AXO-App/issues/147) pro Claude: cílená technická příprava P0.3 (poslední pokus a stáří výsledků, inventurní #111), návrh doménového kontraktu a regresní matice; izolované reprodukce bez zásahu do aplikace. Codex pokračuje v implementaci #146 nezávisle. Claude má následně provést cílené review P0.2 a sladit plán P0.3 s výsledným kontraktem. Bez změn produkčního kódu, schématu DB, sdílených větví, merge či vydání; implementace P0.3 podléhá samostatnému schválení.
