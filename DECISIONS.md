@@ -341,3 +341,9 @@ Iris schválila [rozhodnutí D1–D3 v #149](https://github.com/irisKaX/AXO-App/
 3. **D3 – Jediný skrytý H1 v hlavním obsahu → K ručnímu ověření.** Při doloženém rozsahu zachovat strukturální počet 1 H1 v obsahu (0 viditelných, 1 skrytý). Počet je v pořádku, viditelnost posoudit samostatně. Pokud lze způsob skrytí spolehlivě zjistit, uvést ho. Samotné skrytí nebrání kladnému doporučení k publikaci.
 
 Schválení se vztahuje na pravidla P0.4. Implementace naváže na P0.3 až po samostatném souhlasu Iris.
+
+## 22. 12. 2026 · Oddělení jádra od UI a WebP
+
+Iris schválila návaznost podle [roadmapy](ROADMAP.md) po dokončení P0. S1–S3 tvoří společný balík, S4 se spojí s P1.1, následují P1.2 a P1.3. S5 proběhne postupně při redesignu Quick Tools. Podkladem je [výsledek #151](https://github.com/irisKaX/AXO-App/issues/151#issuecomment-7947271743).
+
+**WebP.** Widget i Konvertor přijmou platné soubory ze smíšené dávky. U každého neplatného souboru zobrazí chybu, ostatní půjdou převést. Limit zůstává 40 000 000 bajtů včetně na soubor. Schválené chování se zavede v S5 při úpravě WebP.

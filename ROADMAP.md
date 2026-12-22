@@ -5,12 +5,34 @@ Aktualizováno 22. 12. 2026 · [Stav vývoje](PROJECT_STATE.md) · [Rozhodnutí]
 ## Pořadí schválené Iris
 
 1. **Dokončit P0.** Ověřit společně ochranu dat [P0.1](https://github.com/irisKaX/AXO-App/issues/144), úplnost [P0.2](https://github.com/irisKaX/AXO-App/issues/146), aktuálnost [P0.3](https://github.com/irisKaX/AXO-App/issues/147) a jednotné vyhodnocení canonical a H1 v P0.4. U každé části doložit stejný scénář před opravou a po ní, včetně zachování dříve funkčních kontrol.
-2. **Ověřit oddělení funkčního jádra od UI.** Na konkrétních příkladech ceny, omezeného sběru a uloženého výsledku ověřit, že při stejných vstupech a rozsahu Inspector, Preflight a Dashboard shodně určují nález a jeho závažnost. Opravit jen prokázané závislosti, které by změnou UI mohly změnit výsledek.
-3. **Doplnit klíčovou část P1 pro dnešní moduly.** Pracovní výběr P1.1–P1.3 je níže. Znovu využít vše, co už prokazatelně řeší P0.
-4. **Dokončit UX/UI celého AXO** včetně navigace, historie, detailů nálezů a návaznosti mezi moduly. Prakticky ověřit jednu kompletní analýzu, přechod k nálezu a návrat bez zbytečného opakování sběru. [#128](https://github.com/irisKaX/AXO-App/issues/128) zůstává podkladem. Volba výsledného designu zůstává otevřená.
+2. **Oddělit řízení akcí, vyhodnocení a běh analýz od UI (S1–S3).** Po P0 ověřit, které závislosti zůstaly, a odstranit je v jednom společném balíku podle plánu níže.
+3. **S4 společně s P1.1 → P1.2 → P1.3.** Nejdřív původ výsledku, historie a přesný cíl X-Ray, potom obsah a komponenty, nakonec nabídky od ceny po CTA.
+4. **Dokončit UX/UI celého AXO a postupně S5 u jednotlivých Quick Tools** včetně navigace, historie, detailů nálezů a návaznosti mezi moduly. Prakticky ověřit jednu kompletní analýzu, přechod k nálezu a návrat bez zbytečného opakování sběru. [#128](https://github.com/irisKaX/AXO-App/issues/128) zůstává podkladem. Volba výsledného designu zůstává otevřená.
 5. **Připravit stabilní vydání.** Jeden společný instalační balíček pro praktické převzetí, povinné nativní kontroly včetně aktualizace a návratu ke starší verzi. Vydání až po samostatném schválení přesné verze a otisku Iris.
 6. **P2 a první verze [Web Brainu](https://github.com/irisKaX/AXO-App/issues/77).** Ověřit zdroj veřejného obsahu nejprve na Oneplay, mobilních tarifech a internetu. Pro přesnou souvislou frázi nebo přesné CMS ID assetu vrátit různé URL včetně jediného použití, pokrytí a stáří indexu. [Rozsah první verze](https://github.com/irisKaX/AXO-App/issues/77#issuecomment-7885572857) nezahrnuje volné hledání.
 7. **Workspace, poté Impact.** Nejprve evidence URL, nákupních cest a assetů v záložkách s poznámkami, tabulkami a obrázky. Následně dohledání dotčených výskytů při změně, evidence oprav a opakovaná kontrola.
+
+## Oddělení jádra od UI po P0
+
+Iris schválila pořadí a sjednocení WebP 22. 12. 2026. Podkladem je [výsledek #151](https://github.com/irisKaX/AXO-App/issues/151#issuecomment-7947271743) na ASTRA `454e8bd` po P0.2. Jde o plán pro dobu po dokončení P0. Implementace zatím nezačala. Označení S1–S5 zde patří etapám oddělení jádra od UI. Cenové scénáře [#138](https://github.com/irisKaX/AXO-App/issues/138) zůstávají beze změny.
+
+### S1–S3 · Rozdělení práce
+
+| Etapa | Realizace | Nezávislá kontrola | Co ověřit při převzetí |
+| --- | --- | --- | --- |
+| S1 · Navigace a akce | Codex | Claude | Dashboard, Inspector a X-Ray předají cíl a výběr bez simulovaného kliknutí na prvek UI. Otevření a spuštění jsou samostatné akce. První kliknutí spustí požadovanou akci právě jednou. Návrat ji nezopakuje a zrušený požadavek nepřepíše novější výsledek. |
+| S2 · Společné vyhodnocení | Claude | Codex | Při stejném snímku, variantě, profilu, čase a rozsahu se Inspector, Preflight, Dashboard a historie shodnou na nálezu, závažnosti, počtu i jednotce. Filtry a odkazy používají stálé identifikátory. Změna popisku, seskupení nebo odchod z obrazovky neovlivní verdikt. Ověřit ceny na hranici platnosti, HTTP, šířky náhledů, načítání OG obrázku i omezený sběr. |
+| S3 · Běh analýz a úloh | Claude | Codex | Fronta URL, zastavení, chyby a ukládání fungují i po opuštění obrazovky a respektují odebrání přístupu. Rozlišit místní přepočet od nového sběru. Při A → B → A přidá samotný návrat 0 čtení DOM, a to i po kontrole B. |
+
+**Postup.** Po P0.3 a P0.4 společně ověřit jen dotčené scénáře a vynechat již vyřešené části. Před zahájením si Codex a Claude dohodnou předávání požadavků, výsledků a stavů a rozdělí sdílené soubory. Codex může řešit S1 souběžně s prací Clauda na S2 a následně S3, pokud se změny nepřekrývají. Při překryvu dodržet S1 → S2 → S3.
+
+**Společné převzetí.** Po vzájemné kontrole ověřit v jednom instalačním ZIPu průchod z Dashboardu k nálezu a zpět, včetně změny oprávnění a neúspěšné obnovy. Porovnat se stavem po P0. Zachovat funkční Collector, úložiště, Bridge, cenová pravidla a převodníky.
+
+### S4 a S5 · Návaznost
+
+- **S4 v rámci P1.1.** Ověřit zdroj, čas, variantu a historii snímku. X-Ray po změně pořadí dvou stejných textů označí původní prvek. Po jeho výměně nebo ztrátě oprávnění vysvětlí nedostupnost. Výběr obchodních variant a parametrů řešit jednou v P1.3.
+- **S5 při redesignu jednotlivých Quick Tools.** Při přechodu mezi widgetem a nástroji zachovat rozpracovanou práci, originál i výstup. Ověřit jediné předání např. ze Screenshotu přes Editor do WebP. Redesign může začít před úpravou všech šesti nástrojů.
+- **WebP v S5.** Widget převezme chování Konvertoru. Ve smíšené dávce ponechá platné soubory k převodu a chybu zobrazí jen u neplatných. U dvojice jinak platných PNG o velikosti 40 000 000 a 40 000 001 bajtů oba vstupy přijmou první a odmítnou druhý. Limit se nemění.
 
 ## P1 podle priorit
 
