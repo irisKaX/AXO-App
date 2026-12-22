@@ -304,3 +304,7 @@ Iris schválila převzetí P0.1 ([#144](https://github.com/irisKaX/AXO-App/issue
 ### 22. 12. 2026 · P0.3 přípravná práce souběžně s P0.2
 
 Iris schválila [#147](https://github.com/irisKaX/AXO-App/issues/147) pro Claude: cílená technická příprava P0.3 (poslední pokus a stáří výsledků, inventurní #111), návrh doménového kontraktu a regresní matice; izolované reprodukce bez zásahu do aplikace. Codex pokračuje v implementaci #146 nezávisle. Claude má následně provést cílené review P0.2 a sladit plán P0.3 s výsledným kontraktem. Bez změn produkčního kódu, schématu DB, sdílených větví, merge či vydání; implementace P0.3 podléhá samostatnému schválení.
+
+### 22. 12. 2026 · Pořadí vývoje po P0
+
+Iris schválila [pořadí v roadmapě](ROADMAP.md) po dokončení P0. Následuje cílená kontrola oddělení jádra od UI, klíčové položky P1 pro současné moduly, dokončení UX/UI, stabilní vydání, P2 a první Web Brain, Workspace a nakonec Impact. Konkrétní rozdělení 41 položek P1 do etap je pracovní návrh PM. Zahájení nových balíků, převzetí designu, integrace a vydání zůstávají samostatnými rozhodnutími. Viz [hlavní checklist](https://github.com/irisKaX/AXO-App/issues/1).

@@ -1,12 +1,72 @@
 # AXO Roadmap
 
-Stav 20. 12. 2026. Skutečné dokončení pouze podle doložených výsledků.
+Aktualizováno 22. 12. 2026 · [Stav vývoje](PROJECT_STATE.md) · [Rozhodnutí](DECISIONS.md) · [Pravidla převzetí](AGENTS.md)
 
-**Pořadí priorit podle Iris · 20. 12. 2026** · Nejprve dořešit UX/UI celého AXO včetně navigace pro budoucí moduly. Poté má [Web Brain #77](https://github.com/irisKaX/AXO-App/issues/77) přednost před Workspace. Vývoj Web Brainu zůstává do dalšího rozhodnutí pozastavený.
+## Pořadí schválené Iris
 
-**První fáze Web Brainu (Iris 20. 12. 2026):** [přesná souvislá fráze a přesné CMS ID assetu](https://github.com/irisKaX/AXO-App/issues/77#issuecomment-7885572857), výsledkem seznam různých URL s výskytem včetně jediného použití, s uvedením pokrytí a aktuálnosti indexu. Volné hledání, jiné typy dotazů a procházení databáze nejsou součástí tohoto prvního rozsahu. Širší schopnosti níže zůstávají dlouhodobou vizí. Technické práce jsou pozastavené; nejprve UX/UI revize.
+1. **Dokončit P0.** Ověřit společně ochranu dat [P0.1](https://github.com/irisKaX/AXO-App/issues/144), úplnost [P0.2](https://github.com/irisKaX/AXO-App/issues/146), aktuálnost [P0.3](https://github.com/irisKaX/AXO-App/issues/147) a jednotné vyhodnocení canonical a H1 v P0.4. U každé části doložit stejný scénář před opravou a po ní, včetně zachování dříve funkčních kontrol.
+2. **Ověřit oddělení funkčního jádra od UI.** Na konkrétních příkladech ceny, omezeného sběru a uloženého výsledku ověřit, že při stejných vstupech a rozsahu Inspector, Preflight a Dashboard shodně určují nález a jeho závažnost. Opravit jen prokázané závislosti, které by změnou UI mohly změnit výsledek.
+3. **Doplnit klíčovou část P1 pro dnešní moduly.** Pracovní výběr P1.1–P1.3 je níže. Znovu využít vše, co už prokazatelně řeší P0.
+4. **Dokončit UX/UI celého AXO** včetně navigace, historie, detailů nálezů a návaznosti mezi moduly. Prakticky ověřit jednu kompletní analýzu, přechod k nálezu a návrat bez zbytečného opakování sběru. [#128](https://github.com/irisKaX/AXO-App/issues/128) zůstává podkladem. Volba výsledného designu zůstává otevřená.
+5. **Připravit stabilní vydání.** Jeden společný instalační balíček pro praktické převzetí, povinné nativní kontroly včetně aktualizace a návratu ke starší verzi. Vydání až po samostatném schválení přesné verze a otisku Iris.
+6. **P2 a první verze [Web Brainu](https://github.com/irisKaX/AXO-App/issues/77).** Ověřit zdroj veřejného obsahu nejprve na Oneplay, mobilních tarifech a internetu. Pro přesnou souvislou frázi nebo přesné CMS ID assetu vrátit různé URL včetně jediného použití, pokrytí a stáří indexu. [Rozsah první verze](https://github.com/irisKaX/AXO-App/issues/77#issuecomment-7885572857) nezahrnuje volné hledání.
+7. **Workspace, poté Impact.** Nejprve evidence URL, nákupních cest a assetů v záložkách s poznámkami, tabulkami a obrázky. Následně dohledání dotčených výskytů při změně, evidence oprav a opakovaná kontrola.
 
-**Aktuálně · [AXO 0.7.0 – Visual Identity #128](https://github.com/irisKaX/AXO-App/issues/128)** · Iris schválila implementaci v plné aplikaci a společný testovací ZIP. Jde o verzi rozšíření. Milník Intelligence ani Web Brain se nezahajuje. Stabilní vydání zůstává v0.6.35.
+## P1 podle priorit
+
+Iris schválila pořadí milníků. Následující rozdělení je návrh PM pro plánování rozsahu. Čísla v oddílu P1 odkazují na **datovou inventuru AXO z 21. 12. 2026** (výchozí revize `adcb3f7`), nikoli na GitHub Issues. Priorita rozvoje P1 je odlišná od závažnosti vady P1, která podle pravidel projektu stále blokuje vydání.
+
+**Před redesignem navrhujeme 20 položek.** Nejdřív musí být možné přiřadit výsledek ke správnému dokumentu. Pak lze spolehlivě spojit obsah s komponentou a následně s konkrétní obchodní nabídkou. Po P0 ověřit, co už splňuje kritéria a co ještě vyžaduje práci.
+
+### P1.1 · Původ výsledku a historie (6)
+
+Identita URL, dokumentu a snímku, změny stránky a oprávnění, důkaz nálezu a historie Inspectoru. Inventura `003`, `007`, `008`, `120`, `129`, `133`.
+
+**Ověření.** Po přechodu A → B → A editor pozná zdroj a čas výsledku i případné omezení. Po výměně prvku nebo ztrátě oprávnění AXO nezvýrazní náhradní prvek se stejným textem.
+
+### P1.2 · Obsah stránky a komponenty (7)
+
+Viditelnost nadpisů, vlastní a společný obsah, souvislý text, odstavce, seznamy, tabulky, FAQ, bannery a karty. Inventura `028`, `030`, `033`, `034`, `035`, `036`, `037`.
+
+**Ověření.** U stejné věty v patičce a v zavřeném FAQ je jasné, kde se nachází a zda je vidět. Tabulka uchová vazbu ceny na tarif a sloupec. Otázka zůstane se správnou odpovědí.
+
+### P1.3 · Nabídka od ceny po CTA (7)
+
+Produkt a varianta, podmínky, ceny a termíny i mimo kartu, platnost v čase, CTA a vazba odkazu na banner či obrázek. Inventura `047`, `048`, `087`, `089`, `094`, `095`, `097`.
+
+**Ověření.** U dvou tarifů se stejným tlačítkem editor dohledá správný cíl, cenu, období a podmínky každého z nich. Nejasné přiřazení zůstane k ověření. Historický verdikt zachová původní čas.
+
+**Navazujících 21 položek v pořadí priority.** Tyto etapy nejsou podmínkou redesignu ani stabilního vydání. Vybírat je podle skutečného dopadu na práci editora. Před Web Brainem převzít jen doložené závislosti jeho první verze. Potvrzené blokující vady řešit podle závažnosti bez ohledu na pořadí rozvoje.
+
+### P1.4 · SEO a důkazy z hlavičky (7)
+
+Základ relativních URL, meta title a description, HTTP a HTML direktivy, důkazy z hlavičky, chybné a vynechané bloky JSON-LD. Inventura `010`, `012`, `013`, `016`, `017`, `022`, `100`.
+
+**Ověření.** Při konfliktu direktiv editor vidí oba zdroje. Nedostupná hlavička, zkrácený výřez a chybějící značka jsou odlišné stavy. Povolení indexace nedokládá zařazení do vyhledávače.
+
+### P1.5 · Odkazy a nákupní cesty (5)
+
+Přesnost adresy, název odkazu, kotvy, údaje o PDF, analytické štítky a CMS ID tlačítek. Inventura `041`, `042`, `045`, `070`, `076`.
+
+**Ověření.** U shodně pojmenovaných odkazů editor odliší maskovaný cíl, prázdnou adresu a chybějící kotvu. Rozpozná původ popisku PDF i rozdíl mezi CMS ID a analytickým štítkem.
+
+### P1.6 · Obrázky a sociální náhledy (5)
+
+OG obrázek a jeho rozměry, nedoložené zdroje, viditelnost, načítání a diagnostika obrázků. Inventura `024`, `025`, `062`, `065`, `066`.
+
+**Ověření.** Souhrn vede ke konkrétním obrázkům. Skrytá nebo odložená varianta se nehlásí jako chyba načtení. Deklarace OG a skutečně načtený náhled se posuzují zvlášť.
+
+### P1.7 · Další zdroje a rozsah kontrol (4)
+
+Produkty v Microdata, vazby Microdata a RDFa, textová pravidla O₂ a rozsah mazání historie. Inventura `092`, `102`, `130`, `136`.
+
+**Ověření.** U ceny je doložen formát a zdroj. Kontrola starého proma ukáže rozsah prověřeného textu. Před vymazáním historie je zřejmé, co zůstane dohledatelné.
+
+Celkem 41 jedinečných položek P1. Počty vyjadřují rozsah inventury, nikoli odhad pracnosti. P3 doplňovat podle redakční potřeby. Tento plán sám nezahajuje další etapy ani nepovoluje integraci nebo vydání.
+
+## Výchozí stav a dřívější balíky
+
+Pracovní verze rozšíření v0.7.0 a produktový milník 0.7 Intelligence mají samostatné číslování. Poslední evidované stabilní vydání je v0.6.35.
 
 **18. 12. 2026** · Společný Basic UI v0.6.35 pro Dashboard, X-Ray, Editor, Nastavení, Inspector a Preflight Iris [převzala](https://github.com/irisKaX/AXO-App/issues/118#issuecomment-7846735266) a [schválila k vydání](https://github.com/irisKaX/AXO-App/issues/118#issuecomment-7846775784). #120 integrován. [Vydáno jako v0.6.35](https://github.com/irisKaX/AXO-App/releases/tag/v0.6.35), #121 merge `ef81c51`, publikace a Pages PASS. #105/#114/#116/#118 uzavřeny. #47/#77 pozastaveny, #80 mimo rozsah.
 
