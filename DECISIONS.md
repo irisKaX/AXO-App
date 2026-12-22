@@ -323,3 +323,7 @@ Schválení D1–D4 určuje očekávané chování. Implementace P0.3 nadále vy
 ### 22. 12. 2026 · Příprava P0.4
 
 Iris schválila [technickou přípravu P0.4 pro Codex](https://github.com/irisKaX/AXO-App/issues/149) souběžně s review P0.2. Rozsah zahrnuje jednotné vyhodnocení canonical a H1, izolované reprodukce a plán změn a regresních testů. Případné blokující opravy P0.2 mají přednost. Implementace P0.4 vyžaduje samostatný souhlas Iris.
+
+### 22. 12. 2026 · Převzetí a integrace P0.2, zahájení P0.3
+
+Iris [převzala P0.2 a schválila integraci PR #148](https://github.com/irisKaX/AXO-App/pull/148#issuecomment-7946639682) na `3333ba0` do `codex/astra-redesign` z `49dabf9` pro Codex. Po ověřené integraci je schválena [implementace P0.3 pro Claude](https://github.com/irisKaX/AXO-App/issues/150) podle [D1–D4](https://github.com/irisKaX/AXO-App/issues/147#issuecomment-7946146645) a [aktualizovaného plánu](https://github.com/irisKaX/AXO-App/issues/147#issuecomment-7946458221). Nezávislé review provede Codex. Schválení nezahrnuje merge P0.3, implementaci P0.4, integraci celé ASTRA ani vydání.
