@@ -398,6 +398,7 @@ export function ProfileGrid({ findings, children, tabId, source, at, context, me
         <header className="result-head"><h2 id="preflight-fix-title">Opravte před publikací</h2>
           <span>{fix.length ? plural(fix.length, 'problém', 'problémy', 'problémů') + ' · seřazeno podle závažnosti' : ''}</span></header>
         {fix.length ? <ol className="issue-list" aria-label="Problémy k opravě">{fix.map((p, i) => problemCard(p, i))}</ol>
+          : summary.state === 'Neověřeno' ? <p className="result-empty"><CircleHelp className="size-5" aria-hidden />{summary.title}</p>
           : <p className="result-empty"><CircleCheck className="size-5 text-success" aria-hidden />Nic k opravě. Kontroly nenašly žádnou chybu ani varování.</p>}
       </section>
       {check.length > 0 && <section id="preflight-verify" tabIndex={-1} aria-labelledby="preflight-verify-title" className="space-y-3">

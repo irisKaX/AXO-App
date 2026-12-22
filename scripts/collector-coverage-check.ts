@@ -4,6 +4,7 @@ import { flushSync } from 'react-dom'
 import { analysisNotes, collectionState, covered, scopeRows, type Coverage } from '../src/core/collector/coverage'
 import { collectRendered, collectServed, readPage } from '../src/core/collector/collector'
 import { archive, planTransfer } from '../src/core/data/transfer'
+import { imageSummary, webWorkspaceImages } from '../src/core/data/imageWorkspace'
 import { database } from '../src/core/data/database'
 import { noAccess } from '../src/core/bridge/siteAccess'
 import { robotsState } from '../src/core/collector/profile'
@@ -22,10 +23,11 @@ const card = (features: number, prices = 1, notes = 1) =>
   '<p class="d3-tariff__price-comparison__legal">Poznámka</p>'.repeat(notes) +
   '<div class="d3-tariff__feature__item">Parametr</div>'.repeat(features) + '</section>'
 const bg = '<div style="background-image:url(/image/a)"></div>'
-const img = '<img alt="A" src="/image/a">'
+const img = '<img alt="A" src="/empty">'
 async function collect(body: string) {
   document.head.innerHTML = '<title>Rozsah</title>'
   document.body.innerHTML = body
+  await document.images[0]?.decode().catch(() => {})
   const data = await collectMetadata(location.href, new WeakMap())
   if (!data) throw Error('Fixture navigated')
   return data
@@ -62,6 +64,12 @@ function inspector(data: Capture) {
   return attention
 }
 
+async function stored(address: string) {
+  const page = await readPage(address)
+  expect(page, 'missing evidence for ' + address)
+  return page
+}
+
 const url = 'https://coverage.test/'
 const html = img.repeat(251) + '<a href="/abc">Link</a>'.repeat(280)
 export async function run() {
@@ -81,6 +89,8 @@ export async function run() {
       const data = await collect((background ? bg : img).repeat(250+n))
       exact(data.diagnostics.coverage[area],250+n,250,area)
       expect(data.truncated === (n > 0) && data.images.length === Math.min(250,250+n),area + ' output')
+      const summary = imageSummary(data.diagnostics,webWorkspaceImages(data))
+      expect(summary.noAlt === (n > 0 && !background ? undefined : 0), 'ALT count in Inspector')
       expect(check(data,'Chybějící atribut ALT') === (n > 0 && !background ? 'Neověřeno' : 'V pořádku'), 'independent ALT')
     }
   }
@@ -90,6 +100,9 @@ export async function run() {
   expect(check(await collect(conflict),'Cena · Test') === 'Chyba', 'a parameter limit must not hide a proven price difference')
   const unrelated = card(1,13).replace('Test','Other')
   expect(check(await collect(conflict + unrelated),'Cena · Test') === 'Chyba','another card must not suppress a price difference')
+  const exactScan = await collect('<div></div>'.repeat(11997) + bg)
+  exact(exactScan.diagnostics.coverage.elements,12000,12000,'elements')
+  exact(exactScan.diagnostics.coverage.backgrounds,1,250,'last in-scope background')
   const last = await collect('<div></div>'.repeat(11998) + bg)
   const { elements, backgrounds } = last.diagnostics.coverage
   exact(elements,12001,12000,'elements')
@@ -110,6 +123,7 @@ export async function run() {
   const context = { url, at:1, source:'snapshot', profile:'Live Web', purpose:'indexed', partial:true, coverage:'Částečná data' } as const
   const result = dashboardResult(findings,context)
   expect(result.top.includes('Description') && result.warnings && result.pending, 'Dashboard retains warning')
+  expect(dashboardResult([],context).state === 'Neověřeno','an empty selection proves nothing')
   const unresolved = dashboardResult(findings.filter(f => f.section === 'Images'),context)
   expect(unresolved.state === 'Neověřeno' && !unresolved.title.includes('Bez chyb'), 'no false pass')
   const defect = await collect('<img src="/image/a">' + img.repeat(250) + '<h1></h1>' + '<h2>A</h2>'.repeat(250))
@@ -134,33 +148,41 @@ export async function run() {
     expect(saved?.assets.status === 'merged', 'partial or legacy capture cannot replace assets')
   }
   await collectRendered({...mixed,url:url+'mixed',hasQuery:false},4)
+  // The request itself cannot be replayed from the saved image list. Retain the proven failure count.
+  expect(defect.diagnostics.images.failed === 1,'the fixture contains one broken IMG')
+  await collectRendered({...defect,url:url+'defect',hasQuery:false},6)
   await collectServed(url+'mixed','custom',{page:{body:html,contentType:'text/html',finalUrl:url+'mixed',status:200}},5)
   const db = await database()
   expect((await db.captures.get(url))?.replacedAt === 1, 'a limited attempt cannot move the replacement boundary')
-  const old = (await readPage(url)).collections[0]
+  const old = (await stored(url)).collections[0]
+  expect(old.data, 'old record')
   const oldUrl = url+'legacy'
-  await db.collections.put({...old, url:oldUrl, data:{...old.data!,url:oldUrl,diagnostics:legacy.diagnostics},attempt:{at:1,outcome:'complete'}})
+  await db.collections.put({...old, url:oldUrl, data:{...old.data,url:oldUrl,diagnostics:legacy.diagnostics},attempt:{at:1,outcome:'complete'}})
   const file = await archive(await planTransfer(),[])
   expect(!file.includes('access_token'), 'no protected fields in archive')
   return file
 }
 
 export async function reopened() {
-  const earlier = await readPage(url)
+  const earlier = await stored(url)
   const { data, attempt, current } = earlier.collections[0]
   expect(data?.collectedAt === 1 && !current && attempt.at === 3 && attempt.coverage?.backgrounds?.state === 'partial',
     'complete snapshot and latest attempt kept separately')
   expect(earlier.occurrences.length === 1 && earlier.occurrences[0].kind === 'background' && earlier.occurrences[0].seenAt === 1,
     'saved background survived partial reads and transfer')
-  const { collections } = await readPage(url+'mixed')
+  const { collections } = await stored(url+'mixed')
   expect(collections.length === 2,'both sources reopened')
   for (const record of collections) {
-    const d = record.data!
+    const d = record.data
+    expect(d, 'restored data')
     expect(collectionState(d) === 'partial' && analysisNotes(d).includes('Chybí popis') &&
       checkPage(d,false,'Live Web','indexed').some(f => f.title === 'Description' && f.status === 'Varování'), 'stored mixed verdict')
     exact(d.diagnostics?.coverage?.links,280,Infinity,'stored links')
     if (d.method === 'rendered-dom') exact(d.offerCards?.[0].coverage?.features,25,24,'stored offer')
   }
-  expect(collectionState((await readPage(url+'legacy')).collections[0].data) === 'unverified','old scope stays unknown')
+  const failure = (await stored(url+'defect')).collections[0].data
+  expect(failure && checkPage(failure,false,'Live Web','indexed').some(f =>
+    f.title === 'Nenačtené obrázky' && f.status === 'Varování' && f.occurrences === 1), 'stored positive image error')
+  expect(collectionState((await stored(url+'legacy')).collections[0].data) === 'unverified','old scope stays unknown')
   return true
 }

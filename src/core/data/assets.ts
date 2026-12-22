@@ -76,6 +76,7 @@ export async function applyPageAssets(db: AxoDatabase, data: PageMetadata, captu
     occurrences.push({
       protection: data.protection, pageUrl: page.href, channel, assetId: id, ordinal, position, domain, kind: elementKind ?? 'image',
       alt: data.protection === protection ? alt : null,
+      ...(image.failed && { failed:true as const }),
       ...(variant === undefined ? {} : { variant }),
       ...(visible === undefined ? {} : { visible }),
       ...(global ? { global } : {}),

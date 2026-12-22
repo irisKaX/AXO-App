@@ -44,13 +44,13 @@ export const plural = (n: number, one: string, few: string, many: string) => n +
 export function verdict(findings: Finding[]) {
   const count = (o: Outcome) => findings.filter(f => outcome(f) === o).length
   const errors = count('Chyba'), warnings = count('Varování')
-  const open = Number(!findings.length) + count('Neověřeno') + count('Ruční ověření') + count('Nespuštěno')
-  const state = errors ? 'Chyba' : warnings ? 'Varování' : open ? 'Neověřeno' : 'V pořádku'
+  const open = count('Neověřeno') + count('Ruční ověření') + count('Nespuštěno')
+  const state = errors ? 'Chyba' : warnings ? 'Varování' : open || !findings.length ? 'Neověřeno' : 'V pořádku'
   const title = errors ? 'Před publikací opravte chyby' : warnings ? 'Před publikací projděte varování'
-    : open ? 'Zbývá ověřit' : 'Připraveno k publikaci'
+    : !findings.length ? 'Kontrola neproběhla' : open ? 'Zbývá ověřit' : 'Připraveno k publikaci'
   const parts = [errors && plural(errors, 'chyba', 'chyby', 'chyb'), warnings && warnings + ' varování', open && open + ' k ověření']
     .filter(Boolean).join(' · ')
-  return { state, title, errors, warnings, pending:open, ok:count('V pořádku'), detail: parts || 'Všechny provedené kontroly prošly a žádná nezůstala neověřená.' }
+  return { state, title, errors, warnings, pending:open, ok:count('V pořádku'), detail: !findings.length ? title : parts || 'Všechny provedené kontroly prošly a žádná nezůstala neověřená.' }
 }
 
 /** A positive finding wins even when other checks in this section were not run. */
@@ -231,11 +231,9 @@ export function checkPage(data: Evidence, complete: boolean, profile: Profile, p
   count('images', 'Nedoložený zdroj', d?.images?.noSource, unknown, 'Lazy obrázek ještě nemusí mít vybraný zdroj.', 'Načtěte obrázky a zopakujte kontrolu.')
   count('images', 'Nedoložené rozměry', d?.images?.noSize, unknown, 'Zdrojové rozměry jsou dostupné až po načtení.', 'Ověřte načtení a přirozené rozměry.', { subject: 'images:Bez zdrojových rozměrů' })
 
-  if (Array.isArray(data.images)) {
-    const failed = data.images.filter(i => i.failed)
-    if (failed.length) add('Nenačtené obrázky', warn, 'Počet · ' + failed.length, 'Načítání skončilo bez obrazu.',
-      'Ověřte zdroj přímo na stránce.', { subject: 'images:Nenačtené', occurrences: failed.length })
-  }
+  const failed = Array.isArray(data.images) ? data.images.filter(i => i.failed).length : d?.images?.failed
+  if (failed) add('Nenačtené obrázky', warn, 'Počet · ' + failed, 'Načítání skončilo bez obrazu.',
+    'Ověřte zdroj přímo na stránce.', { subject: 'images:Nenačtené', occurrences: failed })
 
   category = 'Social'; section = 'Social'
   for (const key of ['og:title','og:description','og:image','og:url']) {

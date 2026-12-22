@@ -1,3 +1,4 @@
+import { covered } from '../../core/collector/coverage'
 import { useMemo, useState, type ReactNode } from 'react'
 import { ArrowLeft, ArrowRight, Boxes, Braces, ChevronRight, CircleHelp, FileCode2, ListOrdered, Network, Search, ShoppingBag } from 'lucide-react'
 import type { PageMetadata } from '../../core/bridge/bridge'
@@ -180,7 +181,8 @@ export function InspectorStructured({ data, graph, timing, stored, onOffers }: {
           </button>
         })}
       </div>}
-    {unmatched.length > 0 && <p className="text-xs">Karty bez doložené vazby na strukturovaná data · {unmatched.map(c => c.title || 'Bez názvu').join(' · ')}</p>}
+    {unmatched.length > 0 && <p className="text-xs">{covered(data.diagnostics,'structured') && !data.diagnostics?.invalidJson
+      ? 'Karty na webu bez strukturovaných dat' : 'Karty bez doložené vazby na strukturovaná data'} · {unmatched.map(c => c.title || 'Bez názvu').join(' · ')}</p>}
     {(report.products.length > 0 || !!data.offerCards?.length) && <button type="button" className="pi-prices-link" onClick={onOffers}>Porovnat ceny a nabídky <ArrowRight size={15} aria-hidden /></button>}
   </div>
 }

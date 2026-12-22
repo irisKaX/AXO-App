@@ -77,6 +77,7 @@ export type OccurrenceRecord = {
   variant?: string
   domain: string
   kind: 'image' | 'background'
+  failed?: true
   alt: string | null
   visible?: boolean
   /** Outside the page's own content (src/core/collector/relevance.ts); kept as evidence, not presented. */

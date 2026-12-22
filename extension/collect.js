@@ -526,7 +526,7 @@ export async function collectMetadata(expectedUrl, bindings, remember) {
   coverage.metaEvidence = notRun
   return {
     diagnostics: { ...diagnostics, offers, offerCardsComplete, images: {
-      ...altDiagnostics(images),
+      ...altDiagnostics(images), failed: images.filter(image => image.failed).length,
       missingSource: candidates.filter(({image}) => image.isConnected && !image.currentSrc && !hasImageSource(image)).length,
       noSource: images.filter(image => !image.url).length,
       noSize: images.filter(image => !image.width || !image.height).length,

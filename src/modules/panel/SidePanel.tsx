@@ -151,7 +151,7 @@ function Evidence({ subject, port, valid }: { subject: Subject; port: chrome.run
       // Present the page content only; the complete evidence stays stored (#32).
       const occurrences = attributed.occurrences.filter(isPageContent)
       const { headings, links, components } = pageContent(d)
-      const alts = d.alts ?? (occurrencesAvailable ? occurrences.map(o => o.alt ?? 'Bez ALT') : undefined)
+      const alts = d.alts ?? (occurrencesAvailable ? occurrences.filter(o => o.kind !== 'background').map(o => o.alt ?? 'Bez ALT') : undefined)
       const ids = new Set(occurrences.map(o => o.assetId))
       const images = evidence!.assets.filter(a => ids.has(a.id))
       const componentIds = cmsAssets(components)

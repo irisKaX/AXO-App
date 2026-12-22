@@ -1,3 +1,5 @@
+import { covered } from '../collector/coverage'
+import type { OccurrenceRecord } from './database'
 import type { PageMetadata } from '../bridge/bridge'
 import { isPageContent } from '../collector/relevance'
 
@@ -94,4 +96,19 @@ export function webWorkspaceImages(data: PageMetadata, everywhere = false): WebW
     })
   })
   return Array.from(groups.values())
+}
+
+/** The gallery counts groups (URL live, asset when stored). CSS has no ALT attribute.
+ * A zero in an incomplete sample cannot clear the ALT check. */
+export function imageSummary(diagnostics: PageMetadata['diagnostics'], web?: WebWorkspaceImage[],
+  occurrences?: OccurrenceRecord[], savedCount?: number) {
+  const missing = (image: Pick<ImageOccurrence, 'kind' | 'alt'>) => image.kind !== 'background' && image.alt === null
+  const noAlt = web ? web.filter(i => i.occurrences.some(missing)).length :
+    occurrences && new Set(occurrences.filter(missing).map(o => o.assetId)).size
+  return {
+    unit: web ? web.some(i => !i.sourceUrl) ? 'Skupiny' : 'Různé URL' : 'Assety',
+    unique: web ? web.length : occurrences && new Set(occurrences.map(o => o.assetId)).size,
+    occurrences: web ? web.reduce((n,i) => n + i.occurrences.length, 0) : occurrences?.length ?? savedCount,
+    noAlt: noAlt || covered(diagnostics,'images') ? noAlt : undefined,
+  }
 }

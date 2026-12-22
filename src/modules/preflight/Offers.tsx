@@ -257,14 +257,14 @@ export function Offers({ data, timing, neutral, affected, item }: { data: Data; 
   }
   if (!all.length) return <CardDiagnostics data={data} />
   if (affected && !groups.length) return <div className="space-y-2 text-sm" data-tariffs="" data-affected="0">
-    <p>Žádná nabídka nemá rozdíl mezi zdroji, neověřenou cenu ani platnost k ověření · karty v přehledu · {all.length}</p>
+    <p>V prověřených nabídkách není další nález k zobrazení · karty v přehledu · {all.length}</p>
     <CardDiagnostics data={data} />
   </div>
   // #86: a campaign finding shared by every card is stated once above them.
   const endedIn = groups.map(({ offers }) => offers.filter(r => timing.results.get(r)?.validity.state === 'ended' || timing.pricePeriods.get(r)?.validity.state === 'ended'))
   const common = groups.length > 1 && endedIn.every(e => e.length) ? ['nabídky v JSON-LD ' + endedIn.flat().length] : []
   return <div className="min-w-0 space-y-3 text-sm [overflow-wrap:anywhere]" data-tariffs="" {...(affected ? { 'data-affected': groups.length } : {})}>
-    {affected ? <p>Nabídky s nálezem · {groups.length} z {all.length} karet · bez nálezu se nezobrazují; úplné porovnání všech variant je v Page Inspectoru.</p>
+    {affected ? <p>Nabídky s nálezem · {groups.length} z {all.length} karet · Porovnání zachycených variant je v Page Inspectoru.</p>
       : <p>Karty v přehledu · {groups.length} · nabídky v JSON-LD · {timing.amounts.length}</p>}
     <CardDiagnostics data={data} />
     {!affected && <>
@@ -314,9 +314,9 @@ export function Offers({ data, timing, neutral, affected, item }: { data: Data; 
                     {!p.visible && <p className="text-xs">Cena je na stránce skrytá.</p>}
                   </div>
                 })}
-                {!prices.length && <div className="rounded border border-dashed border-border p-2 text-xs">Na kartě tato cena není.</div>}
+                {!prices.length && <div className="rounded border border-dashed border-border p-2 text-xs">Na kartě tato cena není doložena.</div>}
                 {rows.map((row,i) => <Declared key={i} row={row} />)}
-                {!rows.length && <div className="rounded border border-dashed border-border p-2 text-xs">V JSON-LD tato nabídka není.</div>}
+                {!rows.length && <div className="rounded border border-dashed border-border p-2 text-xs">V JSON-LD tato nabídka není doložena.</div>}
               </div>
               {rows.map((row,i) => <Declaration key={i} row={row} timing={timing} neutral={neutral} notes={notes.filter(n => said(row,n))} />)}
             </section>)}

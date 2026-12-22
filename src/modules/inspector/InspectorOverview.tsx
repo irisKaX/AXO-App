@@ -134,7 +134,7 @@ export function InspectorOverview(props: OverviewProps) {
       </span>
     </Card>
     <Card section="Headings" icon={<Heading className="size-4" aria-hidden />} wide="bento-5"
-      aside={<span className="bento-total">{collected.headings.length} celkem</span>}>
+      aside={<span className="bento-total">{collected.headings.length} {props.headingsComplete ? 'celkem' : 've snímku'}</span>}>
       <span className="bento-panel">
         <span className="block text-xs text-muted-foreground">{h1.length > 1 ? `Hlavní nadpis H1 · ${h1.length}× H1 v obsahu` : 'Hlavní nadpis H1'}</span>
         <span className="bento-h1">{h1.length ? '„' + (h1[0].text || 'text nedostupný') + '“' : props.headingsComplete ? 'Chybí H1' : 'Nezjištěno (částečná data)'}</span>
@@ -152,7 +152,7 @@ export function InspectorOverview(props: OverviewProps) {
             <circle cx="21" cy="21" r="18" pathLength="1" stroke="var(--axo-violet)" strokeDasharray={((kinds.internal+kinds.external)/total)+' 1'}/>
             <circle cx="21" cy="21" r="18" pathLength="1" stroke="var(--primary)" strokeDasharray={(kinds.internal/total)+' 1'}/>
           </svg>
-          <b>{links.length}</b>celkem
+          <b>{links.length}</b>{covered(collected.diagnostics,'links') ? 'celkem' : 've snímku'}
         </span>
         <span className="pi-legend">{['Interní','Externí','Ostatní'].map((label,i)=><span key={label}>{label}<b>{[kinds.internal,kinds.external,kinds.other][i]}</b></span>)}</span>
       </span>

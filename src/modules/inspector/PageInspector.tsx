@@ -15,7 +15,7 @@ import { covers, missingOrigins } from '../../core/bridge/siteAccess'
 import { captureOccurrences, readPage, type Collection, type PageEvidence } from '../../core/collector/collector'
 import { cmsAssets, isPageContent, pageContent } from '../../core/collector/relevance'
 import { robotsState } from '../../core/collector/profile'
-import { webWorkspaceImages } from '../../core/data/imageWorkspace'
+import { imageSummary, webWorkspaceImages } from '../../core/data/imageWorkspace'
 import { pageAddress } from '../../core/data/identity'
 import { InspectorStructured } from './InspectorStructured'
 import { XRayLauncher } from '../xray/XRayLauncher'
@@ -219,12 +219,7 @@ function Profile({ restored, collected, currentLive, saved, stored, record, at, 
   // #94 B2/I13: each number names what it counts and the same number appears in the overview and in its section.
   const links = useMemo(() => linkRows(collected), [collected])
   const web = useMemo(() => currentLive ? webWorkspaceImages(currentLive) : undefined, [currentLive])
-  const images = web ? { unit: web.some(i => !i.sourceUrl) ? "Skupiny" : "Různé URL", unique: web.length, occurrences: web.reduce((n, i) => n + i.occurrences.length, 0),
-    noAlt: web.filter(i => i.occurrences.some(o => o.kind !== 'background' && o.alt === null)).length,
-    noAltOccurrences: web.flatMap(i => i.occurrences).filter(o => o.kind !== 'background' && o.alt === null).length }
-    : { unit: 'Assety', unique: occurrences ? assets?.length : undefined, occurrences: occurrences?.length ?? saved?.contentImages,
-      noAlt: occurrences && new Set(occurrences.filter(o => o.kind !== 'background' && o.alt == null).map(o => o.assetId)).size,
-      noAltOccurrences: occurrences?.filter(o => o.kind !== 'background' && o.alt == null).length }
+  const images = imageSummary(collected.diagnostics, web, occurrences, saved?.contentImages)
   const cards = collected.offerCards
   const counts: Partial<Record<Section, number | undefined>> = {
     Headings: collected.headings.length, Links: links.length, Images: images.unique, Offers: cards || timing.amounts.length ? timing.amounts.length : undefined,
