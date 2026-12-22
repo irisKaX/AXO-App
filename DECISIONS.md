@@ -294,3 +294,8 @@ Iris schválila [interaktivní návrh záhlaví v #132](https://github.com/irisK
 ### 21. 12. 2026 · Page Inspector – historie a nový vstup
 
 Podle [praktické zpětné vazby Iris v #141](https://github.com/irisKaX/AXO-App/pull/141#issuecomment-7908210934) je schválený směr úvodu zachovat vizuál #141 a doplnit historii podle [varianty C](https://github.com/irisKaX/AXO-App/issues/128#issuecomment-7906542008): Vše / Tato stránka, čas, URL, otevření uloženého výsledku a nová kompletní analýza. Rozsah uchovávání historie zůstává otevřený. [Při běžném otevření nové relace](https://github.com/irisKaX/AXO-App/pull/141#issuecomment-7908530846) zobrazit úvod, nikoli automaticky uloženou analýzu; zachovat výsledek při přepínání sekcí v aktivní relaci a cílené přechody z Preflightu a X-Ray. Nový sběr spouští uživatel. Směr UX, nikoli převzetí kandidáta ani autorizace merge nebo vydání.
+
+
+### 22. 12. 2026 · P0.1 převzata, P0.2 schválena
+
+Iris schválila převzetí P0.1 ([#144](https://github.com/irisKaX/AXO-App/issues/144#issuecomment-7944690681)) a podmíněnou integraci [#145](https://github.com/irisKaX/AXO-App/pull/145#issuecomment-7944691139) na přesném ověřeném head `be9e70e` do `codex/astra-redesign` z `adcb3f7` při zachování PASS CI a review. Po doložené integraci zahájí Codex [P0.2 #146](https://github.com/irisKaX/AXO-App/issues/146) (úplnost sběru a důvěryhodnost výsledků, inventurní #005/#060/#090) na samostatné větvi. Schválení nezahrnuje integraci ASTRA či AURORA do `axo-0.3-polish`, praktické převzetí UI, merge P0.2, další P0 fáze, main merge ani vydání.
