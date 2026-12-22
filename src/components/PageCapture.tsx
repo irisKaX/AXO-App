@@ -9,6 +9,7 @@ export type PageCaptureProps = {
   retry?: () => void
   address?: string
   pendingPage?: { url: string; analyze: () => void }
+  invalidated?: 'document' | 'access'
   selected: boolean
   reading: boolean
   capture?: Capture

@@ -42,7 +42,7 @@ export const CAPABILITIES = Object.freeze(['metadata', 'tabs', 'images', 'screen
 /** Only a live, public og:image rendition is exact. A masked address is not a request target. */
 /**
  * @typedef {{
- *   id: string, visible: boolean, title: string, subtitle: string, partial?: boolean, sku?: string, productID?: string,
+ *   id: string, visible: boolean, title: string, subtitle: string, partial?: boolean, coverage?: import('../src/core/collector/coverage').OfferCoverage, sku?: string, productID?: string,
  *   prices: { current: string, old: string, label: string, visible?: boolean }[], priceNotes: string[],
  *   features: { value: string, label: string, source: 'page' | 'html' | 'unavailable' }[], lines: string[],
  * }} OfferCard
@@ -70,7 +70,7 @@ export const CAPABILITIES = Object.freeze(['metadata', 'tabs', 'images', 'screen
  * Page data read by collect.js.
  * @typedef {{
  *   url: string,
- *   hasQuery?: boolean,
+ *   protection?: number, hasQuery?: boolean,
  *   title: string, metaTitle: string, description: string, canonical: string,
  *   robots: Pair[], headings: { level: number, text: string, textUnavailable?: boolean, global?: boolean, hidden?: boolean, srOnly?: boolean }[], links: string[],
  *   linkDetails?: LinkDetail[], otherLinks?: LinkDetail[],

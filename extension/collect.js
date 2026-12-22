@@ -1,12 +1,15 @@
+import { finish, measured, notRun, unsupported } from '../src/core/collector/coverage'
 import { linkDiagnostics, splitLinks } from '../src/core/collector/linkDiagnostics'
 import { linkContext } from '../src/core/collector/linkContext'
 import { hasUrlVariant } from './protocol.js'
 import { htmlEvidence } from '../src/core/collector/htmlEvidence'
-import { privateText, altDiagnostics, canonicalOf, countLink, documentDiagnostics, hasImageSource, headingName, robotsContent, trackAreas } from '../src/core/collector/diagnostics'
+import { altDiagnostics, canonicalOf, countLink, documentDiagnostics, hasImageSource, headingText, robotsContent, trackAreas } from '../src/core/collector/diagnostics'
 import { componentsOf } from '../src/core/domains/inspect'
 import { isGlobalElement, relevanceOf } from '../src/core/collector/relevance'
 import { adapterFor } from '../src/core/domains'
-import { socialImage } from '../src/core/data/identity'
+import { protectedElement, publicText, publicTitle, publicAttribute, publicUrls } from '../src/core/collector/privacy'
+import { readStructured } from '../src/core/collector/structured'
+import { protection, socialImage } from '../src/core/data/identity'
 import { privateEvidence, concealment, controlOf, controlSelector, isCtaLink } from '../src/core/collector/controls'
 
 /** One DOM read for Bridge and X-Ray. Optional bindings never leave the isolated world.
@@ -29,10 +32,9 @@ export async function collectMetadata(expectedUrl, bindings, remember) {
 
   const maxItems = 250
   let cuts = 0
-
   /** @param {string | null | undefined} value */
   function text(value, limit = 2048) {
-    const cleaned = (value ?? '').trim()
+    const cleaned = publicUrls((value ?? '').trim())
     if (cleaned.length > limit) cuts++
     return cleaned.slice(0, limit)
   }
@@ -57,18 +59,20 @@ export async function collectMetadata(expectedUrl, bindings, remember) {
   /**
    * @template {Element} E
    * @template T
+   * @param {import('../src/core/collector/coverage').Area} area
    * @param {string} selector
    * @param {(element: E) => T} read
    */
-  function collect(selector, read, limit = maxItems) {
-    const elements = document.querySelectorAll(selector)
-    if (elements.length > limit) cuts++
-    return Array.from({ length: Math.min(elements.length, limit) }, (_, index) => read(/** @type {E} */ (elements[index])))
+  function collect(area, selector, read, limit = maxItems) {
+    // Keep protected heading/control positions and their withheld flags.
+    const elements = Array.from(document.querySelectorAll(selector)).filter(el =>
+      selector === controlSelector || selector === 'h1,h2,h3,h4,h5,h6' || !protectedElement(el))
+    return measure(area, () => elements.slice(0, limit).map(el => read(/** @type {E} */ (el))), elements.length, limit)
   }
 
   /** @param {string} name */
   function meta(name) {
-    return text(document.head?.querySelector(`meta[name="${name}" i]`)?.getAttribute('content'))
+    return text(publicAttribute(document.head?.querySelector(`meta[name="${name}" i]`), 'content'))
   }
 
   // Ordinary reads wait for a settled page. X-Ray binds the current document immediately:
@@ -109,6 +113,7 @@ export async function collectMetadata(expectedUrl, bindings, remember) {
     }
     try {
       const address = new URL(source, document.baseURI)
+      if (address.href.length > 8192) cuts++
       if (['http:', 'https:'].includes(address.protocol) && !address.username &&
           !address.password && address.href.length <= 8192) return address.href
     } catch {
@@ -184,8 +189,13 @@ export async function collectMetadata(expectedUrl, bindings, remember) {
     return isGlobalElement(element, relevance, () => visible ?? isVisible(element)) ? { global: true } : {}
   }
 
-  const imageElements = Array.from(document.images)
-  if (imageElements.length > maxItems) cuts++
+  const diagnostics = documentDiagnostics(document)
+  const { coverage } = diagnostics
+  const measure = trackAreas(diagnostics, () => cuts)
+
+  const imageElements = Array.from(document.images).filter(image => !protectedElement(image))
+  const beforeImages = cuts
+  let pendingSource = false
   const candidates = imageElements.slice(0, maxItems).map((image) => ({
     image, visible: isVisible(image), loading: /** @type {'lazy' | 'eager'} */ (image.loading === 'lazy' ? 'lazy' : 'eager'),
   }))
@@ -229,14 +239,14 @@ export async function collectMetadata(expectedUrl, bindings, remember) {
       ])
     }
     if (location.href !== expectedUrl) return null
-    images = candidates.filter(({ image }) => image.isConnected).map(({ image, loading }) => {
+    images = candidates.filter(({ image }) => image.isConnected && !protectedElement(image)).map(({ image, loading }) => {
       const visible = isVisible(image)
       const { width, height } = image.getBoundingClientRect()
       // A hidden plain img can have a declared source without an active candidate.
       const source = image.currentSrc || (!visible && !image.srcset && image.parentElement?.tagName !== 'PICTURE'
         ? image.getAttribute('src') : '')
       const url = imageUrl(source)
-      if (bindings && loading === 'lazy' && !url) cuts++
+      if (bindings && loading === 'lazy' && !url) pendingSource = true
       return bind(image, {
         url,
         kind: /** @type {const} */ ('image'),
@@ -259,12 +269,17 @@ export async function collectMetadata(expectedUrl, bindings, remember) {
 
   /** @type {Element[] | undefined} */
   const componentElements = adapterFor(location.hostname)?.componentRules ? [] : undefined
+  coverage.images = measured(imageElements.length, maxItems,
+    pendingSource || images.length < candidates.length ? 'unavailable' : cuts !== beforeImages ? 'length' : undefined, images.length)
+  const beforeBackgrounds = cuts
   const backgrounds = []
   const elements = document.querySelectorAll('html, body, body *')
   const limit = Math.min(elements.length, 12000)
-  if (limit < elements.length) cuts++
+  coverage.elements = measured(elements.length, 12000)
+  const scanned = limit === elements.length
   for (let index = 0; index < limit; index++) {
     const element = elements[index]
+    if (protectedElement(element)) continue
     if (componentElements && (element.hasAttribute('class') || element.id)) componentElements.push(element)
     const urls = backgroundUrls(getComputedStyle(element).backgroundImage)
     if (!urls.length) continue
@@ -277,47 +292,14 @@ export async function collectMetadata(expectedUrl, bindings, remember) {
       }))
     }
   }
-  if (backgrounds.length > maxItems) cuts++
+  coverage.backgrounds = measured(backgrounds.length, maxItems,
+    !scanned ? 'scan' : cuts !== beforeBackgrounds ? 'length' : undefined, undefined, scanned && cuts === beforeBackgrounds)
   backgrounds.sort((left, right) => Number(right.visible) - Number(left.visible))
 
-  const secretName = /password|credential|secret|token|cookie|authorization|apikey|sessionid/i
-  /** Public JSON-LD keeps its query strings; only credentials and secret-looking parameters are removed. */
-  /** @param {string} value */
-  function structuredUrl(value) {
-    try {
-      const url = new URL(value, document.baseURI)
-      if (!['http:', 'https:'].includes(url.protocol)) return ''
-      url.username = ''
-      url.password = ''
-      for (const name of Array.from(url.searchParams.keys())) {
-        if (secretName.test(name)) url.searchParams.delete(name)
-      }
-      return url.href.length <= 2048 ? url.href : ''
-    } catch {
-      return ''
-    }
-  }
-
-  const diagnostics = documentDiagnostics(document)
-  if (imageElements.length > maxItems) diagnostics.incomplete.push('images')
-  const measure = trackAreas(diagnostics, () => cuts)
-  const structured = measure('structured', () => collect('script[type="application/ld+json" i]', (element) => {
-    const source = element.textContent ?? ''
-    if (source.length > 200000) {
-      cuts++
-      return ''
-    }
-    try {
-      const data = JSON.parse(source, (key, value) => {
-        if (secretName.test(key)) return undefined
-        return typeof value === 'string' && /^https?:\/\//i.test(value) ? structuredUrl(value) : value
-      })
-      return JSON.stringify(data)
-    } catch {
-      diagnostics.invalidJson++
-      return ''
-    }
-  }, 20).filter(Boolean))
+  const graph = readStructured(document)
+  coverage.structured = graph.coverage
+  diagnostics.invalidJson = graph.invalidJson
+  const structured = graph.values.map(value => JSON.stringify(value))
 
   // Visible product and tariff cards (O2 d3-tariff components) for comparison with JSON-LD.
   // Some templates keep the component ID and its fields but omit the wrapper class.
@@ -325,7 +307,7 @@ export async function collectMetadata(expectedUrl, bindings, remember) {
     card.matches('.d3-tariff') || (/^tariff-a\d+$/.test(card.id) && !card.closest('.d3-tariff') &&
       !card.querySelector('.d3-tariff') && card.querySelector('.d3-tariff__title')))
   const offers = { components: cards.length, microdata: 0, protected: 0, omitted: 0 }
-  if (cards.length > 60) cuts++
+  let identityCut = false
   const cardElements = cards.slice(0, 60)
   /** @type {Document | undefined} */
   let sourceDocument
@@ -389,101 +371,121 @@ export async function collectMetadata(expectedUrl, bindings, remember) {
     const title = card.querySelector('.d3-tariff__title')
     if (restricted) {
       offers.protected++
-      // #86: the protected part (a script, style, template or form) is withheld on purpose. The offer evidence stays
-      // complete unless a price, its note or a parameter itself is protected.
-      if (Array.from(card.querySelectorAll('.d3-tariff__price-comparison__box, .d3-tariff__price-block, .d3-tariff__price-comparison__legal, .d3-tariff__feature__item'))
-        .some(privateEvidence)) cuts++
       if (!title || !visibleText(title) || !isVisible(title)) { offers.omitted++; return [] }
     }
-    if (card.querySelectorAll('.d3-tariff__price-comparison__box, .d3-tariff__price-block').length > 12 ||
-        card.querySelectorAll('.d3-tariff__price-comparison__legal').length > 6) cuts++
+    const beforeCard = cuts
     const candidate = card.id
       ? sourceCards.find((candidate) => candidate.id === card.id)
       : sourceCards.length === cardElements.length ? sourceCards[index] : undefined
     const source = candidate && visibleText(title) && visibleText(candidate.querySelector('.d3-tariff__title')) === visibleText(title)
       ? candidate : undefined
+    const beforeLines = cuts
     const tooltips = new Set(Array.from(card.querySelectorAll('.d3-tooltip__tip'), (tip) => visibleText(tip)))
     const lines = restricted ? [] : /** @type {HTMLElement} */ (card).innerText.split('\n').map((line) => text(line.replace(/\s+/g, ' '), 400))
       .filter((line) => line && !tooltips.has(line))
-    if (lines.length > 120) { cuts++; lines.length = 120 }
+    const lineScope = restricted ? unsupported : measured(lines.length, 120, cuts !== beforeLines ? 'length' : undefined)
+    if (lines.length > 120) lines.length = 120
+    const afterLines = cuts
     const numbers = Array.from(card.querySelectorAll('.d3-show--number'))
     const sourceNumbers = source ? Array.from(source.querySelectorAll('.d3-show--number')) : []
-    return {
+    const identity = {
       id: restricted && !/^tariff-a\d+$/.test(card.id) ? '' : text(card.id, 200),
       ...productIdentity(card),
       visible: isVisible(card),
-      ...(restricted && { partial: true }),
       title: visibleText(title),
       subtitle: visibleText(title?.nextElementSibling?.matches('.d3-text') ? title.nextElementSibling.firstElementChild?.matches('p, ul, ol')
         ? title.nextElementSibling.firstElementChild : title.nextElementSibling : undefined),
-      prices: Array.from(card.querySelectorAll('.d3-tariff__price-comparison__box, .d3-tariff__price-block'))
-        .filter(box => !box.querySelector('.d3-tariff__price-comparison__box, .d3-tariff__price-block'))
-        .map(box => {
-          const label = box.querySelector('.d3-tariff__price-comparison__label, .d3-tariff__price-block__label') ??
-            Array.from(box.querySelectorAll('.d3-text')).find(el => isVisible(el) && !el.querySelector('s, del, [itemprop~="price"]') &&
-              !/\d\s*(Kč|CZK|€|EUR)/i.test(visibleText(el)))
-          const values = Array.from(box.querySelectorAll('strong, [itemprop~="price"], .d3-tariff__price-block__price'))
-            .filter(el => !el.closest('s, del, .d3-tooltip__tip, .d3-tariff__price-comparison__legal') && !label?.contains(el))
-          const outer = values.filter(el => !values.some(parent => parent !== el && parent.contains(el)))
-          const visible = outer.filter(isVisible)
-          const current = visible.length === 1 ? visible[0] : outer.length === 1 ? outer[0] : undefined
-          const previous = Array.from(box.querySelectorAll('s, del')).filter(isVisible)
-          const amount = visibleText(current)
-          const sibling = current?.nextElementSibling
-          const unit = sibling && isVisible(sibling) ? visibleText(sibling) : ''
-          const split = /^\d[\d .,]*$/.test(amount) && /^(?:Kč|CZK|€|EUR)(?:\s*(?:měsíčně|ročně|\/\s*(?:měs\.?|měsíc|rok)))?$/i.test(unit)
-          return { current: split ? amount + ' ' + unit : amount, old: previous.length === 1 ? visibleText(previous[0]) : '',
-            visible: isVisible(current ?? box), label: label && isVisible(label) ? visibleText(label) : '' }
-        }).slice(0, 12),
-      priceNotes: Array.from(card.querySelectorAll('.d3-tariff__price-comparison__legal'), visibleText).filter(Boolean).slice(0, 6),
-      features: Array.from(card.querySelectorAll('.d3-tariff__feature__item'), (item) => {
-        const number = item.querySelector('.d3-tariff__feature__item__number, .d3-tariff__feature__item__value')
-        const animated = Boolean(number?.classList.contains('d3-show--number'))
-        const counter = animated && number && !privateEvidence(number) && sourceNumbers.length === numbers.length ? sourceNumbers[numbers.indexOf(/** @type {Element} */ (number))] : undefined
-        const label = visibleText(item.querySelector('.d3-tariff__feature__item__title, .d3-tariff__feature__item__label') ?? (!number ? item : null))
-        const served = counter && label && label === visibleText(counter.closest('.d3-tariff__feature__item')
-          ?.querySelector('.d3-tariff__feature__item__title, .d3-tariff__feature__item__label')) ? counter : undefined
-        return {
-          value: animated ? (served ? text(visibleText(served), 100) : text(settled.get(/** @type {Element} */ (number)), 100)) : visibleText(number),
-          label,
-          source: /** @type {'page' | 'html' | 'unavailable'} */ (animated ? (served ? 'html' : settled.has(/** @type {Element} */ (number)) ? 'page' : 'unavailable') : 'page'),
-        }
-      }).slice(0, 24),
-      lines,
     }
+    if (beforeLines !== beforeCard || cuts !== afterLines) identityCut = true
+    const boxes = Array.from(card.querySelectorAll('.d3-tariff__price-comparison__box, .d3-tariff__price-block'))
+      .filter(box => !box.querySelector('.d3-tariff__price-comparison__box, .d3-tariff__price-block'))
+    const beforePrices = cuts
+    const prices = boxes.slice(0, 12).map(box => {
+        const label = box.querySelector('.d3-tariff__price-comparison__label, .d3-tariff__price-block__label') ??
+          Array.from(box.querySelectorAll('.d3-text')).find(el => isVisible(el) && !el.querySelector('s, del, [itemprop~="price"]') &&
+            !/\d\s*(Kč|CZK|€|EUR)/i.test(visibleText(el)))
+        const values = Array.from(box.querySelectorAll('strong, [itemprop~="price"], .d3-tariff__price-block__price'))
+          .filter(el => !el.closest('s, del, .d3-tooltip__tip, .d3-tariff__price-comparison__legal') && !label?.contains(el))
+        const outer = values.filter(el => !values.some(parent => parent !== el && parent.contains(el)))
+        const visible = outer.filter(isVisible)
+        const current = visible.length === 1 ? visible[0] : outer.length === 1 ? outer[0] : undefined
+        const previous = Array.from(box.querySelectorAll('s, del')).filter(isVisible)
+        const amount = visibleText(current)
+        const sibling = current?.nextElementSibling
+        const unit = sibling && isVisible(sibling) ? visibleText(sibling) : ''
+        const split = /^\d[\d .,]*$/.test(amount) && /^(?:Kč|CZK|€|EUR)(?:\s*(?:měsíčně|ročně|\/\s*(?:měs\.?|měsíc|rok)))?$/i.test(unit)
+        return { current: split ? amount + ' ' + unit : amount, old: previous.length === 1 ? visibleText(previous[0]) : '',
+          visible: isVisible(current ?? box), label: label && isVisible(label) ? visibleText(label) : '' }
+      })
+    const priceScope = measured(boxes.length, 12, boxes.some(privateEvidence) ? 'protected' : cuts !== beforePrices ? 'length' : undefined)
+    const notes = Array.from(card.querySelectorAll('.d3-tariff__price-comparison__legal'))
+    const beforeNotes = cuts
+    const priceNotes = notes.map(visibleText).filter(Boolean).slice(0, 6)
+    const noteScope = measured(notes.length, 6, notes.some(privateEvidence) ? 'protected' : cuts !== beforeNotes ? 'length' : undefined)
+    const items = Array.from(card.querySelectorAll('.d3-tariff__feature__item'))
+    const beforeFeatures = cuts
+    const features = items.slice(0, 24).map(item => {
+      const number = item.querySelector('.d3-tariff__feature__item__number, .d3-tariff__feature__item__value')
+      const animated = Boolean(number?.classList.contains('d3-show--number'))
+      const counter = animated && number && !privateEvidence(number) && sourceNumbers.length === numbers.length ? sourceNumbers[numbers.indexOf(/** @type {Element} */ (number))] : undefined
+      const label = visibleText(item.querySelector('.d3-tariff__feature__item__title, .d3-tariff__feature__item__label') ?? (!number ? item : null))
+      const served = counter && label && label === visibleText(counter.closest('.d3-tariff__feature__item')
+        ?.querySelector('.d3-tariff__feature__item__title, .d3-tariff__feature__item__label')) ? counter : undefined
+      return {
+        value: animated ? (served ? text(visibleText(served), 100) : text(settled.get(/** @type {Element} */ (number)), 100)) : visibleText(number),
+        label,
+        source: /** @type {'page' | 'html' | 'unavailable'} */ (animated ? (served ? 'html' : settled.has(/** @type {Element} */ (number)) ? 'page' : 'unavailable') : 'page'),
+      }
+    })
+    const featureScope = measured(items.length, 24, items.some(privateEvidence) ? 'protected'
+      : features.some(f => f.source === 'unavailable') ? 'unavailable' : cuts !== beforeFeatures ? 'length' : undefined)
+    const parts = { prices:priceScope, priceNotes:noteScope, features:featureScope, lines:lineScope }
+    const partial = restricted || Object.values(parts).some(c => c.state === 'partial')
+    return { ...identity, ...(partial && { partial:true }), coverage:parts, prices, priceNotes, features, lines }
   })
 
   // Generic fallback: only explicit Product microdata and visible text within that
   // product. Do not infer price roles or terms from unrelated numbers on the page.
   const products = document.querySelectorAll('[itemscope][itemtype~="https://schema.org/Product"], [itemscope][itemtype~="http://schema.org/Product"]')
+  let stopped = false
   for (const product of products) {
     if (cards.some(card => product.contains(card) || card.contains(product))) continue
     offers.microdata++
-    if (offerCards.length >= 60) { cuts++; break }
     const selector = '[itemscope][itemtype*="schema.org/Product"]'
     const title = product.querySelector('[itemprop~="name"]')
     if (!title || title.closest(selector) !== product || !isVisible(title) || privateEvidence(title)) continue
+    const beforePrices = cuts
     const prices = Array.from(product.querySelectorAll('[itemprop~="price"]'))
       .filter(el => el.closest(selector) === product && isVisible(el) && !privateEvidence(el))
       .map(el => ({ current: visibleText(el), visible:true, old:'', label:'' })).filter(p => p.current)
-    if (prices.length > 12) cuts++
-    if (prices.length) offerCards.push({ ...productIdentity(product), id:'', title:visibleText(title), subtitle:'', visible:true, prices:prices.slice(0,12),
-      priceNotes:[], features:[], lines:prices.slice(0,12).map(p => p.current) })
+    if (!prices.length) continue
+    if (offerCards.length >= 60) { stopped = true; break }
+    const priceScope = measured(prices.length, 12, cuts !== beforePrices ? 'length' : undefined)
+    const beforeIdentity = cuts
+    offerCards.push({ ...productIdentity(product), id:'', title:visibleText(title), subtitle:'', visible:true, prices:prices.slice(0,12),
+      coverage:{ prices:priceScope, features:unsupported, priceNotes:unsupported, lines:priceScope },
+      ...(priceScope.state === 'partial' && { partial:true }), priceNotes:[], features:[], lines:prices.slice(0,12).map(p => p.current) })
+    if (cuts !== beforeIdentity) identityCut = true
   }
 
-  const { linkDetails, otherLinks } = measure('links', () => splitLinks(collect('a[href], area[href]', (element) => {
+  const detailsCut = offerCards.some(c => Object.values(c.coverage ?? {}).some(part => part.state === 'partial'))
+  const found = offerCards.length + offers.omitted + cards.length - cardElements.length + Number(stopped)
+  coverage.offers = measured(found, 60, offers.omitted ? 'protected' : identityCut ? 'length'
+    : found <= 60 && detailsCut ? 'detail' : undefined, offerCards.length, !stopped)
+  const offerCardsComplete = coverage.offers.state === 'complete'
+  const { linkDetails, otherLinks } = splitLinks(collect('links', 'a[href], area[href]', (element) => {
     const href = element.getAttribute('href') ?? ''
     countLink(diagnostics, href, document.baseURI)
     const url = httpUrl(href)
     return bind(element, {
       url, ...linkContext(element, document.baseURI, url),
       ...linkDiagnostics(element, location.href, url),
-      anchor: privateText(element) ? '' : text(element.textContent, 256),
+      anchor: text(publicText(element), 256),
       rel: text(element.getAttribute('rel'), 128), target: text(element.getAttribute('target'), 64),
       ...(isCtaLink(element) ? { cta: true } : {}),
       ...scope(element),
     })
-  }, Infinity)))
+  }, Infinity))
 
   /** @type {WeakMap<object, Element>} */
   const componentElement = new WeakMap()
@@ -494,7 +496,8 @@ export async function collectMetadata(expectedUrl, bindings, remember) {
       if (scope(element).global) row.global = true
     },
   }) : undefined
-  if (components && components.length > maxItems) cuts++
+  coverage.components = components ? measured(components.length, maxItems, !scanned ? 'scan' : undefined,
+    undefined, scanned && components.length <= maxItems) : unsupported
   // #94 I12: the CMS ID of the nearest component with a real ID that contains the image (or is its element); never
   // inferred from position. Only components that are reported count, so both directions agree. Components are read in
   // document order up to a cut (the component limit or the element limit): an image at or after the cut may have a
@@ -519,39 +522,41 @@ export async function collectMetadata(expectedUrl, bindings, remember) {
     }
   }
   const canonical = canonicalOf(document, document.baseURI, diagnostics)
+  const title = measure('title', () => text(publicTitle(document)))
+  coverage.metaEvidence = notRun
   return {
-    diagnostics: { ...diagnostics, offers, images: {
-      ...altDiagnostics(images),
+    diagnostics: { ...diagnostics, offers, offerCardsComplete, images: {
+      ...altDiagnostics(images), failed: images.filter(image => image.failed).length,
       missingSource: candidates.filter(({image}) => image.isConnected && !image.currentSrc && !hasImageSource(image)).length,
       noSource: images.filter(image => !image.url).length,
       noSize: images.filter(image => !image.width || !image.height).length,
     },
       layout: { width: document.documentElement.clientWidth, content: document.documentElement.scrollWidth } },
     ...(components ? { components: components.slice(0, maxItems) } : {}),
-    url: httpUrl(location.href),
+    protection, url: httpUrl(location.href),
     // The query is removed from url; this only says whether one existed, so pages that differ only by
     // their query are known to share one url without revealing the query itself.
     hasQuery: hasUrlVariant(location),
-    title: measure('title', () => text(document.title)),
-    metaTitle: meta('title') || text(document.title),
+    title,
+    metaTitle: measure('metaTitle', () => meta('title') || title),
     description: measure('description', () => meta('description')),
     canonical,
-    robots: measure('robots', () => collect('head meta[name][content]', (element) => ({
+    robots: collect('robots', 'head meta[name][content]', (element) => ({
       name: text(element.getAttribute('name')), content: robotsContent(element.getAttribute('content'), text),
-    })).filter(({ name }) => /^(robots|[\w-]*bot[\w-]*|slurp|baiduspider|yandex)$/i.test(name))),
-    headings: measure('headings', () => collect('h1,h2,h3,h4,h5,h6', (element) => bind(element, {
-      level: Number(element.tagName[1]),
-      ...(privateText(element) ? { textUnavailable: true } : {}),
-      text: privateText(element)
-        ? '' : text(headingName(element, /** @type {HTMLElement} */ (element).innerText)),
-      ...(() => { const hidden = concealment(element); return hidden ? { [hidden]: true } : {} })(),
-      ...scope(element),
-    }))),
+    })).filter(({ name }) => /^(robots|[\w-]*bot[\w-]*|slurp|baiduspider|yandex)$/i.test(name)),
+    headings: collect('headings', 'h1,h2,h3,h4,h5,h6', (element) => {
+      const heading = headingText(element, true)
+      const hidden = concealment(element)
+      return bind(element, {
+        level: Number(element.tagName[1]), ...heading, text: text(heading.text),
+        ...(hidden ? { [hidden]: true } : {}), ...scope(element),
+      })
+    }),
     links: linkDetails.map(link => link.url), linkDetails, otherLinks,
     images: allImages,
     ...(components ? { imageComponents: /** @type {const} */ (true) } : {}),
     imageVisibility: /** @type {const} */ (true),
-    openGraph: measure('social', () => collect('head meta[property^="og:" i], head meta[name^="og:" i]', (element) => {
+    openGraph: collect('social', 'head meta[property^="og:" i], head meta[name^="og:" i]', (element) => {
       const name = text(element.getAttribute('property') || element.getAttribute('name'))
       const value = (element.getAttribute('content') ?? '').trim()
       if (/^og:image(?::url|:secure_url)?$/i.test(name)) {
@@ -559,23 +564,23 @@ export async function collectMetadata(expectedUrl, bindings, remember) {
         return socialImage(name, value, true)
       }
       return { name, content: /^https?:\/\//i.test(value) ? httpUrl(value) : text(value) }
-    })),
-    ...(!bindings && { metaEvidence: Array.from(document.querySelectorAll(
-      'head title, head meta[name="description" i], head meta[name="title" i], head meta[name="robots" i], head meta[name="googlebot" i], head link[rel~="canonical" i]'
-    )).slice(0,12).map(node => htmlEvidence(node).html) }),
+    }),
+    ...(!bindings && { metaEvidence: collect('metaEvidence',
+      'head title, head meta[name="description" i], head meta[name="title" i], head meta[name="robots" i], head meta[name="googlebot" i], head link[rel~="canonical" i]',
+      node => htmlEvidence(node).html, 12) }),
     structured,
     offerCards,
-    controls: measure('controls', () => collect(controlSelector, (element) => {
+    controls: collect('controls', controlSelector, (element) => {
       const visible = element.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })
-      return bind(element, { ...controlOf(element, location.href), visible, ...scope(element, visible) })
-    })),
-    structuredMarkup: collect('[itemscope], [itemprop], [typeof], [property]:not(meta)', (element) => ({
+      return bind(element, { ...controlOf(element, location.href, () => cuts++), visible, ...scope(element, visible) })
+    }),
+    structuredMarkup: collect('markup', '[itemscope], [itemprop], [typeof], [property]:not(meta)', (element) => ({
       type: text(element.getAttribute('itemtype') || element.getAttribute('typeof')),
       property: text(element.getAttribute('itemprop') || element.getAttribute('property')),
       value: text(element.getAttribute('content')) ||
         httpUrl(element.getAttribute('href') || element.getAttribute('src')) ||
         text(element.getAttribute('datetime')),
     })),
-    truncated: cuts > 0 || diagnostics.incomplete.length > 0,
+    truncated: finish(diagnostics),
   }
 }

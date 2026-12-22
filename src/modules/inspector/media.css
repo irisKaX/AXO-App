@@ -1,0 +1,242 @@
+/* Capture board. A measured outline identifies the target width before any
+   rendering. Actual captures use their viewport, including horizontal overflow. */
+.pi-studio .pi-display {
+  container: pi-board / inline-size;
+  display: grid;
+  grid-template-columns: minmax(0,1fr);
+  gap: 16px;
+  --guide: var(--axo-blue);
+  --line: color-mix(in srgb, var(--foreground) 12%, transparent);
+}
+.pi-studio .pi-display .inspector-filters { padding-block: 4px 12px; }
+.pi-display-intro { display: flex; align-items: center; gap: 9px; flex: 1 1 235px; line-height: 1.4; }
+.pi-display-intro svg { flex: none; width: 20px; color: var(--primary); }
+.pi-studio .pi-display .device-row { display: grid; align-items: stretch; grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr) minmax(202px, .75fr); gap: 14px; }
+.pi-display .device {
+  grid-template-columns: minmax(0,1fr);
+  grid-template-rows: auto 1fr auto;
+  align-content: start;
+  border: 1px solid var(--line);
+  padding: clamp(10px,1.4cqi,20px);
+  gap: 12px;
+  border-radius: 16px;
+  box-shadow: 0 3px 6px rgb(0 0 30 / .04);
+}
+.pi-display .device > header, .pi-display .device > footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.pi-display .device > header h3 { display: flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 630; }
+.pi-display .device > header svg { width: 18px; height: 18px; color: var(--guide); }
+.pi-display .device > header span { font-size: 12px; font-weight: 550; }
+.pi-device-stage { position: relative; align-self: center; }
+.pi-display .device-screen {
+  display: block;
+  max-block-size: clamp(220px,40dvh,520px);
+  border: 3px solid var(--foreground);
+  box-shadow: 0 5px 16px rgb(0 0 30 / .1);
+  border-radius: 12px;
+  overflow-anchor: none;
+  scrollbar-width: thin;
+}
+.pi-display .device-empty {
+  width: 100%;
+  aspect-ratio: 16/10;
+  max-height: clamp(164px, 22cqi, 274px);
+  min-height: 120px;
+  display: grid;
+  place-items: center;
+  margin: auto;
+  border: 2px solid var(--foreground);
+  background: radial-gradient(var(--line) 0.75px, transparent .9px) center / 11px 11px;
+}
+.pi-display [data-device="768"] .device-empty { aspect-ratio: 3/4; width: auto; height: clamp(164px, 22cqi, 274px); max-width: 100%; }
+.pi-display [data-device="390"] .device-empty { aspect-ratio: 10/19; width: auto; height: clamp(164px, 22cqi, 274px); border-radius: 18px; max-width: 100%; }
+.pi-display .device-empty:has(.pi-device-error) { width: 100%; border-color: var(--destructive); background: var(--card); }
+.pi-device-guide { display: grid; justify-items: center; align-content: center; width: 100%; gap: 12px; font: 600 12px var(--font-mono, monospace); color: var(--guide); }
+.pi-device-guide svg { height: 26px; width: 26px; stroke-width: 1.6; }
+.pi-device-guide span { display: flex; align-items: center; justify-content: center; width: 88%; gap: 5px; background: var(--card); padding-block: 5px; }
+.pi-device-guide span::before,.pi-device-guide span::after {
+  content: ""; flex: 1; height: 9px; border-left: 1px solid;
+  background: linear-gradient(currentColor 0 0) center / 100% 1px no-repeat;
+}
+.pi-device-guide span::after { transform: scaleX(-1); }
+.pi-reading-track { position: absolute; inset: auto 0 -7px; background: var(--muted); border-radius: 5px; overflow: hidden; }
+.pi-reading-track div { background: var(--guide); height: 3px; transform-origin: left center; transform: scaleX(0); }
+.pi-device-actions { display: flex; gap: 2px; margin-inline-start: auto; }
+.pi-display .device [data-device-status] { order: -1; display: flex; gap: 4px; align-items: center; color: var(--muted-foreground); font-size: 12px; }
+.pi-display .device [data-device-status="Nasnímáno"] { color: var(--success); }
+.pi-display .device [data-device-status="Selhalo"], .pi-device-error svg { color: var(--destructive); }
+.pi-display .device [data-device-status]:has(.lucide-circle-alert) { color: var(--warning); }
+.pi-display .device [data-device-status] svg { width: 15px; height: 15px; flex: none; }
+.pi-device-size,.pi-display-note { color: var(--muted-foreground); font-size: 12px; }
+.pi-device-size { font-family: var(--font-mono, monospace); margin-top: -6px; }
+.pi-device-error { display: grid; justify-items: center; padding: 14px; text-align: center; gap: 6px; }
+.pi-viewport { display: flex; flex-wrap: wrap; gap: 12px 32px; align-items: start; padding: 14px 18px; background: var(--muted); border-radius: 14px; }
+.pi-viewport dt { display: flex; align-items: center; gap: 6px; font-weight: 600; font-size: 13px; }
+.pi-viewport dt svg { width: 15px; height: 15px; }
+.pi-viewport dd { font: 12px/1.5 var(--font-mono, monospace); margin-top: 5px; overflow-wrap: anywhere; }
+.pi-viewport div { min-width: 0; }
+.pi-viewport div:first-child { flex: 1 1 200px; }
+.pi-display-zoom { border-radius: 18px; padding: 18px; }
+.pi-display-zoom > div:first-child > span { flex-wrap: wrap; }
+@container pi-board (max-width: 710px) {
+  .pi-studio .pi-display .device-row { grid-template-columns: repeat(2, minmax(0,1fr)); }
+  .pi-display .device:first-child { grid-column: 1/-1; }
+  .pi-display .device:first-child .device-empty { width: auto; max-width: 100%; height: 210px; max-height: none; }
+}
+@container pi-board (max-width: 430px) {
+  .pi-studio .pi-display .device-row { grid-template-columns: minmax(0,1fr); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .pi-display .lucide-loader-circle { animation: pi-device-wait 1s linear infinite; }
+  @keyframes pi-device-wait { to { transform: rotate(1turn); } }
+}
+
+/* The live gallery is a portal shared with Quick Tools. Keep this layout local
+   to the Inspector, including the narrower gallery that accompanies a detail. */
+.pi-studio [data-inspector-section="Images"] :is([data-stored-images], [data-image-gallery]) {
+  container: pi-media / inline-size;
+  --line: color-mix(in srgb, var(--foreground) 12%, transparent);
+}
+.pi-studio [data-inspector-section="Images"] {
+  .inspector-filters { padding-block: 12px 10px; }
+  .inspector-filters > [role="group"] { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(126px,100%),1fr)); gap: 8px; }
+  .stat-filter { display: flex; align-items: flex-start; flex-direction: column-reverse; gap: 3px; justify-content: center; padding: 10px 12px; border-radius: 12px; }
+  .stat-filter > span { display: flex; gap: 6px; align-items: center; font-size: 13px; font-weight: 500; line-height: 1.25; }
+  .stat-filter > span svg { width: 15px; height: 15px; flex: none; }
+  .stat-filter b { font-size: 25px; letter-spacing: -.035em; font-weight: 620; line-height: 1.05; }
+  .stat-filter:not([aria-pressed=true]) svg { color: var(--primary); }
+  .stat-filter:not([aria-pressed=true]) .lucide-circle-alert { color: var(--warning); }
+  .stat-filter[aria-pressed=true] { border-color: var(--primary); color: var(--primary-foreground); background: var(--primary); }
+  .stat-filter[aria-pressed=true] b { color: inherit; }
+  .inspector-filters > div:has(.search-field) { display: grid; grid-template-columns: minmax(160px,1fr) repeat(4, minmax(114px, .56fr)); gap: 10px; }
+  .search-field { min-inline-size: 0; }
+  .ui-select { width: 100%; max-inline-size: none; }
+  .inspector-filters [data-image-extra] { grid-column: 1 / -1; justify-self: start; }
+  .inspector-filters > div > .ms-auto { grid-column: 3 / -1; flex-wrap: wrap; justify-content: flex-end; }
+  .inspector-filters .segmented { flex-wrap: wrap; }
+  .selection-bar { background: var(--muted); border: none; }
+  .selection-bar .ui-field { max-width: 100%; }
+  .image-grid { gap: 12px; grid-template-columns: repeat(auto-fill,minmax(min(196px,100%),1fr)); padding: 2px 3px 8px; }
+  .image-grid-narrow { grid-template-columns: repeat(auto-fill,minmax(min(166px,100%),1fr)); }
+  .image-card { border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 2px 5px rgb(0 0 30 / .045); }
+  .image-card-selected,.image-card:hover { border-color: var(--primary); box-shadow: 0 0 0 1px var(--primary); }
+  .image-card-thumb { overflow: hidden; aspect-ratio: 16/9; background: var(--muted); border: 0; }
+  .image-card-open > .truncate { padding: 10px 12px 0; font-size: 14px; font-weight: 600; }
+  .image-card-open > .flex:last-child { padding: 6px 12px 11px; }
+  .image-card-open:focus-visible { outline-offset: -3px; }
+  .image-card-check { border-radius: 6px; padding: 4px; background: var(--card); box-shadow: 0 2px 4px rgb(0 0 30 / .12); }
+  .image-card-check input { width: 16px; height: 16px; cursor: pointer; }
+  .image-badge { border-radius: 6px; color: var(--card); background: var(--foreground); font-size: 11px; padding: 3px 7px; line-height: 16px; box-shadow: none; }
+  .image-detail { padding: 0 12px 12px; border: 1px solid var(--line); border-radius: 14px; background: var(--card); box-shadow: 0 2px 5px rgb(0 0 30 / .05); }
+  .image-detail > header { position: sticky; top: 0; z-index: 1; background: var(--card); padding: 8px 0; border-bottom: 1px solid var(--line); }
+  .image-detail > .grid:has(.ui-button) { grid-template-columns: repeat(2, minmax(0,1fr)); }
+  .image-detail-preview { height: clamp(110px,21dvh,230px); }
+  .image-fact { grid-template-columns: minmax(92px, .55fr) 1fr; }
+  .image-fact dd { font-weight: 500; }
+  .image-detail :is(ol,dd) { overflow-wrap: anywhere; }
+  .image-split { grid-template-columns: minmax(0,1fr) minmax(335px,.92fr); }
+  .link-table th:nth-child(1) { width: 38px; }
+  .link-table th:nth-child(2) { width: 74px; }
+  .link-table th:nth-child(3) { width: 34%; }
+  .link-table th:nth-child(4),.link-table th:nth-child(6) { width: 72px; }
+  .link-table th:nth-child(5) { width: 104px; }
+  .link-table img { width: 64px; height: 44px; border-radius: 6px; }
+  .link-table td button { font-size: 14px; font-weight: 600; }
+  .stored-note { font-size: 13px; color: var(--foreground); border: 0; border-radius: 14px; }
+  .stored-note > svg { color: var(--primary); }
+}
+.pi-image-alt { display: flex; align-items: center; gap: 5px; font-size: 12px; padding: 4px 12px 0; color: var(--muted-foreground); }
+.pi-image-alt svg { width: 13px; height: 13px; flex-shrink: 0; }
+.pi-image-alt[data-absent=true] { color: var(--warning); }
+.pi-image-results { grid-column: 1 / 3; display: flex; align-items: center; flex-wrap: wrap; gap: 6px 16px; font-size: 13px; font-weight: 530; }
+.pi-image-results summary { color: var(--primary); cursor: pointer; }
+.pi-image-results [data-image-summary] { display: block; margin-top: 6px; font-size: 12px; font-weight: 400; color: var(--muted-foreground); }
+@container pi-media (max-width: 890px) {
+  .pi-studio [data-inspector-section="Images"] {
+    .inspector-filters > [role="group"] { grid-template-columns: repeat(3,minmax(0,1fr)); }
+    .stat-filter { padding: 6px 9px; flex-direction: row; align-items: center; justify-content: space-between; gap: 8px; }
+    .stat-filter b { font-size: 18px; }
+    .inspector-filters > div:has(.search-field) { grid-template-columns: repeat(4,minmax(0,1fr)); gap: 6px; }
+    .search-field { grid-column: 1/-1; }
+    .inspector-filters > div > .ms-auto { grid-column: 2/-1; }
+    .pi-image-results { grid-column: 1; }
+  }
+}
+@container pi-media (max-width: 700px) {
+  .pi-studio [data-inspector-section="Images"] {
+    .image-split { grid-template-columns: minmax(0,1fr); }
+    .image-detail { grid-row: 1; max-block-size: none; position: static; }
+    .image-grid { grid-template-columns: repeat(auto-fill,minmax(min(158px,100%),1fr)); }
+    .inspector-filters > div:has(.search-field) { grid-template-columns: repeat(2,minmax(0,1fr)); }
+    .inspector-filters > div > .ms-auto,.pi-image-results { grid-column: 1/-1; }
+    .inspector-filters > div > .ms-auto { margin-inline: 0; justify-content: space-between; }
+    .inspector-filters > [role="group"] { grid-template-columns: repeat(2, minmax(0,1fr)); }
+    .stored-note { flex-wrap: wrap; }
+  }
+}
+@container pi-media (max-width: 390px) {
+  .pi-studio [data-inspector-section="Images"] {
+    .stat-filter > span svg { display: none; }
+    .image-detail > .grid:has(.ui-button) { grid-template-columns: 1fr; }
+  }
+}
+@media (prefers-reduced-motion:no-preference) {
+  .pi-studio .image-card-thumb img { transition: scale var(--t-base) var(--ease-out); }
+  .pi-studio .image-card:hover .image-card-thumb img { scale: 1.035; }
+}
+
+.pi-studio [data-inspector-section="Images"] [data-access] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  margin-bottom: 8px;
+  background: var(--muted);
+  font-size: 13px;
+}
+.pi-studio [data-inspector-section="Images"] [data-access] > p { flex: 1 1 200px; margin: 0; }
+.pi-studio [data-inspector-section="Images"] [data-access] button { font-size: 13px; }
+.pi-studio [data-inspector-section="Images"] .image-split { container: pi-split / inline-size; }
+@container pi-split (min-width: 701px) {
+  .pi-studio [data-inspector-section="Images"] .link-table th:nth-child(3) { width: auto; }
+  .pi-studio [data-inspector-section="Images"] .link-table :is(td,th):nth-child(n+5) { display: none; }
+}
+@container pi-media (max-width: 700px) {
+  .pi-studio [data-inspector-section="Images"] .link-table {
+    display: block;
+    thead { display: none; }
+    tbody { display: grid; }
+    tr {
+      display: grid;
+      gap: 4px 8px;
+      grid-template-columns: 20px 56px auto auto 1fr;
+      align-items: center;
+      padding: 10px 0;
+      border-bottom: 1px solid var(--border);
+    }
+    td { padding: 0; width: auto; border: 0; }
+    td:nth-child(1),td:nth-child(2) { grid-row: span 3; }
+    td:nth-child(3),td:nth-child(7) { grid-column: 3/-1; }
+  }
+}
+
+/* The final snap point includes both bottom gutters. An upward snap to
+   the start of this row can otherwise leave its caption below the edge. */
+.pi-studio .image-grid:not(.image-grid-narrow) > .image-card:last-child {
+  scroll-snap-align: end;
+  scroll-margin-block-end: 28px;
+}
+
+/* With a short viewport and a system scrollbar, three larger thumbnails
+   may fit across. Leave the focus outline clear without losing the caption. */
+.pi-studio .inspector-scroll:not([data-sticky-filters]):has(.image-grid:not(.image-grid-narrow)) {
+  scroll-padding-block-start: 6px;
+}

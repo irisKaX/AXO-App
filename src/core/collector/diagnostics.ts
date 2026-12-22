@@ -1,16 +1,18 @@
+import { publicText, privateText, protectedElement, publicAttribute } from './privacy'
 import { storableCanonical } from '../data/identity'
-
-export type Area = 'title' | 'description' | 'canonical' | 'robots' | 'headings' | 'structured' | 'links' | 'images' | 'social' | 'lang' | 'viewport' | 'controls'
+import { measured, type Area, type Areas } from './coverage'
 
 // Counts retain evidence that normalization intentionally removes, without retaining raw targets or invalid JSON.
 export function documentDiagnostics(document: Document) {
-  const lang = (document.documentElement.getAttribute('lang') ?? '').trim()
-  const viewport = (document.head?.querySelector('meta[name="viewport" i]')?.getAttribute('content') ?? '').trim()
+  const lang = (publicAttribute(document.documentElement, 'lang') ?? '').trim()
+  const viewport = (publicAttribute(document.head?.querySelector('meta[name="viewport" i]'), 'content') ?? '').trim()
   const incomplete: Area[] = []
-  if (lang.length > 80) incomplete.push('lang')
-  if (viewport.length > 512) incomplete.push('viewport')
+  const coverage: Areas = {
+    lang: measured(1, Infinity, lang.length > 80 ? 'length' : undefined),
+    viewport: measured(1, Infinity, viewport.length > 512 ? 'length' : undefined),
+  }
   return {
-    incomplete, canonicalInvalid: false,
+    coverage, incomplete, canonicalInvalid: false,
     lang: lang.slice(0, 80),
     viewport: viewport.slice(0, 512),
     invalidJson: 0, emptyLinks: 0, invalidLinks: 0,
@@ -19,17 +21,18 @@ export function documentDiagnostics(document: Document) {
 
 // Keep the global Collector limit while attributing each synchronous read's cuts to its own evidence.
 export function trackAreas(d: ReturnType<typeof documentDiagnostics>, cuts: () => number) {
-  return <T>(area: Area, read: () => T) => {
+  return <T>(area: Area, read: () => T, count = 1, limit = Infinity) => {
     const before = cuts()
     const value = read()
-    if (cuts() !== before) d.incomplete.push(area)
+    d.coverage[area] = measured(count, limit, cuts() !== before ? 'length' : undefined)
     return value
   }
 }
 
 export function canonicalOf(document: Document, base: string, d: ReturnType<typeof documentDiagnostics>) {
+  d.coverage.canonical = measured(1)
   const declaration = document.head?.querySelector('link[rel~="canonical" i]')
-  if (!declaration) return ''
+  if (!declaration || protectedElement(declaration)) return ''
   const href = declaration.getAttribute('href')?.trim()
   const address = new URL(base)
   address.search = ''
@@ -37,7 +40,7 @@ export function canonicalOf(document: Document, base: string, d: ReturnType<type
   let safe: string | undefined
   try { if (href) safe = storableCanonical(new URL(href, address).href) } catch { /* malformed declaration */ }
   if (!safe) d.canonicalInvalid = true
-  if (safe && safe.length > 2048) { d.incomplete.push('canonical'); return '' }
+  if (safe && safe.length > 2048) { d.coverage.canonical = measured(1, Infinity, 'length'); return '' }
   return safe ?? ''
 }
 
@@ -50,18 +53,18 @@ export function robotsContent(value: string | null, text: (value: string | null,
   return prefix.replace(/[^,\s]+$/, '')
 }
 
-// A control can have a remote form owner or no form at all.
-export function privateText(element: Element) {
-  const selector = 'form, [contenteditable], textarea, select, option, output'
-  return Boolean(element.closest(selector) || element.querySelector(selector))
-}
-
-export function headingName(element: Element, text: string) {
+export function headingName(element: Element, rendered = false) {
+  const text = publicText(element, rendered)
   if (text.trim()) return text
   return Array.from(element.querySelectorAll('img[alt]'))
-    .filter(img => !img.closest('form, [contenteditable], [hidden], [aria-hidden="true"]'))
+    .filter(img => !privateText(img) && !img.closest('[hidden], [aria-hidden="true"]'))
     .filter(img => !element.ownerDocument.defaultView || img.checkVisibility({ checkVisibilityCSS: true }))
     .map(img => img.getAttribute('alt')).join(' ').trim()
+}
+
+export function headingText(element: Element, rendered = false) {
+  const text = headingName(element, rendered)
+  return !text && privateText(element) ? { text, textUnavailable: true } : { text }
 }
 
 export function countLink(diagnostics: ReturnType<typeof documentDiagnostics>, href: string, base: string) {
@@ -84,10 +87,12 @@ export function altDiagnostics(images: { alt: string | null }[]) {
   }
 }
 
-export type Diagnostics = Omit<ReturnType<typeof documentDiagnostics>, 'incomplete' | 'canonicalInvalid'> & {
+export type Diagnostics = Omit<ReturnType<typeof documentDiagnostics>, 'incomplete' | 'canonicalInvalid' | 'coverage'> & {
+  coverage?: Areas
   incomplete?: Area[]
   canonicalInvalid?: boolean
+  offerCardsComplete?: boolean
   offers?: { components: number; microdata: number; protected: number; omitted: number }
   layout?: { width: number; content: number }
-  images?: ReturnType<typeof altDiagnostics> & { missingSource: number; noSource?: number; noSize?: number }
+  images?: ReturnType<typeof altDiagnostics> & { missingSource: number; failed?: number; noSource?: number; noSize?: number }
 }

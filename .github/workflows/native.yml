@@ -97,7 +97,23 @@ jobs:
           sudo apt-get install -y xvfb xauth xdotool
       - name: Test the packaged native Side Panel in Chrome
         if: matrix.group == 'panel-bridge'
-        run: AXO_PANEL_ONLY=1 xvfb-run -a -s '-screen 0 1280x900x24' node scripts/check-bridge.mjs
+        env:
+          AXO_INSPECTOR_FRAMES: ${{ github.event_name == 'pull_request' && github.head_ref == 'codex/astra-redesign' && format('{0}/inspector-frames', runner.temp) || '' }}
+        run: |
+          display='-screen 0 1280x900x24'
+          if [[ -n "$AXO_INSPECTOR_FRAMES" ]]; then
+            mkdir -p "$RUNNER_TEMP/display"
+            display="$display -fbdir $RUNNER_TEMP/display"
+          fi
+          AXO_PANEL_ONLY=1 xvfb-run -a -s "$display" node scripts/check-bridge.mjs
+      - name: Attach the requested native Inspector walkthrough
+        if: matrix.group == 'panel-bridge' && github.event_name == 'pull_request' && github.head_ref == 'codex/astra-redesign'
+        uses: actions/upload-artifact@v6
+        with:
+          name: ASTRA-native-frames
+          path: ${{ runner.temp }}/inspector-frames
+          retention-days: 3
+          if-no-files-found: error
       - name: Test the Data Bridge in Chrome
         if: matrix.group == 'panel-bridge'
         run: node scripts/check-bridge.mjs

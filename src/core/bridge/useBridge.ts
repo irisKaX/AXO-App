@@ -1,5 +1,6 @@
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import { ACCESS_BATCH, patternCovers } from '../../../extension/protocol.js'
+import { protection } from '../data/identity'
 import { supports } from './capabilities'
 import type { AccessGrant, SiteAccess } from './siteAccess'
 import {
@@ -75,7 +76,11 @@ export function useBridge(selection: PageSelection | null, onInvalidate?: () => 
     }
     if (message.type === 'AXO_RESULT' && selection && pending.current?.source === selection &&
         message.id === pending.current.id) {
-      setResult({ selection, capture: message.result })
+      // A previously installed Bridge cannot establish which fields came
+      // from editable DOM. Do not expose that snapshot to UI or storage.
+      const capture = message.result
+      setResult({ selection, capture: 'data' in capture && capture.data.protection !== protection
+        ? { error: 'Pro bezpečné načtení stránky aktualizujte AXO Data Bridge a obnovte kartu.' } : capture })
     }
   })
 

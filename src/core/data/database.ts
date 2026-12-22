@@ -1,5 +1,5 @@
 import Dexie, { type EntityTable, type Table } from 'dexie'
-import { assetId, identifyAsset, storablePage, storableCollection, checkSitemapAddresses } from './identity'
+import { assetId, identifyAsset, safeIndexAddress, normalizedPage, normalizedCollection, storablePage, storableOccurrence, readableCollection, checkSitemapAddresses } from './identity'
 import { migrateLegacySearch } from './legacyMigration'
 
 /**
@@ -13,6 +13,8 @@ export type Section = { heading: string; level?: number; text: string }
 
 /** A page fetched by Data Bridge and parsed from its served HTML (Web Brain / Hledání). */
 export type StoredPage = {
+  protection?: number
+  needsRefresh?: true
   url: string
   status: PageStatus
   origin: 'sitemap' | 'custom'
@@ -64,6 +66,7 @@ export type Channel = 'page' | 'variant'
  * not change the key. The two channels never change or remove each other's occurrences.
  */
 export type OccurrenceRecord = {
+  protection?: number
   pageUrl: string
   channel: Channel
   assetId: string
@@ -74,6 +77,7 @@ export type OccurrenceRecord = {
   variant?: string
   domain: string
   kind: 'image' | 'background'
+  failed?: true
   alt: string | null
   visible?: boolean
   /** Outside the page's own content (src/core/collector/relevance.ts); kept as evidence, not presented. */
@@ -114,7 +118,7 @@ export type CollectionRecord = {
   method: CollectionMethod
   channel: Channel
   data?: import('../collector/collector').Collection
-  attempt: { at: number; outcome: 'complete' | 'partial' | 'failed'; error?: string }
+  attempt: { at: number; outcome: 'complete' | 'partial' | 'failed'; error?: string; coverage?: import('../collector/coverage').Areas }
 }
 
 export const databaseName = 'axo'
@@ -145,8 +149,10 @@ export class AxoDatabase extends Dexie {
     this.version(3).stores({ ...schema, collections: '[url+method+channel], url' })
     this.version(4).stores({}).upgrade(async tx => {
       checkSitemapAddresses((await tx.table('meta').get('search.state'))?.value)
-      await tx.table<StoredPage>('pages').toCollection().modify(function (this: { value: StoredPage }, page) { this.value = storablePage(page) })
-      await tx.table<CollectionRecord>('collections').toCollection().modify(function (this: { value: CollectionRecord }, record) { this.value = storableCollection(record) })
+      await tx.table<StoredPage>('pages').toCollection().modify(function (this: { value: StoredPage }, page) {
+        if (safeIndexAddress(page.url)) this.value = normalizedPage(page)
+      })
+      await tx.table<CollectionRecord>('collections').toCollection().modify(function (this: { value: CollectionRecord }, record) { this.value = normalizedCollection(record) })
     })
   }
 }
@@ -203,6 +209,13 @@ export function database(): Promise<AxoDatabase> {
   ready ??= (async () => {
     const db = new AxoDatabase()
     await db.open()
+    // Quarantine legacy text on every read, including direct table queries
+    // (Inspector history, Preflight). Leave the source intact for rollback.
+    // An unsafe key cannot be rewritten without changing the fetch or
+    // colliding with another row. Leave it in place, invisible to readers.
+    db.pages.hook('reading', row => row && safeIndexAddress(row.url) ? storablePage(row) : undefined)
+    db.collections.hook('reading', row => row && readableCollection(row))
+    db.occurrences.hook('reading', row => row && storableOccurrence(row))
     await migrateLegacySearch(db)
     return db
   })()

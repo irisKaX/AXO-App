@@ -1,6 +1,6 @@
 import { createPortal } from 'react-dom'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { Check, CheckSquare, ChevronLeft, ChevronRight, Copy, Download, ExternalLink, EyeOff, FileArchive, LayoutGrid, List, Pencil, Search, Send, SlidersHorizontal, X } from 'lucide-react'
+import { Check, CheckSquare, CircleAlert, Eye, Image, Layers, TextCursorInput, Type, ChevronLeft, ChevronRight, Copy, Download, ExternalLink, EyeOff, FileArchive, LayoutGrid, List, Pencil, Search, Send, SlidersHorizontal, X } from 'lucide-react'
 import { ImageLightbox } from './ImageLightbox'
 import type { ImageMetadata, WebWorkspaceImage, WorkspaceImage } from '../../core/data/imageWorkspace'
 import { presentTarget } from '../../core/collector/linkContext'
@@ -107,6 +107,7 @@ function Thumbnail({ image, alt, className }: { image: WebWorkspaceImage; alt: s
 }
 
 type CardProps = {
+  inspector?: boolean
   address?: string
   image: WebWorkspaceImage
   occurrence: Occurrence
@@ -120,7 +121,7 @@ type CardProps = {
   busy: boolean
 }
 
-function ImageCard({ image, occurrence, info, request, onInfo, checked, onCheck, active, onOpen, busy }: CardProps) {
+function ImageCard({ inspector, image, occurrence, info, request, onInfo, checked, onCheck, active, onOpen, busy }: CardProps) {
   const element = useFileInfo(image, request, !!info, onInfo)
   const name = image.original.name ?? 'Neznámý název'
   const format = formatOf(image, info)
@@ -133,6 +134,10 @@ function ImageCard({ image, occurrence, info, request, onInfo, checked, onCheck,
         {format && <span className="image-badge">{format}</span>}
         {occurrence.visible === false && <span className="image-badge image-badge-start" title="Skrytý"><EyeOff className="size-3" aria-hidden /><span className="sr-only">skrytý</span></span>}</span>
       <span className="block truncate px-2 pt-2 text-sm font-medium" title={name}>{name}</span>
+      {inspector && occurrence.kind !== 'background' && occurrence.alt !== undefined && <span className="pi-image-alt" data-absent={occurrence.alt === null}>
+        {occurrence.alt === null ? <CircleAlert aria-hidden /> : <Type aria-hidden />}
+        <span className="truncate">{occurrence.alt === null ? 'Bez atributu ALT' : occurrence.alt.trim() || 'Prázdný ALT'}</span>
+      </span>}
       <span className="flex justify-between gap-2 px-2 pb-2 font-mono text-xs text-muted-foreground">
         <span>{occurrence.kind === 'background' ? 'Pozadí CSS' : width && height ? `${width} × ${height}` : 'Rozměry neznámé'}</span><span>{info?.bytes !== undefined ? sizeLabel(info.bytes) : ''}</span></span>
     </button>
@@ -165,7 +170,11 @@ function ImageDetail({ image, address, occurrence, info, position, total, name, 
   const inline = image.sourceUrl?.startsWith('data:')
   const title = image.original.name ?? 'Neznámý název'
   const close = useRef<HTMLButtonElement>(null)
-  useEffect(() => { close.current?.focus({ preventScroll: true }) }, [image.id])
+  useEffect(() => {
+    close.current?.focus({ preventScroll: true })
+    const detail = close.current?.closest<HTMLElement>('.pi-studio [data-image-detail]')
+    if (detail && getComputedStyle(detail).position !== 'sticky') detail.scrollIntoView({ block: 'start' })
+  }, [image.id])
   return <aside className="image-detail" aria-label={'Detail obrázku ' + title} data-image-detail="">
     <header className="flex items-center gap-2">
       <h3 className="min-w-0 flex-1 truncate font-semibold" title={title}>{title}</h3>
@@ -235,6 +244,7 @@ export function Images({ host, images, visibilityAvailable, request, onImport, o
   const [open, setOpen] = useState<string>()
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
+  const galleryOffset = useRef<number | null>(null)
   const currentOperation = useRef<AbortController | null>(null)
   useEffect(() => () => currentOperation.current?.abort(), [])
   const remember = (id: string) => (facts: Info) => setInfo(previous => ({ ...previous, [id]: facts }))
@@ -290,9 +300,8 @@ export function Images({ host, images, visibilityAvailable, request, onImport, o
   }, [needsInfo, request, images])
 
   const occurrences = images.reduce((sum, image) => sum + image.occurrences.length, 0)
-  const both = (key: Filter) => images.filter(byAlt(key)).length + ' (výskyty · ' + images.flatMap(i => i.occurrences).filter(occurrenceFilters[key]!).length + ')'
   const selection = images.filter(({ id }) => selected.has(id))
-  const outside = selection.filter(image => !listed.includes(image)).length
+  const outside = selection.length ? selection.length - listed.filter(image => selected.has(image.id)).length : 0
   const detail = listed.findIndex(image => image.id === open)
   const current = detail >= 0 ? listed[detail] : undefined
   const filtered = JSON.stringify({ ...view, query: needle }) !== JSON.stringify({ visibility: 'all', alt: 'all', extra: undefined, format: 'all', size: 'all', query: '' })
@@ -381,32 +390,67 @@ export function Images({ host, images, visibilityAvailable, request, onImport, o
     }
   }
 
+  const resetFilters = () => setView({ visibility: 'all', alt: 'all', extra: undefined, format: 'all', size: 'all', query: '' })
   const check = (id: string) => (checked: boolean) => setSelected(previous => {
     const next = new Set(previous)
     if (checked) next.add(id); else next.delete(id)
     return next
   })
-  const stat = (label: string, count: number | string, pressed: boolean, onClick: () => void, disabled = false, reset = false) =>
-    <button type="button" className="stat-filter" aria-pressed={pressed} disabled={disabled || busy} onClick={onClick} {...(reset ? { 'data-image-reset': '' } : {})}><span>{label}</span><b>{count}</b></button>
+  const inspector = !!host?.closest('.pi-studio [data-inspector-section]')
+  const stat = (Icon: typeof Eye, label: string, count: number | string, pressed: boolean, onClick: () => void, disabled = false, reset = false) =>
+    <button type="button" className="stat-filter" aria-pressed={pressed} disabled={disabled || busy} onClick={onClick} {...(reset ? { 'data-image-reset': '' } : {})}><span>{inspector && <Icon aria-hidden />}{label}</span><b>{count}</b></button>
   const set = (patch: Partial<typeof view>) => setView(v => ({ ...v, ...patch }))
-  const cardProps = (image: WebWorkspaceImage): CardProps => ({ image, address: address(image), occurrence: exact(image) ?? shownOccurrence(image, view), info: info[image.id], request, onInfo: remember(image.id),
+  const cardProps = (image: WebWorkspaceImage): CardProps => ({ inspector, image, address: address(image), occurrence: exact(image) ?? shownOccurrence(image, view), info: info[image.id], request, onInfo: remember(image.id),
     checked: selected.has(image.id), onCheck: check(image.id), active: open === image.id, onOpen: () => setOpen(open === image.id ? undefined : image.id), busy })
 
   // Keep the user's filter, selection and filenames across tool switches. Only the live
   // Inspector host mounts previews and their metadata requests.
   if (!host) return null
+  const summary = <details className="astra-image-details" onToggle={event => {
+    const details = event.currentTarget
+    const list = details.closest<HTMLElement>('[data-inspector-scroll]')
+    if (!list) return
+    if (details.open) {
+      // The growing filter bar can no longer stick. Keep the table, not a thumbnail, in view.
+      details.scrollIntoView({ block: details.offsetHeight > list.clientHeight ? 'start' : 'nearest' })
+    } else {
+      const offset = galleryOffset.current
+      galleryOffset.current = null
+      // Let the resize observer re-pin the compact toolbar before returning to the row.
+      if (offset) requestAnimationFrame(() => requestAnimationFrame(() => {
+        if (details.isConnected && !details.open && list.hasAttribute('data-sticky-filters')) list.scrollTop = offset
+      }))
+    }
+  }}>
+    <summary onClick={event => {
+      const list = event.currentTarget.closest<HTMLElement>('[data-sticky-filters]')
+      if (!event.currentTarget.closest('details[open]')) galleryOffset.current = list?.scrollTop ?? null
+    }}>Výskyty <b>{occurrences}</b></summary>
+    <table data-image-summary="" data-unique={images.length} data-occurrences={occurrences}>
+      <caption>{host.dataset.scope === 'all' ? 'Celá stránka' : 'Obsah stránky'}</caption>
+      <thead><tr><th>Zdroj</th><th>Obrázky</th><th>Výskyty</th></tr></thead>
+      <tbody>
+        {(['noAlt','emptyAlt','background'] as const).map(key => <tr key={key} data-kind={key}>
+          <th>{key === 'noAlt' ? 'Chybí atribut ALT' : key === 'emptyAlt' ? 'Prázdný ALT' : 'Pozadí CSS'}</th>
+          <td>{images.filter(byAlt(key)).length}</td>
+          <td>{images.flatMap(i => i.occurrences).filter(occurrenceFilters[key]!).length}</td></tr>)}
+        <tr><th>Různé URL</th><td>{images.filter(i => i.sourceUrl).length}</td><td>—</td></tr>
+      </tbody>
+    </table>
+  </details>
+  const filteredCount = filtered && <span role="status">Zobrazeno {listed.length} z {images.length}</span>
   return createPortal(
     <section className="space-y-3" aria-label="Galerie obrázků" data-image-gallery="" data-image-filter={view.extra ?? (view.alt !== 'all' ? view.alt : view.visibility)}>
       {/* #94 B2: unique images and their occurrences are named apart; the same numbers as the Inspector overview. */}
       {host.dataset.scope === 'all' && <p className="text-sm font-medium" data-image-scope="">{xray !== undefined ? 'Přechod z X-Ray' : 'Přechod z nálezu Preflightu'} · včetně globálních prvků celé stránky · globální výskyty · {images.flatMap(i => i.occurrences).filter(o => o.global).length}</p>}
       <div className="inspector-filters space-y-3">
         <div role="group" aria-label="Počty obrázků · filtr" className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-6">
-          {stat('Unikátní obrázky', images.length, !filtered, () => { setView({ visibility: 'all', alt: 'all', extra: undefined, format: 'all', size: 'all', query: '' }) }, false, true)}
-          {stat('Viditelné', visibilityAvailable ? images.filter(byVisibility('visible')).length : '—', view.visibility === 'visible', () => set({ visibility: view.visibility === 'visible' ? 'all' : 'visible' }), !visibilityAvailable)}
-          {stat('Skryté', visibilityAvailable ? images.filter(byVisibility('hidden')).length : '—', view.visibility === 'hidden', () => set({ visibility: view.visibility === 'hidden' ? 'all' : 'hidden' }), !visibilityAvailable)}
-          {stat('Bez ALT', images.filter(byAlt('noAlt')).length, view.alt === 'noAlt', () => set({ alt: view.alt === 'noAlt' ? 'all' : 'noAlt' }))}
-          {stat('Prázdný ALT', images.filter(byAlt('emptyAlt')).length, view.alt === 'emptyAlt', () => set({ alt: view.alt === 'emptyAlt' ? 'all' : 'emptyAlt' }))}
-          {stat('CSS pozadí', images.filter(byAlt('background')).length, view.alt === 'background', () => set({ alt: view.alt === 'background' ? 'all' : 'background' }))}
+          {stat(Image, 'Unikátní obrázky', images.length, !filtered, resetFilters, false, true)}
+          {stat(Eye, 'Viditelné', visibilityAvailable ? images.filter(byVisibility('visible')).length : '—', view.visibility === 'visible', () => set({ visibility: view.visibility === 'visible' ? 'all' : 'visible' }), !visibilityAvailable)}
+          {stat(EyeOff, 'Skryté', visibilityAvailable ? images.filter(byVisibility('hidden')).length : '—', view.visibility === 'hidden', () => set({ visibility: view.visibility === 'hidden' ? 'all' : 'hidden' }), !visibilityAvailable)}
+          {stat(CircleAlert, 'Bez ALT', images.filter(byAlt('noAlt')).length, view.alt === 'noAlt', () => set({ alt: view.alt === 'noAlt' ? 'all' : 'noAlt' }))}
+          {stat(TextCursorInput, 'Prázdný ALT', images.filter(byAlt('emptyAlt')).length, view.alt === 'emptyAlt', () => set({ alt: view.alt === 'emptyAlt' ? 'all' : 'emptyAlt' }))}
+          {stat(Layers, 'CSS pozadí', images.filter(byAlt('background')).length, view.alt === 'background', () => set({ alt: view.alt === 'background' ? 'all' : 'background' }))}
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <label className="search-field"><Search className="size-4" aria-hidden />
@@ -421,7 +465,14 @@ export function Images({ host, images, visibilityAvailable, request, onImport, o
             {Object.entries(alts).map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select>
           {view.extra && <span className="ui-button ui-button-sm" data-image-extra="">{extras[view.extra]}
             <button type="button" aria-label={'Zrušit filtr ' + extras[view.extra]} onClick={() => set({ extra: undefined })}><X className="size-3.5" aria-hidden /></button></span>}
+          {inspector && <div className="pi-image-results">
+            {filteredCount}
+            {summary}
+          </div>}
           <span className="ms-auto flex items-center gap-2">
+          {filtered && inspector && <button type="button" className="ui-button ui-button-sm" disabled={busy}
+            onClick={resetFilters}>
+            <X className="size-4" aria-hidden />Zrušit filtry</button>}
           {listed.length > 0 && <button type="button" className="ui-button ui-button-sm" disabled={busy}
             onClick={() => setSelected(new Set([...selected, ...listed.map(({ id }) => id)]))}><CheckSquare className="size-4" aria-hidden />{filtered ? 'Vybrat vše zobrazené' : 'Vybrat vše'}</button>}
           <span className="segmented" role="group" aria-label="Zobrazení">
@@ -448,17 +499,16 @@ export function Images({ host, images, visibilityAvailable, request, onImport, o
       {!visibilityAvailable && <p role="status" className="text-sm">Viditelnost nelze určit. Připojený Data Bridge neposlal údaje
         o viditelnosti. Aktualizujte rozšíření na 0.4.5 nebo novější.</p>}
       {!request && images.length > 0 && <p className="text-sm">Pro úplná metadata a práci se soubory použijte Data Bridge 0.4.2 nebo novější.</p>}
-      <p className="flex flex-wrap items-center gap-x-3 text-xs text-muted-foreground">
-        <span data-image-summary="">Unikátní obrázky v {host.dataset.scope === 'all' ? 'celé stránce' : 'obsahu stránky'} · {images.length} · výskyty · {occurrences}
-          {' · unikátní bez ALT · '}{both('noAlt')}{' · s prázdným ALT · '}{both('emptyAlt')}{' · pozadí CSS · '}{both('background')}</span>
-        <span role="status">Zobrazeno {listed.length} z {images.length}</span>
-      </p>
+      {!inspector && <div className="flex flex-wrap items-center gap-3 text-sm">{summary}{filteredCount}</div>}
       {message && <p role="status" className="text-sm">{message}</p>}
       {!listed.length ? <p>{images.length ? 'Filtrům neodpovídá žádný obrázek.' : 'Na stránce nejsou žádné obrázky.'}</p>
         : <div className={current ? 'image-split' : undefined}>
           {layout === 'gallery'
             ? <div className={'image-grid' + (current ? ' image-grid-narrow' : '')}>{listed.map(image => <ImageCard key={image.id} {...cardProps(image)} />)}</div>
-            : <table className="link-table" aria-label="Obrázky"><tbody>{listed.map(image => <ImageListRow key={image.id} {...cardProps(image)} />)}</tbody></table>}
+            : <table className="link-table" aria-label="Obrázky">
+              {inspector && <thead><tr>{['', '', 'Soubor a adresa', 'Formát', 'Rozměry', 'Velikost', 'Popis'].map((col, i) =>
+                <th scope="col" key={i}>{col}</th>)}</tr></thead>}
+              <tbody>{listed.map(image => <ImageListRow key={image.id} {...cardProps(image)} />)}</tbody></table>}
           {current && <ImageDetail image={current} address={address(current)} occurrence={exact(current) ?? shownOccurrence(current, view)} info={info[current.id]} position={detail} total={listed.length}
             name={names[current.id] ?? current.outputName ?? ''} onRename={value => setNames({ ...names, [current.id]: value })} busy={busy} request={request}
             onClose={() => setOpen(undefined)} onMove={step => setOpen(listed[detail + step]?.id)}

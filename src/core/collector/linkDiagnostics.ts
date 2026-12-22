@@ -1,5 +1,5 @@
 import type { LinkDetail } from '../../../extension/protocol'
-import { privateText } from './diagnostics'
+import { privateText } from './privacy'
 import { buttonCmsId } from '../domains/inspect'
 import { adapterFor, componentIdentity } from '../domains'
 
@@ -20,7 +20,7 @@ export function linkDiagnostics(element: Element, page: string, url: string, bas
   })
   const labelled = element.getAttribute('aria-labelledby')?.trim().split(/\s+/).some(id => {
     const node = doc.getElementById(id)
-    return node?.textContent?.trim() || node?.getAttribute('aria-label')?.trim()
+    return node && !privateText(node) && (node.textContent?.trim() || node.getAttribute('aria-label')?.trim())
   })
   // Conservative DOM heuristic, not a browser accessibility tree computation.
   const hidden = '[hidden], [aria-hidden="true" i], script, style, template'

@@ -2,7 +2,8 @@ import { answerSelector, exposed, linkCounts, nestedAnswer, toggleDisclosure } f
 import { pdfTargets } from '../../tools/pdf/documents'
 import { overlay } from './overlay'
 import { collectMetadata } from '../../../extension/collect'
-import { headingName, privateText } from '../../core/collector/diagnostics'
+import { publicText, publicUrls } from '../../core/collector/privacy'
+import { headingName } from '../../core/collector/diagnostics'
 import { colors, identity, layersOf, names, type Entry, type Mode } from './layers'
 import type { LiveTarget, LocateResult } from './locate'
 import { htmlEvidence } from '../../core/collector/htmlEvidence'
@@ -19,7 +20,17 @@ declare global {
 }
 
 // The background worker connects to this exact document once. Ordinary Collector reads install no listeners.
-function prepare(url: string, nonce: string, layer?: Mode) {
+async function prepare(url: string, nonce: string, layer?: Mode) {
+  // tabs.update(active:true) can resolve before the renderer becomes visible.
+  if (document.hidden) await new Promise<void>(resolve => {
+    const finish = () => {
+      clearTimeout(timer)
+      document.removeEventListener('visibilitychange', finish)
+      resolve()
+    }
+    const timer = setTimeout(finish, 1500)
+    document.addEventListener('visibilitychange', finish)
+  })
   if (location.href !== url || document.hidden) return false
   function accept(port: chrome.runtime.Port) {
     if (port.name !== nonce || port.sender?.id !== chrome.runtime.id ||
@@ -81,9 +92,12 @@ async function inspect(port: chrome.runtime.Port, url: string, initial?: Mode) {
         opening = { question, id, until: performance.now() + 1500 }
     }
     navigation?.addEventListener('currententrychange', event => {
+      const type = (event as Event & { navigationType?: string }).navigationType
+      // State-only writes (analytics, scroll restoration) keep this exact document and address.
+      // Do not consume a pending FAQ fragment when its handler first saves the current state.
+      if (event.isTrusted && (type === 'push' || type === 'replace') && location.href === url) return
       const pending = opening
       opening = undefined
-      const type = (event as Event & { navigationType?: string }).navigationType
       if (!pending || !event.isTrusted || (type !== 'push' && type !== 'replace') ||
           document.hidden || performance.now() > pending.until ||
           document.getElementById(pending.id) !== pending.question ||
@@ -140,6 +154,7 @@ async function inspect(port: chrome.runtime.Port, url: string, initial?: Mode) {
     let showCounts: (() => void) | undefined
     const single = ui.createElement('div')
     single.className = 'box active'
+    let ready = false
     function render() {
       frame = 0
       if (location.href !== url || !host.isConnected) return stop()
@@ -163,16 +178,31 @@ async function inspect(port: chrome.runtime.Port, url: string, initial?: Mode) {
         if (rect && !hidden) {
           box.style.cssText = `left:${rect.left}px;top:${rect.top}px;width:${rect.width}px;height:${rect.height}px`
           box.classList.toggle('active', entry === selected)
-          if (margin !== undefined) {
+          if (!universal) {
             const label = box.firstElementChild as HTMLElement
-            label.hidden = margin < 72
-            label.style.cssText = `position:absolute;right:${rect.right - margin + 6}px;top:-2px`
+            label.hidden = margin !== undefined && margin < 72
+            // A badge must not obscure the first letters of a heading or CTA.
+            // Keep the dedicated FAQ gutter. Prefer the side margin elsewhere.
+            const left = Math.max(0, Math.min(rect.left, innerWidth - 224)) - rect.left
+            const side = layer === 'Headings' ? 42 : layer === 'Links' ? 82 : 230
+            label.style.cssText = margin !== undefined
+              ? `right:${rect.right - margin + 6}px;top:-2px`
+              : rect.left >= side ? 'right:calc(100% + 7px);top:-2px'
+              : `left:${left}px;` + (rect.top >= 28 ? 'bottom:calc(100% + 6px)' : 'top:calc(100% + 6px)')
           }
         }
       }
       const active = measured.find(m => m.entry === selected && !m.hidden)
       view.update(layer, selected ? layers[layer].indexOf(selected) : -1, layers[layer].length, !!partial)
       view.render(active?.entry, active?.rect, !!locked)
+      if (!ready) {
+        const rect = mode.getBoundingClientRect()
+        if (!host.matches(':popover-open') || !surface.checkVisibility() || !rect.width || !rect.height ||
+            rect.right <= 0 || rect.bottom <= 0 || rect.left >= surface.clientWidth || rect.top >= surface.clientHeight)
+          return stop('Lišta X-Ray není viditelná.')
+        ready = true
+        publish()
+      }
     }
     function schedule() { if (!frame) frame = requestAnimationFrame(render) }
     function drawLayer() {
@@ -219,6 +249,7 @@ async function inspect(port: chrome.runtime.Port, url: string, initial?: Mode) {
       schedule()
     }
     function publish() {
+      if (!ready || signal.aborted) return
       forgetSelection()
       let target: LiveTarget | undefined
       if (locked && !locked.control && (locked.layer === 'Headings' || locked.layer === 'Links')) {
@@ -231,7 +262,7 @@ async function inspect(port: chrome.runtime.Port, url: string, initial?: Mode) {
           target = { locator, index: 0, level: Number(element.tagName[1]), text: locked.value }
           captures.set(locator, [{ ref }])
         } else if (href && href.length <= 4096 && address(href)) {
-          const anchor = privateText(element) ? '' : (element.textContent ?? '').trim().slice(0, 256)
+          const anchor = publicUrls(publicText(element)).trim().slice(0, 256)
           target = { kind: 'link', locator, index: 0, url: address(href), anchor }
           captures.set(locator, [{ ref, href, base: document.baseURI }])
         }
@@ -375,8 +406,23 @@ async function read(url: string, token?: string | null) {
   if (!data) return data
   const captures = window.axoCaptures ??= new Map()
   function remember(rows: object[]) {
-    const id = crypto.randomUUID()
     const elements = rows.map(row => bindings.get(row))
+    // Several AXO views can read this document. Reuse an identical node list instead
+    // of evicting an active read just because the panel read the same page again.
+    // The target's own text, level, href and visibility are still checked by resolve().
+    for (const [id, previous] of captures) {
+      if (previous.length === elements.length && elements.every((item, i) => {
+        const old = previous[i]
+        if (!item || !old) return item === old
+        const node = item.ref.deref()
+        return !!node && node === old.ref.deref() && item.href === old.href && item.base === old.base
+      })) {
+        captures.delete(id)
+        captures.set(id, previous)
+        return id
+      }
+    }
+    const id = crypto.randomUUID()
     captures.set(id, elements)
     for (const old of [...captures.keys()].slice(0, -16)) captures.delete(old)
     return id
@@ -418,10 +464,10 @@ function resolve(url: string, target: LiveTarget): Element | Exclude<LocateResul
   if (!element.isConnected || element.ownerDocument !== document) return 'missing'
   if (target.kind === 'link') {
     if (capture?.href !== element.getAttribute('href') || capture.base !== document.baseURI) return 'changed'
-    const anchor = privateText(element) ? '' : (element.textContent ?? '').trim().slice(0, 256)
+    const anchor = publicUrls(publicText(element)).trim().slice(0, 256)
     return element.matches('a, area') && address(element.getAttribute('href')) === target.url && anchor === target.anchor ? element : 'changed'
   }
-  const text = privateText(element) ? '' : headingName(element, (element as HTMLElement).innerText ?? '').trim().slice(0, 2048)
+  const text = publicUrls(headingName(element, true)).trim().slice(0, 2048)
   return Number(element.tagName[1]) === target.level && text === target.text ? element : 'changed'
 }
 

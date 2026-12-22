@@ -1,3 +1,5 @@
+import { covered } from '../collector/coverage'
+import type { OccurrenceRecord } from './database'
 import type { PageMetadata } from '../bridge/bridge'
 import { isPageContent } from '../collector/relevance'
 
@@ -32,6 +34,22 @@ export type WebWorkspaceImage = WorkspaceImage & {
   occurrences: ImageOccurrence[]
 }
 
+function imageAddress(source: string) {
+  if (!source) return
+  const address = new URL(source)
+  address.hash = ''
+  return address
+}
+
+/** Persist the count only. Renditions sharing an asset cannot be reconstructed from its stored address. */
+export function contentImageUrlCount(data: PageMetadata) {
+  const urls = new Set<string>()
+  for (const image of data.images) {
+    if (image.url && isPageContent(image)) urls.add(imageAddress(image.url)!.href)
+  }
+  return urls.size
+}
+
 /**
  * `everywhere`: also list global occurrences. Only a Preflight finding asks for it (#94 P3), so that its affected
  * element is reachable on the pinned capture; ordinary browsing keeps the page content (#32).
@@ -41,8 +59,7 @@ export function webWorkspaceImages(data: PageMetadata, everywhere = false): WebW
   const uses = new Map<string, number>()
   data.images.forEach(({ url, visible, kind, global, ...metadata }, index) => {
     const sourceUrl = url || undefined
-    const address = sourceUrl ? new URL(sourceUrl) : undefined
-    if (address) address.hash = ''
+    const address = imageAddress(url)
     const id = address?.href ?? JSON.stringify([data.url, index])
     const number = (uses.get(id) ?? 0) + 1
     uses.set(id, number)
@@ -79,4 +96,19 @@ export function webWorkspaceImages(data: PageMetadata, everywhere = false): WebW
     })
   })
   return Array.from(groups.values())
+}
+
+/** The gallery counts groups (URL live, asset when stored). CSS has no ALT attribute.
+ * A zero in an incomplete sample cannot clear the ALT check. */
+export function imageSummary(diagnostics: PageMetadata['diagnostics'], web?: WebWorkspaceImage[],
+  occurrences?: OccurrenceRecord[], savedCount?: number) {
+  const missing = (image: Pick<ImageOccurrence, 'kind' | 'alt'>) => image.kind !== 'background' && image.alt === null
+  const noAlt = web ? web.filter(i => i.occurrences.some(missing)).length :
+    occurrences && new Set(occurrences.filter(missing).map(o => o.assetId)).size
+  return {
+    unit: web ? web.some(i => !i.sourceUrl) ? 'Skupiny' : 'Různé URL' : 'Assety',
+    unique: web ? web.length : occurrences && new Set(occurrences.map(o => o.assetId)).size,
+    occurrences: web ? web.reduce((n,i) => n + i.occurrences.length, 0) : occurrences?.length ?? savedCount,
+    noAlt: noAlt || covered(diagnostics,'images') ? noAlt : undefined,
+  }
 }

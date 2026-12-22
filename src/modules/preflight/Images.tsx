@@ -69,8 +69,8 @@ export function Images({ images, live, access }: Source & { images: Image[] }) {
   const affected = Object.keys(filters).filter(name => images.some(filters[name]))
   const filter = chosen && affected.includes(chosen) ? chosen : affected[0]
   const summary = <p data-image-occurrences={images.length}>Výskyty obrázků ve snímku · {images.length} · s nálezem · {images.filter(i => affected.some(n => filters[n](i))).length}
-    <span className="text-muted-foreground"> · počty jsou výskyty, ne unikátní obrázky; úplný seznam je v Page Inspectoru.</span></p>
-  if (!filter) return <div className="space-y-2">{summary}<p>Žádný výskyt obrázku nemá nález.</p>
+    <span className="text-muted-foreground"> · Seznam zachycených výskytů je v Page Inspectoru.</span></p>
+  if (!filter) return <div className="space-y-2">{summary}<p>Žádný výskyt obrázku nemá nález v prověřené části snímku.</p>
     {imageChecks.map(name => <Verdict key={name} subject={'images:' + name} />)}</div>
   const listed = images.map((image,index) => ({ image,index })).filter(({ image }) => filters[filter](image))
     .sort((a,b) => priority(a.image) - priority(b.image))

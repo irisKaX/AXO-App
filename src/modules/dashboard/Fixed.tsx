@@ -2,7 +2,7 @@ import { LockKeyhole, MoreHorizontal } from 'lucide-react'
 import { useClock } from '../../components/HeaderClock'
 import { position } from './layout'
 
-const office = [new URL('./office-day.svg', import.meta.url).href, new URL('./office-night.svg', import.meta.url).href]
+const office = new URL('./office.webp', import.meta.url).href
 const digits = ['abcdef', 'bc', 'abdeg', 'abcdg', 'bcfg', 'acdfg', 'acdefg', 'abc', 'abcdefg', 'abcdfg']
 const segments = [
   '4,2 22,2 19,6 7,6',
@@ -26,7 +26,8 @@ export function Fixed({ editing, open, bridge }: { editing: boolean; open: (el: 
   return (
     <>
       <section className="db-fixed dashboard-office" style={position(0, 'M')} aria-label="Axolotl Office" title={bridge}>
-        <img src={office[Number(night)]} alt="Axolotl u notebooku s výhledem na Brumlovku" />
+        {/* #128: Iris's AXO Office artwork, the same all day and evening; the live scene comes later. */}
+        <img src={office} alt="Axolotl u notebooku s výhledem na Brumlovku" />
         {lock || (
           <button
             className="db-corner"
@@ -43,7 +44,7 @@ export function Fixed({ editing, open, bridge }: { editing: boolean; open: (el: 
           <svg viewBox="0 0 156 58" fill="currentColor" aria-hidden="true">
             {[...time].map((n, i) =>
               n === ':' ? (
-                <g key={i}>
+                <g key={i} className="db-colon">
                   <rect x="75" y="18" width="6" height="6" rx="1" />
                   <rect x="75" y="34" width="6" height="6" rx="1" />
                 </g>
@@ -61,7 +62,7 @@ export function Fixed({ editing, open, bridge }: { editing: boolean; open: (el: 
       </section>
       <section className="db-fixed db-date" style={position(5, 'XS')} aria-label="Datum">
         <strong>{now.toLocaleDateString('cs-CZ', { month: 'long' })}</strong>
-        <b>{now.getDate()}</b>
+        <b key={now.getDate()}>{now.getDate()}</b>
         <span>{now.toLocaleDateString('cs-CZ', { weekday: 'long' })}</span>
         {lock}
       </section>

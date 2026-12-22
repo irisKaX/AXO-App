@@ -1,5 +1,5 @@
-import { Fragment, useMemo, useState } from 'react'
-import { ChevronDown, ChevronRight, Code2, Crosshair, EyeOff, Layers, Search } from 'lucide-react'
+import { useMemo, useState } from 'react'
+import { ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, Code2, Crosshair, EyeOff, Layers, Search } from 'lucide-react'
 import type { PageMetadata } from '../../core/bridge/bridge'
 import { headingTarget, locateHeading, locateMessages } from '../xray/locate'
 import { characters } from './metadataRules'
@@ -47,11 +47,18 @@ export function InspectorHeadings({ headings, complete, locate, item }: Props) {
   const [evidence, setEvidence] = useState<number>()
   const [status, setStatus] = useState('')
   const [busy, setBusy] = useState(false)
-  const placed = headings.filter(h => scope === 'all' || !h.global)
+  const sourceIndex = useMemo(() => new Map(headings.map((h, i) => [h, i])), [headings])
+  const placed = useMemo(() => headings.filter(h => scope === 'all' || !h.global), [headings, scope])
+  const positions = useMemo(() => new Map(placed.map((h, i) => [h, i])), [placed])
+  const counts = useMemo(() => {
+    const totals = Array<number>(6).fill(0)
+    for (const h of placed) totals[h.level - 1]++
+    return totals
+  }, [placed])
   const needle = query.trim().toLocaleLowerCase('cs')
   const filtered = !!level || visibility !== 'all' || !!needle
-  const shown = placed.filter(h => (!level || h.level === level) && (visibility === 'all' || (visibility === 'hidden') === concealed(h))
-    && (!needle || h.text.toLocaleLowerCase('cs').includes(needle)))
+  const shown = useMemo(() => placed.filter(h => (!level || h.level === level) && (visibility === 'all' || (visibility === 'hidden') === concealed(h))
+    && (!needle || h.text.toLocaleLowerCase('cs').includes(needle))), [placed, level, visibility, needle])
   // A heading's branch: the following headings of a deeper level, up to the next one of its own level or higher.
   const children = useMemo(() => placed.map((h, i) => {
     let end = i + 1
@@ -60,9 +67,14 @@ export function InspectorHeadings({ headings, complete, locate, item }: Props) {
   }), [placed])
   const groups = useMemo(() => {
     const map = new Map<string, Heading[]>()
-    for (const h of shown) { const key = h.text || '\u0000' + headings.indexOf(h); map.set(key, [...(map.get(key) ?? []), h]) }
+    for (const h of shown) {
+      const key = h.text || '\u0000' + sourceIndex.get(h)
+      const group = map.get(key)
+      if (group) group.push(h)
+      else map.set(key, [h])
+    }
     return [...map.values()]
-  }, [shown])
+  }, [shown, sourceIndex])
   const hidden = headings.filter(concealed).length
   useSectionSummary(`${headings.length} celkem · ` + (grouped ? `seskupeno do ${groups.length} ${groups.length === 1 ? 'textu' : 'různých textů'}`
     : `${hidden} ${hidden === 1 ? 'skrytý' : hidden > 1 && hidden < 5 ? 'skryté' : 'skrytých'}`) + (complete ? '' : ' · částečná data'))
@@ -77,17 +89,32 @@ export function InspectorHeadings({ headings, complete, locate, item }: Props) {
   const toggle = (set: Set<number>, update: (s: Set<number>) => void, key: number) => {
     const next = new Set(set); if (next.has(key)) next.delete(key); else next.add(key); update(next)
   }
-  // Hidden by a collapsed ancestor: some earlier heading is collapsed and this one lies in its branch.
-  const insideCollapsed = (index: number) => [...collapsed].some(c => c < index && index <= c + children[c])
-  const parentOf = (heading: Heading) => {
-    const index = headings.indexOf(heading)
-    for (let i = index - 1; i >= 0; i--) if (headings[i].level < heading.level) return headings[i]
-  }
+  // Jump whole collapsed branches. Keep both DOM and scope indices stable while filtering.
+  const visibleRows = useMemo(() => {
+    if (filtered || !collapsed.size) return shown
+    const rows: Heading[] = []
+    for (let i = 0; i < placed.length; i++) {
+      rows.push(placed[i])
+      if (collapsed.has(i)) i += children[i]
+    }
+    return rows
+  }, [filtered, shown, placed, collapsed, children])
+  const parents = useMemo(() => {
+    const stack: Heading[] = []
+    return headings.map(h => {
+      while (stack.length && stack[stack.length - 1].level >= h.level) stack.pop()
+      const parent = stack.at(-1)
+      stack.push(h)
+      return parent
+    })
+  }, [headings])
+  const expanded = grouped ? groups.some(g => g.length > 1 && opened.has(sourceIndex.get(g[0])!)) : !collapsed.size
+  const canFold = grouped ? groups.some(g => g.length > 1) : children.some(n => n > 0)
   const actions = (heading: Heading, index: number) => <span className="row-actions">
-    <button type="button" className="icon-button" disabled={!locate || busy} title={locate ? 'Ukázat na stránce' : 'Ukázat na stránce · jen pro aktuální analýzu otevřené karty'}
+    <button type="button" className="icon-button" disabled={!locate || busy} data-tip={locate ? 'Ukázat na stránce' : 'Ukázat na stránce · jen pro aktuální analýzu otevřené karty'}
       aria-label={`Ukázat na stránce H${heading.level} ${heading.text}`} onClick={() => void show(heading)}><Crosshair className="size-4" aria-hidden /></button>
     <CopyIcon label={`text H${heading.level}`} value={heading.text} />
-    <button type="button" className="icon-button" aria-pressed={evidence === index} title="HTML důkaz" aria-label={`HTML důkaz H${heading.level} ${heading.text}`}
+    <button type="button" className="icon-button" aria-pressed={evidence === index} data-tip="HTML důkaz" aria-label={`HTML důkaz H${heading.level} ${heading.text}`}
       onClick={() => setEvidence(evidence === index ? undefined : index)}><Code2 className="size-4" aria-hidden /></button>
   </span>
   const evidenceRow = (heading: Heading, index: number) => evidence === index && locate !== undefined
@@ -96,39 +123,48 @@ export function InspectorHeadings({ headings, complete, locate, item }: Props) {
   const badge = (heading: Heading) => <span className={'level-badge' + (heading.level === 1 ? ' level-badge-strong' : '')}>H{heading.level}</span>
   const hiddenMark = (heading: Heading) => concealed(heading) && <span title={heading.srOnly ? 'Jen pro čtečky' : 'Skrytý'} className="text-muted-foreground">
     <EyeOff className="size-3.5" aria-hidden /><span className="sr-only">{heading.srOnly ? 'jen pro čtečky' : 'skrytý'}</span></span>
-  const indent = (heading: Heading) => ({ paddingInlineStart: (heading.level - 1) * 20 })
-  return <div className="space-y-3" data-headings="">
-    <div className="inspector-filters space-y-3">
-      <div role="group" aria-label="Počty nadpisů podle úrovně · filtr" className="grid grid-cols-3 gap-2 sm:grid-cols-6">
-        {[1, 2, 3, 4, 5, 6].map(n => { const count = placed.filter(h => h.level === n).length
+  const indent = (heading: Heading) => ({ paddingInlineStart: `calc(${heading.level - 1} * var(--outline-step, 20px))` })
+  return <div className="pi-outline" data-headings="">
+    <div className="inspector-filters">
+      <div role="group" aria-label="Počty nadpisů podle úrovně · filtr" className="pi-levels">
+        {counts.map((count, i) => { const n = i + 1
           return <button key={n} type="button" aria-pressed={level === n} onClick={() => setLevel(level === n ? undefined : n)}
-            className="stat-filter" disabled={!count && level !== n}><span className="font-mono text-xs">H{n}</span><b>{count}</b></button> })}
+            className="stat-filter" disabled={!count && level !== n} title={`Filtrovat nadpisy H${n}`}>
+            <span className="font-mono text-xs">H{n}</span><b>{count}</b>
+            <span className="pi-ruler" aria-hidden><span style={{ width: count / Math.max(...counts, 1) * 100 + '%' }} /></span>
+          </button> })}
       </div>
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="pi-outline-actions">
         <label className="search-field"><Search className="size-4" aria-hidden />
           <input type="search" className="ui-field" placeholder="Hledat nadpis…" aria-label="Hledat nadpis" value={query} onChange={e => setQuery(e.target.value)} /></label>
         <Segmented label="Viditelnost" value={visibility} options={visibilities} onChange={setVisibility} />
-        <Segmented label="Rozsah" value={scope} options={{ content: 'Obsah stránky', all: 'Celá stránka' }} onChange={setScope} />
+        <Segmented label="Rozsah" value={scope} options={{ content: 'Obsah stránky', all: 'Celá stránka' }} onChange={value => {
+          setScope(value)
+          setCollapsed(new Set())
+          setOpened(new Set())
+          setEvidence(undefined)
+        }} />
         <span className="ms-auto flex gap-2">
           <button type="button" className={'ui-button ui-button-sm' + (grouped ? ' ui-button-primary' : '')} aria-pressed={grouped}
             onClick={() => { setGrouped(!grouped); setOpened(new Set()); setEvidence(undefined) }}><Layers className="size-4" aria-hidden />Seskupit shodné</button>
-          {!filtered && <button type="button" className="ui-button ui-button-sm" onClick={() => {
-            if (grouped) setOpened(opened.size ? new Set() : new Set(groups.map((_, i) => i)))
+          {!filtered && canFold && <button type="button" className="ui-button ui-button-sm" onClick={() => {
+            if (grouped) setOpened(expanded ? new Set() : new Set(groups.filter(g => g.length > 1).map(g => sourceIndex.get(g[0])!)))
             else setCollapsed(collapsed.size ? new Set() : new Set(placed.map((_, i) => i).filter(i => children[i] > 0)))
-          }}>{(grouped ? opened.size : !collapsed.size) ? 'Sbalit vše' : 'Rozbalit vše'}</button>}
+          }}>{expanded ? <><ChevronsDownUp size={16} aria-hidden />Sbalit vše</> : <><ChevronsUpDown size={16} aria-hidden />Rozbalit vše</>}</button>}
         </span>
       </div>
     </div>
     {status && <p role="status" className="text-sm">{status}</p>}
-    {filtered && <p role="status" className="text-xs text-muted-foreground">Zobrazeno {shown.length} z {placed.length}
+    {filtered && <p role="status" className="pi-outline-results">Zobrazeno {shown.length} z {placed.length}
       {' '}<button type="button" className="underline" onClick={() => { setLevel(undefined); setVisibility('all'); setQuery('') }}>Zrušit filtry</button></p>}
-    {!shown.length ? <p>{headings.length ? 'Filtrům neodpovídá žádný nadpis.' : complete ? 'Stránka nemá žádné nadpisy.' : 'Nadpisy nejsou v této evidenci úplné.'}</p>
+    {!shown.length ? <p className="pi-outline-empty">{headings.length ? 'Filtrům neodpovídá žádný nadpis.' : complete ? 'Stránka nemá žádné nadpisy.' : 'Nadpisy nejsou v této evidenci úplné.'}</p>
       : grouped ? <ol aria-label="Seskupené nadpisy" className="heading-tree">
         {groups.map((group, g) => {
           const [first] = group
-          const open = opened.has(g)
+          const groupKey = sourceIndex.get(first)!
+          const open = opened.has(groupKey)
           if (group.length === 1) {
-            const index = headings.indexOf(first)
+            const index = sourceIndex.get(first)!
             return <li key={g} data-heading={first.level} data-heading-index={index}>
               <div className="tree-row" style={indent(first)}><span className="tree-toggle" />{badge(first)}
                 <span className="tree-text">{label(first)}</span><span className="tree-meta">{length(first)}</span>{hiddenMark(first)}{actions(first, index)}</div>
@@ -138,13 +174,13 @@ export function InspectorHeadings({ headings, complete, locate, item }: Props) {
           return <li key={g} data-heading={first.level} data-heading-group={group.length}>
             <div className={'tree-row' + (open ? ' tree-row-open' : '')} style={indent(first)}>
               <button type="button" className="tree-toggle" aria-expanded={open} aria-label={(open ? 'Sbalit ' : 'Rozbalit ') + first.text}
-                onClick={() => toggle(opened, setOpened, g)}>{open ? <ChevronDown className="size-4" aria-hidden /> : <ChevronRight className="size-4" aria-hidden />}</button>
+                onClick={() => toggle(opened, setOpened, groupKey)}>{open ? <ChevronDown className="size-4" aria-hidden /> : <ChevronRight className="size-4" aria-hidden />}</button>
               {badge(first)}<span className="tree-text">{label(first)}</span><span className="count-badge">× {group.length}</span>
               <span className="tree-meta">{length(first)}</span>
               <span className="row-actions"><CopyIcon label={`text H${first.level}`} value={first.text} /></span>
             </div>
             {open && <ol className="tree-occurrences" style={indent(first)}>
-              {group.map((heading, n) => { const index = headings.indexOf(heading); const parent = parentOf(heading)
+              {group.map((heading, n) => { const index = sourceIndex.get(heading)!; const parent = parents[index]
                 return <li key={index} data-heading-index={index}>
                   <div className="tree-row tree-row-sub"><span className="font-mono text-xs text-muted-foreground">#{n + 1}</span>{badge(heading)}
                     <span className="tree-text">{label(heading)}</span><span className="tree-meta">{length(heading)}{parent ? ` · pod H${parent.level} „${parent.text}“` : ''}</span>
@@ -156,21 +192,22 @@ export function InspectorHeadings({ headings, complete, locate, item }: Props) {
         })}
       </ol>
       : <ol aria-label="Hierarchie nadpisů" className="heading-tree">
-        {shown.map(heading => {
-          const index = headings.indexOf(heading), position = placed.indexOf(heading)
-          if (!filtered && insideCollapsed(position)) return null
+        {visibleRows.map(heading => {
+          const index = sourceIndex.get(heading)!, position = positions.get(heading)!
           const branch = !filtered && children[position] > 0
-          return <Fragment key={index}><li data-heading={heading.level} data-heading-index={index}>
+          return <li key={index} className="pi-tree-spot" data-heading={heading.level} data-heading-index={index}>
+            <span className="pi-order" title="Pořadí nadpisu na stránce" aria-hidden>{String(index + 1).padStart(2, '0')}</span>
             <div className="tree-row" style={indent(heading)}>
               {branch ? <button type="button" className="tree-toggle" aria-expanded={!collapsed.has(position)}
                 aria-label={(collapsed.has(position) ? 'Rozbalit ' : 'Sbalit ') + heading.text} onClick={() => toggle(collapsed, setCollapsed, position)}>
                 {collapsed.has(position) ? <ChevronRight className="size-4" aria-hidden /> : <ChevronDown className="size-4" aria-hidden />}</button>
                 : <span className="tree-toggle" />}
               {badge(heading)}<span className={'tree-text' + (heading.level <= 2 ? ' font-medium' : '') + (concealed(heading) ? ' text-muted-foreground' : '')}>{label(heading)}</span>
+              {branch && collapsed.has(position) && <span className="count-badge">+ {children[position]}</span>}
               <span className="tree-meta">{length(heading)}</span>{hiddenMark(heading)}{actions(heading, index)}
             </div>
             {evidenceRow(heading, index)}
-          </li></Fragment>
+          </li>
         })}
       </ol>}
   </div>

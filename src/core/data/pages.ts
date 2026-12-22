@@ -1,3 +1,4 @@
+import { storablePage } from './identity'
 import { database, type StoredPage } from './database'
 import { searchStateKey } from './legacyMigration'
 
@@ -6,12 +7,15 @@ export { storablePage } from './identity'
 
 export type SearchState = { sitemapsReadAt?: number; sitemaps?: string[]; updatedAt?: number }
 
-export async function loadPages(): Promise<StoredPage[]> {
-  return (await database()).pages.toArray()
+export async function loadPages(onOmitted?: (count: number) => void): Promise<StoredPage[]> {
+  const rows = await (await database()).pages.toArray()
+  const pages = rows.filter(Boolean)
+  onOmitted?.(rows.length - pages.length)
+  return pages
 }
 
 export async function savePages(pages: StoredPage[]) {
-  await (await database()).pages.bulkPut(pages)
+  await (await database()).pages.bulkPut(pages.map(storablePage))
 }
 
 /**

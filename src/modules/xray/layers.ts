@@ -1,6 +1,6 @@
 import type { PageMetadata } from '../../core/bridge/bridge'
 import { maskedTarget } from '../../core/collector/linkContext'
-import { privateText } from '../../core/collector/diagnostics'
+import { privateText, protectedElement } from '../../core/collector/privacy'
 import { identifyAsset } from '../../core/data/identity'
 import { isPageContent } from '../../core/collector/relevance'
 import { currentComponent } from '../../core/domains/adapter'
@@ -25,7 +25,7 @@ export function identity(element: Element) {
 }
 
 function tracking(element?: Element): Fact[] {
-  const value = element?.getAttribute('data-tracking-button-id')
+  const value = element && !protectedElement(element) && element.getAttribute('data-tracking-button-id')
   return value && /^[\w.:-]{1,64}$/.test(value) ? [['Tracking ID', value]] : []
 }
 
@@ -71,7 +71,7 @@ export function layersOf(data: PageMetadata, bindings: WeakMap<object, Element>)
     else {
       const width = image.width ?? image.renderedWidth
       const height = image.height ?? image.renderedHeight
-      if (image.kind !== 'background') facts.push(['ALT', image.alt === null ? undefined : element?.getAttribute('alt')?.trim() || 'Prázdný'])
+      if (image.kind !== 'background') facts.push(['ALT', image.alt === null ? undefined : image.alt || 'Prázdný'])
       const dimensions = width && height ? Math.round(width) + ' × ' + Math.round(height) + ' px' : undefined
       const type = format(image.url)
       facts.push([image.width ? 'Rozměry' : 'Vykresleno', dimensions], ['Formát', type === 'WEBP' ? 'WebP' : type])

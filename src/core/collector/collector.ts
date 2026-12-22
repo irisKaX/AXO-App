@@ -1,3 +1,4 @@
+import { collectionState, covered, measured, unsupported } from './coverage'
 import { hasUrlVariant } from '../../../extension/protocol.js'
 import type { PageMetadata } from '../bridge/bridge'
 import type { FetchedPage } from '../bridge/sitePages'
@@ -7,9 +8,13 @@ import {
   type OccurrenceRecord, type StoredPage,
 } from '../data/database'
 import type { ComponentIdentity } from '../domains/adapter'
-import { storablePage, storableCanonical, storedSocial } from '../data/identity'
+import { protection, safeFailure, storablePage, storableCanonical, storedSocial } from '../data/identity'
+import { adapterFor } from '../domains'
 import { componentsOf } from '../domains/inspect'
+import { publicUrls } from './privacy'
+import { readStructured } from './structured'
 import { parsePage, servedDocument, servedFields } from './html'
+import { contentImageUrlCount } from '../data/imageWorkspace'
 import { isPageContent } from './relevance'
 
 /**
@@ -47,6 +52,7 @@ export type Field = 'metadata' | 'headings' | 'links' | 'openGraph' | 'structure
 type Pair = { name: string; content: string; exact?: boolean; invalid?: true }
 
 export type Collection = {
+  protection?: number
   /** Page address without query and fragment. */
   url: string
   method: CollectionMethod
@@ -73,6 +79,7 @@ export type Collection = {
   images?: number
   /** rendered-dom: of `images`, those in the page's own content (relevance.ts); absent in older evidence. */
   contentImages?: number
+  contentImageUrls?: number
   /** served-html: ALT texts of images in the HTML. */
   alts?: string[]
   /** served-html: components under the domain adapter's rules, with real, derived or unknown identity. */
@@ -120,6 +127,8 @@ export function isCurrent({ data, attempt }: CollectionRecord) {
 
 async function store(db: AxoDatabase, key: Key, attempt: Attempt, data?: Collection) {
   const previous = await db.collections.get([key.url, key.method, key.channel])
+  // A better, older snapshot may win. Keep the scope of the last attempt separate from its evidence.
+  if (attempt.outcome === 'partial' && data?.diagnostics?.coverage) attempt.coverage = data.diagnostics.coverage
   const record = nextRecord(previous, key, attempt, data)
   const sanitized = storedSocial(record)
   await db.collections.put(sanitized)
@@ -128,21 +137,22 @@ async function store(db: AxoDatabase, key: Key, attempt: Attempt, data?: Collect
 
 /** Records a rendered page read by Data Bridge: normalized evidence and its image assets, in one transaction. */
 export async function collectRendered(data: PageMetadata, capturedAt: number) {
+  if (data.protection !== protection) return undefined
   const page = pageAddress(data.url)
   if (!page) return undefined
   const channel: Channel = data.hasQuery === false ? 'page' : 'variant'
-  const reliability = data.truncated === false ? 'complete' : 'partial'
+  const reliability = collectionState(data) === 'complete' ? 'complete' : 'partial'
   const collection: Collection = {
-    url: page.href, method: 'rendered-dom', channel, collectedAt: capturedAt, reliability,
+    protection, url: page.href, method: 'rendered-dom', channel, collectedAt: capturedAt, reliability,
     scope: ['metadata', 'headings', 'links', 'openGraph', 'structured', 'images', ...(data.components ? ['components' as const] : []),
       ...(data.controls ? ['controls' as const] : []), ...(data.offerCards ? ['offers' as const] : [])],
     ...(data.components ? { components: data.components } : {}),
     ...(data.controls ? { controls: data.controls } : {}),
     ...(data.imageComponents ? { imageComponents: true as const } : {}),
-    ...(data.offerCards?.length ? { offerCards: data.offerCards } : {}),
+    ...(data.offerCards ? { offerCards: data.offerCards } : {}),
     title: data.title, metaTitle: data.metaTitle, description: data.description, canonical: storableCanonical(data.canonical) ?? '',
     robots: data.robots, headings: data.headings, links: data.links, linkDetails: data.linkDetails, otherLinks: data.otherLinks, openGraph: data.openGraph, structured: data.structured,
-    images: data.images.length, contentImages: data.images.filter(isPageContent).length, diagnostics: data.diagnostics,
+    images: data.images.length, contentImageUrls: contentImageUrlCount(data), contentImages: data.images.filter(isPageContent).length, diagnostics: data.diagnostics,
   }
   const db = await database()
   return db.transaction('rw', [db.assets, db.occurrences, db.captures, db.collections], async () => {
@@ -165,7 +175,7 @@ export async function recordFailure(address: string, method: CollectionMethod, e
   await db.transaction('rw', db.collections, async () => {
     for (const channel of marked) {
       const previous = await db.collections.get([page.href, method, channel])
-      if (previous) await db.collections.put(storedSocial(nextRecord(previous, previous, { at, outcome: 'failed', error: error.slice(0, 500) })))
+      if (previous) await db.collections.put(storedSocial(nextRecord(previous, previous, { at, outcome: 'failed', error: safeFailure(error) })))
     }
   })
 }
@@ -184,28 +194,32 @@ export async function collectServed(url: string, origin: StoredPage['origin'], o
   if ('page' in outcome && /html/.test(outcome.page.contentType)) {
     const { finalUrl, status } = outcome.page
     const document = servedDocument(outcome.page.body)
-    const { truncated, ...fields } = servedFields(document, finalUrl)
+    const graph = readStructured(document)
+    const { truncated, ...fields } = servedFields(document, finalUrl, graph)
     // Relative addresses (canonical) resolve against the page address, never against a redirect's query.
-    const parsed = parsePage(document, pageAddress(finalUrl)?.href ?? finalUrl)
-    const components = componentsOf(document, new URL(finalUrl).hostname)
+    const parsed = parsePage(document, pageAddress(finalUrl)?.href ?? finalUrl, graph)
+    const host = new URL(finalUrl).hostname
+    const components = componentsOf(document, host)
+    fields.diagnostics.coverage.components = adapterFor(host)?.componentRules ? measured(components.length) : unsupported
     // The canonical was resolved against the page address, so its query is the page's own declaration (e.g.
     // `?page=2`): with the final address already clean, storablePage keeps it and drops only secret parameters.
-    fresh = storablePage({ url, origin, status: 'ok', source: 'html', finalUrl: pageAddress(finalUrl)?.href ?? finalUrl, httpStatus: status, fetchedAt: at, ...parsed })
+    fresh = { url, origin, status: 'ok', source: 'html', finalUrl: pageAddress(finalUrl)?.href ?? finalUrl, httpStatus: status, fetchedAt: at, ...parsed }
     collection = {
-      url: '', method: 'served-html', channel: 'page', collectedAt: at, reliability: truncated ? 'partial' : 'complete',
+      protection, url: '', method: 'served-html', channel: 'page', collectedAt: at, reliability: truncated ? 'partial' : 'complete',
       scope: ['metadata', 'headings', 'links', 'openGraph', 'structured', 'alts', ...(components.length ? ['components' as const] : [])],
       // The final address may carry a query after a redirect (e.g. a token): evidence keeps the page address only.
       ...fields, alts: parsed.alts ?? [],
-      ...(typeof outcome.page.robotsHeader === 'string' ? { robotsHeader: outcome.page.robotsHeader } : {}), ...(components.length ? { components } : {}), finalUrl: pageAddress(finalUrl)?.href ?? '', httpStatus: status,
+      ...(typeof outcome.page.robotsHeader === 'string' ? { robotsHeader: publicUrls(outcome.page.robotsHeader) } : {}), ...(components.length ? { components } : {}), finalUrl: pageAddress(finalUrl)?.href ?? '', httpStatus: status,
     }
   } else if ('page' in outcome) {
-    error = `Nejde o HTML stránku (${outcome.page.contentType}).`
-    fresh = { url, origin, status: 'error', httpStatus: outcome.page.status, fetchedAt: at, error }
+    error = 'Nejde o HTML stránku.'
+    fresh = { protection, url, origin, status: 'error', httpStatus: outcome.page.status, fetchedAt: at, error }
   } else {
-    error = outcome.error
-    fresh = { url, origin, status: outcome.status, httpStatus: outcome.httpStatus, fetchedAt: at, error }
+    error = safeFailure(outcome.error)
+    fresh = { protection, url, origin, status: outcome.status, httpStatus: outcome.httpStatus, fetchedAt: at, error }
   }
 
+  fresh = storablePage(fresh)
   const page = pageAddress(url)
   const channel: Channel = hasUrlVariant(new URL(url)) ? 'variant' : 'page'
   const db = await database()
@@ -247,7 +261,16 @@ export async function readPage(address: string): Promise<PageEvidence | undefine
     const assets = (await db.assets.bulkGet(ids)).filter((asset): asset is AssetRecord => Boolean(asset))
     return {
       url: page.href, occurrences, assets,
-      collections: records.map(record => ({ ...storedSocial(record), current: isCurrent(record) })),
+      collections: records.map(record => {
+        const safe = storedSocial(record)
+        const d = safe.data
+        // Older rendered captures omitted empty arrays, but recorded the successful read in scope.
+        if (d?.method === 'rendered-dom' && covered(d.diagnostics,'offers') &&
+            d.offerCards === undefined && d.scope?.includes('offers')) {
+          return { ...safe, data: { ...d, offerCards: [] }, current: isCurrent(record) }
+        }
+        return { ...safe, current: isCurrent(record) }
+      }),
     }
   })
 }

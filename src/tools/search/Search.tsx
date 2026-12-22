@@ -58,6 +58,7 @@ export function Search({ hidden, port, connection, access, dashboardSearch, onIn
   const [indexStatus, setIndexStatus] = useState<SearchIndex['status']>('loading')
   const loaded = indexStatus !== 'loading'
   const [progress, setProgress] = useState<Progress>()
+  const [omitted, setOmitted] = useState(0)
   const [notice, setNotice] = useState('')
   const [custom, setCustom] = useState('')
   const [options, setOptions] = useState(defaultOptions)
@@ -71,7 +72,7 @@ export function Search({ hidden, port, connection, access, dashboardSearch, onIn
   pagesRef.current = pages
 
   useEffect(() => {
-    void Promise.all([loadPages(), loadState()]).then(([stored, saved]) => {
+    void Promise.all([loadPages(setOmitted), loadState()]).then(([stored, saved]) => {
       setPages(stored.sort((left, right) => left.url.localeCompare(right.url)))
       setState(saved)
       setIndexStatus('available')
@@ -236,6 +237,7 @@ export function Search({ hidden, port, connection, access, dashboardSearch, onIn
   async function clear() {
     if (running || !window.confirm('Smazat všechna uložená URL a obsah z tohoto prohlížeče?')) return
     await clearPages()
+    setOmitted(0)
     setPages([])
     setState({})
     setReport(undefined)
@@ -273,10 +275,11 @@ export function Search({ hidden, port, connection, access, dashboardSearch, onIn
 
   return (
     <Screen hidden={hidden} title="Hledání" description="Vyhledávání slov a frází v uložených stránkách webu">
-      <div className="panel space-y-4">
+      <div className="panel space-y-4 astra-search">
       <div className={box}>
+        <h2>Index stránek</h2>
         <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <p role="status">AXO Data Bridge · {connection.label}{'version' in connection && ` · v${connection.version}`}
+          <p role="status" className="astra-bridge">AXO Data Bridge <b>{connection.label === 'Connected' ? 'Připojeno' : connection.label}</b> {'version' in connection && `v${connection.version}`}
             {connection.label === 'Connected' && !bridgeSupports(connection) && ' · sběr vyžaduje verzi 0.5.0 nebo novější'}</p>
           <p className="text-sm text-muted-foreground">Poslední aktualizace dat: {formatTime(state.updatedAt)}
             {fetchedTimes.length > 0 && ` · nejstarší stránka ${formatTime(Math.min(...fetchedTimes))}`}</p>
@@ -308,6 +311,12 @@ export function Search({ hidden, port, connection, access, dashboardSearch, onIn
             )}
           </div>
         )}
+        {omitted > 0 && <p role="status" className="text-sm">
+          Kvůli nepovolené adrese zůstalo mimo hledání a přenos {omitted} záznamů. V profilu zůstávají uložené.
+        </p>}
+        {pages.some(page => page.needsRefresh) && <p role="status" className="text-sm">
+          Starší texty jsou kvůli ochraně dat vyřazené z hledání. Pokrytí obnovíte volbou „Sbírat neprohledané“.
+        </p>}
         {notice && <p role="status" className="text-sm">{notice}</p>}
         <details className="text-sm">
           <summary className="cursor-pointer">Vlastní seznam URL</summary>
@@ -325,6 +334,7 @@ export function Search({ hidden, port, connection, access, dashboardSearch, onIn
       </div>
 
       <form className={box} onSubmit={submit} role="search">
+        <h2>Hledat v obsahu</h2>
         <div className="flex flex-wrap gap-2">
           <input className={`${field} min-w-48 flex-1 text-base`} type="search" value={options.query} aria-label="Hledaná fráze"
             placeholder="Hledaná fráze nebo slovo" onChange={(event) => setOption('query', event.target.value)} />

@@ -1,8 +1,11 @@
+import { finish, notRun, unsupported, type Area } from './coverage'
 import { linkDiagnostics, splitLinks } from './linkDiagnostics'
 import { linkContext } from './linkContext'
-import { privateText, altDiagnostics, canonicalOf, countLink, documentDiagnostics, hasImageSource, headingName, robotsContent, trackAreas } from './diagnostics'
+import { altDiagnostics, canonicalOf, countLink, documentDiagnostics, hasImageSource, headingText, robotsContent, trackAreas } from './diagnostics'
 import type { Section, StoredPage } from '../data/database'
-import { secretParameter } from '../data/identity'
+import { protection, storableCanonical } from '../data/identity'
+import { protectedElement, protectedSelector, publicText, publicTitle, publicAttribute, publicUrls } from './privacy'
+import { readStructured } from './structured'
 
 /**
  * Extraction from served HTML (Data Bridge `AXO_SITE_FETCH`). The HTML is parsed, never run: scripts and
@@ -29,20 +32,24 @@ function hiddenInHtml(element: Element) {
 }
 
 /** Splits the served HTML into searchable fields. Styles and scripts do not run, so this is the HTML state. */
-export function parsePage(html: string | Document, url: string): Pick<StoredPage, 'title' | 'sections' | 'layout' | 'meta' | 'headings' | 'alts' | 'structured'> {
+export function parsePage(html: string | Document, url: string, graph?: ReturnType<typeof readStructured>): Pick<StoredPage, 'protection' | 'title' | 'sections' | 'layout' | 'meta' | 'headings' | 'alts' | 'structured'> {
   const document = typeof html === 'string' ? servedDocument(html) : html
   const meta: { name: string; value: string }[] = []
-  const title = collapse(document.title)
+  const title = collapse(publicUrls(publicTitle(document)))
   if (title) meta.push({ name: 'title', value: title })
   for (const element of Array.from(document.querySelectorAll('meta[content]'))) {
+    if (protectedElement(element)) continue
     const name = (element.getAttribute('name') || element.getAttribute('property') || '').toLowerCase()
     if (/^(description|keywords|robots|og:title|og:description|twitter:title|twitter:description)$/.test(name)) {
-      meta.push({ name, value: collapse(element.getAttribute('content') ?? '') })
+      meta.push({ name, value: collapse(publicUrls(element.getAttribute('content') ?? '')) })
     }
   }
-  const canonical = document.querySelector('link[rel~="canonical" i]')?.getAttribute('href')
+  const canonical = publicAttribute(document.head?.querySelector('link[rel~="canonical" i]'), 'href')
   if (canonical) {
-    try { meta.push({ name: 'canonical', value: new URL(canonical, url).href }) } catch { /* invalid canonical */ }
+    try {
+      const value = storableCanonical(new URL(canonical, url).href)
+      if (value) meta.push({ name: 'canonical', value })
+    } catch { /* invalid canonical */ }
   }
 
   // JSON-LD is stored as readable text: string values without markup, labelled by the block's type.
@@ -52,7 +59,7 @@ export function parsePage(html: string | Document, url: string): Pick<StoredPage
     decoder.innerHTML = value.replace(/<(script|style)[\s\S]*?<\/\1>/gi, ' ').replace(/<[^>]+>/g, ' ')
     return collapse(decoder.textContent ?? '')
   }
-  const structured = Array.from(document.querySelectorAll('script[type="application/ld+json" i]'), (script) => {
+  const structured = (graph ?? readStructured(document)).values.map(data => {
     const values: string[] = []
     const walk = (value: unknown, key = ''): void => {
       if (typeof value === 'string') {
@@ -62,7 +69,6 @@ export function parsePage(html: string | Document, url: string): Pick<StoredPage
       else if (value && typeof value === 'object') for (const [child, item] of Object.entries(value)) walk(item, child)
     }
     try {
-      const data: unknown = JSON.parse(script.textContent ?? '')
       walk(data)
       const type = [data].flat().map((item) => (item as Record<string, unknown> | null)?.['@type']).flat().filter((item) => typeof item === 'string').join(', ')
       return `${type || 'JSON-LD'}\u0000${values.filter(Boolean).join(' · ')}`
@@ -79,7 +85,7 @@ export function parsePage(html: string | Document, url: string): Pick<StoredPage
   let layoutDepth = 0
 
   const flush = () => {
-    const text = collapse(parts.join(''))
+    const text = collapse(publicUrls(parts.join('')))
     parts.length = 0
     if (!text) return
     const current = sections[sections.length - 1]
@@ -96,15 +102,16 @@ export function parsePage(html: string | Document, url: string): Pick<StoredPage
     const element = node as Element
     const tag = element.tagName.toUpperCase()
     if (skipped.has(tag) || hiddenInHtml(element)) return
+    if (element.matches(protectedSelector)) { (layoutDepth ? layout : parts).push(' '); return }
     if (tag === 'IMG' || (tag === 'INPUT' && element.getAttribute('type') === 'image')) {
-      const alt = collapse(element.getAttribute('alt') ?? '')
+      const alt = collapse(publicUrls(element.getAttribute('alt') ?? ''))
       if (alt) alts.push(alt)
       return
     }
     const isLayout = tag === 'HEADER' || tag === 'FOOTER' || tag === 'NAV' || element.getAttribute('role') === 'navigation'
     const heading = /^H[1-6]$/.test(tag)
     if (heading) {
-      const text = collapse(element.textContent ?? '')
+      const text = collapse(publicUrls(publicText(element)))
       if (text) headings.push({ level: Number(tag[1]), text })
       if (!layoutDepth && text) {
         // The heading is its own field; the section body follows it.
@@ -120,33 +127,32 @@ export function parsePage(html: string | Document, url: string): Pick<StoredPage
     if (block) (layoutDepth ? layout : parts).push(' ')
     if (isLayout) layoutDepth--
   }
-  if (document.body) walk(document.body)
+  if (document.body && !protectedElement(document.body)) walk(document.body)
   flush()
 
   return {
-    title, meta, structured, headings, alts: Array.from(new Set(alts)),
+    protection, title, meta, structured, headings, alts: Array.from(new Set(alts)),
     sections: sections.filter(({ heading, text }) => heading || text),
-    layout: collapse(layout.join('')),
+    layout: collapse(publicUrls(layout.join(''))),
   }
 }
 
 // --- Normalized fields (the same rules and limits as extension/collect.js for the rendered page) -----------
 
 const maxItems = 250
-const secretName = secretParameter
 const robotsName = /^(robots|[\w-]*bot[\w-]*|slurp|baiduspider|yandex)$/i
 
 /** Metadata, headings, links, Open Graph and JSON-LD of a served document; `truncated` when a limit cut a list. */
-export function servedFields(document: Document, baseUrl: string) {
+export function servedFields(document: Document, baseUrl: string, graph = readStructured(document)) {
   let cuts = 0
   const text = (value: string | null | undefined, limit = 2048) => {
-    const cleaned = collapse(value ?? '')
+    const cleaned = collapse(publicUrls(value ?? ''))
     if (cleaned.length > limit) cuts++
     return cleaned.slice(0, limit)
   }
   let linkBase = baseUrl
   try {
-    const declared = new URL(document.querySelector('base[href]')?.getAttribute('href') ?? '', baseUrl)
+    const declared = new URL(publicAttribute(document.querySelector('base[href]'), 'href') ?? '', baseUrl)
     if (!['data:', 'javascript:'].includes(declared.protocol)) linkBase = declared.href
   } catch { /* Invalid base falls back to the response address. */ }
   const httpUrl = (value: string | null | undefined, base = baseUrl) => {
@@ -164,77 +170,55 @@ export function servedFields(document: Document, baseUrl: string) {
       return ''
     }
   }
-  const all = <T>(selector: string, read: (element: Element) => T, limit = maxItems) => {
-    const elements = Array.from(document.querySelectorAll(selector))
-    if (elements.length > limit) cuts++
-    return elements.slice(0, limit).map(read)
+  const all = <T>(area: Area, selector: string, read: (element: Element) => T, limit = maxItems) => {
+    const elements = Array.from(document.querySelectorAll(selector)).filter(el =>
+      /^H[1-6]$/.test(el.tagName) || !protectedElement(el))
+    return measure(area, () => elements.slice(0, limit).map(read), elements.length, limit)
   }
-  const meta = (name: string) => text(document.head?.querySelector(`meta[name="${name}" i]`)?.getAttribute('content'))
+  const meta = (name: string) => text(publicAttribute(document.head?.querySelector(`meta[name="${name}" i]`), 'content'))
 
   const diagnostics = documentDiagnostics(document)
   const measure = trackAreas(diagnostics, () => cuts)
-  const structured = measure('structured', () => all('script[type="application/ld+json" i]', (element) => {
-    const source = element.textContent ?? ''
-    if (source.length > 200000) {
-      cuts++
-      return ''
-    }
-    try {
-      return JSON.stringify(JSON.parse(source, (key, value) => {
-        if (secretName.test(key)) return undefined
-        if (typeof value !== 'string' || !/^https?:\/\//i.test(value)) return value
-        try {
-          const url = new URL(value)
-          url.username = ''
-          url.password = ''
-          for (const name of Array.from(url.searchParams.keys())) if (secretName.test(name)) url.searchParams.delete(name)
-          return url.href.length <= 2048 ? url.href : ''
-        } catch {
-          return ''
-        }
-      }))
-    } catch {
-      diagnostics.invalidJson++
-      return ''
-    }
-  }, 20).filter(Boolean))
+  diagnostics.invalidJson = graph.invalidJson
+  const structured = graph.values.map(value => JSON.stringify(value))
+  Object.assign(diagnostics.coverage, { structured:graph.coverage, components:notRun, elements:unsupported,
+    backgrounds:unsupported, offers:unsupported, controls:unsupported, markup:unsupported, metaEvidence:unsupported })
 
-  const { linkDetails, otherLinks } = measure('links', () => splitLinks(all('a[href], area[href]', (element) => {
+  const { linkDetails, otherLinks } = splitLinks(all('links', 'a[href], area[href]', (element) => {
     const href = element.getAttribute('href') ?? ''
     countLink(diagnostics, href, linkBase)
     const url = httpUrl(href, linkBase)
     return {
       url, ...linkContext(element, linkBase, url),
       ...linkDiagnostics(element, baseUrl, url, linkBase),
-      anchor: privateText(element) ? '' : text(element.textContent, 256),
+      anchor: text(publicText(element), 256),
       rel: text(element.getAttribute('rel'), 128), target: text(element.getAttribute('target'), 64),
     }
-  }, Infinity)))
+  }, Infinity))
 
-  const images = measure('images', () => all('img', image => ({ alt: image.getAttribute('alt'), hasSource: hasImageSource(image) })))
-  const title = measure('title', () => text(document.title))
+  const images = all('images', 'img', image => ({ alt: image.getAttribute('alt'), hasSource: hasImageSource(image) }))
+  const title = measure('title', () => text(publicTitle(document)))
   const canonical = canonicalOf(document, baseUrl, diagnostics)
   return {
     diagnostics: { ...diagnostics, images: { ...altDiagnostics(images), missingSource: images.filter(i => !i.hasSource).length } },
     title,
-    metaTitle: meta('title') || title,
+    metaTitle: measure('metaTitle', () => meta('title') || title),
     description: measure('description', () => meta('description')),
     canonical,
-    robots: measure('robots', () => all('head meta[name][content]', (element) => ({
+    robots: all('robots', 'head meta[name][content]', (element) => ({
       name: text(element.getAttribute('name')), content: robotsContent(element.getAttribute('content'), text),
-    })).filter(({ name }) => robotsName.test(name))),
-    headings: measure('headings', () => all('h1,h2,h3,h4,h5,h6', (element) => ({
-      level: Number(element.tagName[1]),
-      ...(privateText(element) ? { textUnavailable: true } : {}),
-      text: privateText(element) ? '' : text(headingName(element, element.textContent ?? '')),
-    }))),
+    })).filter(({ name }) => robotsName.test(name)),
+    headings: all('headings', 'h1,h2,h3,h4,h5,h6', element => {
+      const heading = headingText(element)
+      return { level: Number(element.tagName[1]), ...heading, text: text(heading.text) }
+    }),
     links: linkDetails.map(link => link.url), linkDetails, otherLinks,
-    openGraph: measure('social', () => all('head meta[property^="og:" i], head meta[name^="og:" i]', (element) => {
+    openGraph: all('social', 'head meta[property^="og:" i], head meta[name^="og:" i]', (element) => {
       const name = text(element.getAttribute('property') || element.getAttribute('name'))
-      const value = element.getAttribute('content') ?? ''
+      const value = (element.getAttribute('content') ?? '').trim()
       return { name, content: /^https?:\/\//i.test(value) ? httpUrl(value) : text(value) }
-    })),
+    }),
     structured,
-    truncated: cuts > 0 || diagnostics.incomplete.length > 0,
+    truncated: finish(diagnostics),
   }
 }
