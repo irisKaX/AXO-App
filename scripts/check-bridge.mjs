@@ -3438,7 +3438,7 @@ async function checkSiteSearch(app, click) {
   }, 'CSV export')
   assert(!csv.includes('Probe'), 'protected text excluded from the downloaded CSV')
   assert(csv.startsWith('\ufeff# Hledaný výraz: rodinné sledování; prohledáno URL: 2; neprohledáno nebo nedostupné: 2'))
-  assert(csv.includes('URL,Title,Počet výskytů,Umístění,Úryvek,Načteno,Zdroj obsahu'))
+  assert(csv.includes('URL,Title,Počet výskytů,Umístění,Úryvek,Data z,Stav dat,Úplnost,Poslední pokus,Výsledek pokusu,Zdroj obsahu'))
   assert.equal(csv.split('\r\n').filter((line) => line.startsWith('https://www.o2.cz/a,')).length, 6)
   console.log('Site search found phrases in stored pages with case, diacritics, whole-word, scope and URL filters, and exported CSV.')
   await evaluate(app, `(() => {
@@ -4330,19 +4330,21 @@ async function checkCollector(app) {
   assert.deepEqual(state.assets.map(({ key, identity }) => `${key} ${identity}`), ['a100021 real'], 'one O2 asset with its real ID')
   assert.deepEqual(state.occurrences.map(({ alt, variant }) => `${alt} ${variant}`), ['První data', 'Druhý data2x'], 'occurrences keep ALT and rendition')
 
-  // A later partial read and a failed read: the complete evidence stays, but is no longer current.
+  // P0.3 (D1): a later partial read is the current data; the complete one stays as history with its own time.
+  // A failed read keeps the newest data, marked as older.
   await run(`await c.collectRendered(${JSON.stringify(capture(200, true, [['-a100022', null]]))}, 200)`)
   state = await run(`return c.readPage(${JSON.stringify(page)})`)
   let record = state.collections[0]
-  assert.deepEqual([record.data.collectedAt, record.attempt.outcome, record.current], [100, 'partial', false], 'partial read does not replace complete data')
-  await run(`await c.recordFailure(${JSON.stringify(page)}, 'rendered-dom', 'Vypršel časový limit.', 300, ['page', 'variant'])`)
+  assert.deepEqual([record.data.collectedAt, record.data.reliability, record.attempt.outcome, record.current, record.lastComplete?.collectedAt],
+    [200, 'partial', 'partial', true, 100], 'the newest partial read is current, the complete one kept as history')
+  await run(`await c.recordFailure(${JSON.stringify(page)}, 'rendered-dom', 'Vypršel časový limit.', 300, 'page')`)
   state = await run(`return c.readPage(${JSON.stringify(page)})`)
   record = state.collections[0]
   assert.equal(state.collections.length, 1, 'a failure creates no record for a channel without evidence')
-  assert.deepEqual([record.data.collectedAt, record.attempt.outcome, record.attempt.at, record.current], [100, 'failed', 300, false])
+  assert.deepEqual([record.data.collectedAt, record.attempt.outcome, record.attempt.at, record.current, record.lastComplete?.collectedAt], [200, 'failed', 300, false, 100])
   await run(`await c.collectRendered(${JSON.stringify(capture(400, false, shared))}, 400)`)
   record = (await run(`return c.readPage(${JSON.stringify(page)})`)).collections[0]
-  assert.deepEqual([record.data.collectedAt, record.current], [400, true], 'a newer complete read is current again')
+  assert.deepEqual([record.data.collectedAt, record.current, record.lastComplete], [400, true, undefined], 'a newer complete read is current again')
   // A page AXO could not read at all leaves no trace.
   await run(`await c.recordFailure('https://no-access.test/page', 'rendered-dom', 'AXO nemá přístup.', 500)`)
   assert.equal((await run(`return c.readPage('https://no-access.test/page')`)).collections.length, 0)
@@ -4357,10 +4359,10 @@ async function checkCollector(app) {
       permutations([...list.slice(0, index), ...list.slice(index + 1)]).map((rest) => [item, ...rest]))
     return permutations(attempts).map((order) => {
       const end = order.reduce((record, [attempt, value]) => c.nextRecord(record, key, attempt, value), undefined)
-      return end.data.collectedAt + ' ' + end.attempt.at
+      return end.data.collectedAt + ' ' + end.lastComplete?.collectedAt + ' ' + end.attempt.at
     })`)
   assert.equal(orders.length, 120)
-  assert.deepEqual(new Set(orders), new Set(['150 300']), 'newest complete data and newest attempt in every order')
+  assert.deepEqual(new Set(orders), new Set(['250 150 300']), 'newest successful data, newest complete history and newest attempt in every order')
   // A failure in the same millisecond as the stored read wins in both orders, so the data is not current.
   const tie = await run(`
     const key = { url: 'https://tie.test/', method: 'rendered-dom', channel: 'page' }
@@ -4417,17 +4419,18 @@ async function checkCollector(app) {
   assert.deepEqual([pagedRow.finalUrl, pagedRow.meta.find(({ name }) => name === 'canonical').value], [paged, paged + '?page=2'], 'explicit canonical pagination')
   assert(!/canary14|synthetic14|private/.test(JSON.stringify(record)), 'no secret or query stored in the evidence')
 
-  // A failed fetch keeps the page's content in Hledání and marks the evidence as not current.
+  // A failed fetch keeps the page's content in Hledání, records the attempt and marks the evidence as not current.
   stored = await run(`return c.collectServed(${JSON.stringify(served)}, 'custom', { error: 'HTTP 503', status: 'error', httpStatus: 503 }, 200)`)
-  assert.deepEqual([stored.status, stored.fetchedAt, stored.title], ['ok', 100, 'Served'], 'earlier content kept after a failed fetch')
+  assert.deepEqual([stored.status, stored.fetchedAt, stored.title, stored.attempt.outcome, stored.attempt.at], ['ok', 100, 'Served', 'failed', 200],
+    'earlier content kept after a failed fetch, with the failed attempt')
   record = (await run(`return c.readPage(${JSON.stringify(served)})`)).collections.find(({ method }) => method === 'served-html')
   assert.deepEqual([record.data.collectedAt, record.attempt.error, record.current], [100, 'HTTP 503', false])
   // A page never read successfully is stored with its error, as before.
   stored = await run(`return c.collectServed('https://www.o2.cz/collector-missing', 'custom', { error: 'HTTP 404', status: 'error', httpStatus: 404 }, 300)`)
   assert.deepEqual([stored.status, stored.error], ['error', 'HTTP 404'])
 
-  // Hledání stores the content the evidence takes: an older complete read and a later partial read
-  // (an overlong anchor) leave the newer complete content in the index.
+  // Hledání stores the content the evidence takes: an older complete read leaves the newer content in the index;
+  // a later partial read (an overlong anchor) is the newest content (D1), the complete one stays as history.
   const servedAt = (at, title, links = 1) => ({ page: { finalUrl: served, status: 200, contentType: 'text/html',
     body: `<title>${title}</title>` + Array.from({ length: links }, (_, i) => `<a href="/l${i}">${i === 250 ? 'l'.repeat(257) : 'l'}</a>`).join('') } })
   stored = await run(`return c.collectServed(${JSON.stringify(served)}, 'custom', ${JSON.stringify(servedAt(400, 'Nový'))}, 400)`)
@@ -4436,8 +4439,8 @@ async function checkCollector(app) {
   assert.deepEqual([stored.title, stored.fetchedAt], ['Nový', 400], 'an older complete read does not replace the index')
   stored = await run(`return c.collectServed(${JSON.stringify(served)}, 'custom', ${JSON.stringify(servedAt(500, 'Částečný', 251))}, 500)`)
   record = (await run(`return c.readPage(${JSON.stringify(served)})`)).collections.find(({ method }) => method === 'served-html')
-  assert.deepEqual([stored.title, record.data.title, record.attempt.outcome, record.current], ['Nový', 'Nový', 'partial', false],
-    'a partial read leaves the index and the evidence on the same complete content')
+  assert.deepEqual([stored.title, stored.completeness, record.data.title, record.attempt.outcome, record.current, record.lastComplete?.title],
+    ['Částečný', 'partial', 'Částečný', 'partial', true, 'Nový'], 'the index and the evidence hold the same newest content, history kept')
   // A fetch Hledání stops for lack of access or robots.txt marks stored evidence only.
   await run(`await c.collectServed(${JSON.stringify(served)}, 'custom', ${JSON.stringify(servedAt(600, 'Aktuální'))}, 600)
     await c.recordFailure(${JSON.stringify(served)}, 'served-html', 'AXO nemá přístup k webu www.o2.cz.', 700)
@@ -4452,7 +4455,8 @@ async function checkCollector(app) {
   assert(!collections.some(({ method }) => method === 'served-html'))
   assert(collections.some(({ url, method }) => url === page && method === 'rendered-dom'))
   await checkSearchStops(app)
-  console.log('AXO Collector: live and synthetic reads stored as one normalized evidence per page and source; repeats deduplicated with occurrence context; partial and failed reads kept valid data and marked it not current in all 120 orders and at equal times; Hledání index followed the evidence; redirect token not stored; served HTML with O2 component identities; failed fetch kept search content; no trace of unreadable pages.')
+  await checkFreshness(app)
+  console.log('AXO Collector: live and synthetic reads stored as one normalized evidence per page and source; repeats deduplicated with occurrence context; the newest successful read was current (also partial) with the last complete read as history, failed reads kept it marked older, in all 120 orders and at equal times; Hledání index followed the evidence; redirect token not stored; served HTML with O2 component identities; failed fetch kept search content; no trace of unreadable pages.')
 }
 
 /**
@@ -4469,10 +4473,10 @@ async function checkSearchStops(app) {
   const evidence = async (url) => (await s(`return s.readPage(${JSON.stringify(url)})`)).collections.find(({ method }) => method === 'served-html')
   const fetches = () => s(`return window.axoSearchView.posted.filter(({ type }) => type === 'AXO_SITE_FETCH').length`)
   await s(`${seed}; window.axoSearchView = s.mount()`)
-  await until(() => s(`return window.axoSearchView.enabled('Aktualizovat vše (2)')`), 'Hledání ready')
+  await until(() => s(`return window.axoSearchView.enabled('Obnovit vše (2)')`), 'Hledání ready')
 
   // Access removed while both pages wait for Data Bridge.
-  await s(`window.axoSearchView.click('Aktualizovat vše')`)
+  await s(`window.axoSearchView.click('Obnovit vše')`)
   await until(async () => await fetches() === 2, 'both pages requested')
   await s(`window.axoSearchView.render(false)`)
   await until(() => s(`return window.axoSearchView.text().includes('AXO už nemá přístup')`), 'stopped for lost access')
@@ -4483,8 +4487,8 @@ async function checkSearchStops(app) {
 
   // A manual stop is no failed read.
   await s(`${seed}; window.axoSearchView.render(true)`)
-  await until(() => s(`return window.axoSearchView.enabled('Aktualizovat vše')`), 'Hledání ready again')
-  await s(`window.axoSearchView.click('Aktualizovat vše')`)
+  await until(() => s(`return window.axoSearchView.enabled('Obnovit vše')`), 'Hledání ready again')
+  await s(`window.axoSearchView.click('Obnovit vše')`)
   await until(async () => await fetches() === 4, 'pages requested again')
   await s(`window.axoSearchView.click('Zastavit')`)
   await until(() => s(`return window.axoSearchView.text().includes('Sběr zastaven po')`), 'stopped manually')
@@ -4493,6 +4497,60 @@ async function checkSearchStops(app) {
   assert.equal(await evidence(unread), undefined)
   await s(`window.axoSearchView.unmount(); await s.clearPages()`)
   console.log('Hledání: access removed during fetching marked stored evidence not current; manual stop recorded nothing; unread pages left no record.')
+}
+
+/**
+ * P0.3 (#150): freshness, history and identity. The real Collector, index, search, CSV, Preflight text and transfer
+ * on a real IndexedDB (scripts/freshness-check.ts); T6 (manual stop) is checkSearchStops, T14 the existing P0.1/P0.2 suites.
+ */
+async function checkFreshness(app) {
+  await evaluate(app, await bundle('scripts/freshness-check.ts', 'axoFreshness'))
+  const f = (name) => settle(app, `axoFreshness.${name}()`)
+  const v = await f('variants')
+  // T1: a failure of ?page=2 marks only page 2 as older data; page 3 stays current. Search, counts and CSV agree.
+  assert.deepEqual(v.t1, { p2: ['Strana 2', 100, 'stale', 'complete', 'failed', 300], p3: ['Strana 3', 200, 'current', 'complete', 'complete', 200],
+    channels: ['variant:?page=2', 'variant:?page=3'], current: [false, true] }, 'T1 per-variant failure')
+  assert.deepEqual(v.t1search, [2, 2, 1, 0], 'T1 searched, matched, older, partial')
+  assert(v.t1csv[0].endsWith('; z prohledaných starší data: 1; částečná data: 0'), 'T1 CSV header counts')
+  assert(v.t1csv[2].includes(',Starší data,Úplná,') && v.t1csv[2].endsWith(',sběr selhal,HTML'), 'T1 CSV row of older data')
+  assert(v.t1csv[3].includes(',Data z posledního pokusu,Úplná,'), 'T1 CSV row of current data')
+  // T3: page 3 is updated with its newest (partial) content regardless of page 2.
+  assert.deepEqual(v.t3, { p3: ['Strana 3 nová', 400, 'current', 'partial', 'partial', 400], found: 1, old: 0,
+    p2: ['Strana 2', 100, 'stale', 'complete', 'failed', 300] }, 'T3 independent variants')
+  // T4: never read successfully: unavailable, counted once.
+  assert.deepEqual(v.t4, { row: [null, 500, 'none', null, 'failed', 500], status: 'error', record: 'none' }, 'T4 no history')
+  // T5: robots.txt and lost access mark only the requested URL; a URL never read stays unread and gets no record.
+  assert.deepEqual(v.t5, { p2: ['stale', 'blocked'], p3: ['stale', 'access'], never: ['pending', null], neverRecord: null }, 'T5 blocks')
+  // T11 (D2): each action offers its URLs; the blocked one none.
+  assert.deepEqual(v.t11, { pending: ['-never'], stale: ['?page=3'], failed: ['-missing'], all: ['-missing', '-never', '?page=3'] }, 'T11 actions')
+  assert.deepEqual(v.t11counts, { total: 4, current: 0, stale: 2, none: 1, blocked: 0, pending: 1, partial: 1 }, 'T11 each URL once')
+  // T12 (D3): no expiry by time; the attempt is a separate fact.
+  assert.deepEqual(v.t12, ['current', true], 'T12 no expiry')
+  assert.deepEqual(v.preflight, [true, true], 'Preflight index text of the exact variant only')
+  // T2 (D1): newest successful read wins, also partial; no merge; complete history kept until a newer complete read.
+  const n = await f('newestWins')
+  assert.deepEqual([n.row, n.data, n.last, n.current, n.found, n.mixed], [['Částečný', 200, 'current', 'partial', 'partial', 200],
+    ['Částečný', 'partial', 200], ['Úplný', 'complete', 100], true, [1, 0], false], 'T2 newest partial read is current')
+  assert.deepEqual(n.afterFail, [['Částečný', 200, 'stale', 'partial', 'failed', 300], 'stale', 100], 'T2 failed refresh keeps the newest data, older')
+  assert.deepEqual(n.afterComplete, [['Další', 400, 'current', 'complete', 'complete', 400], null], 'T2 newer complete read ends the history copy')
+  // T10: transfer keeps attempt, completeness and history; an unprotected history snapshot is never kept.
+  const t = await f('transfer')
+  assert.deepEqual(t, { exported: ['partial', 'partial', 500, 400], legacyHistory: null, keptHistory: 500, attempt: 500 }, 'T10 transfer')
+  // T9: every read is committed on its own: a new database connection (as after a restart) reads the same state.
+  const { pages } = await readDatabase(app, 'axo', ['pages'])
+  const kept = pages.find(({ url }) => url === 'https://www.o2.cz/p03-freshness')
+  assert.deepEqual([kept.title, kept.fetchedAt, kept.completeness, kept.attempt.at], ['Částečný 2', 500, 'partial', 500], 'T9 committed state')
+  // T7: all 24 orders of two complete reads, a partial read and a failure give one result.
+  assert.deepEqual(await f('orders'), [JSON.stringify([['B', 200, 'stale', 'partial', 'failed', 300], 200, 150, 300, 'failed'])], 'T7 order independence')
+  // T8: concurrent writers and a stale URL list lose nothing.
+  assert.deepEqual(await f('concurrency'), { p2: ['Dvě nová', 200, 'current', 'complete', 'complete', 200], p3: ['Tři', 100, 'current', 'complete', 'complete', 100],
+    added: 'pending', channels: ['variant:?page=2', 'variant:?page=3'] }, 'T8 concurrency')
+  // T13 (D4): two unknown variants share one transient record without history; pagination has its own record.
+  assert.deepEqual(await f('unknown'), { by: { page: ['Prostá', 'partial', 100, null], variant: ['Podvržená', 'partial', 500, null],
+    'variant:?page=2': ['Stránka 2', 'partial', 400, null] },
+    ids: ['?page=2', null, null, null, null, 'variant:?page=2', 'variant', 'page'] }, 'T13 unknown variants')
+  await f('reset')
+  console.log('P0.3: per-variant freshness, newest read with complete history, D2 actions, CSV/search/Preflight agreement, order independence, concurrency, restart, transfer and unknown variants verified.')
 }
 
 /**
@@ -6701,12 +6759,10 @@ async function checkSidePanel() {
   const addLinks = session => evaluate(session, `document.body.insertAdjacentHTML('beforeend', '<a href="/item">Item</a>'.repeat(251) + '<a href="/item">' + 'x'.repeat(257) + '</a>')`)
   await addLinks(subject)
   await inPanel('querySelector("main button").click()')
-  await until(() => has('Starší evidence'), 'partial refresh retains older complete evidence')
+  // P0.3 (D1): the partial refresh is the newest data; the complete one is named as history with its own time.
+  await until(() => has('Poslední úplný sběr'), 'partial refresh keeps the complete read as history')
   assert(await has('částečná data'))
   assert(await has('Obrázky 5'))
-  assert(await has('Výskyty obrázků pro tento sběr nejsou dostupné.'))
-  assert(await has('Seznam assetů pro tento sběr není dostupný.'))
-  assert.equal(await has('Assety '), false)
   const other = await newPage(fixture + '/changed')
   await call('Page.bringToFront', {}, other)
   assert.equal(await settle(app, `chrome.tabs.query({active:true,currentWindow:true}).then(async ([tab]) =>

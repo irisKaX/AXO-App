@@ -9,6 +9,7 @@ import { post, type BridgeEvent } from '../../core/bridge/bridge'
 import { covers } from '../../core/bridge/siteAccess'
 import { useBridge } from '../../core/bridge/useBridge'
 import { captureOccurrences, collectRendered, readPage, recordFailure, type PageEvidence } from '../../core/collector/collector'
+import { attemptText, when } from '../../core/collector/freshness'
 import { cmsAssets, isPageContent, pageContent } from '../../core/collector/relevance'
 import { database } from '../../core/data/database'
 import { finishPreferences } from '../../core/data/transfer'
@@ -108,7 +109,7 @@ function Evidence({ subject, port, valid }: { subject: Subject; port: chrome.run
         if (!active || !valid() || tab?.id !== subject.id || subjectOf(tab)?.url !== subject.url) return
         if ('error' in event.result) {
           setError(event.result.error)
-          await recordFailure(subject.url, 'rendered-dom', event.result.error)
+          await recordFailure(subject.url, 'rendered-dom', event.result.error, Date.now(), subject.variant === false ? 'page' : 'variant')
         } else if (pageAddress(event.result.data.url)?.href === subject.address && event.result.data.hasQuery === subject.variant) {
           const stored = await collectRendered(event.result.data, event.result.capturedAt)
           if (active && stored?.record.data?.collectedAt === event.result.capturedAt) setCaptured(event.result.capturedAt)
@@ -136,7 +137,7 @@ function Evidence({ subject, port, valid }: { subject: Subject; port: chrome.run
 
   // Query variants share a storage key. Only the capture made for this exact tab context is attributable.
   const records = evidence?.collections.filter(r => subject.variant
-    ? r.channel === 'variant' && r.method === 'rendered-dom' && captured !== undefined && r.data?.collectedAt === captured
+    ? r.channel !== 'page' && r.method === 'rendered-dom' && captured !== undefined && r.data?.collectedAt === captured
     : r.channel === 'page')
   return <>
     <button className="ui-button" onClick={refresh} disabled={busy}>{busy ? 'Obnovování…' : 'Obnovit z karty'}</button>
@@ -157,11 +158,12 @@ function Evidence({ subject, port, valid }: { subject: Subject; port: chrome.run
       const componentIds = cmsAssets(components)
       return <article className="widget space-y-3 break-words" key={record.method}>
         <h2 className="font-bold">Přehled · {record.method === 'rendered-dom' ? 'DOM' : 'HTML'}</h2>
-        <p className="astra-panel-source">{record.current ? (record.method === 'rendered-dom' && captured === d.collectedAt ? 'Aktuální analýza karty' : 'Poslední uložený sběr · historie stránky') : 'Starší evidence'}
+        <p className="astra-panel-source">{record.current ? (record.method === 'rendered-dom' && captured === d.collectedAt ? 'Aktuální analýza karty' : 'Poslední uložený sběr · historie stránky') : 'Starší data'}
           {collectionState(d) !== 'complete' && ' · ' + stateLabel[collectionState(d)].toLocaleLowerCase('cs')}
           <time dateTime={new Date(d.collectedAt).toISOString()}>{new Date(d.collectedAt).toLocaleString('cs')}</time>
         </p>
-        {!record.current && <p>Poslední pokus · {record.attempt.outcome === 'failed' ? 'sběr selhal' : 'částečná data'}</p>}
+        {!record.current && <p>{attemptText(record.attempt)}</p>}
+        {record.lastComplete && <p>Poslední úplný sběr · {when(record.lastComplete.collectedAt)}</p>}
         <p>{d.title}</p>
         <details><summary>SEO</summary><dl>{[['Meta title', d.metaTitle], ['Description', d.description], ['Canonical', d.canonical],
           ...d.robots.map(r => [r.name, r.content]), ...headings.map(h => ['H' + h.level, h.text])].map(([label, value], i) =>

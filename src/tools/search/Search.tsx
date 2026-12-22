@@ -7,6 +7,7 @@ import { AccessNotice } from '../../components/AccessNotice'
 import { o2 } from '../../core/domains/o2'
 import { cancelSiteFetch, FetchError, requestSitePage } from '../../core/bridge/sitePages'
 import { collectServed, recordFailure } from '../../core/collector/collector'
+import { actionLabels, attemptText, blocked as blockedUrl, eligible, indexCounts, pageFreshness, type CollectAction } from '../../core/collector/freshness'
 import {
   clearPages, eligibleUrl, loadPages, loadState, readSitemaps, resultsCsv, saveState,
   savePages, scopeLabels, search, type Hit, type Scope, type SearchIndex, type SearchOptions, type SearchReport, type SearchState, type StoredPage,
@@ -93,13 +94,15 @@ export function Search({ hidden, port, connection, access, dashboardSearch, onIn
     accessStop.current('Sběr zastaven: AXO už nemá přístup k webu www.o2.cz.')
     controller.current.abort()
   }, [lostAccess, running])
-  const counts = { ok: 0, error: 0, blocked: 0, pending: 0 }
-  for (const page of pages) counts[page.status]++
+  // P0.3: each URL once, by the state of its data (src/core/collector/freshness.ts).
+  const counts = indexCounts(pages)
+  const usable = counts.current + counts.stale
+  const offered = (action: CollectAction) => pages.filter(page => eligible(page, action)).length
   const fetchedTimes = pages.map(({ fetchedAt }) => fetchedAt).filter((value): value is number => Boolean(value))
 
   useEffect(() => {
-    onIndexChange(indexStatus === 'available' ? { status: indexStatus, indexed: counts.ok, total: pages.length } : { status: indexStatus })
-  }, [indexStatus, counts.ok, pages.length, onIndexChange])
+    onIndexChange(indexStatus === 'available' ? { status: indexStatus, indexed: usable, total: pages.length } : { status: indexStatus })
+  }, [indexStatus, usable, pages.length, onIndexChange])
 
   useEffect(() => {
     if (!loaded || !dashboardSearch || dashboardSearch === appliedSearch.current) return
@@ -156,14 +159,14 @@ export function Search({ hidden, port, connection, access, dashboardSearch, onIn
       ? ` ${values.length - eligible.length} adres bylo vynecháno (jen veřejné stránky https://www.o2.cz, z parametrů pouze číselné stránkování page).` : ''))
   }
 
-  async function collect(mode: 'pending' | 'all') {
+  async function collect(mode: CollectAction) {
     if (!port || running) return
-    // Own URL lists come first, then the sitemap pages.
-    const queue = pagesRef.current.filter((page) => mode === 'all' || page.status === 'pending')
+    // D2: each action takes only its eligible URLs; blocked URLs are respected. Own URL lists come first.
+    const queue = pagesRef.current.filter((page) => eligible(page, mode))
       .sort((left, right) => Number(left.origin === 'sitemap') - Number(right.origin === 'sitemap')).map(({ url }) => url)
     if (!queue.length) return
     const signal = (controller.current = new AbortController()).signal
-    const current = { label: mode === 'all' ? 'Aktualizuji uložený obsah' : 'Sbírám neprohledané stránky', done: 0, total: queue.length, ok: 0, failed: 0 }
+    const current = { label: actionLabels[mode], done: 0, total: queue.length, ok: 0, failed: 0 }
     setNotice('')
     setProgress({ ...current })
     let batch: StoredPage[] = []
@@ -190,7 +193,8 @@ export function Search({ hidden, port, connection, access, dashboardSearch, onIn
           if (error instanceof FetchError && error.kind === 'stopped') {
             // Stopped because access was lost: the page was not read again, so its evidence is not current.
             // A manual stop is no failed read and records nothing.
-            if (stopMessage) await recordFailure(url, 'served-html', stopMessage).catch(() => {})
+            const row = stopMessage ? await recordFailure(url, 'served-html', stopMessage).catch(() => undefined) : undefined
+            if (row) batch.push(row)
             return
           }
           const message = error instanceof Error ? error.message : 'Stránku se nepodařilo načíst.'
@@ -198,7 +202,8 @@ export function Search({ hidden, port, connection, access, dashboardSearch, onIn
             stopMessage = message
             controller.current?.abort()
             // Content read before stays, but its evidence is no longer current; a page never read gets no record.
-            await recordFailure(url, 'served-html', message).catch(() => {})
+            const row = await recordFailure(url, 'served-html', message).catch(() => undefined)
+            if (row) batch.push(row)
             return
           }
           outcome = { error: message, status: error instanceof FetchError && error.kind === 'blocked' ? 'blocked' : 'error',
@@ -206,7 +211,7 @@ export function Search({ hidden, port, connection, access, dashboardSearch, onIn
         }
         const page = await collectServed(url, origin, outcome)
         current.done++
-        // A failed fetch keeps earlier content in the index, so success is read from the outcome, not the page.
+        // A failed fetch keeps earlier content in the index (older data), so success is read from the outcome.
         if ('page' in outcome && /html/.test(outcome.page.contentType)) current.ok++
         else current.failed++
         batch.push(page)
@@ -286,18 +291,21 @@ export function Search({ hidden, port, connection, access, dashboardSearch, onIn
         </div>
         <dl className="flex flex-wrap gap-x-5 gap-y-1 text-sm" aria-label="Stav uložených dat">
           <div><dt className="inline text-muted-foreground">URL celkem </dt><dd className="inline font-semibold" data-pages="total">{pages.length}</dd></div>
-          <div><dt className="inline text-muted-foreground">Načteno </dt><dd className="inline font-semibold" data-pages="ok">{counts.ok}</dd></div>
-          <div><dt className="inline text-muted-foreground">Nedostupné </dt><dd className="inline font-semibold" data-pages="error">{counts.error}</dd></div>
+          <div><dt className="inline text-muted-foreground">Načteno </dt><dd className="inline font-semibold" data-pages="ok">{usable}</dd></div>
+          <div><dt className="inline text-muted-foreground">z toho starší data </dt><dd className="inline font-semibold" data-pages="stale">{counts.stale}</dd></div>
+          <div><dt className="inline text-muted-foreground">částečná data </dt><dd className="inline font-semibold" data-pages="partial">{counts.partial}</dd></div>
+          <div><dt className="inline text-muted-foreground">Nedostupné </dt><dd className="inline font-semibold" data-pages="error">{counts.none}</dd></div>
           <div><dt className="inline text-muted-foreground">Zakázané nebo mimo web </dt><dd className="inline font-semibold" data-pages="blocked">{counts.blocked}</dd></div>
           <div><dt className="inline text-muted-foreground">Neprohledané </dt><dd className="inline font-semibold" data-pages="pending">{counts.pending}</dd></div>
         </dl>
         <AccessNotice access={access} origins={blocked}>Sběr stránek potřebuje přístup k webu</AccessNotice>
         <div className="flex flex-wrap gap-2">
           <button type="button" className={action} disabled={!ready || running} onClick={() => void loadSitemaps()}>Načíst URL ze sitemap</button>
-          <button type="button" className={action} disabled={!ready || running || !counts.pending} onClick={() => void collect('pending')}>
-            Sbírat neprohledané ({counts.pending})</button>
-          <button type="button" className={action} disabled={!ready || running || !pages.length} onClick={() => void collect('all')}>
-            Aktualizovat vše ({pages.length})</button>
+          {(['pending', 'stale', 'failed', 'all'] as const).map(mode => {
+            const n = offered(mode)
+            return <button key={mode} type="button" className={action} disabled={!ready || running || !n} onClick={() => void collect(mode)}
+              data-collect={mode}>{actionLabels[mode]} ({n})</button>
+          })}
           <button type="button" className={action} disabled={!running} onClick={stop}>Zastavit</button>
           <button type="button" className={`${action} ml-auto`} disabled={running || !pages.length} onClick={() => void clear()}>Smazat data</button>
         </div>
@@ -314,6 +322,8 @@ export function Search({ hidden, port, connection, access, dashboardSearch, onIn
         {omitted > 0 && <p role="status" className="text-sm">
           Kvůli nepovolené adrese zůstalo mimo hledání a přenos {omitted} záznamů. V profilu zůstávají uložené.
         </p>}
+        {pages.some(blockedUrl) && <p className="text-xs text-muted-foreground" data-pages-blocked="">
+          Blokované URL ({pages.filter(blockedUrl).length}) se nesbírají; respektuje se robots.txt a veřejný rozsah webu.</p>}
         {pages.some(page => page.needsRefresh) && <p role="status" className="text-sm">
           Starší texty jsou kvůli ochraně dat vyřazené z hledání. Pokrytí obnovíte volbou „Sbírat neprohledané“.
         </p>}
@@ -372,6 +382,11 @@ export function Search({ hidden, port, connection, access, dashboardSearch, onIn
               Prohledávají se jen uložené stránky, ne celý web.
             </p>
           )}
+          {(result.stale > 0 || result.partial > 0) && <p className="text-sm" role="note" data-result="scope">
+            {result.stale > 0 && `${result.stale} prohledaných URL má jen starší data (poslední pokus o sběr selhal). `}
+            {result.partial > 0 && `${result.partial} prohledaných URL má jen částečná data. `}
+            {!result.results.length ? 'Nula výskytů proto platí jen pro prověřený obsah.' : 'Výsledky odpovídají době, kdy byla data načtena.'}
+          </p>}
           {!result.results.length && <p className="text-sm text-muted-foreground">„{report.options.query}“ nebylo nalezeno.</p>}
           <ol className="divide-y divide-border">
             {result.results.slice(0, shown).map(({ page, count, hits }) => (
@@ -393,7 +408,9 @@ export function Search({ hidden, port, connection, access, dashboardSearch, onIn
                   </details>
                 )}
                 {count > hits.length && <p className="text-xs text-muted-foreground">Úryvky zobrazují prvních {hits.length} z {count} výskytů.</p>}
-                <p className="text-xs text-muted-foreground">Zdroj: HTML · načteno {formatTime(page.fetchedAt)}</p>
+                <p className="text-xs text-muted-foreground" data-result-state={pageFreshness(page)}>Zdroj: HTML · data z {formatTime(page.fetchedAt)}
+                  {page.completeness === 'partial' && ' · částečná data'}
+                  {pageFreshness(page) === 'stale' && page.attempt && <> · <b>starší data</b> · {attemptText(page.attempt)}</>}</p>
               </li>
             ))}
           </ol>
@@ -406,7 +423,7 @@ export function Search({ hidden, port, connection, access, dashboardSearch, onIn
 
       {pages.some(({ status }) => status === 'error' || status === 'blocked') && (
         <details className={box}>
-          <summary className="cursor-pointer text-sm">Nedostupné a vynechané stránky ({counts.error + counts.blocked})</summary>
+          <summary className="cursor-pointer text-sm">Nedostupné a vynechané stránky ({counts.none + counts.blocked})</summary>
           <ul className="max-h-80 space-y-1 overflow-auto text-xs">
             {pages.filter(({ status }) => status === 'error' || status === 'blocked').map((page) => (
               <li key={page.url} className="[overflow-wrap:anywhere]"><span className="text-muted-foreground">{page.error}</span> · {page.url}</li>

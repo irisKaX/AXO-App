@@ -155,9 +155,12 @@ export async function run() {
   const db = await database()
   expect((await db.captures.get(url))?.replacedAt === 1, 'a limited attempt cannot move the replacement boundary')
   const old = (await stored(url)).collections[0]
-  expect(old.data, 'old record')
+  // A record that claims a complete read but carries only legacy diagnostics (P0.3: the complete read is the history copy).
+  const claimed = old.lastComplete ?? old.data
+  expect(claimed?.reliability === 'complete', 'old record')
   const oldUrl = url+'legacy'
-  await db.collections.put({...old, url:oldUrl, data:{...old.data,url:oldUrl,diagnostics:legacy.diagnostics},attempt:{at:1,outcome:'complete'}})
+  const { lastComplete: _history, ...plain } = old
+  await db.collections.put({...plain, url:oldUrl, data:{...claimed!,url:oldUrl,diagnostics:legacy.diagnostics},attempt:{at:1,outcome:'complete'}})
   const file = await archive(await planTransfer(),[])
   expect(!file.includes('access_token'), 'no protected fields in archive')
   return file
@@ -165,9 +168,10 @@ export async function run() {
 
 export async function reopened() {
   const earlier = await stored(url)
-  const { data, attempt, current } = earlier.collections[0]
-  expect(data?.collectedAt === 1 && !current && attempt.at === 3 && attempt.coverage?.backgrounds?.state === 'partial',
-    'complete snapshot and latest attempt kept separately')
+  const { data, attempt, current, lastComplete } = earlier.collections[0]
+  // P0.3 (D1): the newest successful read is current also when partial; the complete snapshot stays as history.
+  expect(data?.collectedAt === 3 && current && lastComplete?.collectedAt === 1 && lastComplete.reliability === 'complete' &&
+    attempt.at === 3 && attempt.coverage?.backgrounds?.state === 'partial', 'newest partial read current, complete snapshot kept as history')
   expect(earlier.occurrences.length === 1 && earlier.occurrences[0].kind === 'background' && earlier.occurrences[0].seenAt === 1,
     'saved background survived partial reads and transfer')
   const { collections } = await stored(url+'mixed')

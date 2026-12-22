@@ -14,8 +14,14 @@ export async function loadPages(onOmitted?: (count: number) => void): Promise<St
   return pages
 }
 
+/** Adds new URLs. A row already stored (e.g. collected meanwhile in another AXO tab) is never overwritten. */
 export async function savePages(pages: StoredPage[]) {
-  await (await database()).pages.bulkPut(pages.map(storablePage))
+  const db = await database()
+  await db.transaction('rw', db.pages, async () => {
+    const stored = await db.pages.bulkGet(pages.map(page => page.url))
+    const added = pages.filter((_, index) => !stored[index]).map(storablePage)
+    if (added.length) await db.pages.bulkAdd(added)
+  })
 }
 
 /**

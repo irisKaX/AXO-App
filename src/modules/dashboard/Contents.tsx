@@ -263,7 +263,7 @@ function Analysis({
   if (saved)
     return (
       <Card tile={tile} action={action('Spustit novou analýzu', start)}>
-        {!xs && <p>{saved.current ? 'Poslední uložená analýza' : 'Starší záznam'}</p>}
+        {!xs && <p>{saved.current ? 'Poslední uložená analýza' : 'Starší data'}</p>}
         {history(saved)}
       </Card>
     )

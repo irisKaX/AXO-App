@@ -31,6 +31,10 @@ export type StoredPage = {
   headings?: { level: number; text: string }[]
   alts?: string[]
   structured?: string[]
+  /** P0.3: the newest attempt to read this URL. `fetchedAt` stays the time of the content kept (the newest successful read). */
+  attempt?: import('../collector/freshness').ReadAttempt
+  /** P0.3: completeness of the content kept (P0.2 diagnostics of the same read). */
+  completeness?: 'complete' | 'partial'
 }
 
 /** One asset per domain: the same file seen on many pages of a site is stored once. */
@@ -55,10 +59,12 @@ export type AssetRecord = {
 
 /**
  * Where a capture comes from. `page`: the page address without a query, as Data Bridge reports it.
- * `variant`: an address with a query, or an older Data Bridge that does not say. Variants share the
- * page key (the query is never stored), so they cannot be told apart and are kept as separate evidence.
+ * `variant:?page=N` (P0.3): the declared numeric pagination, its own record and history.
+ * `variant`: any other query or fragment, or an older Data Bridge that does not say. Such variants cannot be
+ * told apart (the query is never stored): one transient record without history (src/core/collector/freshness.ts).
+ * Asset occurrences use `page` and `variant` only.
  */
-export type Channel = 'page' | 'variant'
+export type Channel = 'page' | 'variant' | `variant:?page=${number}`
 
 /**
  * One place where an asset appears. A page may hold the same asset several times; `ordinal` counts
@@ -118,7 +124,10 @@ export type CollectionRecord = {
   method: CollectionMethod
   channel: Channel
   data?: import('../collector/collector').Collection
-  attempt: { at: number; outcome: 'complete' | 'partial' | 'failed'; error?: string; coverage?: import('../collector/coverage').Areas }
+  attempt: { at: number; outcome: 'complete' | 'partial' | 'failed'; error?: string; reason?: import('../collector/freshness').FailureReason
+    coverage?: import('../collector/coverage').Areas }
+  /** P0.3 (D1): the newest complete read, kept with its own time only while `data` is a newer partial read. Never merged. */
+  lastComplete?: import('../collector/collector').Collection
 }
 
 export const databaseName = 'axo'

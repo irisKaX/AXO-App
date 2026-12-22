@@ -3,6 +3,7 @@ import { robotsState } from '../../core/collector/profile'
 import { periods } from './periods'
 import { priceCoverage, priceRows } from './prices'
 import { schema } from './schema'
+import { channelOf } from '../../core/collector/freshness'
 import { isO2, o2Title } from '../inspector/metadataRules'
 import { covered as hasCoverage, pageChecks, scopeRows, offerLimits, type Area } from '../../core/collector/coverage'
 import type { StoredPage } from '../../core/data/database'
@@ -70,8 +71,8 @@ type Evidence = Pick<Collection, 'url' | 'title' | 'metaTitle' | 'linkDetails' |
 
 // The HTML index and collection are written together. Never use a page's indexed prose for a DOM or variant report.
 export function indexedText(record?: Collection, page?: StoredPage) {
-  if (!record || record.method !== 'served-html' || record.channel !== 'page' || !page ||
-      page.url !== record.url || page.finalUrl !== record.finalUrl || page.fetchedAt !== record.collectedAt ||
+  if (!record || record.method !== 'served-html' || !page || record.channel !== channelOf(page.url) ||
+      pageAddress(page.url)?.href !== record.url || page.finalUrl !== record.finalUrl || page.fetchedAt !== record.collectedAt ||
       page.protection !== protection || page.status !== 'ok' || page.source !== 'html' || !page.sections || page.layout === undefined) return undefined
   return [...page.sections.flatMap(s => [s.heading, s.text]), page.layout].join('\n')
 }

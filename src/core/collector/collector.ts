@@ -1,5 +1,5 @@
 import { collectionState, covered, measured, unsupported } from './coverage'
-import { hasUrlVariant } from '../../../extension/protocol.js'
+import { channelOf, failureReason, hasHistory, renderedChannel } from './freshness'
 import type { PageMetadata } from '../bridge/bridge'
 import type { FetchedPage } from '../bridge/sitePages'
 import { applyPageAssets, pageAddress } from '../data/assets'
@@ -32,16 +32,17 @@ import { isPageContent } from './relevance'
  *   adapter's rules; images are listed by their ALT only and are not stored as assets.
  * A field a source does not provide is missing from `scope`, never reported as empty.
  *
- * Evidence per page, method and channel (`page`: address without a query; `variant`: with a query or
- * unknown), following the rules of `nextRecord`:
+ * Evidence per page, method and channel (`page`: address without a query; `variant:?page=N`: a declared
+ * pagination; `variant`: any other or unknown variant, without history, see freshness.ts), following `nextRecord`:
  * 1. `attempt` is always the newest attempt, also a failed or partial one. At the same time the less
  *    favourable outcome wins (failed, then partial, then complete), so a failure is never hidden.
- * 2. `data` is replaced only by a better collection: a complete one beats a partial one; among equals
- *    the newer wins. A failed attempt never removes data, and the result does not depend on the order
- *    in which collections arrive.
+ * 2. (P0.3, D1) `data` is the newest successful read, also a partial one; at the same time a complete read wins.
+ *    A failed attempt never removes data. `lastComplete` keeps the newest complete read with its own time while
+ *    `data` is a newer partial one; reads are never merged. The result does not depend on arrival order.
  * 3. `current` (readPage) is true only when the newest attempt is the stored data itself (same time and
  *    outcome); otherwise the data is older than what AXO last tried to read and is not presented as fresh.
- * Hledání stores a served page's content in `pages` only when the evidence takes it (rule 2), so both agree.
+ * Hledání stores a served page's content in `pages` only when the evidence takes it (rule 2), so both agree; the
+ * index row also carries the newest attempt.
  * Asset occurrences keep their own rules: the `page` channel holds the current evidence, `variant`
  * only accumulates (historical evidence).
  */
@@ -100,10 +101,10 @@ export type Collection = {
 type Attempt = CollectionRecord['attempt']
 type Key = Pick<CollectionRecord, 'url' | 'method' | 'channel'>
 
-/** Whether `next` replaces the stored data (rule 2). */
+/** Whether `next` replaces the stored data (rule 2): the newer read; at the same time a complete one. */
 function better(next: Collection, stored: Collection) {
-  if (next.reliability !== stored.reliability) return next.reliability === 'complete'
-  return next.collectedAt >= stored.collectedAt
+  if (next.collectedAt !== stored.collectedAt) return next.collectedAt > stored.collectedAt
+  return next.reliability === 'complete' || stored.reliability !== 'complete'
 }
 
 const severity = { failed: 2, partial: 1, complete: 0 } as const
@@ -117,7 +118,12 @@ function newer(next: Attempt, stored: Attempt) {
 export function nextRecord(previous: CollectionRecord | undefined, key: Key, attempt: Attempt, data?: Collection): CollectionRecord {
   const kept = data && (!previous?.data || better(data, previous.data)) ? data : previous?.data
   const latest = !previous || newer(attempt, previous.attempt) ? attempt : previous.attempt
-  return { url: key.url, method: key.method, channel: key.channel, ...(kept ? { data: kept } : {}), attempt: latest }
+  // The newest complete read older than the kept data; dropped once the kept data is complete itself.
+  const complete = kept?.reliability === 'partial' ? [previous?.lastComplete, previous?.data, data]
+    .filter((c): c is Collection => !!c && c !== kept && c.reliability === 'complete' && c.collectedAt < kept.collectedAt)
+    .sort((a, b) => b.collectedAt - a.collectedAt)[0] : undefined
+  return { url: key.url, method: key.method, channel: key.channel, ...(kept ? { data: kept } : {}), attempt: latest,
+    ...(complete ? { lastComplete: complete } : {}) }
 }
 
 /** Rule 3: the newest attempt delivered the stored data. */
@@ -126,7 +132,8 @@ export function isCurrent({ data, attempt }: CollectionRecord) {
 }
 
 async function store(db: AxoDatabase, key: Key, attempt: Attempt, data?: Collection) {
-  const previous = await db.collections.get([key.url, key.method, key.channel])
+  // An unknown variant proves no identity: its record is transient and never mixes with an earlier read.
+  const previous = hasHistory(key.channel) ? await db.collections.get([key.url, key.method, key.channel]) : undefined
   // A better, older snapshot may win. Keep the scope of the last attempt separate from its evidence.
   if (attempt.outcome === 'partial' && data?.diagnostics?.coverage) attempt.coverage = data.diagnostics.coverage
   const record = nextRecord(previous, key, attempt, data)
@@ -140,7 +147,7 @@ export async function collectRendered(data: PageMetadata, capturedAt: number) {
   if (data.protection !== protection) return undefined
   const page = pageAddress(data.url)
   if (!page) return undefined
-  const channel: Channel = data.hasQuery === false ? 'page' : 'variant'
+  const channel = renderedChannel(data)
   const reliability = collectionState(data) === 'complete' ? 'complete' : 'partial'
   const collection: Collection = {
     protection, url: page.href, method: 'rendered-dom', channel, collectedAt: capturedAt, reliability,
@@ -165,18 +172,26 @@ export async function collectRendered(data: PageMetadata, capturedAt: number) {
 /**
  * Records an attempt that delivered nothing on evidence stored before: the data stays and is no longer
  * current. A page without stored evidence gets no record, so pages AXO could not read leave no trace.
- * Without knowing whether the address had a query (a tab), both channels are marked.
+ * The channel is that of the requested address (`channel` when the caller knows it better, e.g. a tab whose
+ * query is redacted). An unknown variant cannot be attributed and records nothing. For Hledání the index row of
+ * the exact address gets the attempt too; the updated row is returned.
  */
-export async function recordFailure(address: string, method: CollectionMethod, error: string, at = Date.now(), channels?: Channel[]) {
+export async function recordFailure(address: string, method: CollectionMethod, error: string, at = Date.now(), channel?: Channel) {
   const page = pageAddress(address)
-  if (!page) return
-  const marked = channels ?? [hasUrlVariant(new URL(address)) ? 'variant' : 'page']
+  const target = channel ?? channelOf(address)
+  if (!page || !hasHistory(target)) return undefined
+  const message = safeFailure(error)
+  const attempt: Attempt = { at, outcome: 'failed', error: message, reason: failureReason(error) }
   const db = await database()
-  await db.transaction('rw', db.collections, async () => {
-    for (const channel of marked) {
-      const previous = await db.collections.get([page.href, method, channel])
-      if (previous) await db.collections.put(storedSocial(nextRecord(previous, previous, { at, outcome: 'failed', error: safeFailure(error) })))
-    }
+  return db.transaction('rw', db.collections, db.pages, async () => {
+    const previous = await db.collections.get([page.href, method, target])
+    if (previous) await db.collections.put(storedSocial(nextRecord(previous, previous, attempt)))
+    if (method !== 'served-html') return undefined
+    const row = await db.pages.get(address)
+    if (row?.status !== 'ok' || (row.attempt && row.attempt.at > at)) return undefined
+    const next = storablePage({ ...row, attempt: { at, outcome: 'failed', error: message, reason: attempt.reason } })
+    await db.pages.put(next)
+    return next
   })
 }
 
@@ -203,7 +218,8 @@ export async function collectServed(url: string, origin: StoredPage['origin'], o
     fields.diagnostics.coverage.components = adapterFor(host)?.componentRules ? measured(components.length) : unsupported
     // The canonical was resolved against the page address, so its query is the page's own declaration (e.g.
     // `?page=2`): with the final address already clean, storablePage keeps it and drops only secret parameters.
-    fresh = { url, origin, status: 'ok', source: 'html', finalUrl: pageAddress(finalUrl)?.href ?? finalUrl, httpStatus: status, fetchedAt: at, ...parsed }
+    fresh = { url, origin, status: 'ok', source: 'html', finalUrl: pageAddress(finalUrl)?.href ?? finalUrl, httpStatus: status, fetchedAt: at, ...parsed,
+      attempt: { at, outcome: truncated ? 'partial' : 'complete' }, completeness: truncated ? 'partial' : 'complete' }
     collection = {
       protection, url: '', method: 'served-html', channel: 'page', collectedAt: at, reliability: truncated ? 'partial' : 'complete',
       scope: ['metadata', 'headings', 'links', 'openGraph', 'structured', 'alts', ...(components.length ? ['components' as const] : [])],
@@ -213,27 +229,38 @@ export async function collectServed(url: string, origin: StoredPage['origin'], o
     }
   } else if ('page' in outcome) {
     error = 'Nejde o HTML stránku.'
-    fresh = { protection, url, origin, status: 'error', httpStatus: outcome.page.status, fetchedAt: at, error }
+    fresh = { protection, url, origin, status: 'error', httpStatus: outcome.page.status, fetchedAt: at, error,
+      attempt: { at, outcome: 'failed', error, reason: 'error' } }
   } else {
     error = safeFailure(outcome.error)
-    fresh = { protection, url, origin, status: outcome.status, httpStatus: outcome.httpStatus, fetchedAt: at, error }
+    const reason = outcome.status === 'blocked' ? 'blocked' : failureReason(outcome.error)
+    fresh = { protection, url, origin, status: outcome.status, httpStatus: outcome.httpStatus, fetchedAt: at, error,
+      attempt: { at, outcome: 'failed', error, reason } }
   }
 
   fresh = storablePage(fresh)
   const page = pageAddress(url)
-  const channel: Channel = hasUrlVariant(new URL(url)) ? 'variant' : 'page'
+  const channel = channelOf(url)
   const db = await database()
   return db.transaction('rw', db.pages, db.collections, async () => {
     const previous = await db.pages.get(url)
     let taken = Boolean(collection)
+    let latest: Attempt = fresh.attempt!
     if (page) {
       const key = { url: page.href, method: 'served-html' as const, channel }
       const data = collection && { ...collection, url: page.href, channel }
-      const result = await store(db, key, data ? { at, outcome: data.reliability } : { at, outcome: 'failed', error }, data)
+      const result = await store(db, key, fresh.attempt!.outcome === 'failed' ? { ...fresh.attempt!, error } : { at, outcome: data!.reliability }, data)
       taken = result.taken
+      latest = result.record.attempt
     }
-    // The index keeps earlier valid content unless the evidence took the new collection (rule 2).
-    const stored = taken || previous?.status !== 'ok' ? fresh : previous
+    // The index keeps the last usable content unless the evidence took the new read (rule 2), and always
+    // shows the newest attempt. A late answer older than the newest attempt changes neither.
+    const usable = previous?.status === 'ok' && previous.protection === protection && !previous.needsRefresh
+    const newest = !previous?.attempt || latest.at >= previous.attempt.at
+    const { coverage: _coverage, ...attempt } = latest
+    const stored = taken ? storablePage({ ...fresh, attempt })
+      : usable ? newest ? storablePage({ ...previous, attempt }) : previous
+      : !previous || newest ? fresh : previous
     await db.pages.put(stored)
     return stored
   })
