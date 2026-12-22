@@ -17,7 +17,7 @@ import { cmsAssets, isPageContent, pageContent } from '../../core/collector/rele
 import { robotsState } from '../../core/collector/profile'
 import { imageSummary, webWorkspaceImages } from '../../core/data/imageWorkspace'
 import { pageAddress } from '../../core/data/identity'
-import { attemptText, when } from '../../core/collector/freshness'
+import { attemptText, renderedChannel, when } from '../../core/collector/freshness'
 import { InspectorStructured } from './InspectorStructured'
 import { XRayLauncher } from '../xray/XRayLauncher'
 import { PeriodNotice } from '../preflight/ProfileCard'
@@ -149,7 +149,7 @@ function InspectorEvidence({ historyVisit, screen, start, restored, url, hasQuer
   const records = stored?.url === address ? stored?.collections.filter(r => {
     if (!r.data || (r.data.finalUrl && !covers(page.access, r.data.finalUrl))) return false
     if (plain) return r.channel === 'page'
-    return r.channel !== 'page' && r.method === 'rendered-dom' && result?.capturedAt === r.data.collectedAt
+    return !!live && r.channel === renderedChannel(live) && r.method === 'rendered-dom' && result?.capturedAt === r.data.collectedAt
   }) ?? [] : []
   const capturedRecord = records.find(r => r.method === 'rendered-dom' && r.data?.collectedAt === result?.capturedAt)
   const choices = records.filter(r => r !== capturedRecord || (pinned && source === 'rendered-dom'))

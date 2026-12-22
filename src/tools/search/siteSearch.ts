@@ -182,7 +182,7 @@ export function resultsCsv(report: SearchReport, options: SearchOptions) {
   for (const { page, count, hits } of report.results) {
     if (page.protection !== protection || !safeIndexAddress(page.url)) continue
     const state = [freshnessLabel[pageFreshness(page)], page.completeness === 'partial' ? 'Částečná' : page.completeness === 'complete' ? 'Úplná' : 'Neověřeno',
-      iso(page.attempt?.at), page.attempt ? attemptLabel(page.attempt) : '']
+      iso(page.attempt?.at), page.attempt ? attemptLabel(page.attempt) : page.status === 'ok' ? 'neověřeno (data před P0.3)' : '']
     if (!hits.length) rows.push([page.url, page.title ?? '', String(count), '', '', iso(page.fetchedAt), ...state, 'HTML'])
     for (const hit of hits) rows.push([page.url, page.title ?? '', String(count), hit.location, `${hit.before}${hit.match}${hit.after}`, iso(page.fetchedAt), ...state, 'HTML'])
   }

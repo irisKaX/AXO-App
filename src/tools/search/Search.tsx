@@ -97,7 +97,8 @@ export function Search({ hidden, port, connection, access, dashboardSearch, onIn
   // P0.3: each URL once, by the state of its data (src/core/collector/freshness.ts).
   const counts = indexCounts(pages)
   const usable = counts.current + counts.stale
-  const offered = (action: CollectAction) => pages.filter(page => eligible(page, action)).length
+  // Only what can be collected now: without access (or bridge) no action offers any URL.
+  const offered = (action: CollectAction) => ready ? pages.filter(page => eligible(page, action)).length : 0
   const fetchedTimes = pages.map(({ fetchedAt }) => fetchedAt).filter((value): value is number => Boolean(value))
 
   useEffect(() => {
@@ -112,6 +113,12 @@ export function Search({ hidden, port, connection, access, dashboardSearch, onIn
     setShown(pageSize)
     setReport({ options: nextOptions, result: search(pages, nextOptions) })
   }, [dashboardSearch, loaded, pages])
+
+  // The shown result and its CSV always describe the stored data: after a collection (or any other change of the
+  // index) the last submitted query is evaluated again, so states, attempts and hits never stay from before.
+  useEffect(() => {
+    setReport(current => current && { options: current.options, result: search(pages, current.options) })
+  }, [pages])
 
   function merge(urls: string[], origin: StoredPage['origin']) {
     const known = new Map(pagesRef.current.map((page) => [page.url, page]))
@@ -410,7 +417,7 @@ export function Search({ hidden, port, connection, access, dashboardSearch, onIn
                 {count > hits.length && <p className="text-xs text-muted-foreground">Úryvky zobrazují prvních {hits.length} z {count} výskytů.</p>}
                 <p className="text-xs text-muted-foreground" data-result-state={pageFreshness(page)}>Zdroj: HTML · data z {formatTime(page.fetchedAt)}
                   {page.completeness === 'partial' && ' · částečná data'}
-                  {pageFreshness(page) === 'stale' && page.attempt && <> · <b>starší data</b> · {attemptText(page.attempt)}</>}</p>
+                  {pageFreshness(page) === 'stale' && <> · <b>starší data</b> · {attemptText(page.attempt)}</>}</p>
               </li>
             ))}
           </ol>

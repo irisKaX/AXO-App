@@ -117,10 +117,17 @@ function newer(next: Attempt, stored: Attempt) {
 /** The stored evidence after one more attempt (rules 1 and 2); pure, so its order independence is testable. */
 export function nextRecord(previous: CollectionRecord | undefined, key: Key, attempt: Attempt, data?: Collection): CollectionRecord {
   const kept = data && (!previous?.data || better(data, previous.data)) ? data : previous?.data
-  const latest = !previous || newer(attempt, previous.attempt) ? attempt : previous.attempt
-  // The newest complete read older than the kept data; dropped once the kept data is complete itself.
+  let latest = !previous || newer(attempt, previous.attempt) ? attempt : previous.attempt
+  // A complete and a partial read at the same time: the kept data decides, so the attempt never contradicts it.
+  if (kept && latest.outcome !== 'failed' && latest.at === kept.collectedAt && latest.outcome !== kept.reliability) {
+    latest = [attempt, previous?.attempt].find(a => a?.at === kept.collectedAt && a.outcome === kept.reliability) ??
+      { at: kept.collectedAt, outcome: kept.reliability }
+  }
+  // The newest provably complete read older than the kept data (P0.2 scope, not only an old reliability flag);
+  // dropped once the kept data is complete itself.
   const complete = kept?.reliability === 'partial' ? [previous?.lastComplete, previous?.data, data]
-    .filter((c): c is Collection => !!c && c !== kept && c.reliability === 'complete' && c.collectedAt < kept.collectedAt)
+    .filter((c): c is Collection => !!c && c !== kept && c.reliability === 'complete' && collectionState(c) === 'complete' &&
+      c.collectedAt < kept.collectedAt)
     .sort((a, b) => b.collectedAt - a.collectedAt)[0] : undefined
   return { url: key.url, method: key.method, channel: key.channel, ...(kept ? { data: kept } : {}), attempt: latest,
     ...(complete ? { lastComplete: complete } : {}) }
@@ -253,14 +260,18 @@ export async function collectServed(url: string, origin: StoredPage['origin'], o
       taken = result.taken
       latest = result.record.attempt
     }
-    // The index keeps the last usable content unless the evidence took the new read (rule 2), and always
-    // shows the newest attempt. A late answer older than the newest attempt changes neither.
+    // The index keeps the last usable content unless the evidence took the new read (rule 2). Its state, reason and
+    // time follow the winning attempt only: a late answer older than the row's attempt changes nothing, with or
+    // without usable data. A row from before P0.3 has no attempt; its read time stands for it.
     const usable = previous?.status === 'ok' && previous.protection === protection && !previous.needsRefresh
-    const newest = !previous?.attempt || latest.at >= previous.attempt.at
+    const before = previous?.attempt ?? (previous?.fetchedAt !== undefined && previous.status !== 'pending'
+      ? { at: previous.fetchedAt, outcome: previous.status === 'ok' ? 'complete' as const : 'failed' as const } : undefined)
+    const wins = !before || newer(fresh.attempt!, before)
     const { coverage: _coverage, ...attempt } = latest
     const stored = taken ? storablePage({ ...fresh, attempt })
-      : usable ? newest ? storablePage({ ...previous, attempt }) : previous
-      : !previous || newest ? fresh : previous
+      : !wins ? previous!
+      : usable ? storablePage({ ...previous, attempt })
+      : storablePage({ ...fresh, attempt })
     await db.pages.put(stored)
     return stored
   })
@@ -302,11 +313,19 @@ export async function readPage(address: string): Promise<PageEvidence | undefine
   })
 }
 
+/**
+ * The image occurrences of one stored read. Occurrences keep the asset rules' channels (`page` or `variant`); all
+ * variants of a page, `?page=N` included, share `variant`, so a read is attributed by its time. When another variant
+ * read has the same time, or a later read moved shared occurrences, the attribution is not provable: the list is
+ * then reported unavailable, never as an empty (zero) result.
+ */
 export function captureOccurrences(evidence: PageEvidence, record: PageEvidence['collections'][number], d: Collection) {
-  const channelOccurrences = evidence.occurrences.filter(o => o.channel === record.channel)
+  const shared = record.channel !== 'page'
+  const channelOccurrences = evidence.occurrences.filter(o => o.channel === (shared ? 'variant' : 'page'))
   const occurrences = channelOccurrences.filter(o => o.seenAt === d.collectedAt)
-  // A later capture can move shared occurrences away from the stored snapshot.
-  const occurrencesAvailable = occurrences.length === d.images ||
-    (record.current && !channelOccurrences.some(o => o.seenAt > d.collectedAt))
+  const collision = shared && evidence.collections.some(r => r.method === 'rendered-dom' && r.channel !== 'page' &&
+    r.channel !== record.channel && r.data?.collectedAt === d.collectedAt)
+  const occurrencesAvailable = !collision && (occurrences.length === d.images ||
+    (record.current && !channelOccurrences.some(o => o.seenAt > d.collectedAt)))
   return { occurrences, occurrencesAvailable }
 }

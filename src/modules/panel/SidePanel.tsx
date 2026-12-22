@@ -9,7 +9,7 @@ import { post, type BridgeEvent } from '../../core/bridge/bridge'
 import { covers } from '../../core/bridge/siteAccess'
 import { useBridge } from '../../core/bridge/useBridge'
 import { captureOccurrences, collectRendered, readPage, recordFailure, type PageEvidence } from '../../core/collector/collector'
-import { attemptText, when } from '../../core/collector/freshness'
+import { attemptText, channelOf, when } from '../../core/collector/freshness'
 import { cmsAssets, isPageContent, pageContent } from '../../core/collector/relevance'
 import { database } from '../../core/data/database'
 import { finishPreferences } from '../../core/data/transfer'
@@ -109,7 +109,8 @@ function Evidence({ subject, port, valid }: { subject: Subject; port: chrome.run
         if (!active || !valid() || tab?.id !== subject.id || subjectOf(tab)?.url !== subject.url) return
         if ('error' in event.result) {
           setError(event.result.error)
-          await recordFailure(subject.url, 'rendered-dom', event.result.error, Date.now(), subject.variant === false ? 'page' : 'variant')
+          // The panel knows the exact tab address: the failure goes to its own channel (unknown variants: none).
+          await recordFailure(subject.url, 'rendered-dom', event.result.error, Date.now(), channelOf(subject.url))
         } else if (pageAddress(event.result.data.url)?.href === subject.address && event.result.data.hasQuery === subject.variant) {
           const stored = await collectRendered(event.result.data, event.result.capturedAt)
           if (active && stored?.record.data?.collectedAt === event.result.capturedAt) setCaptured(event.result.capturedAt)
@@ -135,9 +136,9 @@ function Evidence({ subject, port, valid }: { subject: Subject; port: chrome.run
     catch { pending.current = undefined; setBusy(false); setError('AXO Data Bridge je odpojen.') }
   }
 
-  // Query variants share a storage key. Only the capture made for this exact tab context is attributable.
+  // Only the capture made for this exact tab context, in the channel of its exact address, is attributable.
   const records = evidence?.collections.filter(r => subject.variant
-    ? r.channel !== 'page' && r.method === 'rendered-dom' && captured !== undefined && r.data?.collectedAt === captured
+    ? r.channel === channelOf(subject.url) && r.method === 'rendered-dom' && captured !== undefined && r.data?.collectedAt === captured
     : r.channel === 'page')
   return <>
     <button className="ui-button" onClick={refresh} disabled={busy}>{busy ? 'Obnovování…' : 'Obnovit z karty'}</button>

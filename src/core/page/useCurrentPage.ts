@@ -7,7 +7,7 @@ import { nativeApp, type PageSelection } from '../bridge/bridge'
 import { covers } from '../bridge/siteAccess'
 import { useBridge } from '../bridge/useBridge'
 import { collectRendered, recordFailure } from '../collector/collector'
-import { channelOf } from '../collector/freshness'
+import { channelOf, renderedChannel } from '../collector/freshness'
 
 export function useCurrentPage(inspecting: boolean, initialTab?: number, selectOnly = false) {
   const [selection, setSelection] = useState<PageSelection | null>(null)
@@ -61,9 +61,9 @@ export function useCurrentPage(inspecting: boolean, initialTab?: number, selectO
   // Every page read is recorded by the AXO Collector: its evidence, assets and occurrences, or the failed attempt.
   useEffect(() => {
     if (!capture) return
-    // The failure belongs to the requested address: an opened URL is known exactly, a tab only as plain or
-    // variant. An unknown variant (or an older bridge without the flag) cannot be attributed and records nothing.
-    const channel: Channel = subject?.kind === 'url' ? channelOf(subject.url) : hasQuery === false ? 'page' : 'variant'
+    // The failure belongs to the requested address: an opened URL is known exactly, a tab by its reported variant
+    // (pagination only). An unknown variant (or an older bridge without the flag) cannot be attributed: nothing.
+    const channel: Channel = subject?.kind === 'url' ? channelOf(subject.url) : selectedTab ? renderedChannel(selectedTab) : 'variant'
     const stored = 'data' in capture
       ? collectRendered(capture.data, capture.capturedAt)
       : url ? recordFailure(url, 'rendered-dom', capture.error, Date.now(), channel) : undefined

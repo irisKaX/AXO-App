@@ -28,5 +28,15 @@ export function mount() {
   render(true)
   const click = (label: string) => Array.from(host.querySelectorAll('button')).find((button) => button.textContent?.startsWith(label))?.click()
   const enabled = (label: string) => Array.from(host.querySelectorAll('button')).some((button) => button.textContent?.startsWith(label) && !button.disabled)
-  return { posted, render, click, enabled, text: () => host.textContent ?? '', unmount: () => { root.unmount(); host.remove() } }
+  // Answers a site fetch as Data Bridge would; a query is typed and submitted like an editor does.
+  const reply = (message: unknown) => listeners.forEach(listener => listener(message))
+  const find = (query: string) => {
+    const field = host.querySelector<HTMLInputElement>('input[type=search]')!
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field, query)
+    field.dispatchEvent(new Event('input', { bubbles: true }))
+    setTimeout(() => host.querySelector<HTMLFormElement>('form[role=search]')!.requestSubmit())
+  }
+  const states = () => Array.from(host.querySelectorAll('[data-result-state]'), node => node.getAttribute('data-result-state'))
+  const result = (name: string) => host.querySelector(`[data-result="${name}"]`)?.textContent ?? null
+  return { posted, render, click, enabled, reply, find, states, result, text: () => host.textContent ?? '', unmount: () => { root.unmount(); host.remove() } }
 }

@@ -97,7 +97,7 @@ export const CAPABILITIES = Object.freeze(['metadata', 'tabs', 'images', 'screen
  * `pdfs` (#101, 0.6.16): each PDF with the name and size its page states next to the link, if any; never stored.
  * @typedef {{ data: PageMetadata, capturedAt: number, pdfs?: { url: string, title?: string, size?: string }[], imageCapture?: string } | { error: string, access?: string }} Capture
  */
-/** @typedef {{ id: number, windowId?: number, title: string, url: string, hasQuery?: boolean }} BrowserTab */
+/** @typedef {{ id: number, windowId?: number, title: string, url: string, hasQuery?: boolean, pageVariant?: string }} BrowserTab */
 /** @typedef {{ kind: 'tab', tabId: number } | { kind: 'url', url: string }} PageSelection */
 /** @typedef {'full' | 'viewport' | 'element' | 'area'} ScreenshotMode */
 /**

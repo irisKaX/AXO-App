@@ -1,3 +1,4 @@
+import { collectionState } from '../collector/coverage'
 import { adapterFor } from '../domains'
 import { currentComponent } from '../domains/adapter'
 import type { CollectionRecord, OccurrenceRecord, StoredPage } from './database'
@@ -233,7 +234,7 @@ export function storableOccurrence(row: OccurrenceRecord): OccurrenceRecord {
 export function readableCollection(row: CollectionRecord): CollectionRecord {
   if (row.data?.protection === protection) {
     // A complete snapshot from before the protection is never offered as history.
-    if (row.lastComplete && row.lastComplete.protection !== protection) {
+    if (row.lastComplete && (row.lastComplete.protection !== protection || collectionState(row.lastComplete) !== 'complete')) {
       const { lastComplete: _old, ...rest } = row
       row = rest
     }
@@ -242,7 +243,9 @@ export function readableCollection(row: CollectionRecord): CollectionRecord {
     return safe
   }
   const { url, channel, method, attempt } = row
-  return { url, channel, method, attempt: { at: attempt.at, outcome: attempt.outcome } }
+  // Without data only the time, outcome and the safe reason code of the attempt are kept.
+  const reason = attempt.reason === 'blocked' || attempt.reason === 'access' || attempt.reason === 'error' ? attempt.reason : undefined
+  return { url, channel, method, attempt: { at: attempt.at, outcome: attempt.outcome, ...(reason && { reason }) } }
 }
 
 export function storableCollection(input: CollectionRecord): CollectionRecord {

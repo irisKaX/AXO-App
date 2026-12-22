@@ -48,7 +48,9 @@ export const hasHistory = (channel: Channel) => channel !== 'variant'
 
 const failure: Record<string, FailureReason> = {
   'Zakázáno v robots.txt.': 'blocked', 'Mimo veřejný web www.o2.cz.': 'blocked',
-  'Přesměrováno mimo veřejný web www.o2.cz.': 'blocked', 'robots.txt není dostupný, sběr je pozastaven.': 'blocked',
+  'Přesměrováno mimo veřejný web www.o2.cz.': 'blocked',
+  // A temporarily unavailable robots.txt is no block: the next attempt starts by reading robots.txt again.
+  'robots.txt není dostupný, sběr je pozastaven.': 'error',
   'AXO nemá přístup k webu www.o2.cz.': 'access', 'Sběr zastaven: AXO už nemá přístup k webu www.o2.cz.': 'access',
 }
 export const failureReason = (message: string): FailureReason => failure[message] ?? (message.startsWith('robots.txt') ? 'blocked' : 'error')
@@ -58,15 +60,19 @@ export function recordFreshness(record?: Pick<CollectionRecord, 'data' | 'attemp
   if (!record) return 'pending'
   const { data, attempt } = record
   if (!data) return 'none'
-  return attempt.outcome !== 'failed' && attempt.at === data.collectedAt ? 'current' : 'stale'
+  return attempt.outcome !== 'failed' && attempt.at === data.collectedAt && attempt.outcome === data.reliability ? 'current' : 'stale'
 }
 
-/** A row of the Hledání index. Rows written before P0.3 carry no attempt; their status is all that is known. */
+/**
+ * A row of the Hledání index. A row from before P0.3 without an attributable attempt (see loadPages) cannot prove it
+ * is current: it counts as older data with an unverified attempt, so a zero result is limited and it can be refreshed.
+ */
 export function pageFreshness(page: StoredPage): Freshness {
   if (page.status === 'pending' || page.needsRefresh) return 'pending'
   if (page.status !== 'ok') return 'none'
   const attempt = page.attempt
-  return !attempt || (attempt.outcome !== 'failed' && attempt.at === page.fetchedAt) ? 'current' : 'stale'
+  return attempt && attempt.outcome !== 'failed' && attempt.at === page.fetchedAt &&
+    (!page.completeness || attempt.outcome === page.completeness) ? 'current' : 'stale'
 }
 
 /** Searchable content: the last usable data, current or older. */
@@ -115,6 +121,6 @@ export function attemptLabel(attempt: ReadAttempt) {
 export const when = (at: number) => new Date(at).toLocaleString('cs')
 
 /** D3: the age of the data and the newest attempt, as separate facts. */
-export function attemptText(attempt: ReadAttempt) {
-  return 'Poslední pokus ' + when(attempt.at) + ' · ' + attemptLabel(attempt)
+export function attemptText(attempt?: ReadAttempt) {
+  return attempt ? 'Poslední pokus ' + when(attempt.at) + ' · ' + attemptLabel(attempt) : 'Poslední pokus neověřen (data před P0.3)'
 }

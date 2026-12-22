@@ -4352,7 +4352,11 @@ async function checkCollector(app) {
   // The evidence rules give the same result in every delivery order.
   const orders = await run(`
     const key = { url: 'https://order.test/', method: 'rendered-dom', channel: 'page' }
-    const data = (at, reliability) => ({ collectedAt: at, reliability })
+    // A complete read proves its scope (P0.2); only such a read can be the complete history.
+    const areas = ['title', 'metaTitle', 'description', 'canonical', 'robots', 'headings', 'structured', 'markup', 'links', 'images', 'elements',
+      'backgrounds', 'components', 'offers', 'social', 'lang', 'viewport', 'controls', 'metaEvidence']
+    const full = { coverage: Object.fromEntries(areas.map((area) => [area, { state: 'complete', total: 0, processed: 0 }])) }
+    const data = (at, reliability) => ({ collectedAt: at, reliability, ...(reliability === 'complete' && { diagnostics: full }) })
     const attempts = [[{ at: 100, outcome: 'complete' }, data(100, 'complete')], [{ at: 200, outcome: 'partial' }, data(200, 'partial')],
       [{ at: 300, outcome: 'failed' }], [{ at: 150, outcome: 'complete' }, data(150, 'complete')], [{ at: 250, outcome: 'partial' }, data(250, 'partial')]]
     const permutations = (list) => list.length < 2 ? [list] : list.flatMap((item, index) =>
@@ -4480,6 +4484,8 @@ async function checkSearchStops(app) {
   await until(async () => await fetches() === 2, 'both pages requested')
   await s(`window.axoSearchView.render(false)`)
   await until(() => s(`return window.axoSearchView.text().includes('AXO už nemá přístup')`), 'stopped for lost access')
+  // P0.3 review 6: without access no action offers a URL; the counts return with the access.
+  await until(() => s(`return window.axoSearchView.text().includes('Obnovit vše (0)')`), 'no URL offered without access')
   await until(async () => (await evidence(read))?.attempt.outcome === 'failed', 'lost access recorded')
   let record = await evidence(read)
   assert.deepEqual([record.data.title, record.current], ['Uloženo', false], 'evidence kept, not current after lost access')
@@ -4496,7 +4502,31 @@ async function checkSearchStops(app) {
   assert.deepEqual([record.attempt.outcome, record.current], ['complete', true], 'manual stop keeps the evidence current')
   assert.equal(await evidence(unread), undefined)
   await s(`window.axoSearchView.unmount(); await s.clearPages()`)
-  console.log('Hledání: access removed during fetching marked stored evidence not current; manual stop recorded nothing; unread pages left no record.')
+
+  // P0.3 review 1: the shown result and its CSV follow the stored data after a collection, without a new search.
+  const page = 'https://www.o2.cz/search-refresh'
+  const answer = (body, status = 200) => `const v = window.axoSearchView; const last = v.posted.filter(({ type }) => type === 'AXO_SITE_FETCH').at(-1)
+    v.reply(${status} === 200 ? { type: 'AXO_SITE_RESULT', id: last.id, page: { finalUrl: ${JSON.stringify(page)}, status: 200, contentType: 'text/html', body: ${JSON.stringify(body)} } }
+      : { type: 'AXO_SITE_RESULT', id: last.id, error: 'HTTP ${status}', kind: 'error', status: ${status} })`
+  const sent = () => s(`return window.axoSearchView.posted.filter(({ type }) => type === 'AXO_SITE_FETCH').length`)
+  await s(`await s.collectServed(${JSON.stringify(page)}, 'custom', { page: { finalUrl: ${JSON.stringify(page)}, status: 200, contentType: 'text/html',
+    body: '<title>Jehla</title><main><p>needle obsah</p></main>' } }, Date.now() - 1000); window.axoSearchView = s.mount()`)
+  await until(() => s(`return window.axoSearchView.enabled('Obnovit vše (1)')`), 'Hledání ready for refresh')
+  await s(`window.axoSearchView.find('needle')`)
+  await until(async () => JSON.stringify(await s(`return window.axoSearchView.states()`)) === '["current"]', 'one current hit')
+  let before = await sent()
+  await s(`window.axoSearchView.click('Obnovit vše')`)
+  await until(async () => await sent() === before + 1, 'refresh requested')
+  await s(answer('', 503))
+  await until(async () => JSON.stringify(await s(`return window.axoSearchView.states()`)) === '["stale"]', 'hit marked older without a new search')
+  assert(await s(`return window.axoSearchView.text().includes('sběr selhal')`), 'the failed attempt is shown with the hit')
+  before = await sent()
+  await s(`window.axoSearchView.click('Obnovit vše')`)
+  await until(async () => await sent() === before + 1, 'second refresh requested')
+  await s(answer('<title>Nová</title><main><p>jiný obsah</p></main>'))
+  await until(async () => await s(`return window.axoSearchView.result('pages')`) === '0', 'replaced text no longer found without a new search')
+  await s(`window.axoSearchView.unmount(); await s.clearPages()`)
+  console.log('Hledání: access removed during fetching marked stored evidence not current; manual stop recorded nothing; unread pages left no record; without access no URL is offered; results follow a refresh without a new search.')
 }
 
 /**
@@ -4535,7 +4565,7 @@ async function checkFreshness(app) {
   assert.deepEqual(n.afterComplete, [['Další', 400, 'current', 'complete', 'complete', 400], null], 'T2 newer complete read ends the history copy')
   // T10: transfer keeps attempt, completeness and history; an unprotected history snapshot is never kept.
   const t = await f('transfer')
-  assert.deepEqual(t, { exported: ['partial', 'partial', 500, 400], legacyHistory: null, keptHistory: 500, attempt: 500 }, 'T10 transfer')
+  assert.deepEqual(t, { exported: ['partial', 'partial', 500, 400], legacyHistory: null, keptHistory: 400, attempt: 500 }, 'T10 transfer')
   // T9: every read is committed on its own: a new database connection (as after a restart) reads the same state.
   const { pages } = await readDatabase(app, 'axo', ['pages'])
   const kept = pages.find(({ url }) => url === 'https://www.o2.cz/p03-freshness')
@@ -4549,8 +4579,30 @@ async function checkFreshness(app) {
   assert.deepEqual(await f('unknown'), { by: { page: ['Prostá', 'partial', 100, null], variant: ['Podvržená', 'partial', 500, null],
     'variant:?page=2': ['Stránka 2', 'partial', 400, null] },
     ids: ['?page=2', null, null, null, null, 'variant:?page=2', 'variant', 'page'] }, 'T13 unknown variants')
+  // Review of #152, findings 2–7.
+  const r = await f('review')
+  // 2: ?page=N keeps its ALT and asset; a same-millisecond read of another variant makes the list unavailable, never zero.
+  assert.deepEqual(r.occurrences, { plain: [['OneAlt'], true], page2: [['OneAlt'], true] }, 'R2 pagination occurrences')
+  assert.deepEqual(r.collision, { page2: [['OneAlt'], false], page3: [['OneAlt'], false] }, 'R2 same time not provable')
+  // 3: a failed read of a tab on ?page=2 is recorded for page 2 only.
+  assert.deepEqual(r.tab, { page: ['partial', 100, true], 'variant:?page=2': ['failed', 300, false], 'variant:?page=3': ['partial', 200, true] }, 'R3 tab variant failure')
+  // 4: P0.2 rows take a provable attempt, otherwise stay unverified older data; a P0.1 snapshot is no complete history.
+  assert.deepEqual(r.legacy, { failed: ['stale', 'failed', 'complete'], current: ['current', 'complete', 'complete'], unknown: ['stale', null, null] }, 'R4 legacy rows')
+  assert.deepEqual(r.legacyReport, [3, 2], 'R4 zero result limited by older data')
+  assert.deepEqual(r.legacyCsv, ['Neověřeno', '', 'neověřeno (data před P0.3)', 'HTML'], 'R4 legacy CSV')
+  assert.deepEqual(r.legacyOffered, ['failed', 'unknown'], 'R4 legacy rows can be refreshed')
+  assert.deepEqual(r.p01, [200, true, null], 'R4 no P0.1 complete history')
+  // 5: the index row follows the winning attempt in every order; equal times agree on one state.
+  assert.deepEqual(r.order, { blockedThenLate: ['blocked', 300, 'blocked', 'none', false], lateThenBlocked: ['blocked', 300, 'blocked', 'none', false],
+    blockedThenSuccess: ['ok', 300, 'blocked', 'stale', false] }, 'R5 order of attempts')
+  assert.deepEqual(r.tie, [[true, 'current', 'current', 'complete', 'complete', 'complete'], [true, 'current', 'current', 'complete', 'complete', 'complete']], 'R5 equal times')
+  // 6: a temporarily unavailable robots.txt can be retried; a real ban stays a block.
+  assert.deepEqual(r.robots, { reason: ['error', 'blocked'], row: ['stale', 'error', true, true],
+    counts: { total: 1, current: 0, stale: 1, none: 0, blocked: 0, pending: 0, partial: 0 } }, 'R6 temporary robots.txt')
+  // 7: the Dashboard history shows older data and the newest attempt, with and without a selected page.
+  assert.deepEqual(await f('dashboard'), { S: [true, 1, true], L: [true, 1, true], 'L page': [true, 1, true], 'XS page': [true, 1, true] }, 'R7 Dashboard attempt')
   await f('reset')
-  console.log('P0.3: per-variant freshness, newest read with complete history, D2 actions, CSV/search/Preflight agreement, order independence, concurrency, restart, transfer and unknown variants verified.')
+  console.log('P0.3: per-variant freshness, newest read with complete history, D2 actions, CSV/search/Preflight agreement, order independence, concurrency, restart, transfer and unknown variants verified; review findings 2–7 regressions passed.')
 }
 
 /**
