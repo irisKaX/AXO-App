@@ -537,6 +537,8 @@ export async function collectMetadata(expectedUrl, bindings, remember) {
     // The query is removed from url; this only says whether one existed, so pages that differ only by
     // their query are known to share one url without revealing the query itself.
     hasQuery: hasUrlVariant(location),
+    // P0.3: the declared numeric pagination is public and identifies a variant; any other query stays unknown.
+    ...(/^\?page=[1-9]\d{0,8}$/.test(location.search) && !location.hash && { pageVariant: location.search }),
     title,
     metaTitle: measure('metaTitle', () => meta('title') || title),
     description: measure('description', () => meta('description')),

@@ -7,6 +7,7 @@ import type { useCurrentPage } from '../../core/page/useCurrentPage'
 import { database, type CollectionRecord } from '../../core/data/database'
 import { pageAddress } from '../../core/data/identity'
 import { isCurrent } from '../../core/collector/collector'
+import { attemptText, type ReadAttempt } from '../../core/collector/freshness'
 import { contentImageUrlCount } from '../../core/data/imageWorkspace'
 import { covers } from '../../core/bridge/siteAccess'
 
@@ -110,13 +111,13 @@ function Analysis({
   }
   const history = (r: Recent) => (
     <button className="db-line" key={r.method + r.url} onClick={() => open(r)}>
-      <b>{short(r.url)}{!pre && r.notes.length > 0 && ' · ' + r.notes.join(' · ')}</b>
+      <b>{short(r.url)}{!r.current && ' · Starší data'}{!pre && r.notes.length > 0 && ' · ' + r.notes.join(' · ')}</b>
       {size === 'L' && (
         <span>
           {r.headings} nadp. · {r.links} odk.
         </span>
       )}
-      <span>{time(r.at)}</span>
+      <span data-stale={r.current ? undefined : ''}>{time(r.at)}{!r.current && ' · ' + attemptText(r.attempt)}</span>
     </button>
   )
   if (reading && url)
@@ -263,7 +264,7 @@ function Analysis({
   if (saved)
     return (
       <Card tile={tile} action={action('Spustit novou analýzu', start)}>
-        {!xs && <p>{saved.current ? 'Poslední uložená analýza' : 'Starší záznam'}</p>}
+        {!xs && <p>{saved.current ? 'Poslední uložená analýza' : 'Starší data'}</p>}
         {history(saved)}
       </Card>
     )
@@ -313,6 +314,8 @@ function Areas({ title, items }: { title: string; items: [string, LucideIcon][] 
 type Recent = Pick<CollectionRecord, 'url' | 'method'> & {
   at: number
   current: boolean
+  /** D3: the newest attempt, shown apart from the time of the data when it did not deliver them. */
+  attempt: ReadAttempt
   notes: string[]
   headings: number
   links: number
@@ -345,6 +348,7 @@ function useRecent(page: DashboardProps['page'], address: string | undefined, pr
           finalUrl: d.finalUrl,
           at: d.collectedAt,
           current: isCurrent(r),
+          attempt: r.attempt,
           notes: analysisNotes(d),
           headings: d.headings.length,
           links: d.links.length + (d.otherLinks?.length ?? 0),

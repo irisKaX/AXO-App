@@ -70,7 +70,7 @@ export const CAPABILITIES = Object.freeze(['metadata', 'tabs', 'images', 'screen
  * Page data read by collect.js.
  * @typedef {{
  *   url: string,
- *   protection?: number, hasQuery?: boolean,
+ *   protection?: number, hasQuery?: boolean, pageVariant?: string,
  *   title: string, metaTitle: string, description: string, canonical: string,
  *   robots: Pair[], headings: { level: number, text: string, textUnavailable?: boolean, global?: boolean, hidden?: boolean, srOnly?: boolean }[], links: string[],
  *   linkDetails?: LinkDetail[], otherLinks?: LinkDetail[],
@@ -82,6 +82,7 @@ export const CAPABILITIES = Object.freeze(['metadata', 'tabs', 'images', 'screen
  *   headingLocator?: string, linkLocator?: string, xray?: { token: string, item: string },
  * }} PageMetadata
  * `url` has no query or fragment; `hasQuery` (Data Bridge 0.5.1 and newer) is the historical wire name for a variant (query, or fragment since #28).
+ * `pageVariant` (P0.3): the query when it is exactly a declared numeric pagination `?page=N`; absent for any other variant.
  * `offerCards` is absent in Data Bridge 0.4.7 and older. `imageComponents` (#94 I12): this read linked images to components.
  * `headingLocator` (0.6.5, #56) names the live heading elements this read collected, kept only in the read document; never stored.
  * `linkLocator` (0.6.5, #53) does the same for the elements of `linkDetails`. `display` (0.6.5, #36) is the safe presented
@@ -96,7 +97,7 @@ export const CAPABILITIES = Object.freeze(['metadata', 'tabs', 'images', 'screen
  * `pdfs` (#101, 0.6.16): each PDF with the name and size its page states next to the link, if any; never stored.
  * @typedef {{ data: PageMetadata, capturedAt: number, pdfs?: { url: string, title?: string, size?: string }[], imageCapture?: string } | { error: string, access?: string }} Capture
  */
-/** @typedef {{ id: number, windowId?: number, title: string, url: string, hasQuery?: boolean }} BrowserTab */
+/** @typedef {{ id: number, windowId?: number, title: string, url: string, hasQuery?: boolean, pageVariant?: string }} BrowserTab */
 /** @typedef {{ kind: 'tab', tabId: number } | { kind: 'url', url: string }} PageSelection */
 /** @typedef {'full' | 'viewport' | 'element' | 'area'} ScreenshotMode */
 /**

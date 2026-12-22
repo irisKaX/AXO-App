@@ -17,6 +17,7 @@ import { cmsAssets, isPageContent, pageContent } from '../../core/collector/rele
 import { robotsState } from '../../core/collector/profile'
 import { imageSummary, webWorkspaceImages } from '../../core/data/imageWorkspace'
 import { pageAddress } from '../../core/data/identity'
+import { attemptText, renderedChannel, when } from '../../core/collector/freshness'
 import { InspectorStructured } from './InspectorStructured'
 import { XRayLauncher } from '../xray/XRayLauncher'
 import { PeriodNotice } from '../preflight/ProfileCard'
@@ -148,7 +149,7 @@ function InspectorEvidence({ historyVisit, screen, start, restored, url, hasQuer
   const records = stored?.url === address ? stored?.collections.filter(r => {
     if (!r.data || (r.data.finalUrl && !covers(page.access, r.data.finalUrl))) return false
     if (plain) return r.channel === 'page'
-    return r.channel === 'variant' && r.method === 'rendered-dom' && result?.capturedAt === r.data.collectedAt
+    return !!live && r.channel === renderedChannel(live) && r.method === 'rendered-dom' && result?.capturedAt === r.data.collectedAt
   }) ?? [] : []
   const capturedRecord = records.find(r => r.method === 'rendered-dom' && r.data?.collectedAt === result?.capturedAt)
   const choices = records.filter(r => r !== capturedRecord || (pinned && source === 'rendered-dom'))
@@ -180,13 +181,14 @@ function InspectorEvidence({ historyVisit, screen, start, restored, url, hasQuer
       {live && <option value="latest">Aktuální analýza · DOM</option>}
       {choices.map(r => <option key={r.method} value={r.method}>Uložená · {r.method === 'served-html' ? 'HTML' : 'DOM'}</option>)}
     </select></label>}
-    <span className="astra-origin" data-captured={at} data-current={currentLive ? state === 'complete' ? 'live' : 'partial' : 'saved'}>{currentLive ? 'Aktuální analýza' : record?.current ? 'Poslední uložený sběr' : 'Starší evidence'}
+    <span className="astra-origin" data-captured={at} data-current={currentLive ? state === 'complete' ? 'live' : 'partial' : 'saved'}>{currentLive ? 'Aktuální analýza' : record?.current ? 'Poslední uložený sběr' : 'Starší data'}
       <time dateTime={new Date(at).toISOString()}>{new Date(at).toLocaleString('cs')}</time>
       <span>{saved?.method === 'served-html' && !currentLive ? 'HTML ze serveru' : 'DOM'}</span>
       <span>{stateLabel[state].toLocaleLowerCase('cs')}</span></span>
     {!currentLive && restored?.source === saved?.method && restored?.at === at && restored.evaluatedAt !== undefined &&
       (section === 'Offers' || section === 'Structured Data') && <span> · ceny k {new Date(restored.evaluatedAt).toLocaleString('cs')}<PeriodNotice at={restored.changeAt} /></span>}
-    {record && !record.current && <span> · poslední pokus · {record.attempt.outcome === 'failed' ? 'sběr selhal' : 'částečná data'}</span>}
+    {!currentLive && record && !record.current && <span data-attempt=""> · {attemptText(record.attempt)}</span>}
+    {!currentLive && record?.lastComplete && saved !== record.lastComplete && <span data-last-complete=""> · poslední úplný sběr {when(record.lastComplete.collectedAt)}</span>}
   </>
   // #94 P3: the item of a Preflight finding belongs to the section it was linked from and to the pinned capture only.
   return screen(<Profile restored={restored?.at === at && restored.source === (currentLive ? 'snapshot' : saved?.method) ? restored : undefined} {...{ collected, currentLive, saved, stored, record, at, source, section, select, evidence, error, tabId, page, onImageHost, context, gallery }} analyze={() => { pin(false); unlink(undefined); setFocus(undefined); setSource('latest'); analyze() }}

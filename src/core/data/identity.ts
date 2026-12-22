@@ -1,3 +1,4 @@
+import { collectionState } from '../collector/coverage'
 import { adapterFor } from '../domains'
 import { currentComponent } from '../domains/adapter'
 import type { CollectionRecord, OccurrenceRecord, StoredPage } from './database'
@@ -166,6 +167,11 @@ export function socialImage(name: string, value: string, live = false) {
 
 // Also cover reads and transfers from profiles that tested an earlier candidate.
 export function storedSocial(record: CollectionRecord): CollectionRecord {
+  if (record.lastComplete) {
+    const { lastComplete, ...rest } = record
+    const kept = storedSocial(rest)
+    return { ...kept, lastComplete: storedSocial({ ...rest, data: lastComplete }).data }
+  }
   const data = record.data
   if (!data?.openGraph?.some(tag => /^og:image(?::url|:secure_url)?$/i.test(tag.name.trim()))) return record
   const openGraph = data.openGraph.map(tag => /^og:image(?::url|:secure_url)?$/i.test(tag.name.trim())
@@ -175,6 +181,10 @@ export function storedSocial(record: CollectionRecord): CollectionRecord {
 }
 
 export function normalizedCollection(record: CollectionRecord): CollectionRecord {
+  if (record.lastComplete) {
+    const { lastComplete, ...rest } = record
+    return { ...normalizedCollection(rest), lastComplete: normalizedCollection({ ...rest, data: lastComplete }).data }
+  }
   record = storedSocial(record)
   if (!record.data) return record
   const { canonical, components, finalUrl } = record.data
@@ -223,12 +233,19 @@ export function storableOccurrence(row: OccurrenceRecord): OccurrenceRecord {
 // evidence compete with a protected first read, even if that read is partial.
 export function readableCollection(row: CollectionRecord): CollectionRecord {
   if (row.data?.protection === protection) {
+    // A complete snapshot from before the protection is never offered as history.
+    if (row.lastComplete && (row.lastComplete.protection !== protection || collectionState(row.lastComplete) !== 'complete')) {
+      const { lastComplete: _old, ...rest } = row
+      row = rest
+    }
     const safe = storedSocial(row)
     if (safe.attempt?.error) return { ...safe, attempt: { ...safe.attempt, error: safeFailure(safe.attempt.error) } }
     return safe
   }
   const { url, channel, method, attempt } = row
-  return { url, channel, method, attempt: { at: attempt.at, outcome: attempt.outcome } }
+  // Without data only the time, outcome and the safe reason code of the attempt are kept.
+  const reason = attempt.reason === 'blocked' || attempt.reason === 'access' || attempt.reason === 'error' ? attempt.reason : undefined
+  return { url, channel, method, attempt: { at: attempt.at, outcome: attempt.outcome, ...(reason && { reason }) } }
 }
 
 export function storableCollection(input: CollectionRecord): CollectionRecord {

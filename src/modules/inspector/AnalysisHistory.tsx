@@ -4,6 +4,7 @@ import { ArrowUpRight, History, RotateCw, CornerUpLeft, FileSearch } from 'lucid
 import { liveQuery } from 'dexie'
 import { database } from '../../core/data/database'
 import { isCurrent, type Collection } from '../../core/collector/collector'
+import { attemptText, when } from '../../core/collector/freshness'
 import { covers } from '../../core/bridge/siteAccess'
 import type { PageCaptureProps } from '../../components/PageCapture'
 
@@ -39,9 +40,12 @@ export function AnalysisHistory({page, url, variant, visit, resume}: {
             !covers(access,r.url) || (d.finalUrl && !covers(access,d.finalUrl))) return
         const notes = findings(d)
         if (!isCurrent(r)) {
-          notes.unshift('Starší sběr')
-          if (r.attempt.coverage) notes.push('Poslední pokus · ' + scopeRows(r.attempt).filter(c => c.state === 'partial').map(c => c.label).join(', '))
+          notes.unshift('Starší data')
+          notes.push(attemptText(r.attempt))
+          if (r.attempt.coverage) notes.push('Neúplné · ' + scopeRows(r.attempt).filter(c => c.state === 'partial').map(c => c.label).join(', '))
         }
+        // D1: the newest complete read stays visible in history with its own time.
+        if (r.lastComplete) notes.push('Poslední úplný sběr ' + when(r.lastComplete.collectedAt))
         entries.push({ url:r.url, finalUrl:d.finalUrl, title:d.title, at:d.collectedAt, notes })
       })
       return entries.sort((a,b) => b.at-a.at)

@@ -90,9 +90,12 @@ function availableTab(tab, native) {
   const url = pageUrl(tab.pendingUrl || tab.url)
   if (!url) return
   const hasQuery = hasUrlVariant(url)
+  // P0.3: only an exact numeric pagination is named, so a failed read of the tab belongs to its own variant.
+  const pageVariant = /^\?page=[1-9]\d{0,8}$/.test(url.search) && !url.hash ? url.search : undefined
   url.search = ''
   url.hash = ''
-  return { id: tab.id, ...(native && { windowId: tab.windowId }), title: tab.title?.slice(0, 512) ?? '', url: url.href, hasQuery }
+  return { id: tab.id, ...(native && { windowId: tab.windowId }), title: tab.title?.slice(0, 512) ?? '', url: url.href, hasQuery,
+    ...(pageVariant && { pageVariant }) }
 }
 
 class PageError extends Error {

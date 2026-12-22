@@ -4,6 +4,7 @@ import type { StoredPage } from '../../core/data/pages'
 import { collapse } from '../../core/collector/html'
 import { safeIndexAddress, protection } from '../../core/data/identity'
 import { o2 } from '../../core/domains/o2'
+import { attemptLabel, freshnessLabel, pageFreshness } from '../../core/collector/freshness'
 
 /** Local full-text search over pages fetched by Data Bridge and stored in the shared AXO database. */
 
@@ -65,7 +66,8 @@ export type SearchOptions = {
 
 export type Hit = { location: string; before: string; match: string; after: string }
 export type SearchResult = { page: StoredPage; count: number; hits: Hit[] }
-export type SearchReport = { results: SearchResult[]; searched: number; matchedPages: number; occurrences: number; skipped: number }
+/** `stale` and `partial` count searched URLs whose content is older than the newest attempt or incomplete (P0.3). */
+export type SearchReport = { results: SearchResult[]; searched: number; matchedPages: number; occurrences: number; skipped: number; stale: number; partial: number }
 
 /** Folds case and optionally diacritics, keeping one output character per input character so offsets stay valid. */
 /** Folds compatibility variants (O₂ → O2, ² → 2, ligatures, full-width forms), case and diacritics
@@ -135,7 +137,9 @@ export function search(pages: StoredPage[], options: SearchOptions, maxHits = 20
   const loaded = inScope.filter(page => page.protection === protection && page.status === 'ok' && safeIndexAddress(page.url))
   const results: SearchResult[] = []
   let occurrences = 0
-  if (!needle) return { results, searched: loaded.length, matchedPages: 0, occurrences: 0, skipped: inScope.length - loaded.length }
+  const stale = loaded.filter(page => pageFreshness(page) === 'stale').length
+  const partial = loaded.filter(page => page.completeness === 'partial').length
+  if (!needle) return { results, searched: loaded.length, matchedPages: 0, occurrences: 0, skipped: inScope.length - loaded.length, stale, partial }
 
   for (const page of loaded) {
     let count = 0
@@ -164,7 +168,7 @@ export function search(pages: StoredPage[], options: SearchOptions, maxHits = 20
     }
   }
   results.sort((left, right) => right.count - left.count || left.page.url.localeCompare(right.page.url))
-  return { results, searched: loaded.length, matchedPages: results.length, occurrences, skipped: inScope.length - loaded.length }
+  return { results, searched: loaded.length, matchedPages: results.length, occurrences, skipped: inScope.length - loaded.length, stale, partial }
 }
 
 function csvCell(value: string | number) {
@@ -173,14 +177,17 @@ function csvCell(value: string | number) {
 }
 
 export function resultsCsv(report: SearchReport, options: SearchOptions) {
-  const rows = [['URL', 'Title', 'Počet výskytů', 'Umístění', 'Úryvek', 'Načteno', 'Zdroj obsahu']]
+  const rows = [['URL', 'Title', 'Počet výskytů', 'Umístění', 'Úryvek', 'Data z', 'Stav dat', 'Úplnost', 'Poslední pokus', 'Výsledek pokusu', 'Zdroj obsahu']]
+  const iso = (at?: number) => at ? new Date(at).toISOString() : ''
   for (const { page, count, hits } of report.results) {
     if (page.protection !== protection || !safeIndexAddress(page.url)) continue
-    const fetched = page.fetchedAt ? new Date(page.fetchedAt).toISOString() : ''
-    if (!hits.length) rows.push([page.url, page.title ?? '', String(count), '', '', fetched, 'HTML'])
-    for (const hit of hits) rows.push([page.url, page.title ?? '', String(count), hit.location, `${hit.before}${hit.match}${hit.after}`, fetched, 'HTML'])
+    const state = [freshnessLabel[pageFreshness(page)], page.completeness === 'partial' ? 'Částečná' : page.completeness === 'complete' ? 'Úplná' : 'Neověřeno',
+      iso(page.attempt?.at), page.attempt ? attemptLabel(page.attempt) : page.status === 'ok' ? 'neověřeno (data před P0.3)' : '']
+    if (!hits.length) rows.push([page.url, page.title ?? '', String(count), '', '', iso(page.fetchedAt), ...state, 'HTML'])
+    for (const hit of hits) rows.push([page.url, page.title ?? '', String(count), hit.location, `${hit.before}${hit.match}${hit.after}`, iso(page.fetchedAt), ...state, 'HTML'])
   }
-  const header = `# Hledaný výraz: ${options.query}; prohledáno URL: ${report.searched}; neprohledáno nebo nedostupné: ${report.skipped}`
+  const header = `# Hledaný výraz: ${options.query}; prohledáno URL: ${report.searched}; neprohledáno nebo nedostupné: ${report.skipped}` +
+    `; z prohledaných starší data: ${report.stale}; částečná data: ${report.partial}`
   return '﻿' + [header, ...rows.map((row) => row.map(csvCell).join(','))].join('\r\n')
 }
 
